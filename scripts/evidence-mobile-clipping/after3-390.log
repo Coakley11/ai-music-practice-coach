@@ -1,0 +1,14 @@
+worktree : /c/tmp/ai-music-mobilefix
+script   : scripts/_probe_mobile_clipping.py
+port     : 8661
+cleared  : ignored app state under /c/tmp/ai-music-mobilefix/data (tracked fixtures kept)
+server pid: 245082
+  PASS  [390px] Songs: no clipped introductory text  [[]]
+  PASS  [390px] Songs: no sideways page scroll
+picked Say dropdown=True landed=True sidebar_song='SONG\n\nSONG\nSay — John Mayer\n\n🎼 Songs\n\nSay · Pop\n\n📜 Song Original Key: Bb\n\n🗝️ Practice / Co'
+picked Perfect dropdown=True landed=True sidebar_song='SONG\n\nSONG\nPerfect — Ed Sheeran\n\n🎼 Songs\n\nPerfect · Pop\n\n📜 Song Original Key: Ab\n\n🗝️ Pract'
+  PASS  [390px] Karaoke: status chips are rendered  [3 chip(s)]
+  PASS  [390px] Karaoke: every status chip is fully visible (nothing covering it, not cut)  [[]]
+
+4/4 gates passed at 390px
+stopping the server (pid 245082)

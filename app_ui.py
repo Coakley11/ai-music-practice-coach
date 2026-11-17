@@ -8355,6 +8355,17 @@ div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
   margin: 0.30rem 0 0.10rem 0.05rem;
   position: relative;
 }
+/* The status chips (Catalog / Custom / Composition, Now Editing / Now Singing) must sit ABOVE the
+   song button, not under it. Measured at 1280, 390 and 360 px: the chips' markdown container
+   carries Streamlit's default margin-bottom: -16px, which collapsed its block to 6 px, so the
+   row's pick button started 9 px into the 18-19 px chips and covered them. Cancel that negative
+   margin for this container only, and keep a small gap before the button. */
+.st-key-karaoke_stage [data-testid="stMarkdownContainer"]:has(> .ui-karaoke-pick-wrap) {
+  margin-bottom: 0 !important;
+}
+.st-key-karaoke_stage [data-testid="stElementContainer"]:has(.ui-karaoke-pick-wrap) {
+  margin-bottom: 0.2rem !important;
+}
 .st-key-karaoke_stage .ui-karaoke-pick-wrap.is-idle {
   /* No marker — collapse the strip a touch tighter. */
   min-height: 6px;
