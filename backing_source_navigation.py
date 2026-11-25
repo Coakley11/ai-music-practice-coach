@@ -248,6 +248,16 @@ def karaoke_blocks_composition_reclaim(session: dict[str, Any]) -> bool:
     return _composition_globally_active(session)
 
 
+def karaoke_composition_owns_card(session: dict[str, Any], ctx: BackingContext | None) -> bool:
+    """The Backing context really is the Now Singing Composition entry's, so an active Custom song that is only Now
+    Editing must not take the card or replace the context (Issue 84). Read only; no document, no ownership."""
+    pick = karaoke_singing_composition_pick(session)
+    if not pick or ctx is None or str(getattr(ctx, "source", "") or "") != "composition_song":
+        return False
+    bound = str(getattr(ctx, "bound_pick_key", "") or getattr(ctx, "active_song_id", "") or "").strip()
+    return bound == pick
+
+
 def bind_karaoke_singing_composition_backing(session: dict[str, Any]) -> BackingContext | None:
     """Bind Backing to the Now Singing Composition without global activation.
 

@@ -6671,6 +6671,10 @@ def _build_composition_chart_bundle(
     }
 
 
+class KaraokeEntrySongMissingError(ValueError):
+    """Now Singing names a Composition or Custom song whose own chart cannot be found (Issue 84)."""
+
+
 def build_active_chart_bundle(
     session_state: dict[str, Any],
     *,
@@ -6687,6 +6691,7 @@ def build_active_chart_bundle(
     karaoke_catalog: bool = False,
     karaoke_custom: dict[str, Any] | None = None,
     karaoke_composition: dict[str, Any] | None = None,
+    karaoke_entry_pick: str = "",
 ) -> dict[str, Any]:
     """Resolve genre, song, song_data, and chord sections for the active source.
 
@@ -6696,7 +6701,15 @@ def build_active_chart_bundle(
     charted as given and never written back as the CPL active progression.
     ``karaoke_composition``: the document a Karaoke Composition entry names;
     charted as given without touching the global selection.
+    ``karaoke_entry_pick``: the pick Now Singing names. A Composition or Custom
+    entry without its own document is refused: the fallbacks below would chart
+    the active song, so the set would sing another song's harmony (Issue 84).
     """
+    entry_pick = str(karaoke_entry_pick or "").strip()
+    if (entry_pick.startswith("composition::") and karaoke_composition is None) or (
+        entry_pick.startswith("custom::") and karaoke_custom is None
+    ):
+        raise KaraokeEntrySongMissingError(entry_pick)
     if karaoke_composition is not None:
         return _build_composition_chart_bundle(
             session_state,
@@ -6933,6 +6946,7 @@ def build_active_chart_bundle_for_app(
     karaoke_catalog: bool = False,
     karaoke_custom: dict[str, Any] | None = None,
     karaoke_composition: dict[str, Any] | None = None,
+    karaoke_entry_pick: str = "",
 ) -> dict[str, Any]:
     """App entry point: stamp session catalog context, then build (stable for Streamlit factory)."""
     import inspect
@@ -6965,6 +6979,8 @@ def build_active_chart_bundle_for_app(
         kwargs["karaoke_custom"] = karaoke_custom
     if karaoke_composition is not None and "karaoke_composition" in params:
         kwargs["karaoke_composition"] = karaoke_composition
+    if karaoke_entry_pick and "karaoke_entry_pick" in params:
+        kwargs["karaoke_entry_pick"] = karaoke_entry_pick
     return build_active_chart_bundle(session_state, **kwargs)
 
 
