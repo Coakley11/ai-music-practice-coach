@@ -184,3 +184,29 @@ def test_the_card_skips_custom_only_for_the_entrys_own_context_and_creative_stay
     assert "and not _kr_comp_backing" in region
     assert region.index("if _creative_backing_ctx is not None:") < region.index("and not _kr_comp_backing")
     assert "bind_karaoke" not in region  # no late bind: card inputs are already resolved by then
+
+
+# ---- a Composition entry without chords (QA 2026-11-26) --------------------------------------------------------------
+
+def test_a_chordless_composition_entry_charts_nothing_never_the_global_composition():
+    """Browser QA: Jazz tune (no chords) as Now Singing showed "My Composition" C Am F G - another song's chords."""
+    from backing_context import sections_dict_from_backing_context
+    from composition_document import apply_section_chords, parse_chord_paste
+    from composition_session_state import set_active_document
+
+    ss, doc, pick = _session()
+    for sec in (doc.get("form") or {}).get("sections", {}).values():
+        sec["chords"] = []                                   # Now Singing's own song has no chords at all
+    lib = dict(ss.get(COMPOSER_LIBRARY_KEY) or {})
+    lib[str(doc["id"])] = copy.deepcopy(doc)
+    other = new_composition_document(title="My Composition")  # the globally open Composition, with chords
+    other["global"]["original_key_center"] = "C"
+    apply_section_chords(other, other["form"]["section_order"][0], parse_chord_paste("C Am F G"))
+    lib[str(other["id"])] = copy.deepcopy(other)
+    ss[COMPOSER_LIBRARY_KEY] = lib
+    set_active_document(ss, copy.deepcopy(other))
+    ss["instrument"] = "Voice"
+    ctx = nav.bind_karaoke_singing_composition_backing(ss)
+    assert ctx is not None and ctx.source == "composition_song" and ctx.bound_pick_key == pick
+    secs = sections_dict_from_backing_context(ss, ctx)
+    assert [c for row in secs.values() for c in row] == [], secs
