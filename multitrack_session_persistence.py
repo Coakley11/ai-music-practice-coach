@@ -445,8 +445,40 @@ def restore_multitrack_session_if_needed(session_state: dict[str, Any]) -> bool:
     return False
 
 
+#: MT-2 D: what links this workspace to a saved project. Clear All removes the LINK, never the project.
+_ACTIVE_PROJECT_LINK_KEYS = (
+    "_last_catalog_multitrack_id",
+    "multitrack_catalog_active_id",
+    "mt_hist_active_item",
+    "multitrack_history_loaded_item_key",
+    "_mt_loaded_backing_project_id",
+    "_mt_session_backing_storage_ref",
+)
+
+
+def _discard_workspace_drafts(session_state: dict[str, Any], slots: Any) -> None:
+    """The workspace's unsaved-take files. Run BEFORE the project link and working token are cleared:
+    a draft is filed under them, and afterwards it could no longer be found - only reappear later."""
+    try:
+        from multitrack_draft_store import discard_draft
+    except ImportError:
+        return
+    for slot in slots:
+        try:
+            discard_draft(session_state, slot)
+        except Exception:
+            pass
+
+
 def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
-    """Clear live multitrack layers and persisted blobs so stale audio cannot restore."""
+    """Clear live multitrack layers and persisted blobs so stale audio cannot restore.
+
+    MT-2: Clear All empties the WORKSPACE only. It also drops every source a cleared layer used to come
+    back from - drafts, the project audio cache, take timing, the active-project link (live and in the
+    page snapshot) - and records that the workspace is deliberately empty, so the automatic restore
+    and the workspace save respect it. It never deletes a saved project or its stored audio: the
+    project stays in the Library and can be loaded again.
+    """
     try:
         from multitrack_history import clear_multitrack_widget_keys
         from multitrack_slots import MULTITRACK_SLOTS
@@ -461,6 +493,7 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
         )
         clear_multitrack_widget_keys = lambda _ss: None  # type: ignore[misc, assignment]
 
+    _discard_workspace_drafts(session_state, MULTITRACK_SLOTS)
     clear_multitrack_widget_keys(session_state)
     session_state["mt_tracks"] = {slot: None for slot in MULTITRACK_SLOTS}
     session_state["mt_track_filenames"] = {
@@ -486,8 +519,32 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
         pass
 
     for key in list(session_state.keys()):
-        if key.startswith(("mt_vol_", "mt_delay_", "mt_name_", "mt_mute_", "mt_solo_")):
+        if key.startswith(("mt_vol_", "mt_delay_", "mt_name_", "mt_mute_", "mt_solo_", "mt_layer_instrument_")):
             session_state.pop(key, None)
+
+    # MT-2 D: the other places a cleared layer used to come back from.
+    session_state.pop("mt_take_timing", None)
+    for key in _ACTIVE_PROJECT_LINK_KEYS:
+        session_state.pop(key, None)
+    try:
+        from multitrack_project_audio_restore import ATTEMPT_KEY, CACHE_KEY, REPORT_KEY
+
+        for key in (CACHE_KEY, ATTEMPT_KEY, REPORT_KEY):
+            session_state.pop(key, None)
+    except ImportError:
+        pass
+    try:
+        from multitrack_backing_versions import clear_session_versions
+
+        clear_session_versions(session_state)
+    except ImportError:
+        pass
+    try:
+        from multitrack_take_removal import mark_layers_deliberately_empty
+
+        mark_layers_deliberately_empty(session_state, MULTITRACK_SLOTS)
+    except ImportError:
+        pass
 
     store = session_state.get("_studio_page_snapshots")
     if isinstance(store, dict) and isinstance(store.get("multitrack"), dict):
@@ -496,6 +553,13 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
         snap.pop("mixed_track_wav", None)
         snap.pop("multitrack_backing_music_wav", None)
         snap.pop("_mt_tracks_persist_blob", None)
+        # MT-2 D: a refresh must not re-link the cleared workspace to the project it showed.
+        snap.pop("mt_take_timing", None)
+        for key in _ACTIVE_PROJECT_LINK_KEYS:
+            snap.pop(key, None)
+        for key in list(snap.keys()):
+            if str(key).startswith("mt_layer_instrument_"):
+                snap.pop(key, None)
         store["multitrack"] = snap
 
 

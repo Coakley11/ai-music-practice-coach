@@ -674,5 +674,135 @@ class C_TheExportNeverRendersASubstitute(unittest.TestCase):
         self.assertIn('_load_audio_mono_bytes(_mt_mix_res["bytes"]', self.block)
 
 
+# ============================================================================ D. Clear All
+class D_ClearAllClearsTheWorkspaceOnly(_ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.drafts = Path(self.tmp.name) / "drafts"
+
+        def paths(session, slot, *, st=None):
+            base = self.drafts / str(slot).replace(" ", "_").replace("/", "_")
+            return base.with_suffix(".wav"), base.with_suffix(".json"), base.with_suffix(".tombstone")
+
+        for p in (mock.patch("multitrack_draft_store._paths", paths),
+                  mock.patch("multitrack_draft_store._sweep_old_drafts", lambda **k: None)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.ss = self._session()
+        self.ss["multitrack_backing_music_wav"] = _backing(1)
+        self._record(self.ss, SAX, _click_take(2.701), _measured_timing(2.701, backing_fp=_fp(_backing(1))))
+        self._record(self.ss, GTR, _click_take(0.4), None)
+        self.ss[f"mt_layer_instrument_{SAX}"] = "Flute"
+        self.mid = self._save(self.ss)
+        self.saved_files = {p: p.read_bytes() for p in (Path(self.tmp.name) / "daniel").rglob("*") if p.is_file()}
+
+    def _clear(self):
+        from multitrack_session_persistence import clear_multitrack_persisted_state
+
+        clear_multitrack_persisted_state(self.ss)
+
+    def _live_layers(self, ss=None) -> list:
+        ss = self.ss if ss is None else ss
+        return [s for s, v in (ss.get("mt_tracks") or {}).items() if v]
+
+    def test_the_cache_cannot_refill_a_cleared_workspace(self):
+        import multitrack_project_audio_restore as P
+        from multitrack_slots import MULTITRACK_SLOTS
+
+        # The state the reproduced defect needed: a linked project and its audio in the session cache.
+        self.ss[P.CACHE_KEY] = {f"{self.mid}::{SAX}": self.ss["mt_tracks"][SAX]}
+        self.ss[P.ATTEMPT_KEY] = {self.mid: True}
+        self._clear()
+        self.assertEqual(self._live_layers(), [])
+        for _ in range(3):  # several reruns
+            P.restore_active_project_audio(self.ss, MULTITRACK_SLOTS)
+        self.assertEqual(self._live_layers(), [], "Clear All was undone by the automatic restore")
+
+    def test_a_draft_cannot_bring_a_cleared_take_back(self):
+        from multitrack_draft_store import restore_drafts, write_draft
+        from multitrack_slots import MULTITRACK_SLOTS
+
+        write_draft(self.ss, SAX, self.ss["mt_tracks"][SAX])
+        self._clear()
+        self.assertEqual(restore_drafts(self.ss, MULTITRACK_SLOTS), [])
+        self.assertEqual(self._live_layers(), [])
+
+    def test_nothing_that_describes_the_cleared_layers_is_left(self):
+        from multitrack_backing_versions import PROJECT_VERSIONS_KEY, VERSIONS_KEY
+        from multitrack_take_removal import layers_deliberately_empty
+
+        self.ss["_studio_page_snapshots"] = {"multitrack": {
+            "multitrack_catalog_active_id": self.mid, "_last_catalog_multitrack_id": self.mid,
+            "mt_take_timing": dict(self.ss["mt_take_timing"]), f"mt_layer_instrument_{SAX}": "Flute",
+            "mt_tracks": dict(self.ss["mt_tracks"]),
+        }}
+        self._clear()
+        for key in ("mt_take_timing", "multitrack_catalog_active_id", "_last_catalog_multitrack_id",
+                    f"mt_layer_instrument_{SAX}", VERSIONS_KEY, PROJECT_VERSIONS_KEY):
+            self.assertNotIn(key, self.ss, key)
+        snap = self.ss["_studio_page_snapshots"]["multitrack"]
+        for key in ("mt_take_timing", "multitrack_catalog_active_id", "_last_catalog_multitrack_id",
+                    f"mt_layer_instrument_{SAX}"):
+            self.assertNotIn(key, snap, f"snapshot still holds {key}: a refresh would re-link it")
+        self.assertFalse(any(snap["mt_tracks"].values()))
+        self.assertTrue(layers_deliberately_empty(self.ss), "the workspace save may write the empty map")
+
+    def test_clear_all_never_deletes_a_saved_project_or_its_audio(self):
+        from media_persistence import load_media_catalog
+
+        spies = [mock.patch(target) for target in (
+            "media_storage.delete_multitrack_session_files",
+            "media_storage.delete_recording_local",
+            "media_storage.delete_recording_cloud",
+            "media_storage.delete_track_files",
+            "media_persistence.delete_multitrack_session",
+            "media_multitrack_catalog.delete_catalog_multitrack_session",
+            "media_multitrack_catalog.delete_multitrack_session_files",
+        )]
+        mocks = [p.start() for p in spies]
+        try:
+            self._clear()
+        finally:
+            for p in spies:
+                p.stop()
+        for m in mocks:
+            m.assert_not_called()
+        rows = [r for r in load_media_catalog()["multitrack_sessions"] if r.get("multitrack_id") == self.mid]
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0].get("deleted"))
+        for path, data in self.saved_files.items():
+            self.assertEqual(path.read_bytes(), data, f"{path.name} changed")
+
+    def test_the_project_can_still_be_loaded_after_clear_all(self):
+        from media_multitrack_catalog import load_multitrack_project_from_catalog
+        from multitrack_take_removal import layers_deliberately_empty
+
+        before = dict(self.ss["mt_tracks"])
+        timing = dict(self.ss["mt_take_timing"])
+        self._clear()
+        ok, msg = load_multitrack_project_from_catalog(self.ss, self.mid, load_audio=True)
+        self.assertTrue(ok, msg)
+        self.assertEqual(self.ss["mt_tracks"][SAX], before[SAX])
+        self.assertEqual(self.ss["mt_tracks"][GTR], before[GTR])
+        self.assertAlmostEqual(self.ss["mt_take_timing"][SAX]["music_offset_sec"],
+                               timing[SAX]["music_offset_sec"])
+        self.assertFalse(layers_deliberately_empty(self.ss))
+
+    def test_saving_after_clear_all_makes_a_new_project_and_leaves_the_old_one(self):
+        from media_persistence import load_media_catalog
+
+        old = next(r for r in load_media_catalog()["multitrack_sessions"] if r.get("multitrack_id") == self.mid)
+        self._clear()
+        self._record(self.ss, GTR, _click_take(0.1), None)
+        new_mid = self._save(self.ss)  # same name: an update of the old project would be the risk
+        self.assertNotEqual(new_mid, self.mid)
+        again = next(r for r in load_media_catalog()["multitrack_sessions"] if r.get("multitrack_id") == self.mid)
+        self.assertEqual(
+            sorted(t.get("slot") for t in again.get("tracks") or []),
+            sorted(t.get("slot") for t in old.get("tracks") or []),
+            "the saved project kept every layer",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

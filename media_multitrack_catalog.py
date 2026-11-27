@@ -1503,6 +1503,14 @@ def apply_catalog_multitrack_to_session(
     except ImportError:
         pass
 
+    if loaded:
+        try:
+            from multitrack_take_removal import clear_deliberately_empty
+
+            clear_deliberately_empty(session_state)
+        except ImportError:
+            pass
+
     if not has_tracks and not (load_audio and has_backing_meta):
         return True, "metadata_only"
     if loaded == 0 and missing > 0:
