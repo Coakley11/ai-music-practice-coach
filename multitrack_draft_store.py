@@ -289,6 +289,21 @@ def mark_draft_saved(session: Any, slot: str, *, st: Any = None) -> bool:
         return False
 
 
+def update_draft_timing(session: Any, slot: str, timing: Any, *, st: Any = None) -> bool:
+    """MT-2: keep a placement choice made after landing (an older take switched to measured timing,
+    or kept on Align) in the draft too, so a refresh restores the take placed the same way."""
+    paths = _paths(session, slot, st=st)
+    if paths is None or not paths[1].exists() or not isinstance(timing, dict):
+        return False
+    try:
+        meta = json.loads(paths[1].read_text(encoding="utf-8"))
+        meta["timing"] = dict(timing)
+        _write_atomic(paths[1], json.dumps(meta, default=str).encode("utf-8"))
+        return True
+    except Exception:
+        return False
+
+
 # ------------------------------------------------------------------------------------- restore
 def restore_drafts(session: MutableMapping[str, Any], slots: Iterable[str], *,
                    st: Any = None) -> list[str]:

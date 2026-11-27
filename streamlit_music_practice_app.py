@@ -9711,9 +9711,17 @@ def mix_multitrack(backing_y, track_items, sr=44100):
         # said it would. Issue 78: this used to trim the head for a negative offset while
         # the preview ignored negatives entirely, so one slider position produced two
         # different performances. The stored take is untouched - only this mix copy.
+        # MT-2: placed by the shared placement rule - the take's measured timing when it was
+        # recorded under MT-2 (Align fine-tunes it), Align alone for anything older or unmeasured.
         from multitrack_align_contract import apply_to_samples
 
-        y = apply_to_samples(y, item.get("delay", 0.0), sr)
+        try:
+            from multitrack_take_placement import placement_delay as _mt_place
+
+            _place = _mt_place(item.get("delay", 0.0), item.get("timing"))
+        except ImportError:
+            _place = item.get("delay", 0.0)
+        y = apply_to_samples(y, _place, sr)
 
         segs.append(y)
 
@@ -9761,6 +9769,88 @@ def ensure_multitrack_track_controls(session_state, track_names=None):
         return controls
 
 
+def _mt_take_timing_for_mix(slot):
+    """MT-2: this layer's take timing, read once for the track item transport and export share."""
+    try:
+        from multitrack_live_recorder import take_timing
+
+        return take_timing(st.session_state, slot)
+    except Exception:
+        return {}
+
+
+def _mt_persist_placement_choice(slot):
+    """Keep an older take's placement choice in its draft as well as the session."""
+    try:
+        from multitrack_draft_store import update_draft_timing
+
+        update_draft_timing(st.session_state, slot, _mt_take_timing_for_mix(slot), st=st)
+    except Exception:
+        pass
+
+
+def _render_mt_placement_choice(slot):
+    """MT-2: the one-time choice for an older take that was measured on the recording clock.
+
+    Older takes keep the Align-only placement they always had - their Align may already undo the
+    count-in by hand. Measured timing is applied only if the musician asks, and the old Align value
+    is kept so it can be put back.
+    """
+    if not st.session_state.mt_tracks.get(slot):
+        return
+    try:
+        from multitrack_take_placement import (
+            can_restore_manual_align,
+            choose_measured_placement,
+            keep_manual_align,
+            measured_offset_sec,
+            needs_placement_choice,
+            restore_manual_align,
+            slot_align,
+        )
+    except ImportError:
+        return
+    timing = _mt_take_timing_for_mix(slot)
+    if needs_placement_choice(timing):
+        _offset = measured_offset_sec(timing) or 0.0
+        _align_now = slot_align(st.session_state, slot)
+        st.info(
+            "This take was recorded before automatic timing. Its timing was measured "
+            f"(bar 1 lands {_offset:.3f}s into the recording) but it is still placed by Align alone "
+            f"({_align_now:+.2f}s). Choose once how to place it:"
+        )
+        _c_measured, _c_keep = st.columns(2)
+        if _c_measured.button(
+            "Use measured timing",
+            key=f"mt_place_measured_{slot}",
+            on_click=choose_measured_placement,
+            args=(st.session_state, slot),
+            use_container_width=True,
+            help="Lines the take up from its measurement. Align becomes a fine adjustment starting at 0; "
+            "your current Align value is kept and can be restored.",
+        ):
+            _mt_persist_placement_choice(slot)
+        if _c_keep.button(
+            "Keep my manual Align",
+            key=f"mt_place_keep_{slot}",
+            on_click=keep_manual_align,
+            args=(st.session_state, slot),
+            use_container_width=True,
+            help="Nothing moves. This take stays placed by Align alone.",
+        ):
+            _mt_persist_placement_choice(slot)
+    elif can_restore_manual_align(timing):
+        _before = float(timing.get("align_before_choice") or 0.0)
+        if st.button(
+            f"Return to my manual Align ({_before:+.2f}s)",
+            key=f"mt_place_restore_{slot}",
+            on_click=restore_manual_align,
+            args=(st.session_state, slot),
+            help="Undo measured timing for this older take and put its Align back as it was.",
+        ):
+            _mt_persist_placement_choice(slot)
+
+
 def multitrack_studio_track_payloads(track_items, controls):
     from multitrack_align_contract import transport_payload
 
@@ -9779,6 +9869,12 @@ def multitrack_studio_track_payloads(track_items, controls):
             mime = "audio/wav"
         b64 = base64.b64encode(item["audio_bytes"]).decode("ascii")
         _align_delay = float(ctrl.get("delay", item.get("delay", 0.0)))
+        try:
+            from multitrack_take_placement import placement_delay as _mt_place
+
+            _place_delay = _mt_place(_align_delay, item.get("timing"))
+        except ImportError:
+            _place_delay = _align_delay
         payloads.append(
             {
                 "id": track_id,
@@ -9789,8 +9885,9 @@ def multitrack_studio_track_payloads(track_items, controls):
                 "solo": bool(ctrl.get("solo", item.get("solo", False))),
                 "delay": _align_delay,
                 # The Align offset resolved once, here, so the transport applies the same
-                # rule the export mixer does instead of its own Math.max(0, delay).
-                **transport_payload(_align_delay),
+                # rule the export mixer does instead of its own Math.max(0, delay). MT-2: through
+                # the same placement rule as the mixer and the overdub monitors.
+                **transport_payload(_place_delay),
             }
         )
     return payloads
@@ -30850,6 +30947,12 @@ elif _studio_page == "multitrack":
                                         sync_state,
                                     )
 
+                                    from multitrack_live_recorder import take_timing as _mt_tt
+
+                                    # MT-2: the timing of the take being REPLACED, read before it is
+                                    # overwritten - it decides whether this slot's Align was set for
+                                    # a hand-aligned take and must not be applied to a measured one.
+                                    _mt_prev_timing = _mt_tt(st.session_state, slot)
                                     if _mt_live_take is not None:
                                         _mt_stored_timing = record_take_timing(
                                             st.session_state,
@@ -30857,6 +30960,31 @@ elif _studio_page == "multitrack":
                                             _mt_live_take.get("timing"),
                                             source=SOURCE_SHARED_CLOCK,
                                         )
+                                        try:
+                                            from multitrack_take_placement import align_for_new_take
+                                            from multitrack_takes import set_layer_save_flash
+
+                                            _mt_align_reset = align_for_new_take(
+                                                st.session_state,
+                                                slot,
+                                                previous_timing=_mt_prev_timing,
+                                                new_timing=_mt_stored_timing,
+                                            )
+                                            if _mt_align_reset.get("reset"):
+                                                set_layer_save_flash(
+                                                    st.session_state,
+                                                    slot,
+                                                    (
+                                                        "info",
+                                                        "This take's timing was measured, so it is lined up "
+                                                        "automatically. Align was reset from "
+                                                        f"{float(_mt_align_reset['previous_align']):+.2f}s to 0 "
+                                                        "(that value was set for the previous take); use "
+                                                        "Align only to fine-tune.",
+                                                    ),
+                                                )
+                                        except Exception:
+                                            pass
                                         _mt_verdict = sync_state(_mt_stored_timing)
                                         if not _mt_verdict["synchronized"]:
                                             # The take is kept - the playing is real - but it is
@@ -30917,7 +31045,7 @@ elif _studio_page == "multitrack":
                         except ImportError:
                             _mt_flash = None
                         if _mt_flash:
-                            {"error": st.error, "success": st.success}.get(_mt_flash[0], st.warning)(_mt_flash[1])
+                            {"error": st.error, "success": st.success, "info": st.info}.get(_mt_flash[0], st.warning)(_mt_flash[1])
                         _take_line = take_status_line(st.session_state, slot)
                         if _take_line:
                             st.caption(_take_line)
@@ -31017,15 +31145,23 @@ elif _studio_page == "multitrack":
                         # contract, so the caption cannot drift from the behaviour. The
                         # old wording said "Negative = earlier", which the transport did
                         # not do at all and the export did by dropping the opening.
+                        # MT-2: from the placement rule playback and export use, so a measured
+                        # take says its pre-roll is skipped rather than describing Align alone.
                         try:
-                            from multitrack_align_contract import describe as _align_says
+                            from multitrack_take_placement import placement_caption as _place_says
 
-                            st.caption(_align_says(st.session_state.get(f"mt_delay_{slot}", 0.0)))
+                            st.caption(
+                                _place_says(
+                                    st.session_state.get(f"mt_delay_{slot}", 0.0),
+                                    _mt_take_timing_for_mix(slot),
+                                )
+                            )
                         except Exception:
                             st.caption(
                                 "Positive starts the layer later than bar 1. Negative "
                                 "starts further into the recording."
                             )
+                        _render_mt_placement_choice(slot)
 
                     with c3:
                         st.checkbox(
@@ -31131,6 +31267,9 @@ elif _studio_page == "multitrack":
                                 "delay": float(ctrl.get("delay", 0.0)),
                                 "mute": bool(ctrl.get("mute", False)),
                                 "solo": bool(ctrl.get("solo", False)),
+                                # MT-2: the take's timing, so transport and export place it by the
+                                # same rule (multitrack_take_placement) from the same numbers.
+                                "timing": _mt_take_timing_for_mix(slot),
                             }
                         )
 

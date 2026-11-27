@@ -112,7 +112,14 @@ def build_monitors(
             continue
         # The same Align rule the transport and the exported mix use, so the player hears each
         # layer where the mix will put it rather than where it happens to have been captured.
-        schedule = transport_payload(ctrl.get("delay", 0.0))
+        # MT-2: the same placement playback and export use - measured timing for a take recorded
+        # under MT-2, Align alone for anything older or unmeasured.
+        try:
+            from multitrack_take_placement import slot_transport_payload
+
+            schedule = slot_transport_payload(session_state, slot, ctrl.get("delay", 0.0))
+        except ImportError:
+            schedule = transport_payload(ctrl.get("delay", 0.0))
         volume = float(ctrl.get("volume", 1.0) or 0.0)
         out.append(
             {
@@ -184,8 +191,9 @@ def _f(value: Any) -> float | None:
 def normalize_timing(timing: Mapping[str, Any] | None) -> dict[str, Any]:
     """The timing fields worth keeping with a take, as plain JSON-safe values.
 
-    Stored additively beside the take: no existing project, take, mixer or export contract reads
-    these, and a take without them behaves exactly as takes always have.
+    Stored beside the take. Since MT-2 the placement (``multitrack_take_placement``) reads
+    ``music_offset_sec`` for a take stamped ``timing_version`` 2 with measured placement; a take
+    without that stamp - every take recorded before MT-2 - is placed exactly as takes always were.
     """
     src = timing if isinstance(timing, Mapping) else {}
     out: dict[str, Any] = {}
@@ -202,6 +210,8 @@ def normalize_timing(timing: Mapping[str, Any] | None) -> dict[str, Any]:
         "input_latency_sec",
         "dry_duration_sec",
         "wall_sec",
+        # MT-2: the musician's Align before they chose measured timing for an older take.
+        "align_before_choice",
     ):
         value = _f(src.get(key))
         if value is not None:
@@ -215,11 +225,16 @@ def normalize_timing(timing: Mapping[str, Any] | None) -> dict[str, Any]:
         # What the recorder was ASKED to play along with. If fewer parts actually started, the
         # player did not hear what this take was aligned against, and the take is not trustworthy.
         "monitors_expected",
+        # MT-2: which placement rules this take was recorded under (absent = before MT-2).
+        "timing_version",
     ):
         value = _f(src.get(key))
         if value is not None:
             out[key] = int(value)
-    for key in ("backing_fp", "request_fp", "device", "source", "unsynchronized_reason"):
+    for key in ("backing_fp", "request_fp", "device", "source", "unsynchronized_reason",
+                # MT-2 placement decision: "measured" / "align_only", and the musician's choice for
+                # an older take ("measured" / "keep_align").
+                "placement", "placement_choice"):
         text = src.get(key)
         if text:
             out[key] = str(text)[:160]
@@ -305,6 +320,14 @@ def record_take_timing(
     clean["synchronized"] = bool(verdict["synchronized"])
     if not clean["synchronized"]:
         clean["unsynchronized_reason"] = verdict["reason"]
+    # MT-2: a take recorded now is placed by its measurement when it has one (Align fine-tunes it);
+    # otherwise by Align alone, exactly as before.
+    try:
+        from multitrack_take_placement import stamp_new_take_timing
+
+        stamp_new_take_timing(clean)
+    except ImportError:
+        pass
     store[slot] = clean
     return clean
 
