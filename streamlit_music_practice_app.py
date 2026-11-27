@@ -31397,9 +31397,35 @@ elif _studio_page == "multitrack":
             use_backing_monitor = bool(st.session_state.get("mt_use_backing_monitor", True))
             include_backing_in_mix = bool(st.session_state.get("include_backing_mix", False))
             backing_volume = float(st.session_state.get("mt_backing_volume", 0.75))
+            # MT-2: playback uses the backing the layers were recorded with (the same audio the export
+            # will use), not whichever backing was prepared most recently.
+            _mt_play_backing = monitor_wav
+            try:
+                from multitrack_backing_versions import (
+                    STATUS_CONFLICT,
+                    STATUS_MATCHED,
+                    STATUS_MISSING,
+                    resolve_backing,
+                )
+
+                _mt_play_res = resolve_backing(st.session_state, track_items_for_mix, st=st, choice="")
+                if _mt_play_res["status"] == STATUS_MATCHED and _mt_play_res["bytes"]:
+                    _mt_play_backing = _mt_play_res["bytes"]
+                    if not _mt_play_res["is_current"]:
+                        st.caption(
+                            "Playback uses the backing your layers were recorded with (an earlier "
+                            "preparation). New recordings use the current backing."
+                        )
+                elif _mt_play_res["status"] in (STATUS_CONFLICT, STATUS_MISSING) and monitor_wav:
+                    st.caption(
+                        "Playback uses the current backing - your layers were recorded against a "
+                        "different or unavailable one. See Step 4 before exporting."
+                    )
+            except Exception:
+                _mt_play_backing = monitor_wav
             backing_b64_for_studio = (
-                base64.b64encode(monitor_wav).decode("ascii")
-                if monitor_wav and use_backing_monitor
+                base64.b64encode(_mt_play_backing).decode("ascii")
+                if _mt_play_backing and use_backing_monitor
                 else None
             )
             components.html(
@@ -31419,7 +31445,7 @@ elif _studio_page == "multitrack":
                     # transport and the recorder describe the same audio.
                     backing_duration_sec=(
                         _mt_backing_duration_for_recorder(
-                            monitor_wav if backing_b64_for_studio else None,
+                            _mt_play_backing if backing_b64_for_studio else None,
                             st.session_state.get("mt_backing_duration", mt_backing_duration),
                         )
                         or float(st.session_state.get("mt_backing_duration", mt_backing_duration) or 0.0)
@@ -31463,12 +31489,65 @@ elif _studio_page == "multitrack":
             if st.session_state.get(REVERB_ENABLED_KEY):
                 _rv_b.slider("Reverb amount", 0.0, 1.0, 0.25, 0.05, key=REVERB_AMOUNT_KEY)
 
+            # MT-2: which backing these layers were recorded with - used as-is, never re-rendered.
+            _mt_mix_res = None
+            if bool(st.session_state.get("include_backing_mix", False)) and track_items_for_mix:
+                try:
+                    from multitrack_backing_versions import (
+                        CHOICE_KEY as _MT_BACKING_CHOICE_KEY,
+                        STATUS_CONFLICT,
+                        conflict_options,
+                        resolution_message,
+                        resolve_backing,
+                    )
+
+                    _mt_mix_res = resolve_backing(st.session_state, track_items_for_mix, st=st, choice="")
+                    if _mt_mix_res["status"] == STATUS_CONFLICT:
+                        _mt_opts = conflict_options(_mt_mix_res, st.session_state)
+                        _mt_labels = dict(_mt_opts)
+                        if st.session_state.get(_MT_BACKING_CHOICE_KEY) not in _mt_labels:
+                            st.session_state.pop(_MT_BACKING_CHOICE_KEY, None)
+                        _lvl, _msg = resolution_message(_mt_mix_res)
+                        st.warning(_msg)
+                        st.radio(
+                            "Backing for this mix",
+                            [v for v, _l in _mt_opts],
+                            format_func=lambda v: _mt_labels.get(v, v),
+                            index=None,
+                            key=_MT_BACKING_CHOICE_KEY,
+                        )
+                    _mt_mix_res = resolve_backing(st.session_state, track_items_for_mix, st=st)
+                    _lvl, _msg = resolution_message(_mt_mix_res)
+                    if _msg and _mt_mix_res["status"] != STATUS_CONFLICT:
+                        {"error": st.error, "info": st.info}.get(_lvl, st.warning)(_msg)
+                except Exception:
+                    _mt_mix_res = None
+
             if st.button(action_label("create_mix", "Create mixed WAV"), disabled=not track_items_for_mix, use_container_width=True):
                 try:
                     backing_y = None
                     _include_backing_in_mix = bool(st.session_state.get("include_backing_mix", False))
                     _backing_volume = float(st.session_state.get("mt_backing_volume", 0.75))
-                    if _include_backing_in_mix and mt_events:
+                    _mt_status = (_mt_mix_res or {}).get("status")
+                    if _include_backing_in_mix and _mt_status in ("missing", "conflict"):
+                        # Never a silent substitute: the layers depend on a backing that is unavailable,
+                        # or on two different ones and nobody has said which.
+                        raise RuntimeError(
+                            "choose which backing to use above, or export without backing"
+                            if _mt_status == "conflict"
+                            else "the backing these layers were recorded with is not available; untick "
+                            "Include backing to export the layers alone"
+                        )
+                    if _include_backing_in_mix and _mt_status in ("matched", "none") and (_mt_mix_res or {}).get("bytes"):
+                        # The prepared monitor audio itself - the same bytes the player heard while
+                        # recording, already tiled gaplessly at Prepare (tile_backing_pass, Issue 59).
+                        backing_y = _load_audio_mono_bytes(_mt_mix_res["bytes"], "backing.wav", 44100)
+                        backing_y = backing_y * _backing_volume
+                    elif _include_backing_in_mix and _mt_status == "excluded":
+                        backing_y = None
+                    elif _include_backing_in_mix and mt_events:
+                        # No layer was recorded against a backing and none is prepared: as before, the
+                        # export renders one from the current Backing settings.
                         # The exported backing must sound the CONCERT chords (not the written/shape
                         # chart this page displays) and must use the song's own meter - the default
                         # 4/4 put the exported backing out of step with the recorded layers in 3/4.

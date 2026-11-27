@@ -225,6 +225,13 @@ def restore_active_project_audio(session_state: Any, slots: Iterable[str], *, st
                 session_state["multitrack_backing_music_wav"] = audio
                 session_state["_mt_loaded_backing_project_id"] = mid
                 report["backing"] = {"ok": True, "bytes": len(audio)}
+                # MT-2: and where its other stored backing versions are.
+                try:
+                    from multitrack_backing_versions import register_project_versions
+
+                    register_project_versions(session_state, row, loaded_backing=audio)
+                except ImportError:
+                    pass
             else:
                 report["backing"] = {"ok": False, "error": str(err or "no_audio")}
         except Exception as exc:

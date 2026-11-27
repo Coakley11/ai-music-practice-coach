@@ -769,12 +769,23 @@ def _persist_session_backing(
             existing_session=existing_session,
             workspace_id=ws,
         )
+    versions = _known_backing_versions(session_state, mid, fields, existing_session)
     if not data:
         if fields.get("backing_prepared_at"):
             fields["backing_playback_status"] = PLAYBACK_METADATA_ONLY
+        _persist_referenced_backing_versions(st, session_state, mid, ws, fields, versions)
         return fields
 
-    store = persist_backing_audio(st, mid, bytes(data), workspace_id=ws)
+    # MT-2: stored under its own fingerprint, so this preparation never overwrites another one - in
+    # particular not the backing.wav of a project saved before MT-2.
+    data_fp = ""
+    try:
+        from multitrack_backing_versions import fingerprint as _backing_fp
+
+        data_fp = _backing_fp(data)
+    except ImportError:
+        pass
+    store = persist_backing_audio(st, mid, bytes(data), workspace_id=ws, version_fp=data_fp)
     _record_backing_upload_diag(session_state, store)
     if store.get("local_path"):
         fields["backing_local_path"] = store.get("local_path")
@@ -792,7 +803,105 @@ def _persist_session_backing(
     fields["backing_storage_error"] = err
     if store.get("ok"):
         session_state["multitrack_backing_music_wav"] = bytes(data)
+        if data_fp:
+            fields["backing_fp"] = data_fp
+            versions[data_fp] = _version_refs(store, fields.get("backing_prepared_at"))
+    _persist_referenced_backing_versions(st, session_state, mid, ws, fields, versions)
     return fields
+
+
+def _version_refs(store: dict[str, Any], prepared_at: Any = None) -> dict[str, Any]:
+    return {
+        "local_path": store.get("local_path") or None,
+        "storage_ref": store.get("storage_ref") or None,
+        "cloud_verified": bool(store.get("cloud_verified")),
+        "playback_status": str(store.get("playback_status") or ""),
+        "prepared_at": str(prepared_at or _utc_now_iso()),
+    }
+
+
+def _known_backing_versions(
+    session_state: dict[str, Any],
+    mid: str,
+    fields: dict[str, Any],
+    existing_session: dict[str, Any] | None,
+) -> dict[str, dict[str, Any]]:
+    """Every stored version this project already has. Nothing is ever dropped from this list.
+
+    The session's record of a loaded project's versions counts only for that same project: another
+    project's files are copied into this one when needed, never referenced across projects.
+    """
+    versions: dict[str, dict[str, Any]] = {}
+    for source in (
+        (existing_session or {}).get("backing_versions"),
+        fields.get("backing_versions"),
+    ):
+        if isinstance(source, dict):
+            versions.update({str(k): dict(v) for k, v in source.items() if isinstance(v, dict)})
+    try:
+        from multitrack_backing_versions import PROJECT_VERSIONS_KEY, PROJECT_VERSIONS_MID_KEY
+
+        if str(session_state.get(PROJECT_VERSIONS_MID_KEY) or "") == mid:
+            known = session_state.get(PROJECT_VERSIONS_KEY)
+            if isinstance(known, dict):
+                for fp, refs in known.items():
+                    if isinstance(refs, dict):
+                        versions.setdefault(str(fp), dict(refs))
+    except ImportError:
+        pass
+    return versions
+
+
+def _persist_referenced_backing_versions(
+    st: Any | None,
+    session_state: dict[str, Any],
+    mid: str,
+    ws: str,
+    fields: dict[str, Any],
+    versions: dict[str, dict[str, Any]],
+) -> None:
+    """MT-2: store every backing a saved take was recorded with, if this project lacks it yet."""
+    try:
+        from multitrack_backing_versions import (
+            PROJECT_VERSIONS_KEY,
+            PROJECT_VERSIONS_MID_KEY,
+            clean_fp,
+            version_bytes,
+        )
+    except ImportError:
+        return
+    own = "/multitrack/" + mid + "/"
+    wanted: list[str] = []
+    for track in fields.get("tracks") or []:
+        if not isinstance(track, dict) or track.get("deleted"):
+            continue
+        timing = track.get("take_timing") if isinstance(track.get("take_timing"), dict) else {}
+        fp = clean_fp(timing.get("backing_fp"))
+        if fp and fp not in wanted:
+            wanted.append(fp)
+    missing: list[str] = []
+    for fp in wanted:
+        refs = versions.get(fp) or {}
+        local = "/" + str(refs.get("local_path") or "")
+        remote = str(refs.get("storage_ref") or "")
+        if (own in local) or (remote and own in remote):
+            continue
+        data, _where = version_bytes(session_state, fp, st=st)
+        if not data:
+            missing.append(fp)
+            continue
+        store = persist_backing_audio(st, mid, bytes(data), workspace_id=ws, version_fp=fp)
+        if store.get("ok"):
+            versions[fp] = _version_refs(store)
+        else:
+            missing.append(fp)
+    fields["backing_versions"] = versions
+    if missing:
+        fields["backing_versions_missing"] = missing
+    else:
+        fields.pop("backing_versions_missing", None)
+    session_state[PROJECT_VERSIONS_KEY] = {k: dict(v) for k, v in versions.items()}
+    session_state[PROJECT_VERSIONS_MID_KEY] = mid
 
 
 def _merge_backing_refs(fields: dict[str, Any], existing_session: dict[str, Any] | None) -> None:
@@ -816,6 +925,13 @@ def persist_prepared_multitrack_backing(
     scope_label: str = "",
 ) -> tuple[bool, str]:
     """Store prepared backing in session; update active catalog project when one is loaded."""
+    # MT-2: a layer recorded against the backing being replaced keeps that exact audio.
+    try:
+        from multitrack_backing_versions import retain_current_before_replacing
+
+        retain_current_before_replacing(session_state)
+    except ImportError:
+        pass
     session_state["multitrack_backing_music_wav"] = monitor_wav
     session_state["mt_backing_prepared_at"] = _utc_now_iso()
     if scope_label:
@@ -1303,6 +1419,7 @@ def apply_catalog_multitrack_to_session(
 
     loaded = 0
     missing = 0
+    _mt_loaded_backing: bytes | None = None
     ws = str(row.get("workspace_id") or "daniel")
     if load_audio and has_tracks:
         if "mt_tracks" not in session_state or not isinstance(session_state.get("mt_tracks"), dict):
@@ -1347,6 +1464,7 @@ def apply_catalog_multitrack_to_session(
                 session_state["multitrack_backing_music_wav"] = audio
                 session_state["_mt_loaded_backing_project_id"] = mid
                 _record_backing_load_diag(session_state, status=PLAYBACK_PLAYABLE, byte_count=len(audio))
+                _mt_loaded_backing = audio
             else:
                 session_state.pop("multitrack_backing_music_wav", None)
                 if mid:
@@ -1362,6 +1480,15 @@ def apply_catalog_multitrack_to_session(
         session_state["_mt_loaded_backing_project_id"] = mid
 
     session_state["_mt_session_backing_storage_ref"] = backing_ref
+    # MT-2: where this project's stored backing versions are (downloaded only when a mix needs one).
+    try:
+        from multitrack_backing_versions import CHOICE_KEY, VERSIONS_KEY, register_project_versions
+
+        session_state.pop(VERSIONS_KEY, None)
+        session_state.pop(CHOICE_KEY, None)
+        register_project_versions(session_state, row, loaded_backing=_mt_loaded_backing)
+    except ImportError:
+        pass
     try:
         from multitrack_project_load_trace import record_load_stage
 

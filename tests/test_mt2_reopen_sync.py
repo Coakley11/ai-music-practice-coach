@@ -462,5 +462,217 @@ class B_SavedProjectsReopenSynchronized(_ProjectCase):
         self.assertNotIn(GTR, other["mt_take_timing"], "timing of a take that is not in this project")
 
 
+# ============================================================================ C. the backing heard
+def _backing(seed: int, seconds: float = 1.0) -> bytes:
+    """A distinct synthetic backing: a tone whose pitch depends on ``seed``."""
+    t = np.arange(int(seconds * SR)) / SR
+    return _wav(0.3 * np.sin(2 * np.pi * (220 + 40 * seed) * t))
+
+
+def _fp(data: bytes) -> str:
+    from multitrack_live_recorder import monitor_fingerprint
+
+    return monitor_fingerprint(data)
+
+
+def _item(slot: str, **kw) -> dict:
+    return {"slot": slot, "name": slot, "mute": kw.get("mute", False), "solo": kw.get("solo", False)}
+
+
+class C_TheBackingEachTakeWasRecordedWith(_ProjectCase):
+    def setUp(self):
+        super().setUp()
+        self.a, self.b = _backing(1), _backing(2)
+
+    def _record_with(self, ss: dict, slot: str, backing: bytes) -> None:
+        self._record(ss, slot, _click_take(2.701), _measured_timing(2.701, backing_fp=_fp(backing)))
+
+    def test_preparing_again_keeps_the_audio_an_earlier_take_was_recorded_with(self):
+        from media_multitrack_catalog import persist_prepared_multitrack_backing
+        from multitrack_backing_versions import STATUS_MATCHED, resolve_backing
+
+        ss = self._session()
+        ss["multitrack_backing_music_wav"] = self.a
+        self._record_with(ss, SAX, self.a)
+        ok, msg = persist_prepared_multitrack_backing(ss, self.b)
+        self.assertTrue(ok, msg)
+        self.assertEqual(ss["multitrack_backing_music_wav"], self.b, "the new backing is current")
+        res = resolve_backing(ss, [_item(SAX)])
+        self.assertEqual(res["status"], STATUS_MATCHED)
+        self.assertEqual(res["bytes"], self.a, "the mix uses exactly what the sax was recorded against")
+        self.assertFalse(res["is_current"])
+
+    def test_the_export_uses_the_same_bytes_every_time(self):
+        from multitrack_backing_versions import resolve_backing
+
+        ss = self._session()
+        ss["multitrack_backing_music_wav"] = self.a
+        self._record_with(ss, SAX, self.a)
+        first = resolve_backing(ss, [_item(SAX)])["bytes"]
+        second = resolve_backing(ss, [_item(SAX)])["bytes"]
+        self.assertEqual(first, self.a)
+        self.assertEqual(second, self.a)
+
+    def test_layers_recorded_against_different_backings_need_an_explicit_choice(self):
+        from media_multitrack_catalog import persist_prepared_multitrack_backing
+        from multitrack_backing_versions import (
+            CHOICE_KEY,
+            NO_BACKING,
+            STATUS_CONFLICT,
+            STATUS_EXCLUDED,
+            STATUS_MATCHED,
+            resolution_message,
+            resolve_backing,
+        )
+
+        ss = self._session()
+        ss["multitrack_backing_music_wav"] = self.a
+        self._record_with(ss, SAX, self.a)
+        persist_prepared_multitrack_backing(ss, self.b)
+        self._record_with(ss, GTR, self.b)
+        res = resolve_backing(ss, [_item(SAX), _item(GTR)])
+        self.assertEqual(res["status"], STATUS_CONFLICT)
+        self.assertIsNone(res["bytes"], "nothing is mixed until someone chooses")
+        self.assertEqual(resolution_message(res)[0], "warning")
+        ss[CHOICE_KEY] = _fp(self.a)
+        chosen = resolve_backing(ss, [_item(SAX), _item(GTR)])
+        self.assertEqual(chosen["status"], STATUS_MATCHED)
+        self.assertEqual(chosen["bytes"], self.a)
+        ss[CHOICE_KEY] = NO_BACKING
+        self.assertEqual(resolve_backing(ss, [_item(SAX), _item(GTR)])["status"], STATUS_EXCLUDED)
+        # Muting one side removes the conflict: only the layers being mixed count.
+        ss.pop(CHOICE_KEY)
+        only_gtr = resolve_backing(ss, [_item(SAX, mute=True), _item(GTR)])
+        self.assertEqual(only_gtr["status"], STATUS_MATCHED)
+        self.assertEqual(only_gtr["bytes"], self.b)
+
+    def test_an_unavailable_backing_is_reported_never_replaced(self):
+        from multitrack_backing_versions import STATUS_MISSING, resolution_message, resolve_backing
+
+        ss = self._session()
+        ss["multitrack_backing_music_wav"] = self.b  # something else is prepared now
+        self._record_with(ss, SAX, self.a)  # ...but A's audio was never kept anywhere
+        res = resolve_backing(ss, [_item(SAX)])
+        self.assertEqual(res["status"], STATUS_MISSING)
+        self.assertIsNone(res["bytes"])
+        level, text = resolution_message(res)
+        self.assertEqual(level, "error")
+        self.assertIn("will not be replaced", text)
+
+    def test_layers_without_a_recorded_backing_use_the_current_one(self):
+        from multitrack_backing_versions import STATUS_NONE, resolve_backing
+
+        ss = self._session()
+        ss["multitrack_backing_music_wav"] = self.b
+        self._record(ss, GTR, _click_take(0.2), None)  # an upload
+        res = resolve_backing(ss, [_item(GTR)])
+        self.assertEqual(res["status"], STATUS_NONE)
+        self.assertEqual(res["bytes"], self.b)
+
+    def test_a_saved_project_keeps_every_version_and_reopens_with_the_right_one(self):
+        from media_multitrack_catalog import persist_prepared_multitrack_backing
+        from media_persistence import load_media_catalog
+        from multitrack_backing_versions import CHOICE_KEY, STATUS_MATCHED, resolve_backing
+
+        ss = self._session()
+        ss["multitrack_backing_music_wav"] = self.a
+        self._record_with(ss, SAX, self.a)
+        mid = self._save(ss)
+        # Prepare again WITH the project loaded: the project row is updated in place.
+        ok, msg = persist_prepared_multitrack_backing(ss, self.b)
+        self.assertEqual((ok, msg), (True, "updated_project"))
+        self._record_with(ss, GTR, self.b)
+        self._save(ss)
+
+        row = next(r for r in load_media_catalog()["multitrack_sessions"] if r.get("multitrack_id") == mid)
+        versions = row.get("backing_versions") or {}
+        self.assertEqual(set(versions), {_fp(self.a), _fp(self.b)})
+        files = {fp: Path(self.tmp.name) / "daniel" / refs["local_path"] for fp, refs in versions.items()}
+        self.assertEqual(files[_fp(self.a)].read_bytes(), self.a, "A's audio survived preparing B")
+        self.assertEqual(files[_fp(self.b)].read_bytes(), self.b)
+        self.assertNotEqual(files[_fp(self.a)], files[_fp(self.b)])
+
+        back = self._reopen(mid)
+        self.assertEqual(back["multitrack_backing_music_wav"], self.b, "the current backing")
+        sax = resolve_backing(back, [_item(SAX)])
+        self.assertEqual((sax["status"], sax["bytes"], sax["where"]), (STATUS_MATCHED, self.a, "project"))
+        back[CHOICE_KEY] = _fp(self.b)
+        both = resolve_backing(back, [_item(SAX), _item(GTR)])
+        self.assertEqual(both["bytes"], self.b)
+
+    def test_a_project_saved_before_mt2_keeps_its_original_backing_file(self):
+        from media_multitrack_catalog import persist_prepared_multitrack_backing
+        from media_persistence import load_media_catalog, save_media_catalog
+        from media_storage import backing_media_relpath
+        from multitrack_backing_versions import STATUS_NONE, resolve_backing
+
+        ss = self._session()
+        ss["multitrack_backing_music_wav"] = self.a
+        self._record(ss, SAX, _click_take(0.3), None, align=-0.3)
+        mid = self._save(ss)
+        # Rewrite the row the way Dev 9c09cca9 stored it: one backing.wav, no versions, no timing.
+        legacy_rel = backing_media_relpath(mid)
+        legacy_file = Path(self.tmp.name) / "daniel" / legacy_rel
+        legacy_file.parent.mkdir(parents=True, exist_ok=True)
+        legacy_file.write_bytes(self.a)
+        catalog = load_media_catalog()
+        for row in catalog["multitrack_sessions"]:
+            if row.get("multitrack_id") == mid:
+                row["backing_local_path"] = legacy_rel
+                row.pop("backing_versions", None)
+                row.pop("backing_fp", None)
+                for track in row.get("tracks") or []:
+                    track.pop("take_timing", None)
+        save_media_catalog(catalog)
+
+        back = self._reopen(mid)
+        self.assertEqual(back["multitrack_backing_music_wav"], self.a)
+        self.assertEqual(resolve_backing(back, [_item(SAX)])["status"], STATUS_NONE, "nothing claimed")
+        persist_prepared_multitrack_backing(back, self.b)
+        self.assertEqual(legacy_file.read_bytes(), self.a, "backing.wav is never overwritten any more")
+        row = next(r for r in load_media_catalog()["multitrack_sessions"] if r.get("multitrack_id") == mid)
+        self.assertIn(_fp(self.a), row.get("backing_versions") or {}, "the old backing stays listed")
+
+    def test_deleting_a_project_removes_only_its_own_version_files(self):
+        from media_multitrack_catalog import delete_catalog_multitrack_session, persist_prepared_multitrack_backing
+
+        ss = self._session()
+        ss["multitrack_backing_music_wav"] = self.a
+        self._record_with(ss, SAX, self.a)
+        mid = self._save(ss)
+        persist_prepared_multitrack_backing(ss, self.b)
+        self._save(ss)
+        other = Path(self.tmp.name) / "daniel" / "media" / "multitrack" / "another-project" / f"backing-{_fp(self.a)}.wav"
+        other.parent.mkdir(parents=True, exist_ok=True)
+        other.write_bytes(self.a)
+        own = list((Path(self.tmp.name) / "daniel" / "media" / "multitrack" / mid).glob("backing-*.wav"))
+        self.assertEqual(len(own), 2)
+        ok, _msg = delete_catalog_multitrack_session(mid)
+        self.assertTrue(ok)
+        self.assertEqual(list((Path(self.tmp.name) / "daniel" / "media" / "multitrack" / mid).glob("backing-*.wav")), [])
+        self.assertEqual(other.read_bytes(), self.a, "another project's audio is untouched")
+
+
+class C_TheExportNeverRendersASubstitute(unittest.TestCase):
+    """Source-level: Create mixed WAV mixes the resolved bytes and refuses missing / conflicting backing."""
+
+    @classmethod
+    def setUpClass(cls):
+        text = (Path(__file__).resolve().parent.parent / "streamlit_music_practice_app.py").read_text(
+            encoding="utf-8", errors="replace")
+        start = text.index('if st.button(action_label("create_mix", "Create mixed WAV")')
+        cls.block = text[start:text.index("mixed = mix_multitrack(backing_y, track_items_for_mix)", start)]
+
+    def test_missing_or_conflicting_backing_stops_the_mix(self):
+        self.assertIn('_mt_status in ("missing", "conflict")', self.block)
+        self.assertLess(self.block.index("raise RuntimeError("), self.block.index("backing_bytes_to_float("))
+
+    def test_the_recorded_backing_is_mixed_as_stored(self):
+        matched = self.block.index('_mt_status in ("matched", "none")')
+        render = self.block.index("backing_bytes_to_float(")
+        self.assertLess(matched, render, "the stored audio is tried before any rendering")
+        self.assertIn('_load_audio_mono_bytes(_mt_mix_res["bytes"]', self.block)
+
+
 if __name__ == "__main__":
     unittest.main()

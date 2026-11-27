@@ -210,6 +210,27 @@ def migrate_track_entry(track: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _saved_backing_versions(raw: Any) -> dict[str, dict[str, Any]]:
+    """``{fingerprint: refs}`` with plain-hex keys and only the reference fields."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for fp, refs in raw.items():
+        key = str(fp or "").strip().lower()
+        if not (8 <= len(key) <= 40 and all(ch in "0123456789abcdef" for ch in key)):
+            continue
+        if not isinstance(refs, dict):
+            continue
+        out[key] = {
+            "local_path": refs.get("local_path") or None,
+            "storage_ref": refs.get("storage_ref") or None,
+            "cloud_verified": bool(refs.get("cloud_verified")),
+            "playback_status": str(refs.get("playback_status") or "").strip(),
+            "prepared_at": str(refs.get("prepared_at") or "").strip() or None,
+        }
+    return out
+
+
 def _saved_take_timing(raw: Any) -> dict[str, Any]:
     """A take's timing as stored in a project row: the recorder's normalized fields only."""
     if not isinstance(raw, dict) or not raw:
@@ -505,6 +526,11 @@ def migrate_multitrack_session(entry: dict[str, Any]) -> dict[str, Any]:
         "backing_local_path": out.get("backing_local_path"),
         "backing_playback_status": str(out.get("backing_playback_status") or "").strip(),
         "backing_storage_error": str(out.get("backing_storage_error") or "").strip(),
+        # MT-2: the fingerprint of the current backing, and every distinct backing a take in this
+        # project was recorded with - each stored once in the project's own folder, never removed
+        # while the project exists. Absent on a row saved before MT-2.
+        "backing_fp": str(out.get("backing_fp") or "").strip()[:40],
+        "backing_versions": _saved_backing_versions(out.get("backing_versions")),
         "transport_loop_backing": out.get("transport_loop_backing"),
         "transport_metronome": out.get("transport_metronome"),
         "transport_use_backing_monitor": out.get("transport_use_backing_monitor"),

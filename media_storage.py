@@ -1330,20 +1330,32 @@ def track_media_relpath(
     return f"media/multitrack/{mid}/{tid}{ext}"
 
 
-def backing_media_relpath(multitrack_id: str) -> str:
+def _backing_version_name(version_fp: str = "") -> str:
+    """``backing.wav`` (before MT-2) or ``backing-<fp>.wav`` - one file per distinct backing (MT-2).
+
+    Only a plain hex fingerprint is accepted, so the name can never leave the project's folder.
+    """
+    fp = str(version_fp or "").strip().lower()
+    if fp and 8 <= len(fp) <= 40 and all(ch in "0123456789abcdef" for ch in fp):
+        return f"backing-{fp}.wav"
+    return "backing.wav"
+
+
+def backing_media_relpath(multitrack_id: str, version_fp: str = "") -> str:
     mid = str(multitrack_id or "").strip()
-    return f"media/multitrack/{mid}/backing.wav"
+    return f"media/multitrack/{mid}/{_backing_version_name(version_fp)}"
 
 
 def build_backing_supabase_object_key(
     user_id: str,
     workspace_id: str,
     multitrack_id: str,
+    version_fp: str = "",
 ) -> str:
     uid = str(user_id or "local").strip() or "local"
     ws = str(workspace_id or "daniel").strip() or "daniel"
     mid = str(multitrack_id or "").strip()
-    return f"{uid}/{ws}/multitrack/{mid}/backing.wav"
+    return f"{uid}/{ws}/multitrack/{mid}/{_backing_version_name(version_fp)}"
 
 
 def build_track_supabase_object_key(
@@ -1475,8 +1487,13 @@ def persist_backing_audio(
     audio: Any,
     *,
     workspace_id: str | None = None,
+    version_fp: str = "",
 ) -> dict[str, Any]:
-    """Save prepared monitor backing locally + cloud (same bucket as track layers)."""
+    """Save prepared monitor backing locally + cloud (same bucket as track layers).
+
+    MT-2: with ``version_fp`` each distinct backing gets its own file (``backing-<fp>.wav``), so
+    preparing a new backing never overwrites the audio an earlier take was recorded against.
+    """
     mid = str(multitrack_id or "").strip()
     ws = str(workspace_id or _resolve_workspace_id(st=st)).strip() or "daniel"
     data, audio_err = _validate_audio_bytes(audio)
@@ -1489,7 +1506,7 @@ def persist_backing_audio(
             "playback_status": PLAYBACK_METADATA_ONLY,
         }
 
-    rel = backing_media_relpath(mid)
+    rel = backing_media_relpath(mid, version_fp)
     path = recording_local_abs_path(ws, rel)
     local_err = ""
     local_ok = False
@@ -1509,7 +1526,7 @@ def persist_backing_audio(
             cloud_err = "cloud_client_unavailable"
         else:
             bucket = _media_bucket()
-            object_key = build_backing_supabase_object_key(_resolve_user_id(), ws, mid)
+            object_key = build_backing_supabase_object_key(_resolve_user_id(), ws, mid, version_fp)
             try:
                 client.storage.from_(bucket).upload(
                     object_key,
@@ -1732,6 +1749,20 @@ def delete_multitrack_session_files(session: dict[str, Any], *, st: Any | None =
     backing_local = str(row.get("backing_local_path") or "").strip()
     if backing_local:
         delete_recording_local(ws, backing_local)
+    # MT-2: the project's other stored backing versions - only files in THIS project's own folder,
+    # so an explicit Delete project can never remove audio another project refers to.
+    mid = str(row.get("multitrack_id") or "").strip()
+    versions = row.get("backing_versions") if isinstance(row.get("backing_versions"), dict) else {}
+    own_prefix = f"/multitrack/{mid}/" if mid else ""
+    for refs in versions.values():
+        if not isinstance(refs, dict) or not own_prefix:
+            continue
+        ref = str(refs.get("storage_ref") or "").strip()
+        if ref and ref != backing_ref and own_prefix in ref:
+            delete_recording_cloud(ref)
+        local = str(refs.get("local_path") or "").strip()
+        if local and local != backing_local and local.startswith(f"media{own_prefix}"):
+            delete_recording_local(ws, local)
 
 
 def delete_recording_files(recording: dict[str, Any], *, st: Any | None = None) -> dict[str, str]:
