@@ -524,6 +524,7 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
 
     # MT-2 D: the other places a cleared layer used to come back from.
     session_state.pop("mt_take_timing", None)
+    session_state.pop("_mt_restored_chart_picks", None)
     for key in _ACTIVE_PROJECT_LINK_KEYS:
         session_state.pop(key, None)
     try:

@@ -201,6 +201,14 @@ def restore_active_project_audio(session_state: Any, slots: Iterable[str], *, st
         names = session_state.get("mt_track_filenames")
         if isinstance(names, dict) and track.get("filename"):
             names.setdefault(slot, str(track.get("filename")))
+        # MT-2: and its "Chart this layer for" pick, where this session has made none. This runs at
+        # the top of the Multitrack page, before the layer selectors render.
+        try:
+            from media_multitrack_catalog import restore_chart_instruments_from_row
+
+            restore_chart_instruments_from_row(session_state, {"tracks": [track]}, only_missing=True)
+        except ImportError:
+            pass
         # MT-2: the take's timing comes back with its audio (only where this session has none),
         # so a layer restored on another device is placed the way it was saved.
         if isinstance(track.get("take_timing"), dict) and track.get("take_timing"):

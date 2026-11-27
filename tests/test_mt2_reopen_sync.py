@@ -804,5 +804,104 @@ class D_ClearAllClearsTheWorkspaceOnly(_ProjectCase):
         )
 
 
+# ============================================================================ E. Chart this layer for
+class E_ChartThisLayerForIsRestored(_ProjectCase):
+    KEY = "mt_layer_instrument_"
+
+    def _project(self, picks: dict) -> tuple[dict, str]:
+        ss = self._session()
+        self._record(ss, SAX, _click_take(0.2), None)
+        self._record(ss, GTR, _click_take(0.2), None)
+        for slot, value in picks.items():
+            ss[self.KEY + slot] = value
+        return ss, self._save(ss)
+
+    def _rewrite(self, mid: str, **track_fields) -> None:
+        from media_persistence import load_media_catalog, save_media_catalog
+
+        catalog = load_media_catalog()
+        for row in catalog["multitrack_sessions"]:
+            if row.get("multitrack_id") == mid:
+                for track in row.get("tracks") or []:
+                    for key, value in track_fields.items():
+                        if value is None:
+                            track.pop(key, None)
+                        else:
+                            track[key] = value
+        save_media_catalog(catalog)
+
+    def test_the_pick_comes_back_on_reopen(self):
+        from multitrack_layer_chords import layer_instrument
+
+        _ss, mid = self._project({SAX: "Flute"})
+        back = self._reopen(mid)
+        self.assertEqual(back[self.KEY + SAX], "Flute")
+        self.assertEqual(layer_instrument(back, SAX), "Flute")
+        self.assertNotIn(self.KEY + GTR, back, "no pick was made for guitar: its default stays")
+
+    def test_an_invalid_saved_value_falls_back_to_the_default(self):
+        from multitrack_layer_chords import default_layer_instrument, layer_instrument
+
+        _ss, mid = self._project({SAX: "Flute"})
+        self._rewrite(mid, chart_instrument="Kazoo (not an option)")
+        back = self._reopen(mid)
+        self.assertNotIn(self.KEY + SAX, back)
+        self.assertEqual(layer_instrument(back, SAX), default_layer_instrument(SAX, back))
+
+    def test_a_project_saved_before_mt2_keeps_the_defaults(self):
+        _ss, mid = self._project({SAX: "Flute"})
+        self._rewrite(mid, chart_instrument=None)
+        back = self._reopen(mid)
+        self.assertNotIn(self.KEY + SAX, back)
+
+    def test_the_automatic_restore_brings_the_pick_back_with_the_audio(self):
+        import multitrack_project_audio_restore as P
+        from multitrack_slots import MULTITRACK_SLOTS
+
+        _ss, mid = self._project({SAX: "Bb Clarinet"})
+        fresh = self._session()
+        fresh["multitrack_catalog_active_id"] = mid
+        P.restore_active_project_audio(fresh, MULTITRACK_SLOTS)
+        self.assertTrue(fresh["mt_tracks"][SAX])
+        self.assertEqual(fresh[self.KEY + SAX], "Bb Clarinet")
+
+    def test_the_automatic_restore_never_overrides_a_pick_made_in_this_session(self):
+        import multitrack_project_audio_restore as P
+        from multitrack_slots import MULTITRACK_SLOTS
+
+        _ss, mid = self._project({SAX: "Bb Clarinet"})
+        fresh = self._session()
+        fresh["multitrack_catalog_active_id"] = mid
+        fresh[self.KEY + SAX] = "Flute"
+        P.restore_active_project_audio(fresh, MULTITRACK_SLOTS)
+        self.assertEqual(fresh[self.KEY + SAX], "Flute")
+
+    def test_a_restored_pick_is_not_mistaken_for_a_new_recording(self):
+        from media_multitrack_catalog import _IDENTITY_STAMPED, build_multitrack_catalog_fields
+
+        _ss, mid = self._project({SAX: "Flute"})
+        back = self._reopen(mid)
+        fields = build_multitrack_catalog_fields(back, project_name="MT-2 synthetic")
+        sax = next(t for t in fields["tracks"] if t["slot"] == SAX)
+        self.assertFalse(sax[_IDENTITY_STAMPED], "the saved identity must win on re-save")
+        self.assertEqual(sax["chart_instrument"], "Flute", "and the pick is saved again")
+        back[self.KEY + SAX] = "Violin"  # changed by the musician after reopening
+        fields = build_multitrack_catalog_fields(back, project_name="MT-2 synthetic")
+        sax = next(t for t in fields["tracks"] if t["slot"] == SAX)
+        self.assertTrue(sax[_IDENTITY_STAMPED])
+        self.assertEqual(sax["chart_instrument"], "Violin")
+
+
+class E_MT1ProtectionsStillHold(unittest.TestCase):
+    """The MT-1 suite runs unchanged; this only pins that MT-2 did not re-route the landing path."""
+
+    def test_the_landing_and_save_layer_paths_are_still_the_mt1_ones(self):
+        text = (Path(__file__).resolve().parent.parent / "streamlit_music_practice_app.py").read_text(
+            encoding="utf-8", errors="replace")
+        for needle in ("consume_landed_take(st.session_state, slot, _mt_choice)",
+                       "save_layer_take(st.session_state, slot, st=st)"):
+            self.assertEqual(text.count(needle), 1, needle)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -452,9 +452,15 @@ def build_multitrack_catalog_fields(
     try:
         from multitrack_layer_chords import LAYER_INSTRUMENT_KEY_PREFIX
 
+        # MT-2: a pick that a project load merely restored (and nobody changed since) is the saved
+        # value coming back, not new evidence about the take.
+        _restored = session_state.get(RESTORED_CHART_PICKS_KEY)
+        _restored = _restored if isinstance(_restored, dict) else {}
         chosen_slots = {
             slot for slot in MULTITRACK_SLOTS
             if str(session_state.get(f"{LAYER_INSTRUMENT_KEY_PREFIX}{slot}") or "").strip()
+            and str(session_state.get(f"{LAYER_INSTRUMENT_KEY_PREFIX}{slot}") or "").strip()
+            != str(_restored.get(slot) or "").strip()
         }
     except Exception:
         chosen_slots = set()
@@ -498,6 +504,7 @@ def build_multitrack_catalog_fields(
                 # MT-2: the take's measured timing and placement travel with the project, so a
                 # reopened project is placed exactly as it was heard.
                 "take_timing": _session_take_timing(session_state, slot),
+                "chart_instrument": _session_chart_instrument(session_state, slot),
                 _IDENTITY_STAMPED: slot in stamped_slots,
                 "role": slot,
                 "duration_seconds": None,
@@ -613,6 +620,8 @@ def _merge_track_ids(fields: dict[str, Any], existing_session: dict[str, Any] | 
         # timing it was saved with.
         if not track.get("take_timing") and existing.get("take_timing"):
             track["take_timing"] = copy.deepcopy(existing.get("take_timing"))
+        if not track.get("chart_instrument") and existing.get("chart_instrument"):
+            track["chart_instrument"] = existing.get("chart_instrument")
 
 
 def _session_take_timing(session_state: dict[str, Any], slot: str) -> dict[str, Any]:
@@ -622,6 +631,62 @@ def _session_take_timing(session_state: dict[str, Any], slot: str) -> dict[str, 
         return take_timing(session_state, slot)
     except Exception:
         return {}
+
+
+#: ``{slot: pick}`` restored by a project load, so a re-save can tell it from a pick made since.
+RESTORED_CHART_PICKS_KEY = "_mt_restored_chart_picks"
+
+
+def _session_chart_instrument(session_state: dict[str, Any], slot: str) -> str:
+    """The musician's explicit "Chart this layer for" pick for this slot, or "" (default)."""
+    try:
+        from multitrack_layer_chords import LAYER_INSTRUMENT_KEY_PREFIX, layer_instrument_options
+
+        chosen = str(session_state.get(f"{LAYER_INSTRUMENT_KEY_PREFIX}{slot}") or "").strip()
+        return chosen if chosen in layer_instrument_options() else ""
+    except Exception:
+        return ""
+
+
+def restore_chart_instruments_from_row(
+    session_state: dict[str, Any],
+    row: dict[str, Any],
+    *,
+    only_missing: bool = False,
+    slots: Any = None,
+) -> int:
+    """MT-2: put each saved "Chart this layer for" pick back. Returns how many were restored.
+
+    Must run before the selectors render (a pending project load, or the automatic restore at the
+    top of the Multitrack page), like every other widget value a load restores. A saved value that
+    is not one of the current options is skipped, leaving the slot's existing default.
+    """
+    try:
+        from multitrack_layer_chords import LAYER_INSTRUMENT_KEY_PREFIX, layer_instrument_options
+
+        options = set(layer_instrument_options())
+    except Exception:
+        return 0
+    restored = 0
+    picks = session_state.get(RESTORED_CHART_PICKS_KEY)
+    picks = dict(picks) if isinstance(picks, dict) and only_missing else {}
+    for track in (row or {}).get("tracks") or []:
+        if not isinstance(track, dict) or track.get("deleted"):
+            continue
+        slot = str(track.get("slot") or "")
+        if slot not in MULTITRACK_SLOTS or (slots is not None and slot not in slots):
+            continue
+        value = str(track.get("chart_instrument") or "").strip()
+        if not value or value not in options:
+            continue
+        key = f"{LAYER_INSTRUMENT_KEY_PREFIX}{slot}"
+        if only_missing and str(session_state.get(key) or "").strip():
+            continue
+        session_state[key] = value
+        picks[slot] = value
+        restored += 1
+    session_state[RESTORED_CHART_PICKS_KEY] = picks
+    return restored
 
 
 def restore_take_timing_from_row(session_state: dict[str, Any], row: dict[str, Any], *, only_missing: bool = False) -> int:
@@ -1406,6 +1471,7 @@ def apply_catalog_multitrack_to_session(
     apply_multitrack_catalog_ui_state(session_state, row)
     # MT-2: each take's measured timing and placement, so the project is placed as it was heard.
     restore_take_timing_from_row(session_state, row)
+    restore_chart_instruments_from_row(session_state, row)
     try:
         from multitrack_mixer_state import sync_mixer_widgets_from_canonical
 

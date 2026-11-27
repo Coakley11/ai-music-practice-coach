@@ -206,6 +206,9 @@ def migrate_track_entry(track: dict[str, Any]) -> dict[str, Any]:
         # timing for a take recorded under MT-2, Align only for older ones, the musician's one-time
         # choice). A row saved before MT-2 has none, and its take is placed exactly as before.
         "take_timing": _saved_take_timing(track.get("take_timing")),
+        # MT-2: the "Chart this layer for" pick, exactly as the musician chose it. Blank on a row saved
+        # before MT-2 (and when no pick was made), which leaves the slot's default.
+        "chart_instrument": str(track.get("chart_instrument") or "").strip()[:60],
         "deleted": False,
     }
 
