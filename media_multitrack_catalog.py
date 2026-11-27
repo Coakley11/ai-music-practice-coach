@@ -495,6 +495,9 @@ def build_multitrack_catalog_fields(
                 ).strip(),
                 "recording_source_type": str(source_ctx.get("source_type") or "").strip(),
                 "recording_source_id": str(source_ctx.get("source_id") or "").strip(),
+                # MT-2: the take's measured timing and placement travel with the project, so a
+                # reopened project is placed exactly as it was heard.
+                "take_timing": _session_take_timing(session_state, slot),
                 _IDENTITY_STAMPED: slot in stamped_slots,
                 "role": slot,
                 "duration_seconds": None,
@@ -605,6 +608,53 @@ def _merge_track_ids(fields: dict[str, Any], existing_session: dict[str, Any] | 
                     "recording_source_type", "recording_source_id"):
             if existing.get(key) and (not stamped or not track.get(key)):
                 track[key] = existing.get(key)
+        # MT-2: every take that lands in a session gets a timing record (measured, upload or
+        # compatibility), so a slot with none here was not re-recorded in this session and keeps the
+        # timing it was saved with.
+        if not track.get("take_timing") and existing.get("take_timing"):
+            track["take_timing"] = copy.deepcopy(existing.get("take_timing"))
+
+
+def _session_take_timing(session_state: dict[str, Any], slot: str) -> dict[str, Any]:
+    try:
+        from multitrack_live_recorder import take_timing
+
+        return take_timing(session_state, slot)
+    except Exception:
+        return {}
+
+
+def restore_take_timing_from_row(session_state: dict[str, Any], row: dict[str, Any], *, only_missing: bool = False) -> int:
+    """MT-2: put each saved take's timing back. Returns how many slots got timing.
+
+    A full project load replaces the whole record (``only_missing=False``): timing left from the
+    previous workspace would otherwise describe a different take. The automatic restore of missing
+    layers fills only slots with no timing of their own.
+    """
+    try:
+        from multitrack_live_recorder import TAKE_TIMING_KEY
+    except ImportError:
+        TAKE_TIMING_KEY = "mt_take_timing"  # type: ignore[misc]
+    saved: dict[str, dict[str, Any]] = {}
+    for track in (row or {}).get("tracks") or []:
+        if not isinstance(track, dict) or track.get("deleted"):
+            continue
+        slot = str(track.get("slot") or "")
+        timing = track.get("take_timing")
+        if slot in MULTITRACK_SLOTS and isinstance(timing, dict) and timing:
+            saved[slot] = copy.deepcopy(timing)
+    store = session_state.get(TAKE_TIMING_KEY)
+    if only_missing:
+        store = store if isinstance(store, dict) else {}
+        added = 0
+        for slot, timing in saved.items():
+            if not store.get(slot):
+                store[slot] = timing
+                added += 1
+        session_state[TAKE_TIMING_KEY] = store
+        return added
+    session_state[TAKE_TIMING_KEY] = saved
+    return len(saved)
 
 
 def _merge_track_refs(fields: dict[str, Any], existing_session: dict[str, Any] | None) -> None:
@@ -1238,6 +1288,8 @@ def apply_catalog_multitrack_to_session(
     if isinstance(row_controls, dict) and row_controls:
         session_state["mt_track_controls"] = copy.deepcopy(row_controls)
     apply_multitrack_catalog_ui_state(session_state, row)
+    # MT-2: each take's measured timing and placement, so the project is placed as it was heard.
+    restore_take_timing_from_row(session_state, row)
     try:
         from multitrack_mixer_state import sync_mixer_widgets_from_canonical
 

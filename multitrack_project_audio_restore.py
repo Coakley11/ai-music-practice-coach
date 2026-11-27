@@ -201,6 +201,19 @@ def restore_active_project_audio(session_state: Any, slots: Iterable[str], *, st
         names = session_state.get("mt_track_filenames")
         if isinstance(names, dict) and track.get("filename"):
             names.setdefault(slot, str(track.get("filename")))
+        # MT-2: the take's timing comes back with its audio (only where this session has none),
+        # so a layer restored on another device is placed the way it was saved.
+        if isinstance(track.get("take_timing"), dict) and track.get("take_timing"):
+            try:
+                from multitrack_live_recorder import TAKE_TIMING_KEY
+
+                _timing = session_state.get(TAKE_TIMING_KEY)
+                _timing = _timing if isinstance(_timing, dict) else {}
+                if not _timing.get(slot):
+                    _timing[slot] = dict(track["take_timing"])
+                    session_state[TAKE_TIMING_KEY] = _timing
+            except ImportError:
+                pass
         report["slots"][slot] = {"ok": True, "bytes": len(audio), "seconds": duration,
                                  "fp": hashlib.sha256(bytes(audio)).hexdigest()[:8]}
     if not session_state.get("multitrack_backing_music_wav") and (row.get("backing_storage_ref") or row.get("backing_local_path")):

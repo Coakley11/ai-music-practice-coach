@@ -294,5 +294,173 @@ class A_EverySurfaceUsesThePlacementRule(unittest.TestCase):
         self.assertIn('"timing": _mt_take_timing_for_mix(slot)', self.app)
 
 
+# ============================================================================ B. reopen with timing
+def _fake_project_env(tmp: str):
+    """A private library in a temp dir: local catalog + local media, no cloud, no network."""
+    path = Path(tmp) / "media_catalog.json"
+    ws_dir = Path(tmp) / "daniel"
+    return path, [
+        mock.patch("media_persistence._local_path", lambda *a, **k: path),
+        mock.patch("media_persistence._resolve_workspace_id", lambda *, st=None: "daniel"),
+        mock.patch("media_persistence._load_cloud_catalog", lambda *, st=None: ({}, None)),
+        mock.patch("media_persistence._save_cloud_catalog", lambda catalog, *, st=None: (True, "")),
+        mock.patch("media_storage._resolve_workspace_id", lambda *, st=None: "daniel"),
+        mock.patch("media_storage._cloud_storage_enabled", lambda: False),
+        mock.patch("media_storage.recording_local_abs_path", lambda ws, rel: ws_dir / rel),
+    ]
+
+
+class _ProjectCase(unittest.TestCase):
+    """Record (simulated), save the project, start a fresh session, reopen it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.catalog_path, patches = _fake_project_env(self.tmp.name)
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self.tmp.cleanup)
+
+    @staticmethod
+    def _session() -> dict:
+        from multitrack_slots import MULTITRACK_SLOTS
+
+        return {
+            "mt_tracks": {slot: None for slot in MULTITRACK_SLOTS},
+            "mt_track_filenames": {},
+            "mt_track_controls": {},
+            "active_song_title": "Synthetic Song",
+        }
+
+    def _save(self, ss: dict, name: str = "MT-2 synthetic") -> str:
+        from media_multitrack_catalog import save_multitrack_session_with_notes
+
+        ok, mid, msg = save_multitrack_session_with_notes(ss, project_name=name, song_title="Synthetic Song")
+        self.assertTrue(ok, msg)
+        return mid
+
+    def _reopen(self, mid: str) -> dict:
+        from media_multitrack_catalog import load_multitrack_project_from_catalog
+
+        fresh = self._session()
+        ok, msg = load_multitrack_project_from_catalog(fresh, mid, load_audio=True)
+        self.assertTrue(ok, msg)
+        return fresh
+
+    def _record(self, ss: dict, slot: str, take: np.ndarray, timing: dict | None, *, align: float = 0.0,
+                volume: float = 1.0, mute: bool = False, solo: bool = False) -> None:
+        from multitrack_live_recorder import record_take_timing, record_unsynchronized_take
+
+        ss["mt_tracks"][slot] = _wav(take)
+        ss["mt_track_filenames"][slot] = f"{slot[:3].lower()}-take.wav"
+        if timing is None:
+            record_unsynchronized_take(ss, slot, source="upload")
+        else:
+            record_take_timing(ss, slot, timing)
+        for prefix, value in (("mt_vol_", volume), ("mt_delay_", align), ("mt_mute_", mute), ("mt_solo_", solo)):
+            ss[f"{prefix}{slot}"] = value
+        ss["mt_track_controls"][slot] = {"volume": volume, "delay": align, "mute": mute, "solo": solo}
+
+
+class B_SavedProjectsReopenSynchronized(_ProjectCase):
+    def test_layers_timing_align_and_mixer_settings_come_back(self):
+        from multitrack_take_placement import PLACEMENT_MEASURED, placement_mode, slot_placement_delay
+
+        ss = self._session()
+        self._record(ss, SAX, _click_take(2.701), _measured_timing(2.701), align=0.05, volume=0.8, mute=True)
+        self._record(ss, GTR, _click_take(0.4), None, align=-0.4, volume=1.2, solo=True)
+        mid = self._save(ss)
+
+        back = self._reopen(mid)
+        self.assertEqual(back["mt_tracks"][SAX], ss["mt_tracks"][SAX], "audio intact")
+        self.assertEqual(back["mt_tracks"][GTR], ss["mt_tracks"][GTR], "audio intact")
+        self.assertEqual(placement_mode(back["mt_take_timing"][SAX]), PLACEMENT_MEASURED)
+        self.assertAlmostEqual(back["mt_take_timing"][SAX]["music_offset_sec"], 2.701)
+        self.assertEqual(back["mt_take_timing"][GTR]["source"], "upload")
+        self.assertAlmostEqual(back[f"mt_delay_{SAX}"], 0.05)
+        self.assertAlmostEqual(back[f"mt_delay_{GTR}"], -0.4)
+        self.assertAlmostEqual(back[f"mt_vol_{SAX}"], 0.8)
+        self.assertTrue(back[f"mt_mute_{SAX}"])
+        self.assertTrue(back[f"mt_solo_{GTR}"])
+        # Placed exactly as before closing.
+        self.assertAlmostEqual(slot_placement_delay(back, SAX), slot_placement_delay(ss, SAX), places=9)
+        self.assertAlmostEqual(slot_placement_delay(back, GTR), slot_placement_delay(ss, GTR), places=9)
+
+    def test_the_reopened_export_lands_bar_1_within_10_ms(self):
+        from multitrack_align_contract import apply_to_samples
+        from multitrack_take_placement import slot_placement_delay
+
+        ss = self._session()
+        self._record(ss, SAX, _click_take(2.701), _measured_timing(2.701))
+        back = self._reopen(self._save(ss))
+        placed = apply_to_samples(_click_take(2.701), slot_placement_delay(back, SAX), SR)
+        self.assertLessEqual(abs(_onset_sec(placed)), TOL_SEC)
+
+    def test_an_older_takes_choice_survives_save_and_reopen(self):
+        from multitrack_live_recorder import normalize_timing
+        from multitrack_take_placement import (
+            PLACEMENT_MEASURED,
+            choose_measured_placement,
+            needs_placement_choice,
+            placement_mode,
+        )
+
+        ss = self._session()
+        self._record(ss, SAX, _click_take(2.701), None, align=-2.70)
+        legacy = normalize_timing(_measured_timing(2.701))
+        legacy["source"] = "shared-clock"
+        ss["mt_take_timing"][SAX] = legacy  # recorded before MT-2: no timing_version
+        choose_measured_placement(ss, SAX)
+        back = self._reopen(self._save(ss))
+        timing = back["mt_take_timing"][SAX]
+        self.assertEqual(placement_mode(timing), PLACEMENT_MEASURED)
+        self.assertFalse(needs_placement_choice(timing))
+        self.assertAlmostEqual(timing["align_before_choice"], -2.70)
+        self.assertAlmostEqual(back[f"mt_delay_{SAX}"], 0.0)
+
+    def test_resaving_in_a_session_without_timing_keeps_the_saved_timing(self):
+        from media_multitrack_catalog import save_multitrack_session_with_notes
+
+        ss = self._session()
+        self._record(ss, SAX, _click_take(2.701), _measured_timing(2.701))
+        mid = self._save(ss)
+        back = self._reopen(mid)
+        back.pop("mt_take_timing")  # e.g. a workspace restored without its timing record
+        back["mt_vol_" + SAX] = 0.5
+        ok, _mid, msg = save_multitrack_session_with_notes(back, project_name="MT-2 synthetic", save_mode="update")
+        self.assertTrue(ok, msg)
+        again = self._reopen(mid)
+        self.assertAlmostEqual(again["mt_take_timing"][SAX]["music_offset_sec"], 2.701)
+
+    def test_a_project_saved_before_mt2_opens_exactly_as_before(self):
+        from media_persistence import load_media_catalog, save_media_catalog
+        from multitrack_take_placement import slot_placement_delay
+
+        ss = self._session()
+        self._record(ss, SAX, _click_take(2.701), _measured_timing(2.701), align=-2.70)
+        mid = self._save(ss)
+        # Strip what MT-2 added, as a row written by Dev 9c09cca9 would look.
+        catalog = load_media_catalog()
+        for row in catalog["multitrack_sessions"]:
+            for track in row.get("tracks") or []:
+                track.pop("take_timing", None)
+        save_media_catalog(catalog)
+        back = self._reopen(mid)
+        self.assertEqual(back.get("mt_take_timing") or {}, {})
+        self.assertAlmostEqual(slot_placement_delay(back, SAX), -2.70, msg="Align alone, as on Dev")
+
+    def test_loading_a_project_drops_timing_left_from_the_previous_workspace(self):
+        from media_multitrack_catalog import load_multitrack_project_from_catalog
+
+        ss = self._session()
+        self._record(ss, SAX, _click_take(0.4), None)
+        mid = self._save(ss)
+        other = self._session()
+        other["mt_take_timing"] = {GTR: _measured_timing(1.0)}
+        ok, _ = load_multitrack_project_from_catalog(other, mid, load_audio=True)
+        self.assertTrue(ok)
+        self.assertNotIn(GTR, other["mt_take_timing"], "timing of a take that is not in this project")
+
+
 if __name__ == "__main__":
     unittest.main()

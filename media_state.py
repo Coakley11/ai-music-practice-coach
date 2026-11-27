@@ -202,8 +202,27 @@ def migrate_track_entry(track: dict[str, Any]) -> dict[str, Any]:
         "created_at": created,
         "updated_at": updated,
         "analysis_summary": summary,
+        # MT-2: what the recording clock measured for this take and how it is placed (measured
+        # timing for a take recorded under MT-2, Align only for older ones, the musician's one-time
+        # choice). A row saved before MT-2 has none, and its take is placed exactly as before.
+        "take_timing": _saved_take_timing(track.get("take_timing")),
         "deleted": False,
     }
+
+
+def _saved_take_timing(raw: Any) -> dict[str, Any]:
+    """A take's timing as stored in a project row: the recorder's normalized fields only."""
+    if not isinstance(raw, dict) or not raw:
+        return {}
+    try:
+        from multitrack_live_recorder import normalize_timing, sync_state
+    except ImportError:
+        return {}
+    clean = normalize_timing(raw)
+    if not clean:
+        return {}
+    clean["synchronized"] = bool(sync_state(clean)["synchronized"])
+    return clean
 
 
 def is_real_multitrack_track(track: dict[str, Any]) -> bool:
