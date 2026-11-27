@@ -9819,8 +9819,9 @@ def _render_mt_placement_choice(slot):
             f"(bar 1 lands {_offset:.3f}s into the recording) but it is still placed by Align alone "
             f"({_align_now:+.2f}s). Choose once how to place it:"
         )
-        _c_measured, _c_keep = st.columns(2)
-        if _c_measured.button(
+        # Stacked, not st.columns: this renders inside the layer's own column, and stacked buttons
+        # also read cleanly at phone width.
+        if st.button(
             "Use measured timing",
             key=f"mt_place_measured_{slot}",
             on_click=choose_measured_placement,
@@ -9830,7 +9831,7 @@ def _render_mt_placement_choice(slot):
             "your current Align value is kept and can be restored.",
         ):
             _mt_persist_placement_choice(slot)
-        if _c_keep.button(
+        if st.button(
             "Keep my manual Align",
             key=f"mt_place_keep_{slot}",
             on_click=keep_manual_align,
