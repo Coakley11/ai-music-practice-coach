@@ -106,9 +106,22 @@ def jam_card_facts(
     if not sections:
         chords = [c for c in (getattr(ctx, "progression", None) or []) if _text(c)]
         sections = {style: chords} if chords else {}
+    concert_sections: Mapping[str, Any] = (getattr(state, "concert_sections", None) or {}) if state is not None else {}
     wanted = [n for n in (selected or []) if n in sections]
     if wanted:
         sections = {n: sections[n] for n in wanted}
+    # The same presentation as the Creative jam cards (jam_notation): the large chords are what the musician plays;
+    # when that is not concert pitch it is labelled, and a concert reference is given only where it differs.
+    notation_label = ""
+    reference: dict[str, list[str]] = {}
+    if badge:
+        _shape = _text(getattr(state, "chart_mode", "")) == "shape"
+        for n, chs in sections.items():
+            conc = [str(c) for c in (concert_sections.get(n) or []) if str(c or "").strip()]
+            if conc and conc != [str(c) for c in (chs or [])]:
+                reference[str(n)] = conc
+        if reference or _shape:
+            notation_label = "Guitar shapes" if _shape else "Written chords"
     playing: list[str] = []
     later: list[str] = []
     try:
@@ -162,6 +175,8 @@ def jam_card_facts(
         "playing": playing,
         "not_yet": later,
         "sections": {str(n): [str(c) for c in (chs or [])] for n, chs in sections.items()},
+        "notation_label": notation_label,
+        "concert_reference": reference,
         "chart_mode": chart_mode,
         "chart_label": _text(getattr(state, "chart_badge_label", "")) if badge else "",
         "chart_key": _text(getattr(state, "chart_badge_value", "")) if badge else "",
@@ -330,12 +345,16 @@ def jam_card_facts_html(facts: Mapping[str, Any]) -> str:
             f"<b>{_E(name)}</b><small>{len(chs)} bar{'' if len(chs) == 1 else 's'}</small></span>"
             for i, (name, chs) in enumerate(form)
         )
+        ref = facts.get("concert_reference") or {}
         rows = "".join(
             f'<div class="jb-prog-row"><span class="jb-prog-name jb-tone-{i % art.SECTION_TONES}">{_E(name)}</span>'
             f'<span class="jb-prog-chords">{"".join(f"<span>{_E(c)}</span>" for c in chs)}</span></div>'
+            + (f'<p class="jb-prog-ref">Concert chords: {_E(" · ".join(ref[name]))}</p>' if ref.get(name) else "")
             for i, (name, chs) in enumerate(form)
         )
         summary = f"Form · {len(form)} section{'' if len(form) == 1 else 's'}, {bars} bar{'' if bars == 1 else 's'}"
+        if facts.get("notation_label"):
+            summary += f" · {facts['notation_label']}"
         label = _E("Form: " + ", ".join(n for n, _ in form))
         form_html = (
             f'<div class="jb-form-wrap"><div class="jb-form" role="img" aria-label="{label}">{cells}</div>'
@@ -484,6 +503,7 @@ def _card_rules(key: str) -> str:
         "background:var(--jc-chip);border:1px solid var(--jc-chip-line);color:var(--jc-ink)}"
         f"{c} .jb-member-off{{opacity:.55;border-style:dashed}}"
         f"{c} .jb-note{{margin:.35rem 0 0;font-size:.74rem;color:var(--jc-muted)}}"
+        f"{c} .jb-prog-ref{{margin:-.1rem 0 .35rem;font-size:.72rem;line-height:1.35;color:var(--jc-muted);overflow-wrap:anywhere}}"
         f"{c} .jb-config{{margin:.45rem 0 0;display:grid;gap:.15rem}}"
         f"{c} .jb-config-row{{margin:0;font-size:.76rem;line-height:1.35;color:var(--jc-muted);overflow-wrap:anywhere}}"
         f"{c} .jb-config-row b{{font-weight:800;margin-right:.3rem}}"

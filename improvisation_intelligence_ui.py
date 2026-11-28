@@ -2208,13 +2208,19 @@ def _tab_entry_modes(
                 )
                 if _sj_changed:
                     st.caption(_sj_changed)
-                from creative_key_sync import guitar_shape_sections
+                # One progression per section, in the chords the musician plays (concert / written / guitar
+                # shapes); the key once, above the sections (jam_notation, user 2026-11-28).
+                from jam_notation import concert_reference_html, jam_notation, key_summary_html
 
-                _shown = guitar_shape_sections(session_state, gen)
+                _nota = jam_notation(session_state, gen)
+                st.markdown(key_summary_html(_nota), unsafe_allow_html=True)
                 for _sec_i, (sec, chs) in enumerate(gen.items()):
                     with st.container(key=f"{jam_art.STYLE_JAM_SECTION_PREFIX}{_sec_i}"):
-                        st.markdown(jam_art.section_head_html(sec, _shown.get(sec, chs), _sec_i), unsafe_allow_html=True)
-                        render_creative_progression_block(st, session_state, {sec: chs})
+                        st.markdown(
+                            jam_art.section_head_html(sec, _nota["main"].get(sec, chs), _sec_i, label=_nota["label"],
+                                                      reference_html=concert_reference_html(_nota, sec)),
+                            unsafe_allow_html=True,
+                        )
                 if apply_style_to_playback:
                     apply_style_to_playback()
                 _render_open_practice_backing_row(
@@ -2417,13 +2423,18 @@ def _tab_entry_modes(
                         jam_art.lineup_html(str(jam.get("ensemble")), str(jam.get("style") or session_state.get("improv_jam_style") or "")),
                         unsafe_allow_html=True,
                     )
-                from creative_key_sync import guitar_shape_sections
+                # One progression per section, in the chords the musician plays; the key once (jam_notation).
+                from jam_notation import concert_reference_html, jam_notation, key_summary_html
 
-                _shown = guitar_shape_sections(session_state, _jam_sections)
+                _nota = jam_notation(session_state, _jam_sections)
+                st.markdown(key_summary_html(_nota), unsafe_allow_html=True)
                 for _sec_i, (sec, chs) in enumerate(_jam_sections.items()):
                     with st.container(key=f"{jam_art.GENERATOR_SECTION_PREFIX}{_sec_i}"):
-                        st.markdown(jam_art.section_head_html(sec, _shown.get(sec, chs), _sec_i), unsafe_allow_html=True)
-                        render_creative_progression_block(st, session_state, {sec: chs})
+                        st.markdown(
+                            jam_art.section_head_html(sec, _nota["main"].get(sec, chs), _sec_i, label=_nota["label"],
+                                                      reference_html=concert_reference_html(_nota, sec)),
+                            unsafe_allow_html=True,
+                        )
                 _render_open_practice_backing_row(
                     st,
                     on_open_backing=on_open_backing,

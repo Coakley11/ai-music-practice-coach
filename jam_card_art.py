@@ -358,15 +358,19 @@ def result_head_html(*, kicker: str, title: str, line: str, sections: Mapping[st
     )
 
 
-def section_head_html(name: str, chords: Iterable[str], index: int) -> str:
-    """One generated section: its name, bar/chord count, and its chords as chips (exactly as generated)."""
+def section_head_html(name: str, chords: Iterable[str], index: int, *, label: str = "", reference_html: str = "") -> str:
+    """One generated section: its name, chord count, and its chords as chips -- the chords the musician plays
+    (jam_notation: concert, written or guitar shapes; ``label`` names which when they are not concert). The only
+    second line is ``reference_html``: a compact concert reference, given only where it differs."""
     chs = [str(c).strip() for c in (chords or []) if str(c or "").strip()]
     chips = "".join(f'<span class="jc-chord">{_E(c)}</span>' for c in chs)
+    tag = f'<span class="jc-sec-notation">{_E(label)}</span>' if label else ""
     return (
         f'<div class="jc-sec-head jc-tone-{int(index) % SECTION_TONES}">'
         f'<span class="jc-sec-badge">{_E(name)}</span>'
-        f'<span class="jc-sec-count">{_E(_count(len(chs), "chord"))}</span></div>'
-        f'<div class="jc-chords" aria-label="{_E(name)} chords">{chips}</div>'
+        f'<span class="jc-sec-count">{_E(_count(len(chs), "chord"))}</span>{tag}</div>'
+        f'<div class="jc-chords" aria-label="{_E(name)} {_E(label.lower() if label else "chords")}">{chips}</div>'
+        f"{reference_html}"
     )
 
 
@@ -488,6 +492,13 @@ def _shared_css() -> str:
  text-shadow:0 1px 1px rgba(0,0,0,.25)}}
 {each('.jc-sec-count')}{{font-size:.74rem;font-weight:700;color:var(--jc-muted)}}
 {each('.jc-chords')}{{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:.6rem}}
+{each('.jc-sec-head')}{{flex-wrap:wrap}}
+{each('.jc-sec-notation')}{{font-size:.7rem;font-weight:800;letter-spacing:.02em;padding:.08rem .45rem;border-radius:999px;
+ color:var(--jc-ink);border:1px solid var(--jc-chip-line);background:var(--jc-chip)}}
+{each('.jc-concert-ref')}{{margin:-.25rem 0 .35rem;font-size:.78rem;line-height:1.35;color:var(--jc-muted);overflow-wrap:anywhere}}
+{each('.jc-key-summary')}{{margin:.15rem 0 .55rem;display:grid;gap:.1rem}}
+{each('.jc-key-line')}{{margin:0;font-size:.84rem;line-height:1.4;color:var(--jc-ink);overflow-wrap:anywhere}}
+{each('.jc-key-line svg')}{{width:1em;height:1em;vertical-align:-.12em}}
 {each('.jc-chord')}{{min-width:3rem;text-align:center;padding:.32rem .6rem;border-radius:10px;font-weight:850;font-size:.95rem;
  background:var(--jc-chord-bg);color:var(--jc-chord-ink);border:1px solid var(--jc-chip-line);border-left:4px solid var(--jc-tone)}}
 {bands}{{gap:.35rem}}

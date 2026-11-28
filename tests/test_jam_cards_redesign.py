@@ -147,8 +147,12 @@ class StyleJamCardTests(unittest.TestCase):
         self.assertIn('gen = session_state.get("improv_generated_sections")', self.src)
         self.assertIn("sections=gen,", self.src)
         self.assertIn("for _sec_i, (sec, chs) in enumerate(gen.items()):", self.src)
-        self.assertIn("jam_art.section_head_html(sec, _shown.get(sec, chs), _sec_i)", self.src)  # _shown: gen in guitar shapes
-        self.assertIn("render_creative_progression_block(st, session_state, {sec: chs})", self.src)
+        # One progression per section in the chords the musician plays; the key once (jam_notation, 2026-11-28).
+        self.assertIn("_nota = jam_notation(session_state, gen)", self.src)
+        self.assertIn('jam_art.section_head_html(sec, _nota["main"].get(sec, chs), _sec_i, label=_nota["label"],', self.src)
+        self.assertIn("reference_html=concert_reference_html(_nota, sec)", self.src)
+        self.assertIn("st.markdown(key_summary_html(_nota), unsafe_allow_html=True)", self.src)
+        self.assertNotIn("render_creative_progression_block", self.src)
         for foreign in ("improv_jam_session", "song_data", "preview_sections", "improv_ctx"):
             self.assertNotIn(foreign, self.src)
 
