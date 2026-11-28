@@ -559,6 +559,28 @@ def _facts_for(ctx: Any, session: Mapping[str, Any], *, state: Any, groove: str,
     return jam_card_facts(ctx, state=shown, groove=groove, meter=meter, bpm=bpm, selected=selected)
 
 
+# The take signature's groove slot (streamlit_music_practice_app._backing_signature_for_bpm: song, key, level,
+# resolved groove, ...). ``_last_backing_signature`` is the signature of the take installed in the player.
+_SIGNATURE_GROOVE_INDEX = 3
+
+
+def groove_heard_on_card(session: Mapping[str, Any], *, resolved_groove: str, playing: bool) -> tuple[str, str]:
+    """``(groove to name, groove being prepared)`` for the jam card (user, 2026-11-27: the groove shown must be
+    the one the playing audio was generated with).
+
+    Playing: the installed take's own groove (from its signature), and the newly chosen groove as "being prepared"
+    while its take is built. Not playing: the groove the next Play generates -- the same resolution the renderer
+    uses (``resolved_groove``), never the Feel widget on its own."""
+    resolved = str(resolved_groove or "").strip()
+    if playing:
+        sig = session.get("_last_backing_signature") if hasattr(session, "get") else None
+        if isinstance(sig, (tuple, list)) and len(sig) > _SIGNATURE_GROOVE_INDEX:
+            heard = str(sig[_SIGNATURE_GROOVE_INDEX] or "").strip()
+            if heard:
+                return heard, (resolved if resolved and resolved != heard else "")
+    return resolved, ""
+
+
 def render_backing_jam_card(
     st: Any, ctx: Any, session: Mapping[str, Any], *, state: Any, groove: str, meter: str, bpm: int, facts_slot: Any = None,
 ) -> None:

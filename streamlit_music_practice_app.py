@@ -23750,6 +23750,19 @@ elif _studio_page == "backing":
             groove_style = _cg
     except Exception:
         pass
+    if (
+        _creative_backing_ctx is not None
+        and str(getattr(_creative_backing_ctx, "source", "") or "") == "entry_jam"
+        and str(groove_style or "").strip() in ("", "Auto")
+    ):
+        # A jam's groove is its own style. "Auto" would infer one from the active CATALOG song (song_data is its
+        # chart bundle) -- a ballad song made a Rock jam play and read as Ballad (user, 2026-11-27).
+        try:
+            from backing_context import _backing_groove_style_from_ctx
+
+            groove_style = _backing_groove_style_from_ctx(_creative_backing_ctx) or groove_style
+        except Exception:
+            pass
     resolved_groove = infer_groove_style(song_data, groove_style)
     try:
         from backing_musical_profile import (
@@ -24153,12 +24166,20 @@ elif _studio_page == "backing":
                         applied_groove=str(default_groove_style or ""),
                         applied_meter=str(_applied_meter_pre or ""),
                     )
+                    from backing_jam_card import groove_heard_on_card as _jam_heard_groove
+
+                    # The groove the audio is made from (playing: the installed take's own), not the Feel widget.
+                    _jam_groove_shown, _jam_groove_next = _jam_heard_groove(
+                        st.session_state,
+                        resolved_groove=str(resolved_groove or ""),
+                        playing=transport_intent(st.session_state) == "playing",
+                    )
                     render_backing_jam_card(
                         st,
                         _creative_backing_ctx,
                         st.session_state,
                         state=_jam_musical,
-                        groove=str(_jam_now.get("live_groove") or default_groove_style or ""),
+                        groove=str(_jam_groove_shown or _jam_now.get("live_groove") or default_groove_style or ""),
                         meter=str(_jam_now.get("live_meter") or _applied_meter_pre or ""),
                         bpm=int(
                             _jam_bpm(
@@ -24171,6 +24192,9 @@ elif _studio_page == "backing":
                         # The facts under the key row, as on the song cards.
                         facts_slot=_backing_card_cols[3],
                     )
+                    if _jam_groove_next:
+                        with _backing_card_cols[3]:
+                            st.caption(f"{_jam_groove_next} is being prepared; {_jam_groove_shown} plays until it is ready.")
                 except Exception as _jam_card_err:
                     if _developer_mode_enabled():
                         st.caption(f"Developer · jam card: {_jam_card_err}")
