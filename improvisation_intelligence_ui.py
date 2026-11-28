@@ -806,8 +806,11 @@ def _consume_generated_progression_after_click(
         queue_generated_progression_intent,
     )
 
+    # The press's own request (queued by the button's on_click, with the form as shown) is normally consumed
+    # before the widgets, in this same run. Nothing pending means it was: queueing a fresh one here generated the
+    # jam a SECOND time, from session keys instead of the form, and replaced the first (user, 2026-11-27).
     if peek_pending_generated_progression(session_state) is None:
-        queue_generated_progression_intent(session_state, owner=owner)  # type: ignore[arg-type]
+        return
     consume_pending_generated_progression(session_state, st=st)
 
 

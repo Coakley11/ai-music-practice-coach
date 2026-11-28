@@ -67,6 +67,10 @@ def build_improv_jam_session_from_blob(blob: Any, *, existing: dict[str, Any] | 
     _level = str(getattr(blob, "play_level", "") or base.get("difficulty") or "")
     if _level:
         base["difficulty"] = _level
+    if base["mood"]:
+        # The title names the record's own mood / style / band, as generate_jam_session does: after a control
+        # change it said "Bright Latin" over a jam the line called Dark.
+        base["title"] = f"{base['mood']} {base['style']} — {base['ensemble']}"
     if not str(base.get("atmosphere") or "").strip() and base["mood"]:
         try:
             from improvisation_intelligence import atmosphere_for_mood
