@@ -75,8 +75,20 @@ class Wording(unittest.TestCase):
         w = clear_all_warning(ss)
         self.assertEqual(w["level"], "warning")
         t = _text(w)
-        self.assertIn("“blues take” has changes that are not saved", t)
+        # Restored without a save or load in this session: it cannot claim the changes exist.
+        self.assertIn("“blues take” may have changes that are not saved", t)
         self.assertIn("last saved version of the project stays in the library", t)
+
+    def test_a_project_changed_after_loading_says_so_plainly(self):
+        from multitrack_work_state import mark_project_saved
+
+        ss = _session(multitrack_catalog_active_id="mt-1", mt_history_save_name="Blues take")
+        ss["mt_tracks"]["Guitar"] = WAV
+        mark_project_saved(ss)
+        ss["mt_tracks"]["Guitar"] = WAV + b"re-recorded"
+        w = clear_all_warning(ss)
+        self.assertEqual(w["level"], "warning")
+        self.assertIn("“blues take” has changes that are not saved yet", _text(w))
 
     def test_a_saved_project_is_reassuring_and_flags_server_only_storage(self):
         from multitrack_project_audio_restore import SAVE_STATUS_KEY

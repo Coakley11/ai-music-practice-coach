@@ -68,6 +68,14 @@ def _project_name(session_state: Mapping[str, Any]) -> str:
     return f"“{name}”" if name else "the open project"
 
 
+def _session_saw_save_or_load(session_state: Mapping[str, Any]) -> bool:
+    try:
+        from multitrack_work_state import WORK_STAMP_KEY
+    except Exception:
+        return False
+    return bool(str(session_state.get(WORK_STAMP_KEY) or "").strip())
+
+
 def _server_only_note(session_state: Mapping[str, Any]) -> str:
     """The saved project's own recordings may still be server-only (MT-1): say so, without alarm."""
     try:
@@ -115,8 +123,15 @@ def clear_all_warning(session_state: Mapping[str, Any]) -> dict[str, Any]:
                          "that copy is only on this server until you save the project, so it is deleted too.")
         lines.append("To keep them, press Cancel and use **Save as New Project** first.")
     elif state == WORK_LOADED_CHANGED:
-        lines.append(f"**{_project_name(session_state)} has changes that are not saved yet.** Clearing loses "
-                     "those changes - new or re-recorded layers and changed settings.")
+        if _session_saw_save_or_load(session_state):
+            lines.append(f"**{_project_name(session_state)} has changes that are not saved yet.** Clearing "
+                         "loses those changes - new or re-recorded layers and changed settings.")
+        else:
+            # Restored automatically (refresh / restart): nothing in this session confirms it matches the saved
+            # version, so say "may" rather than claim changes that might not exist.
+            lines.append(f"**{_project_name(session_state)} may have changes that are not saved** - this "
+                         "session cannot confirm it still matches the saved version. Clearing loses any such "
+                         "changes.")
         lines.append("The last saved version of the project stays in the Library. To keep the changes, "
                      "press Cancel and use **Save Changes** first.")
     else:
