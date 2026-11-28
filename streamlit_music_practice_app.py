@@ -4834,20 +4834,61 @@ def _render_backing_wav_building_poller(st: Any) -> None:
     background executor synthesizes.
     """
     st.caption("🎧 Building backing audio in the background — the rest of the page stays usable.")
+    # The take request was captured by a full run, which resolved the Key Cycling owner from the Songs source
+    # state. A fragment tick can read that state differently: a Catalog song after a Composition resolved
+    # "composition" in the tick, the finished take failed its identity check on that field alone and was dropped
+    # without a rerun, so the old scope played to its end (browser trace 2026-11-28, Fly Me A1 -> Full song while
+    # playing, Key Cycling off: request owner "catalog", tick owner "composition", every other field equal).
+    # The tick judges the take as its full run did; the source / key / transport fields are still compared.
+    try:
+        from backing_key_cycle import resolve_cycle_owner as _poll_owner_of
+
+        _poll_owner = str(_poll_owner_of(st.session_state) or "")
+    except Exception:
+        _poll_owner = ""
 
     @st.fragment(run_every=0.5)
     def _await_backing_wav() -> None:
-        if backing_wav_is_building(st.session_state):
-            return
-        if backing_wav_build_ready(st.session_state):
-            # Keep the marker until the full app run consumes the completed
-            # future. Clearing it here loses the only durable completion signal.
-            st.rerun(scope="app")
+        from backing_key_cycle import pinned_cycle_owner
+
+        with pinned_cycle_owner(_poll_owner):
+            if backing_wav_is_building(st.session_state):
+                return
+            if backing_wav_build_ready(st.session_state):
+                # Keep the marker until the full app run consumes the completed
+                # future. Clearing it here loses the only durable completion signal.
+                st.rerun(scope="app")
+            if st.session_state.get(BACKING_REBUILD_WHILE_PLAYING_KEY):
+                # A superseded take was refused; the full run builds the current selection's take.
+                st.rerun(scope="app")
 
     _await_backing_wav()
 
 
 BACKING_WAV_BUILDING_KEY = "_backing_wav_building_signature"
+BACKING_REBUILD_WHILE_PLAYING_KEY = "_backing_rebuild_while_playing"
+# The signature whose refused take already asked for one rebuild (cleared when a take installs).
+BACKING_TAKE_REARMED_KEY = "_backing_take_rearmed_signature"
+
+
+def _rearm_refused_take(session: dict, sig: Any) -> bool:
+    """A finished take was refused (its request no longer matches the session). It never overwrites anything,
+    but while the music plays with Key Cycling off nothing else would build the current selection's take: the
+    old scope played on and the card said "being prepared" until the take ended. Ask the next full run for one
+    rebuild of the CURRENT selection (a fresh request), once per signature, so a request that keeps failing
+    cannot loop. Key Cycling keeps its own rebuild path; a stopped or paused transport builds on Play / Resume."""
+    try:
+        from backing_key_cycle import is_cycle_active
+
+        if transport_intent(session) != "playing" or is_cycle_active(session):
+            return False
+        if session.get(BACKING_TAKE_REARMED_KEY) == sig:
+            return False
+        session[BACKING_TAKE_REARMED_KEY] = sig
+        session[BACKING_REBUILD_WHILE_PLAYING_KEY] = True
+        return True
+    except Exception:
+        return False
 
 
 def _backing_mark_wav_building(session: dict, signature: Any) -> None:
@@ -4895,6 +4936,7 @@ def backing_wav_build_ready(session: dict) -> bool:
         if not take_install_allowed(session, request):
             session.pop(BACKING_WAV_BUILDING_KEY, None)
             _BACKING_WAV_FUTURES.pop(sig, None)
+            _rearm_refused_take(session, sig)
             return False
     try:
         produced = bool(fut.result())
@@ -25920,6 +25962,7 @@ elif _studio_page == "backing":
                 st.rerun()
             else:
                 st.session_state[BACKING_TRANSPORT_STATUS] = "ready"
+                st.session_state.pop(BACKING_TAKE_REARMED_KEY, None)
                 set_pending_anchor(st.session_state, ANCHOR_BACKING_FOLLOW_ALONG)
                 if _karaoke_auto_gen:
                     st.session_state[BACKING_PLAY_FEEDBACK_KEY] = (
