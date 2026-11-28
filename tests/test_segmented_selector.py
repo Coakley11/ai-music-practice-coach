@@ -111,7 +111,9 @@ class TheThreeBarsUseIt(unittest.TestCase):
         i = src.index('key="backing_track_scope"')
         self.assertIn("render_segmented_selector(", src[i - 400:i])
         # Its own callback (the musician's click), which runs the shared Backing filter callback.
-        self.assertIn("on_change=_on_backing_scope_change", src[i:i + 200])
+        self.assertIn("on_change=_on_backing_playback_scope_switch", src[i:i + 200])
+        k = src.index("def _on_backing_playback_scope_switch")
+        self.assertIn("_on_backing_scope_change()", src[k:k + 400])
 
 
 if __name__ == "__main__":

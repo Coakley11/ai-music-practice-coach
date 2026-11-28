@@ -173,7 +173,11 @@ def test_the_feel_controls_own_redraw_is_still_ignored():
 def test_the_scope_controls_have_their_own_callback():
     app = APP.read_text(encoding="utf-8")
     i = app.index('key="backing_track_scope",\n            on_change=')
-    assert app[i:i + 120].count("_on_backing_scope_change") == 1
+    # The Playback scope control's own callback (2026-11-28: it also tells a scope switch from a section edit)
+    # runs the scope controls' callback, which marks the click as the musician's.
+    assert app[i:i + 120].count("_on_backing_playback_scope_switch") == 1
+    k = app.index("def _on_backing_playback_scope_switch")
+    assert "_on_backing_scope_change()" in app[k:k + 400]
     j = app.index('key="backing_track_multi_sections",')
     assert "on_change=_on_backing_scope_change" in app[j:j + 200]
 

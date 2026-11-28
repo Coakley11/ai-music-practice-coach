@@ -15850,7 +15850,7 @@ def _render_backing_scope_controls(
             label="Playback scope",
             options=_scope_choices,
             key="backing_track_scope",
-            on_change=_on_backing_scope_change,
+            on_change=_on_backing_playback_scope_switch,
         )
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -19005,6 +19005,7 @@ def _on_backing_filter_change() -> None:
         _kc_noise = False
         # Set only by the scope controls' own callback: a click there is always the musician's.
         _scope_click = bool(st.session_state.pop("_backing_scope_control_edit", False))
+        _scope_switch = bool(st.session_state.pop("_backing_scope_switch_edit", False))
         if st.session_state.get("_kc_settings_applied_this_play"):
             from backing_key_cycle import settings_change_is_remount_noise
 
@@ -19056,7 +19057,7 @@ def _on_backing_filter_change() -> None:
             # guard is for comes after Play, while playing.
             note_playback_settings_changed(st.session_state, reason="backing_filter")
             return
-        sync_backing_scope_widgets_after_user_edit(st.session_state)
+        sync_backing_scope_widgets_after_user_edit(st.session_state, scope_switched=_scope_switch)
         mark_backing_user_edit(st.session_state)
         try:
             from backing_source_navigation import capture_live_backing_scope_override
@@ -19125,6 +19126,12 @@ def _on_backing_scope_change() -> None:
     """Playback scope / Selected sections: Streamlit runs this only for the musician's change to these controls."""
     st.session_state["_backing_scope_control_edit"] = True
     _on_backing_filter_change()
+
+
+def _on_backing_playback_scope_switch() -> None:
+    """The Playback scope control itself (Full song / Selected sections), as opposed to the section list."""
+    st.session_state["_backing_scope_switch_edit"] = True
+    _on_backing_scope_change()
 
 
 def _sync_canonical_practice_after_edit() -> None:

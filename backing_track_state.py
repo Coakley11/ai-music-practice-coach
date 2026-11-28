@@ -107,6 +107,9 @@ BACKING_SINGLE_SECTION_WIDGET_KEY = "backing_track_single_section"
 BACKING_MULTI_SECTIONS_WIDGET_KEY = "backing_track_multi_sections"
 BACKING_LOOPS_WIDGET_KEY = "backing_track_loops"
 BACKING_QUICK_SECTION_WIDGET_KEY = "backing_quick_section"
+# The musician's last Selected sections for one song (user, 2026-11-28): Full Song does not erase them and
+# Selected sections brings them back. Session-only; never part of a take signature or the saved settings.
+BACKING_REMEMBERED_SECTIONS_KEY = "_backing_remembered_sections"
 
 BACKING_DURABLE_WIDGET_KEYS = frozenset(
     {
@@ -267,6 +270,8 @@ __all__ = (
     "render_backing_state_debug",
     "strip_durable_backing_snapshot_keys",
     "sync_backing_scope_widgets_after_user_edit",
+    "remember_backing_sections",
+    "remembered_backing_sections",
     "write_canonical_backing_state",
 )
 
@@ -498,6 +503,36 @@ def ensure_playback_section_names(
     return list(fallback)
 
 
+def _remembered_sections_song(session: dict[str, Any]) -> str:
+    """The song the section memory belongs to: Backing's source + song identity (+ Custom revision)."""
+    ctx = session.get("backing_context") or {}
+    if not isinstance(ctx, dict):
+        ctx = {}
+    song = str(ctx.get("active_song_id") or ctx.get("bound_pick_key") or session.get("active_catalog_pick_key") or "")
+    if not song.strip():
+        return ""
+    return "".join((str(ctx.get("source") or ""), song.strip(), str(ctx.get("custom_revision_id") or "")))
+
+
+def remember_backing_sections(session: dict[str, Any], sections: Any) -> None:
+    """Remember the musician's Selected sections for the current song (an explicit edit only)."""
+    names = _normalize_multi_sections(sections)
+    song = _remembered_sections_song(session)
+    if names and song:
+        session[BACKING_REMEMBERED_SECTIONS_KEY] = {"song": song, "sections": names}
+
+
+def remembered_backing_sections(session: dict[str, Any]) -> list[str]:
+    """The current song's remembered sections; another song's are never returned."""
+    mem = session.get(BACKING_REMEMBERED_SECTIONS_KEY)
+    if not isinstance(mem, dict):
+        return []
+    song = _remembered_sections_song(session)
+    if not song or mem.get("song") != song:
+        return []
+    return _normalize_multi_sections(mem.get("sections"))
+
+
 def seed_backing_multi_sections_for_widget(
     session: dict[str, Any],
     section_names: list[str],
@@ -512,6 +547,12 @@ def seed_backing_multi_sections_for_widget(
     if not names:
         return []
     existing = _normalize_multi_sections(session.get(BACKING_MULTI_SECTIONS_WIDGET_KEY))
+    if existing and not any(n in set(existing) for n in names):
+        # None of them is a section of this song: the multiselect would refuse the value.
+        session.pop(BACKING_MULTI_SECTIONS_WIDGET_KEY, None)
+        if str(session.get(BACKING_SINGLE_SECTION_WIDGET_KEY) or "").strip() not in names:
+            session.pop(BACKING_SINGLE_SECTION_WIDGET_KEY, None)
+        existing = []
     if not existing:
         try:
             canon = canonical_backing_filters(session) or {}
@@ -605,10 +646,33 @@ def reset_backing_playback_scope_to_full_song(
     session.pop(BACKING_WIDGETS_SEEDED_KEY, None)
 
 
-def sync_backing_scope_widgets_after_user_edit(session: dict[str, Any]) -> None:
-    """Keep section widget keys consistent with the scope radio after a user change."""
+def sync_backing_scope_widgets_after_user_edit(session: dict[str, Any], *, scope_switched: bool = False) -> None:
+    """Keep section widget keys consistent with the scope radio after a user change.
+
+    ``scope_switched``: the Playback scope control itself changed (not the section list). Choosing Full Song keeps
+    the song's last Selected sections in memory; choosing Selected sections again brings them back (user,
+    2026-11-28: B1 -> Full Song -> Selected sections is B1 again, not A1).
+    """
     scope = normalize_backing_scope(session.get(BACKING_SCOPE_WIDGET_KEY))
+    if scope == "Selected sections":
+        multi = _normalize_multi_sections(session.get(BACKING_MULTI_SECTIONS_WIDGET_KEY))
+        if scope_switched:
+            remembered = remembered_backing_sections(session)
+            if remembered:
+                session[BACKING_MULTI_SECTIONS_WIDGET_KEY] = list(remembered)
+                if len(remembered) == 1:
+                    session[BACKING_SINGLE_SECTION_WIDGET_KEY] = remembered[0]
+                else:
+                    session.pop(BACKING_SINGLE_SECTION_WIDGET_KEY, None)
+                session[BACKING_QUICK_SECTION_WIDGET_KEY] = remembered[0] if len(remembered) == 1 else "Full song"
+        elif multi:
+            remember_backing_sections(session, multi)
+        return
     if scope == "Full song":
+        single = str(session.get(BACKING_SINGLE_SECTION_WIDGET_KEY) or "").strip()
+        current = _normalize_multi_sections(session.get(BACKING_MULTI_SECTIONS_WIDGET_KEY)) or ([single] if single else [])
+        if scope_switched and current:
+            remember_backing_sections(session, current)
         session.pop(BACKING_SINGLE_SECTION_WIDGET_KEY, None)
         session.pop(BACKING_MULTI_SECTIONS_WIDGET_KEY, None)
         session[BACKING_QUICK_SECTION_WIDGET_KEY] = "Full song"
