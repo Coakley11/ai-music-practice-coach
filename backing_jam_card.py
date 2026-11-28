@@ -346,29 +346,6 @@ def jam_card_facts_html(facts: Mapping[str, Any]) -> str:
     return f'<div class="jb-facts"><div class="jb-stats">{stats}</div>{jam_config_html(facts)}{band}{form_html}</div>'
 
 
-def _key_words(token: Any) -> str:
-    raw = _text(token)
-    if not raw:
-        return ""
-    try:
-        from music_theory import display_key_label
-
-        return str(display_key_label(raw) or raw)
-    except Exception:
-        return raw
-
-
-def _same_key(a: Any, b: Any) -> bool:
-    try:
-        from music_theory import key_center_token, split_key_center
-
-        ta, ma = split_key_center(_text(a))
-        tb, mb = split_key_center(_text(b))
-        return key_center_token(ta, ma) == key_center_token(tb, mb)
-    except Exception:
-        return _text(a).lower() == _text(b).lower()
-
-
 def jam_config_lines(facts: Mapping[str, Any]) -> tuple[str, str]:
     """``(generated, practising)``: what the jam was generated with (its own record, which the Creative form never
     changes) and what Backing plays it with now (Practice Key, tempo, groove). User, 2026-11-28: the card keeps the
@@ -377,7 +354,7 @@ def jam_config_lines(facts: Mapping[str, Any]) -> tuple[str, str]:
     if not isinstance(gen, Mapping) or not gen:
         return "", ""
     g_parts = [
-        _key_words(gen.get("key")),
+        art.key_words(gen.get("key")),
         _text(gen.get("style")),
         f"{int(gen['bpm'])} BPM" if str(gen.get("bpm") or "").isdigit() else "",
         f"{_text(gen.get('mood'))} atmosphere" if _text(gen.get("mood")) else "",
@@ -386,7 +363,7 @@ def jam_config_lines(facts: Mapping[str, Any]) -> tuple[str, str]:
     ]
     p_key = _text(facts.get("practice_key"))
     p_parts = [
-        _key_words(p_key) + (" (Practice Key)" if p_key and gen.get("key") and not _same_key(p_key, gen.get("key")) else ""),
+        art.key_words(p_key) + (" (Practice Key)" if p_key and gen.get("key") and not art.same_key(p_key, gen.get("key")) else ""),
         f"{int(facts.get('bpm') or 0)} BPM" if int(facts.get("bpm") or 0) else "",
         _text(facts.get("groove")),
     ]

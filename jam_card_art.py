@@ -229,6 +229,24 @@ def _key_centre(token: Any) -> str:
         return raw
 
 
+def key_words(token: Any) -> str:
+    """A key token in words ("D" -> "D major"); '' for none."""
+    raw = str(token or "").strip()
+    if not raw:
+        return ""
+    try:
+        from music_theory import display_key_label
+
+        return str(display_key_label(raw) or raw)
+    except Exception:
+        return raw
+
+
+def same_key(a: Any, b: Any) -> bool:
+    """One key, however it is spelled ("C" and "C major")."""
+    return _key_centre(a) == _key_centre(b)
+
+
 def settings_changed_note(record: Mapping[str, Any] | None, session: Mapping[str, Any], owner: str) -> str:
     """A short note when the form no longer matches what was generated (user, 2026-11-27: a later change must not
     silently relabel an older jam). Only fields the record names are compared; '' when nothing differs."""
