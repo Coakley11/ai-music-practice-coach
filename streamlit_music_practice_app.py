@@ -31623,7 +31623,27 @@ elif _studio_page == "multitrack":
 
             render_multitrack_export_library(st, st.session_state, song_title=str(song or ""))
 
-            if st.button(action_label("delete", "Clear all multitrack layers"), use_container_width=True):
+            # MT-2 safety: the first press only asks; the explicit second press clears.
+            from multitrack_clear_all_confirm import (
+                cancel_clear_all as _mt_cancel_clear_all,
+                clear_all_pending as _mt_clear_all_pending,
+                clear_all_warning as _mt_clear_all_warning,
+                request_clear_all as _mt_request_clear_all,
+            )
+
+            _mt_clear_confirmed = False
+            if not _mt_clear_all_pending(st.session_state):
+                st.button(action_label("delete", "Clear all multitrack layers"), use_container_width=True,
+                          key="mt_clear_all_btn", on_click=_mt_request_clear_all, args=(st.session_state,))
+            else:
+                _mt_cw = _mt_clear_all_warning(st.session_state)
+                (st.warning if _mt_cw["level"] == "warning" else st.info)("\n\n".join(_mt_cw["lines"]))
+                _mt_clear_confirmed = st.button("Yes, clear the workspace", type="primary",
+                                                use_container_width=True, key="mt_clear_all_confirm_btn")
+                st.button("Cancel - keep everything", use_container_width=True, key="mt_clear_all_cancel_btn",
+                          on_click=_mt_cancel_clear_all, args=(st.session_state,))
+            if _mt_clear_confirmed:
+                _mt_cancel_clear_all(st.session_state)
                 try:
                     from multitrack_session_persistence import clear_multitrack_persisted_state
                     from music_persistent_state import force_save_music_state
