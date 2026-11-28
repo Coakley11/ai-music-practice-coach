@@ -16266,7 +16266,10 @@ def _render_backing_step2_playback_action(
         if st.session_state.pop("_home_open_key_cycle", False):
             st.session_state[BACKING_ADVANCED_SETTINGS_KEY] = True
         render_scroll_anchor_marker(st, ANCHOR_BACKING_PLAYBACK_SETTINGS)
-        with st.expander("Advanced playback settings", key=BACKING_ADVANCED_SETTINGS_KEY, on_change=_note_backing_advanced_toggle):
+        # The same settings icon as the card's "Advanced settings" button (user, 2026-11-27), through the
+        # expander's own icon slot: the label, the key and open/close are unchanged.
+        with st.expander("Advanced playback settings", key=BACKING_ADVANCED_SETTINGS_KEY, on_change=_note_backing_advanced_toggle,
+                         icon=FEATURE_ICONS.get("action_settings", "⚙️")):
             st.markdown('<div class="ui-backing-feel-inline">', unsafe_allow_html=True)
             st.markdown("<div>", unsafe_allow_html=True)
             # The groove is a playback choice (how it sounds); it is not the song's style (what kind of song
