@@ -13,22 +13,18 @@ GeneratedOwner = Literal["style_jam", "jam_session_generator"]
 
 
 # Each jam's Concert Key control (the other settings: jam_control_ownership.CONTROL_KEYS).
-FORM_KEY_WIDGET = {"style_jam": "improv_style_key", "jam_session_generator": "improv_jam_key"}
-
-
 def snapshot_generation_form(session: dict[str, Any], owner: str) -> dict[str, Any]:
     """The jam's settings exactly as its form shows them, read in the Generate button's own callback (the widget
     values are the browser's there). This -- not a pending hydrate, a staging copy or an older record -- is what the
-    press generates (user, 2026-11-27: Latin / C major / Bright / Heavy generated as "in D major ... Mellow")."""
-    try:
-        from jam_control_ownership import GENERATOR, STYLE_JAM, owner_control_values
+    press generates (user, 2026-11-27: Latin / C major / Bright / Heavy generated as "in D major ... Mellow").
 
-        form = dict(owner_control_values(session, GENERATOR if owner == "jam_session_generator" else STYLE_JAM))
+    The form has its own controls (jam_generation_form, user 2026-11-28 "Freeze all"): they define the next jam."""
+    try:
+        from jam_generation_form import generation_form_values
+
+        form = dict(generation_form_values(session, owner))
     except Exception:
         form = {}
-    key = str(session.get(FORM_KEY_WIDGET.get(owner, "")) or "").strip()
-    if key:
-        form["key"] = key
     return {k: v for k, v in form.items() if v not in (None, "", 0)}
 
 
@@ -57,6 +53,16 @@ def peek_pending_generated_progression(session: dict[str, Any]) -> dict[str, Any
     return dict(raw) if isinstance(raw, dict) else None
 
 
+def _adopt(session: dict[str, Any], owner: str, values: dict[str, Any]) -> None:
+    """The new jam's own keys describe it (the form's controls are the next jam's and already show these)."""
+    try:
+        from jam_generation_form import adopt_generated_settings
+
+        adopt_generated_settings(session, owner, values)
+    except ImportError:
+        pass
+
+
 def consume_pending_generated_progression(session: dict[str, Any], *, st: Any | None = None) -> str:
     pending = peek_pending_generated_progression(session)
     if not pending:
@@ -80,6 +86,9 @@ def consume_pending_generated_progression(session: dict[str, Any], *, st: Any | 
             sj_mood = str(form.get("mood") or session.get("improv_mood") or "")
             sj_intensity = str(form.get("intensity") or session.get("improv_groove") or "")
             sj_bpm = int(form.get("bpm") or session.get("improv_style_bpm") or 0)
+            # The new jam's own keys describe it from here on (its record is written from them below).
+            _adopt(session, "style_jam", {"style": style, "key": k, "level": sj_level, "mood": sj_mood,
+                                          "intensity": sj_intensity, "bpm": sj_bpm})
             sections = generate_style_progression(
                 style=style,
                 key_center=k,
@@ -102,6 +111,8 @@ def consume_pending_generated_progression(session: dict[str, Any], *, st: Any | 
                 "style": style, "key": k, "level": sj_level, "mood": sj_mood, "intensity": sj_intensity,
                 "bpm": sj_bpm, "token": token,
             }
+            _adopt(session, "style_jam", {"style": style, "key": k, "level": sj_level, "mood": sj_mood,
+                                          "intensity": sj_intensity, "bpm": sj_bpm})
             try:
                 from creative_key_sync import PENDING_IMPROV_STYLE_KEY as _psk
             except ImportError:
@@ -146,6 +157,12 @@ def consume_pending_generated_progression(session: dict[str, Any], *, st: Any | 
             requested_tempo = int(form.get("bpm") or session.get("improv_jam_bpm") or 110)
             jam_level = str(form.get("level") or session.get("improv_jam_difficulty") or "Intermediate")
             jam_intensity = str(form.get("intensity") or session.get("improv_jam_intensity") or "")
+            _gen_values = {
+                "style": style, "key": key_c, "level": jam_level, "bpm": requested_tempo, "mood": jam_mood,
+                "intensity": jam_intensity, "ensemble": ensemble,
+            }
+            # The new jam's own keys describe it from here on (its record is written from them below).
+            _adopt(session, "jam_session_generator", _gen_values)
             jam = generate_jam_session(
                 ensemble=ensemble,
                 style=style,
@@ -174,10 +191,7 @@ def consume_pending_generated_progression(session: dict[str, Any], *, st: Any | 
                 style=style,
                 new_session=True,
             )
-            session["improv_jam_mood"] = jam_mood
-            session["improv_jam_style"] = style
-            session["improv_jam_key"] = key_c
-            session["improv_jam_bpm"] = requested_tempo
+            _adopt(session, "jam_session_generator", _gen_values)
             try:
                 from generated_workflow_artifact import commit_generated_artifact_revision
 
@@ -233,7 +247,6 @@ def consume_pending_generated_progression(session: dict[str, Any], *, st: Any | 
 
 
 __all__ = [
-    "FORM_KEY_WIDGET",
     "STYLE_JAM_GENERATED_SETTINGS_KEY",
     "snapshot_generation_form",
     "PENDING_GENERATED_PROGRESSION_DIAG_KEY",

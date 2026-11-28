@@ -343,7 +343,66 @@ def jam_card_facts_html(facts: Mapping[str, Any]) -> str:
         )
     else:
         form_html = '<p class="jb-note jb-empty">Generate this jam on Creative to see its progression here.</p>'
-    return f'<div class="jb-facts"><div class="jb-stats">{stats}</div>{band}{form_html}</div>'
+    return f'<div class="jb-facts"><div class="jb-stats">{stats}</div>{jam_config_html(facts)}{band}{form_html}</div>'
+
+
+def _key_words(token: Any) -> str:
+    raw = _text(token)
+    if not raw:
+        return ""
+    try:
+        from music_theory import display_key_label
+
+        return str(display_key_label(raw) or raw)
+    except Exception:
+        return raw
+
+
+def _same_key(a: Any, b: Any) -> bool:
+    try:
+        from music_theory import key_center_token, split_key_center
+
+        ta, ma = split_key_center(_text(a))
+        tb, mb = split_key_center(_text(b))
+        return key_center_token(ta, ma) == key_center_token(tb, mb)
+    except Exception:
+        return _text(a).lower() == _text(b).lower()
+
+
+def jam_config_lines(facts: Mapping[str, Any]) -> tuple[str, str]:
+    """``(generated, practising)``: what the jam was generated with (its own record, which the Creative form never
+    changes) and what Backing plays it with now (Practice Key, tempo, groove). User, 2026-11-28: the card keeps the
+    original generated configuration and the active practice settings apart."""
+    gen = facts.get("generated") or {}
+    if not isinstance(gen, Mapping) or not gen:
+        return "", ""
+    g_parts = [
+        _key_words(gen.get("key")),
+        _text(gen.get("style")),
+        f"{int(gen['bpm'])} BPM" if str(gen.get("bpm") or "").isdigit() else "",
+        f"{_text(gen.get('mood'))} atmosphere" if _text(gen.get("mood")) else "",
+        f"{_text(gen.get('intensity'))} groove intensity" if _text(gen.get("intensity")) else "",
+        _text(gen.get("level")),
+    ]
+    p_key = _text(facts.get("practice_key"))
+    p_parts = [
+        _key_words(p_key) + (" (Practice Key)" if p_key and gen.get("key") and not _same_key(p_key, gen.get("key")) else ""),
+        f"{int(facts.get('bpm') or 0)} BPM" if int(facts.get("bpm") or 0) else "",
+        _text(facts.get("groove")),
+    ]
+    return " · ".join(p for p in g_parts if p), " · ".join(p for p in p_parts if p)
+
+
+def jam_config_html(facts: Mapping[str, Any]) -> str:
+    generated, practising = jam_config_lines(facts)
+    if not generated:
+        return ""
+    return (
+        '<div class="jb-config">'
+        f'<p class="jb-config-row" data-jam-config="generated"><b>Generated</b> {_E(generated)}</p>'
+        f'<p class="jb-config-row" data-jam-config="practising"><b>Practising now</b> {_E(practising)}</p>'
+        "</div>"
+    )
 
 
 def jam_card_html(facts: Mapping[str, Any]) -> str:
@@ -448,6 +507,9 @@ def _card_rules(key: str) -> str:
         "background:var(--jc-chip);border:1px solid var(--jc-chip-line);color:var(--jc-ink)}"
         f"{c} .jb-member-off{{opacity:.55;border-style:dashed}}"
         f"{c} .jb-note{{margin:.35rem 0 0;font-size:.74rem;color:var(--jc-muted)}}"
+        f"{c} .jb-config{{margin:.45rem 0 0;display:grid;gap:.15rem}}"
+        f"{c} .jb-config-row{{margin:0;font-size:.76rem;line-height:1.35;color:var(--jc-muted);overflow-wrap:anywhere}}"
+        f"{c} .jb-config-row b{{font-weight:800;margin-right:.3rem}}"
         f"{c} .jb-form{{display:flex;gap:4px}}"
         f"{c} .jb-form-cell{{min-width:2.6rem;display:flex;flex-direction:column;padding:.28rem .45rem;border-radius:10px;"
         "background:color-mix(in srgb,var(--jc-tone) 16%,transparent);border-top:4px solid var(--jc-tone);color:var(--jc-ink)}"
@@ -556,7 +618,17 @@ def _facts_for(ctx: Any, session: Mapping[str, Any], *, state: Any, groove: str,
         selected = resolve_selected_section_names(session, names) if names else None
     except Exception:
         selected = None
-    return jam_card_facts(ctx, state=shown, groove=groove, meter=meter, bpm=bpm, selected=selected)
+    facts = jam_card_facts(ctx, state=shown, groove=groove, meter=meter, bpm=bpm, selected=selected)
+    try:
+        from jam_generation_form import generated_configuration
+
+        facts["generated"] = generated_configuration(
+            session, "jam_session_generator" if facts["generator"] else "style_jam"
+        )
+    except Exception:
+        facts["generated"] = {}
+    facts["practice_key"] = _text(getattr(shown, "practice_concert_key", "")) if shown is not None else ""
+    return facts
 
 
 # The take signature's groove slot (streamlit_music_practice_app._backing_signature_for_bpm: song, key, level,
@@ -602,5 +674,5 @@ def render_backing_jam_card(
 __all__ = (
     "BACKING_GENERATOR_CARD", "BACKING_STYLE_JAM_CARD", "backing_jam_css", "backing_state_html", "backing_state_items",
     "band_size_word", "chart_key_chip", "jam_card_facts", "jam_card_facts_html", "jam_card_head_html", "jam_card_html",
-    "jam_card_key", "render_backing_jam_card",
+    "jam_card_key", "jam_config_html", "jam_config_lines", "render_backing_jam_card",
 )

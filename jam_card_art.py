@@ -185,7 +185,9 @@ def generator_summary(jam: Mapping[str, Any] | None, *, key_label: Callable[[str
     ensemble = str(jam.get("ensemble") or "").strip()
     style = str(jam.get("style") or "").strip()
     key = str(jam.get("key") or "").strip()
-    parts = [p for p in (ensemble, f"in {key_label(key)}" if key else "", style) if p]
+    # The key it was generated in; a Backing Practice Key change transposes the jam and is named apart.
+    original = str(jam.get("original_key") or "").strip() or key
+    parts = [p for p in (ensemble, f"in {key_label(original)}" if original else "", style) if p]
     line = " · ".join(parts)
     try:
         line += f" · ~{int(jam.get('bpm'))} BPM"
@@ -201,17 +203,18 @@ def generator_summary(jam: Mapping[str, Any] | None, *, key_label: Callable[[str
             line += f" · {atmosphere}"
     if intensity:
         line += f" · {intensity} groove intensity"
+    if key and original and _key_centre(key) != _key_centre(original):
+        line += f" · practised in {key_label(key)}"
     line += f" — {_count(len(form), 'section')}, {_count(chords, 'chord')}."
     return {"title": str(jam.get("title") or "Jam session"), "line": line}
 
 
-# The form settings a generated result is compared with: (record field, form control) per jam.
+# record field -> the form setting it is compared with (jam_generation_form.FORM_KEYS: the form's own controls)
 _FORM_FIELDS = {
-    "jam_session_generator": (("ensemble", "improv_ensemble"), ("style", "improv_jam_style"),
-                              ("key", "improv_jam_key"), ("bpm", "improv_jam_bpm"), ("mood", "improv_jam_mood"),
-                              ("intensity", "improv_jam_intensity"), ("difficulty", "improv_jam_difficulty")),
-    "style_jam": (("style", "improv_style"), ("key", "improv_style_key"), ("bpm", "improv_style_bpm"),
-                  ("mood", "improv_mood"), ("intensity", "improv_groove"), ("level", "improv_difficulty")),
+    "jam_session_generator": (("ensemble", "ensemble"), ("style", "style"), ("key", "key"), ("bpm", "bpm"),
+                              ("mood", "mood"), ("intensity", "intensity"), ("difficulty", "level")),
+    "style_jam": (("style", "style"), ("key", "key"), ("bpm", "bpm"), ("mood", "mood"), ("intensity", "intensity"),
+                  ("level", "level")),
 }
 
 
@@ -231,10 +234,14 @@ def settings_changed_note(record: Mapping[str, Any] | None, session: Mapping[str
     silently relabel an older jam). Only fields the record names are compared; '' when nothing differs."""
     if not isinstance(record, Mapping) or not record:
         return ""
+    from jam_generation_form import FORM_KEYS
+
+    form_keys = FORM_KEYS.get(owner, {})
     changed = []
-    for field, control in _FORM_FIELDS.get(owner, ()):
-        have = record.get(field)
-        now = session.get(control) if hasattr(session, "get") else None
+    for field, setting in _FORM_FIELDS.get(owner, ()):
+        # The key the jam was GENERATED in: a Backing Practice Key change transposes the jam, not its generation.
+        have = (record.get("original_key") or record.get(field)) if field == "key" else record.get(field)
+        now = session.get(form_keys.get(setting, "")) if hasattr(session, "get") else None
         if have in (None, "") or now in (None, ""):
             continue
         if field == "key":

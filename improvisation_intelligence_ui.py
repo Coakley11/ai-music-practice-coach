@@ -47,10 +47,6 @@ from creative_key_sync import (
     CREATIVE_MAJOR_KEY_OPTIONS,
     creative_complete_concert_key_options,
     creative_major_shape_key_options,
-    on_improv_jam_key_change,
-    on_improv_jam_setting_change,
-    on_improv_style_jam_setting_change,
-    on_improv_style_key_change,
     render_creative_progression_block,
 )
 from improvisation_harmony import (
@@ -2041,6 +2037,12 @@ def _tab_entry_modes(
             seed_jam_controls_before_mount(session_state, "style_jam")
         except ImportError:
             pass
+        # The form is the NEXT jam (user, 2026-11-28 "Freeze all"): its controls have their own keys, starting from
+        # the existing jam's settings; the jam keeps its own until Generate makes a new one.
+        from jam_generation_form import FORM_KEYS as _FORM_KEYS, on_generation_form_change, seed_generation_form
+
+        seed_generation_form(session_state, "style_jam")
+        _sjf = _FORM_KEYS["style_jam"]
         # The Style Jam card (jam_card_art): a light-blue identity around the same widgets.
         _style_jam_card = st.container(key=jam_art.STYLE_JAM_CARD)
         with _style_jam_card:
@@ -2056,8 +2058,8 @@ def _tab_entry_modes(
                     ),
                     chips=(
                         # Only a value the Style control can show (a Song-Based "Song Default" seed is not one).
-                        ("Style", jam_art.shown_option(session_state.get("improv_style"), STYLE_JAM_STYLES)),
-                        ("Tempo", f"{session_state.get('improv_style_bpm', 110)} BPM"),
+                        ("Style", jam_art.shown_option(session_state.get(_sjf["style"]), STYLE_JAM_STYLES)),
+                        ("Tempo", f"{session_state.get(_sjf['bpm'], 110)} BPM"),
                     ),
                 ),
                 unsafe_allow_html=True,
@@ -2071,9 +2073,9 @@ def _tab_entry_modes(
                 st.selectbox(
                     "Style",
                     list(STYLE_JAM_STYLES),
-                    key="improv_style",
+                    key=_sjf["style"],
                     persist_state="session",
-                    on_change=on_improv_style_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
                 try:
                     from creative_key_sync import seed_style_concert_widget_before_mount
@@ -2081,12 +2083,13 @@ def _tab_entry_modes(
                     seed_style_concert_widget_before_mount(session_state)  # a never-keyed jam shows the key it plays in
                 except ImportError:
                     pass
+                seed_generation_form(session_state, "style_jam")
                 try:
                     from music_theory import display_key_label
 
                     _style_key_opts = creative_complete_concert_key_options(
                         session_state,
-                        selected=str(session_state.get("improv_style_key") or "C"),
+                        selected=str(session_state.get(_sjf["key"]) or session_state.get("improv_style_key") or "C"),
                     )
                 except Exception:
                     _style_key_opts = list(CREATIVE_MAJOR_KEY_OPTIONS)
@@ -2094,10 +2097,10 @@ def _tab_entry_modes(
                 st.selectbox(
                     "Concert Key",
                     _style_key_opts,
-                    key="improv_style_key",
+                    key=_sjf["key"],
                     persist_state="session",
                     format_func=display_key_label,
-                    on_change=on_improv_style_key_change,
+                    on_change=on_generation_form_change,
                 )
                 try:
                     from jam_control_ownership import note_controls_mounted
@@ -2110,17 +2113,17 @@ def _tab_entry_modes(
                 st.selectbox(
                     "Difficulty",
                     list(DIFFICULTY_LEVELS),
-                    key="improv_difficulty",
+                    key=_sjf["level"],
                     persist_state="session",
                     format_func=level_label,
-                    on_change=on_improv_style_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
                 st.selectbox(
                     "Mood",
                     list(MOOD_OPTIONS),
-                    key="improv_mood",
+                    key=_sjf["mood"],
                     persist_state="session",
-                    on_change=on_improv_style_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
             with c3:
                 st.markdown(jam_art.group_label_html("\U0001F941", "Groove"), unsafe_allow_html=True)
@@ -2128,17 +2131,17 @@ def _tab_entry_modes(
                     "Tempo (BPM)",
                     60,
                     200,
-                    key="improv_style_bpm",
+                    key=_sjf["bpm"],
                     persist_state="session",
                     step=1,
-                    on_change=on_improv_style_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
                 st.selectbox(
                     "Groove intensity",
                     list(GROOVE_INTENSITY),
-                    key="improv_groove",
+                    key=_sjf["intensity"],
                     persist_state="session",
-                    on_change=on_improv_style_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
 
         with _style_jam_card:
@@ -2240,6 +2243,11 @@ def _tab_entry_modes(
 
         # Drawn again after another mode: start from the Generator's own record, never a first option.
         seed_jam_controls_before_mount(session_state, "jam_session_generator")
+        # The form is the NEXT jam (user, 2026-11-28 "Freeze all"); see the Style Jam form above.
+        from jam_generation_form import FORM_KEYS as _FORM_KEYS, on_generation_form_change, seed_generation_form
+
+        seed_generation_form(session_state, "jam_session_generator")
+        _jgf = _FORM_KEYS["jam_session_generator"]
         # The Generator card (jam_card_art): a dark-blue, band-first identity around the same widgets.
         _jam_gen_card = st.container(key=jam_art.GENERATOR_CARD)
         with _jam_gen_card:
@@ -2254,8 +2262,8 @@ def _tab_entry_modes(
                         "song form, chords and a band ready to play it in Backing."
                     ),
                     chips=(
-                        ("Band", str(session_state.get("improv_ensemble") or "")),
-                        ("Groove", jam_art.shown_option(session_state.get("improv_jam_style"), STYLE_JAM_STYLES)),
+                        ("Band", str(session_state.get(_jgf["ensemble"]) or "")),
+                        ("Groove", jam_art.shown_option(session_state.get(_jgf["style"]), STYLE_JAM_STYLES)),
                     ),
                 ),
                 unsafe_allow_html=True,
@@ -2268,14 +2276,14 @@ def _tab_entry_modes(
                 ensemble = st.selectbox(
                     "Ensemble",
                     list(jam_ensembles()),
-                    key="improv_ensemble",
+                    key=_jgf["ensemble"],
                     persist_state="session",
-                    # The band is part of the arrangement: a new choice re-seals the jam's Backing.
-                    on_change=on_improv_jam_setting_change,
+                    # The next jam's band: the existing jam keeps the band it was generated with.
+                    on_change=on_generation_form_change,
                 )
             with _band_lineup_col:
                 st.markdown(
-                    jam_art.lineup_html(str(ensemble or ""), str(session_state.get("improv_jam_style") or "")),
+                    jam_art.lineup_html(str(ensemble or ""), str(session_state.get(_jgf["style"]) or "")),
                     unsafe_allow_html=True,
                 )
         with _jam_gen_card:
@@ -2286,36 +2294,32 @@ def _tab_entry_modes(
                 style = st.selectbox(
                     "Groove style",
                     list(STYLE_JAM_STYLES),
-                    key="improv_jam_style",
+                    key=_jgf["style"],
                     persist_state="session",
-                    on_change=on_improv_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
                 # The Generator's own Difficulty (it used to borrow Style Jam's hidden one).
                 st.selectbox(
                     "Difficulty",
                     list(DIFFICULTY_LEVELS),
-                    key="improv_jam_difficulty",
+                    key=_jgf["level"],
                     persist_state="session",
                     format_func=level_label,
-                    on_change=on_improv_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
             with e2:
                 try:
                     from creative_key_sync import (
-                        PENDING_IMPROV_JAM_KEY,
                         creative_complete_concert_key_options,
                         seed_jam_concert_widget_before_mount,
                     )
                     from music_theory import display_key_label
 
                     seed_jam_concert_widget_before_mount(session_state)
+                    seed_generation_form(session_state, "jam_session_generator")
                     _jam_key_opts = creative_complete_concert_key_options(
                         session_state,
-                        selected=str(
-                            session_state.get(PENDING_IMPROV_JAM_KEY)
-                            or session_state.get("improv_jam_key")
-                            or "C"
-                        ),
+                        selected=str(session_state.get(_jgf["key"]) or session_state.get("improv_jam_key") or "C"),
                     )
                 except ImportError:
                     _jam_key_opts = list(CREATIVE_MAJOR_KEY_OPTIONS)
@@ -2323,10 +2327,10 @@ def _tab_entry_modes(
                 key_c = st.selectbox(
                     "Concert Key",
                     _jam_key_opts,
-                    key="improv_jam_key",
+                    key=_jgf["key"],
                     persist_state="session",
                     format_func=display_key_label,
-                    on_change=on_improv_jam_key_change,
+                    on_change=on_generation_form_change,
                 )
                 try:
                     from jam_control_ownership import note_controls_mounted
@@ -2338,10 +2342,10 @@ def _tab_entry_modes(
                     "Tempo",
                     70,
                     180,
-                    key="improv_jam_bpm",
+                    key=_jgf["bpm"],
                     persist_state="session",
                     step=1,
-                    on_change=on_improv_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
             # Same creation order as before (Atmosphere, then Groove intensity), on a row of their own.
             e3, e4 = st.columns(2)
@@ -2349,17 +2353,17 @@ def _tab_entry_modes(
                 st.selectbox(
                     "Atmosphere",
                     list(MOOD_OPTIONS),
-                    key="improv_jam_mood",
+                    key=_jgf["mood"],
                     persist_state="session",
-                    on_change=on_improv_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
             with e4:
                 st.selectbox(
                     "Groove intensity",
                     list(GROOVE_INTENSITY),
-                    key="improv_jam_intensity",
+                    key=_jgf["intensity"],
                     persist_state="session",
-                    on_change=on_improv_jam_setting_change,
+                    on_change=on_generation_form_change,
                 )
 
         with _jam_gen_card:
@@ -2388,8 +2392,14 @@ def _tab_entry_modes(
             except ImportError:
                 _jam_key_label = str  # type: ignore[assignment]
             _jam_sections = jam.get("sections") or {}
-            _jam_summary = jam_art.generator_summary(jam, key_label=_jam_key_label)
-            _jam_changed = jam_art.settings_changed_note(jam, session_state, "jam_session_generator")
+            try:
+                from jam_generation_form import generated_configuration
+
+                _jam_view = {**jam, "original_key": generated_configuration(session_state, "jam_session_generator").get("key", "")}
+            except Exception:
+                _jam_view = dict(jam)
+            _jam_summary = jam_art.generator_summary(_jam_view, key_label=_jam_key_label)
+            _jam_changed = jam_art.settings_changed_note(_jam_view, session_state, "jam_session_generator")
             with _jam_gen_card, st.container(key=jam_art.GENERATOR_RESULT):
                 st.markdown(
                     jam_art.result_head_html(

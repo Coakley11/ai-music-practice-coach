@@ -9,6 +9,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import jam_card_art as jam_art
+from jam_generation_form import FORM_KEYS
 from music_workflow_pending_generated_progression import (
     PENDING_GENERATED_PROGRESSION_KEY,
     STYLE_JAM_GENERATED_SETTINGS_KEY,
@@ -22,17 +23,24 @@ except ImportError:  # pragma: no cover
     display_key_label = str
 
 
+GEN_FORM = FORM_KEYS["jam_session_generator"]
+SJ_FORM = FORM_KEYS["style_jam"]
+
+
 def _generator_form(**kw) -> dict:
+    """The Generator's form (its own controls) set to the user's case; the jam keys still hold an older jam's."""
     s = {
         "improv_entry_mode": "Jam Session Generator",
-        "improv_ensemble": "Latin quartet",
-        "improv_jam_style": "Latin",
-        "improv_jam_key": "C",
-        "improv_jam_difficulty": "Intermediate",
-        "improv_jam_bpm": 130,
-        "improv_jam_mood": "Bright",
-        "improv_jam_intensity": "Heavy",
-        # Style Jam's own controls hold other values: they must not leak into the Generator's jam.
+        GEN_FORM["ensemble"]: "Latin quartet",
+        GEN_FORM["style"]: "Latin",
+        GEN_FORM["key"]: "C",
+        GEN_FORM["level"]: "Intermediate",
+        GEN_FORM["bpm"]: 130,
+        GEN_FORM["mood"]: "Bright",
+        GEN_FORM["intensity"]: "Heavy",
+        # The jam keys (an older jam), and Style Jam's own: none of them is this press's.
+        "improv_ensemble": "Jazz trio", "improv_jam_style": "Funk", "improv_jam_key": "G", "improv_jam_mood": "Mellow",
+        "improv_jam_bpm": 96, "improv_jam_intensity": "Light", "improv_jam_difficulty": "Beginner",
         "improv_groove": "Light",
         "improv_mood": "Mellow",
     }
@@ -76,12 +84,12 @@ def test_a_later_form_change_is_noted_not_relabelled():
     s = _generator_form()
     _press_generate(s)
     jam = dict(s["improv_jam_session"])
-    s["improv_jam_key"] = "D"
-    s["improv_jam_mood"] = "Dark"
+    s[GEN_FORM["key"]] = "D"
+    s[GEN_FORM["mood"]] = "Dark"
     line = jam_art.generator_summary(s["improv_jam_session"], key_label=display_key_label)["line"]
     assert "in C major" in line and "Bright atmosphere" in line  # still what was generated
     assert jam_art.settings_changed_note(jam, s, "jam_session_generator").startswith("Settings changed")
-    s["improv_jam_key"], s["improv_jam_mood"] = "C major", "Bright"  # same key, other spelling
+    s[GEN_FORM["key"]], s[GEN_FORM["mood"]] = "C major", "Bright"  # same key, other spelling
     assert jam_art.settings_changed_note(jam, s, "jam_session_generator") == ""
 
 
@@ -103,8 +111,9 @@ def test_a_jam_rebuilt_from_its_saved_record_keeps_its_own_choices():
 
 def test_style_jam_heading_describes_what_was_generated():
     s = {
-        "improv_entry_mode": "Style Jam Mode", "improv_style": "Funk", "improv_style_key": "E",
-        "improv_difficulty": "Beginner", "improv_mood": "Bright", "improv_style_bpm": 104, "improv_groove": "Heavy",
+        "improv_entry_mode": "Style Jam Mode", SJ_FORM["style"]: "Funk", SJ_FORM["key"]: "E",
+        SJ_FORM["level"]: "Beginner", SJ_FORM["mood"]: "Bright", SJ_FORM["bpm"]: 104, SJ_FORM["intensity"]: "Heavy",
+        "improv_style": "Blues", "improv_style_key": "A", "improv_mood": "Dark",  # the older Style Jam's own keys
         "_pending_improv_style_key": "G",
     }
     from improvisation_intelligence_ui import _queue_style_jam_generation_intent
@@ -115,7 +124,8 @@ def test_style_jam_heading_describes_what_was_generated():
     gen = s[STYLE_JAM_GENERATED_SETTINGS_KEY]
     assert (gen["style"], gen["key"], gen["mood"], gen["intensity"], gen["bpm"], gen["level"]) == (
         "Funk", "E", "Bright", "Heavy", 104, "Beginner")
-    s["improv_mood"] = "Dark"
+    assert (s["improv_style"], s["improv_style_key"], s["improv_mood"]) == ("Funk", "E", "Bright")  # the new jam's own
+    s[SJ_FORM["mood"]] = "Dark"
     assert jam_art.settings_changed_note(gen, s, "style_jam").startswith("Settings changed")
 
 
@@ -137,18 +147,10 @@ def test_one_press_generates_once(monkeypatch):
     assert s["improv_jam_session"]["sections"] == first["sections"]
 
 
-def test_a_control_change_keeps_the_title_in_step_with_the_record():
-    from improv_jam_session_projection import sync_improv_jam_session_from_active_blob
-    from music_workflow_generated_session import commit_style_jam_control_settings
-
-    s = _generator_form(improv_ensemble="Jazz trio")
+def test_the_jam_keys_describe_the_new_jam_after_generate():
+    s = _generator_form()
     _press_generate(s)
-    before = dict(s["improv_jam_session"]["sections"])
-    s["improv_jam_mood"] = "Dark"  # Atmosphere is a play setting: the jam's own record follows it
-    commit_style_jam_control_settings(s, owner="jam_session_generator")
-    sync_improv_jam_session_from_active_blob(s, writer="test", phase="jam_session_generator")
-    jam = s["improv_jam_session"]
-    assert jam["mood"] == "Dark" and jam["title"].startswith("Dark Latin")
-    assert jam["sections"] == before  # the chords are not regenerated by a control change
-    line = jam_art.generator_summary(jam, key_label=display_key_label)["line"]
-    assert "Dark atmosphere" in line
+    assert (s["improv_ensemble"], s["improv_jam_style"], s["improv_jam_mood"], s["improv_jam_bpm"],
+            s["improv_jam_intensity"], s["improv_jam_difficulty"]) == (
+        "Latin quartet", "Latin", "Bright", 130, "Heavy", "Intermediate")
+    assert str(s["improv_jam_key"]).startswith("C")
