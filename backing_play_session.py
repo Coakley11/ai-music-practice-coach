@@ -1730,6 +1730,21 @@ def reset_backing_scope_to_full_song(session: dict[str, Any], *, reason: str) ->
         session[BACKING_PLAY_SESSION_KEY] = ps
 
 
+def clear_backing_play_session_scope_override(session: dict[str, Any]) -> None:
+    """Drop the temporary Scope / sections (the musician chose Full Song); every other temporary setting stays."""
+    ps = get_backing_play_session(session)
+    if ps is None:
+        return
+    ov = dict(ps.get("overrides") or {})
+    if not any(k in ov for k in _SCOPE_OVERRIDE_FIELDS):
+        return
+    for k in _SCOPE_OVERRIDE_FIELDS:
+        ov.pop(k, None)
+    ps = dict(ps)
+    ps["overrides"] = ov
+    session[BACKING_PLAY_SESSION_KEY] = ps
+
+
 def follow_active_song_activation(session: dict[str, Any]) -> bool:
     """Start Backing's temporary settings fresh when a different song became active. Returns True when it reset.
 

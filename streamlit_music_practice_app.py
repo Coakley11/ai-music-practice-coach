@@ -15366,9 +15366,8 @@ def _render_practice_setup_panel(
             _render_section_jump_bar(
                 section_choices,
                 st.session_state,
-                state_key="practice_focus_section",
+                state_key="practice_focus_section", on_change=_on_practice_focus_change,
                 rerun_fn=st.rerun,
-                on_change=_on_practice_filter_change,
             )
             if section_focus_after_jump:
                 section_focus_after_jump()
@@ -19066,6 +19065,17 @@ def _sync_canonical_practice_after_edit() -> None:
         flush_practice_edits_and_save(st, reason="practice_edit")
     except Exception:
         pass
+
+
+def _on_practice_focus_change() -> None:
+    """The Practice section bar's own click: it wins over any fallback queued for the bar on an earlier run."""
+    try:
+        from session_widget_safe import drop_pending_widget_write
+
+        drop_pending_widget_write(st.session_state, "practice_focus_section")
+    except Exception:
+        pass
+    _on_practice_filter_change()
 
 
 def _on_practice_filter_change() -> None:

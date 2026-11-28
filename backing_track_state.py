@@ -571,6 +571,15 @@ def sync_backing_scope_widgets_after_user_edit(session: dict[str, Any]) -> None:
         session.pop(BACKING_SINGLE_SECTION_WIDGET_KEY, None)
         session.pop(BACKING_MULTI_SECTIONS_WIDGET_KEY, None)
         session[BACKING_QUICK_SECTION_WIDGET_KEY] = "Full song"
+        # The musician chose Full Song (user, 2026-11-27): Backing's temporary settings must not keep the earlier
+        # Selected Sections, or the next sync restores them until the page is left. A capture that merely SEES Full
+        # Song (a remount default) still keeps the selection; only this edit path clears it.
+        try:
+            from backing_play_session import clear_backing_play_session_scope_override
+
+            clear_backing_play_session_scope_override(session)
+        except ImportError:
+            pass
 
 
 def normalize_backing_groove(groove: Any) -> str:

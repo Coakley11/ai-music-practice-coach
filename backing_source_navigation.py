@@ -946,6 +946,21 @@ def practice_loop_backing_is_active(session: dict[str, Any]) -> bool:
     return practice_loop_backing_snapshot(session) is not None
 
 
+def practice_loop_scope_handoff_pending(session: dict[str, Any]) -> bool:
+    """A Practice "Loop <section> in Backing" handoff whose sections are queued and not yet applied to the scope
+    controls: exactly the snapshot's own sections in the pending keys. A song-change fresh start must leave these
+    alone -- they ARE this song's chosen sections (user, 2026-11-27)."""
+    snap = practice_loop_backing_snapshot(session)
+    if snap is None:
+        return False
+    want = [str(x).strip() for x in list(snap.get("sections") or []) if str(x).strip()]
+    if not want:
+        return False
+    pending = session.get("_pending_backing_multi_sections")
+    got = [str(x).strip() for x in list(pending or []) if str(x).strip()] if isinstance(pending, list) else []
+    return str(session.get("_pending_backing_scope") or "") == "Selected sections" and got == want
+
+
 def clear_practice_loop_backing_snapshot(session: dict[str, Any]) -> None:
     session.pop(PRACTICE_LOOP_BACKING_KEY, None)
 
@@ -1188,6 +1203,15 @@ def begin_practice_loop_backing_handoff(
     loops: int = 4,
 ) -> dict[str, Any]:
     """Stamp regular Catalog/Custom/Composition Backing from a Practice loop click."""
+    # A song switched since Backing last ran resets Backing's temporary settings (Full song, default repeats).
+    # That fresh start belongs BEFORE this handoff, not after it: run on the Backing page it wiped the section
+    # just handed over (user, 2026-11-27: Loop B1 in Backing opened on Full Song).
+    try:
+        from backing_play_session import follow_active_song_activation
+
+        follow_active_song_activation(session)
+    except ImportError:
+        pass
     owner = resolve_regular_practice_backing_owner(session)
     _release_specialized_for_practice_loop(session, owner=owner)
     # A fresh handoff always gets its own one-shot default scope, regardless
