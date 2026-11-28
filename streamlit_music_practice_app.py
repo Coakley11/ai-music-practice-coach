@@ -28054,6 +28054,15 @@ elif _studio_page == "backing":
         except Exception:
             pass
 
+    # Which melody controls this Backing source offers (user, 2026-11-27): Missions neither, jams only the Practice
+    # Melody, a song's own backing both. Decided by the source itself; nothing is written or deleted here.
+    try:
+        from backing_melody_modes import melody_controls_eligibility as _bk_melody_eligibility
+
+        _bk_pm_ok, _bk_um_ok, _bk_mel_reason = _bk_melody_eligibility(st.session_state, _creative_backing_ctx)
+    except Exception:
+        _bk_pm_ok, _bk_um_ok, _bk_mel_reason = True, True, ""
+
     # What is shown comes from the song's / jam's own melodies (practice_melody_library): the one chosen, for the
     # groove, level and focus selected now, in the key that sounds, for this instrument. A groove or focus change
     # selects its own melody; a key, instrument or tempo change only re-projects the same one.
@@ -28104,11 +28113,13 @@ elif _studio_page == "backing":
 
         if _bk_melodies_on and (
             _pmb_melody is not None or _pml.shown_on_backing(st.session_state, _pmb_song_identity)
-        ):
+        ) and _bk_pm_ok:
             _pmb_melody = _pmb_choose() or _pmb_melody
             _pml.show_on_backing(st.session_state, _pmb_song_identity)
     except Exception:
         _pmb_choose = None
+    if not _bk_pm_ok:
+        _pmb_melody = None  # not drawn for a Mission; the song's own melodies stay in its library, unchanged
 
     if _bk_melodies_on:
         # Practice Melody shows the melody that exists for these settings, or makes the first one, at once (no second
@@ -28119,6 +28130,7 @@ elif _studio_page == "backing":
             _bk_melody_buttons(
                 st, st.session_state, identity=_pmb_song_identity, choose=_pmb_choose,
                 practice_open=_pmb_melody is not None,
+                pm_enabled=_bk_pm_ok, um_enabled=_bk_um_ok, reason=_bk_mel_reason,
             )
         except Exception:
             pass

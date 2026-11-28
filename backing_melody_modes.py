@@ -466,27 +466,88 @@ def remove_practice_melody(session: Any, identity: str) -> None:
     _pop(session, PRACTICE_UNAVAILABLE_KEY)
 
 
+# ---- which melody controls a Backing source offers (user, 2026-11-27) ---------------------------------------------
+# Both stay on the page for every source; the ones that do not apply are greyed out and do nothing.
+#   Mission Backing (any mission entry)            Practice Melody off, My Uploaded Melodies off
+#   Jam Session Generator / Entry & Style Jam      Practice Melody on,  My Uploaded Melodies off
+#   Catalog, Custom, Composition                   both on
+#   Song-Based Improvisation over one of them      that song's rules: both on
+# Decided by the Backing source itself (BackingContext.source / entry_mode), never by a title or a label.
+
+ELIGIBILITY_NOTES = {
+    "mission": "Not available for Mission Backing.",
+    "jam_session_generator": "My Uploaded Melodies belong to a song, so they aren't available for a generated jam.",
+    "style_jam": "My Uploaded Melodies belong to a song, so they aren't available for an Entry & Style Jam.",
+}
+
+_UNSET = object()
+
+
+def melody_controls_eligibility(session: Any, ctx: Any = _UNSET) -> tuple[bool, bool, str]:
+    """``(practice_melody_enabled, uploaded_melodies_enabled, reason)`` for the Backing source on the page.
+
+    ``ctx`` is the page's resolved creative Backing context (``active_creative_backing_context``); left out, it is
+    resolved here. ``None`` -- a song's own backing (Catalog, Custom, Composition) -- enables both. Only reads."""
+    if ctx is _UNSET:
+        try:
+            from backing_context import active_creative_backing_context
+
+            ctx = active_creative_backing_context(session)
+        except Exception:
+            ctx = None
+    src = str(getattr(ctx, "source", "") or "") if ctx is not None else ""
+    if src == "mission":
+        return False, False, "mission"
+    if src == "entry_jam":
+        generator = str(getattr(ctx, "entry_mode", "") or "").strip() == "Jam Session Generator"
+        return True, False, ("jam_session_generator" if generator else "style_jam")
+    return True, True, ""  # a song's own backing, or Song-Based Improvisation over one (its song's rules)
+
+
+def _open_practice_melody_if_allowed(session: Any, identity: str, choose: Callable[..., Any] | None) -> bool:
+    if not melody_controls_eligibility(session)[0]:
+        return False  # a click sent by a page drawn for another source does nothing
+    return open_practice_melody(session, identity, choose)
+
+
+def _open_uploaded_if_allowed(session: Any) -> None:
+    if melody_controls_eligibility(session)[1]:
+        set_uploaded_section_open(session, True)
+
+
 def render_melody_section_buttons(
-    st: Any, session: Any, *, identity: str, choose: Callable[..., Any] | None, practice_open: bool
+    st: Any, session: Any, *, identity: str, choose: Callable[..., Any] | None, practice_open: bool,
+    pm_enabled: bool = True, um_enabled: bool = True, reason: str = "",
 ) -> None:
     """The two openers, side by side (stacked on a phone). Each opens its own section and never closes the other; a
-    section that is open shows its button highlighted. Pressing Practice Melody while it is open only expands it."""
-    apply_pending_melody_mode(session)
-    up_open = uploaded_section_open(session)
+    section that is open shows its button highlighted. Pressing Practice Melody while it is open only expands it.
+
+    A control this Backing source does not offer stays visible, greyed out, with the reason under the pair. What it
+    opened before is not deleted or closed -- only not shown while this source is on the page."""
+    if um_enabled:
+        apply_pending_melody_mode(session)  # else a Practice "Open on Backing Page" request waits for its song
+    up_open = bool(um_enabled and uploaded_section_open(session))
+    practice_open = bool(practice_open and pm_enabled)
+    note = ELIGIBILITY_NOTES.get(reason, "") if not (pm_enabled and um_enabled) else ""
     cols = st.columns(2)
     with cols[0]:
         st.button(
             mode_button_label(MODE_PRACTICE), key=OPEN_PRACTICE_BUTTON_KEY, use_container_width=True,
-            type="primary" if practice_open else "secondary",
-            on_click=open_practice_melody, args=(session, identity, choose),
+            type="primary" if practice_open else "secondary", disabled=not pm_enabled,
+            help=(note or None) if not pm_enabled else None,
+            on_click=_open_practice_melody_if_allowed, args=(session, identity, choose),
         )
     with cols[1]:
         st.button(
             mode_button_label(MODE_UPLOADED), key=OPEN_UPLOADED_BUTTON_KEY, use_container_width=True,
-            type="primary" if up_open else "secondary",
-            on_click=set_uploaded_section_open, args=(session, True),
+            type="primary" if up_open else "secondary", disabled=not um_enabled,
+            help=(note or None) if not um_enabled else None,
+            on_click=_open_uploaded_if_allowed, args=(session,),
         )
-    if not practice_open and identity and str(_get(session, PRACTICE_UNAVAILABLE_KEY) or "") == identity:
+    if note:
+        st.caption(note)
+    if (pm_enabled and not practice_open and identity
+            and str(_get(session, PRACTICE_UNAVAILABLE_KEY) or "") == identity):
         st.info("There is no structured chord/section data here yet, so a Practice Melody can't be made for it.")
 
 
@@ -514,6 +575,8 @@ def render_uploaded_references(st: Any, session: Any) -> int:
     highlighting, no page following."""
     if not uploaded_section_open(session):
         return 0
+    if not melody_controls_eligibility(session)[1]:
+        return 0  # not offered for this Backing source: hidden, and still open for the song that has them
     with st.container(border=True, key="bk_uploaded_section"):
         st.markdown(f"**{mode_button_label(MODE_UPLOADED)}**")
         drawn = _render_uploaded_references_body(st, session)
