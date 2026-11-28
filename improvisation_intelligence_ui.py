@@ -812,9 +812,14 @@ def _consume_generated_progression_after_click(
 
 
 def _queue_style_jam_generation_intent(session_state: dict[str, Any]) -> None:
-    from music_workflow_pending_generated_progression import queue_generated_progression_intent
+    from music_workflow_pending_generated_progression import (
+        queue_generated_progression_intent,
+        snapshot_generation_form,
+    )
 
-    queue_generated_progression_intent(session_state, owner="style_jam")
+    queue_generated_progression_intent(
+        session_state, owner="style_jam", form=snapshot_generation_form(session_state, "style_jam")
+    )
 
 
 def _queue_jam_session_generation_intent(session_state: dict[str, Any]) -> None:
@@ -830,9 +835,12 @@ def _queue_jam_session_generation_intent(session_state: dict[str, Any]) -> None:
     jam = session_state.get("improv_jam_session")
     jam_key = str((jam or {}).get("key") if isinstance(jam, dict) else "") or ""
     pending = str(session_state.get("_pending_improv_jam_key") or "").strip()
-    if not pending and not jam_key:
+    from music_workflow_pending_generated_progression import snapshot_generation_form
+
+    form = snapshot_generation_form(session_state, "jam_session_generator")
+    if not pending and not jam_key and not form.get("key"):
         session_state["_pending_improv_jam_key"] = "C"
-    queue_generated_progression_intent(session_state, owner="jam_session_generator")
+    queue_generated_progression_intent(session_state, owner="jam_session_generator", form=form)
 
 
 def _render_composition_melody_in_creative(st: Any, session_state: dict, practice_key: str) -> None:
@@ -2160,8 +2168,11 @@ def _tab_entry_modes(
             # this Style Jam's generated jam: not shown under its heading, not opened in Backing. Left as stored.
             gen = None
         if gen:
-            _style_label = str(session_state.get("improv_style") or "Style jam")
-            _key_token = str(session_state.get("improv_style_key") or "C")
+            from music_workflow_pending_generated_progression import STYLE_JAM_GENERATED_SETTINGS_KEY as _SJG
+
+            _sj_gen = session_state.get(_SJG) if isinstance(session_state.get(_SJG), dict) else {}
+            _style_label = str(_sj_gen.get("style") or session_state.get("improv_style") or "Style jam")
+            _key_token = str(_sj_gen.get("key") or session_state.get("improv_style_key") or "C")
             try:
                 from music_theory import display_key_label
 
@@ -2173,11 +2184,12 @@ def _tab_entry_modes(
                 gen,
                 style=_style_label,
                 key_label=_key_label,
-                mood=str(session_state.get("improv_mood") or "Mellow"),
-                difficulty=str(session_state.get("improv_difficulty") or ""),
-                groove=str(session_state.get("improv_groove") or ""),
-                bpm=int(session_state.get("improv_style_bpm", 110)),
+                mood=str(_sj_gen.get("mood") if _sj_gen else (session_state.get("improv_mood") or "")),
+                difficulty=str(_sj_gen.get("level") if _sj_gen else (session_state.get("improv_difficulty") or "")),
+                groove=str(_sj_gen.get("intensity") if _sj_gen else (session_state.get("improv_groove") or "")),
+                bpm=int((_sj_gen.get("bpm") if _sj_gen else None) or session_state.get("improv_style_bpm", 110)),
             )
+            _sj_changed = jam_art.settings_changed_note(_sj_gen, session_state, "style_jam")
             with _style_jam_card, st.container(key=jam_art.STYLE_JAM_RESULT):
                 st.markdown(
                     jam_art.result_head_html(
@@ -2188,6 +2200,8 @@ def _tab_entry_modes(
                     ),
                     unsafe_allow_html=True,
                 )
+                if _sj_changed:
+                    st.caption(_sj_changed)
                 from creative_key_sync import guitar_shape_sections
 
                 _shown = guitar_shape_sections(session_state, gen)
@@ -2372,6 +2386,7 @@ def _tab_entry_modes(
                 _jam_key_label = str  # type: ignore[assignment]
             _jam_sections = jam.get("sections") or {}
             _jam_summary = jam_art.generator_summary(jam, key_label=_jam_key_label)
+            _jam_changed = jam_art.settings_changed_note(jam, session_state, "jam_session_generator")
             with _jam_gen_card, st.container(key=jam_art.GENERATOR_RESULT):
                 st.markdown(
                     jam_art.result_head_html(
@@ -2382,6 +2397,8 @@ def _tab_entry_modes(
                     ),
                     unsafe_allow_html=True,
                 )
+                if _jam_changed:
+                    st.caption(_jam_changed)
                 if str(jam.get("ensemble") or "").strip():
                     st.markdown(
                         jam_art.lineup_html(str(jam.get("ensemble")), str(jam.get("style") or session_state.get("improv_jam_style") or "")),

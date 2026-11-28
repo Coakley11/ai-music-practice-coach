@@ -191,11 +191,61 @@ def generator_summary(jam: Mapping[str, Any] | None, *, key_label: Callable[[str
         line += f" · ~{int(jam.get('bpm'))} BPM"
     except (TypeError, ValueError):
         pass
-    atmosphere = str(jam.get("atmosphere") or "").strip()
-    if atmosphere:
-        line += f" · {atmosphere}"
+    mood = str(jam.get("mood") or "").strip()
+    intensity = str(jam.get("intensity") or "").strip()
+    if mood:
+        line += f" · {mood} atmosphere"
+    else:
+        atmosphere = str(jam.get("atmosphere") or "").strip()  # an older record: its description only
+        if atmosphere:
+            line += f" · {atmosphere}"
+    if intensity:
+        line += f" · {intensity} groove intensity"
     line += f" — {_count(len(form), 'section')}, {_count(chords, 'chord')}."
     return {"title": str(jam.get("title") or "Jam session"), "line": line}
+
+
+# The form settings a generated result is compared with: (record field, form control) per jam.
+_FORM_FIELDS = {
+    "jam_session_generator": (("ensemble", "improv_ensemble"), ("style", "improv_jam_style"),
+                              ("key", "improv_jam_key"), ("bpm", "improv_jam_bpm"), ("mood", "improv_jam_mood"),
+                              ("intensity", "improv_jam_intensity"), ("difficulty", "improv_jam_difficulty")),
+    "style_jam": (("style", "improv_style"), ("key", "improv_style_key"), ("bpm", "improv_style_bpm"),
+                  ("mood", "improv_mood"), ("intensity", "improv_groove"), ("level", "improv_difficulty")),
+}
+
+
+def _key_centre(token: Any) -> str:
+    raw = str(token or "").strip()
+    try:
+        from music_theory import key_center_token, split_key_center
+
+        tonic, mode = split_key_center(raw)
+        return key_center_token(tonic, mode) if tonic else raw
+    except Exception:
+        return raw
+
+
+def settings_changed_note(record: Mapping[str, Any] | None, session: Mapping[str, Any], owner: str) -> str:
+    """A short note when the form no longer matches what was generated (user, 2026-11-27: a later change must not
+    silently relabel an older jam). Only fields the record names are compared; '' when nothing differs."""
+    if not isinstance(record, Mapping) or not record:
+        return ""
+    changed = []
+    for field, control in _FORM_FIELDS.get(owner, ()):
+        have = record.get(field)
+        now = session.get(control) if hasattr(session, "get") else None
+        if have in (None, "") or now in (None, ""):
+            continue
+        if field == "key":
+            if _key_centre(have) != _key_centre(now):
+                changed.append(field)
+        elif str(have).strip().lower() != str(now).strip().lower():
+            changed.append(field)
+    if not changed:
+        return ""
+    what = "Generate Jam Session" if owner == "jam_session_generator" else "Generate"
+    return f"Settings changed since this was generated — press {what} to use them."
 
 
 # --- HTML fragments ---------------------------------------------------------------------------------
