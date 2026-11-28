@@ -110,7 +110,8 @@ class TheThreeBarsUseIt(unittest.TestCase):
         src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
         i = src.index('key="backing_track_scope"')
         self.assertIn("render_segmented_selector(", src[i - 400:i])
-        self.assertIn("on_change=_on_backing_filter_change", src[i:i + 200])
+        # Its own callback (the musician's click), which runs the shared Backing filter callback.
+        self.assertIn("on_change=_on_backing_scope_change", src[i:i + 200])
 
 
 if __name__ == "__main__":

@@ -194,6 +194,8 @@ BACKING_DEVICE_COMPARE_LABELS: tuple[str, ...] = (
 )
 
 __all__ = (
+    "SIGNATURE_SECTIONS_INDEX",
+    "scope_heard_while_preparing",
     "KARAOKE_PRE_SET_SCOPE_KEY",
     "KARAOKE_SET_LEAD_SHEET_OPEN_KEY",
     "karaoke_set_lead_sheet_choice",
@@ -404,6 +406,45 @@ def resolve_selected_section_names(
         return []
     chosen = set(multi)
     return [name for name in section_names_in_order if name in chosen]
+
+
+# The take signature's sections slot (streamlit_music_practice_app._backing_signature_for_bpm: song, key, level,
+# groove, bpm, meter, loops, sections, ...): ``()`` for the full form, else the chosen sections in song order.
+SIGNATURE_SECTIONS_INDEX = 7
+
+
+def _scope_words(sections: Any) -> str:
+    parts = [str(s) for s in (sections or ()) if str(s or "").strip()]
+    if not parts:
+        return "Full song"
+    return " + ".join(parts) if len(parts) <= 3 else f"{parts[0]} + {parts[1]} +{len(parts) - 2}"
+
+
+def scope_heard_while_preparing(
+    session: dict[str, Any], section_names_in_order: list[str], *, playing: bool
+) -> tuple[str, str]:
+    """``(scope playing now, scope being prepared)`` while the playing take's scope is not the one now selected;
+    ``("", "")`` otherwise (user, 2026-11-28: the visible scope must not describe audio that is not playing yet).
+
+    The playing take is the installed one (``_last_backing_signature``), or Key Cycling's audible take while it
+    rebuilds (``_kc_audible_signature``)."""
+    if not playing:
+        return "", ""
+    sig = session.get("_last_backing_signature")
+    if not isinstance(sig, (tuple, list)):
+        sig = session.get("_kc_audible_signature")
+    if not isinstance(sig, (tuple, list)) or len(sig) <= SIGNATURE_SECTIONS_INDEX:
+        return "", ""
+    heard = tuple(str(s) for s in (sig[SIGNATURE_SECTIONS_INDEX] or ()))
+    scope = normalize_backing_scope(session.get(BACKING_SCOPE_WIDGET_KEY) or session.get("backing_track_scope"))
+    chosen = tuple(resolve_selected_section_names(session, list(section_names_in_order or [])))
+    if scope == "Selected sections" and not chosen:
+        return "", ""  # nothing chosen yet: no take to prepare
+    if scope != "Selected sections":
+        chosen = ()
+    if chosen == heard:
+        return "", ""
+    return _scope_words(heard), _scope_words(chosen)
 
 
 def _preferred_playback_sections(section_names: list[str]) -> list[str]:

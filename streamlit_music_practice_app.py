@@ -15808,7 +15808,7 @@ def _render_backing_scope_controls(
             label="Playback scope",
             options=_scope_choices,
             key="backing_track_scope",
-            on_change=_on_backing_filter_change,
+            on_change=_on_backing_scope_change,
         )
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -15825,9 +15825,21 @@ def _render_backing_scope_controls(
                 section_names,
                 key="backing_track_multi_sections",
                 label_visibility="collapsed",
-                on_change=_on_backing_filter_change,
+                on_change=_on_backing_scope_change,
             )
             st.markdown("</div>", unsafe_allow_html=True)
+
+        # A scope chosen while the music plays: the take playing is still the old scope until the new one is built.
+        try:
+            from backing_track_state import scope_heard_while_preparing
+
+            _scope_now, _scope_next = scope_heard_while_preparing(
+                st.session_state, list(section_names or []), playing=transport_intent(st.session_state) == "playing"
+            )
+            if _scope_next:
+                st.caption(f"{_scope_next} is being prepared; {_scope_now} plays until it is ready.")
+        except Exception:
+            pass
 
         if include_loops:
             st.markdown('<div class="ui-backing-scope-loops-row">', unsafe_allow_html=True)
@@ -18949,6 +18961,8 @@ def _on_backing_filter_change() -> None:
             # A prior Play's remount marker cannot suppress a stopped/paused edit.
             st.session_state.pop("_kc_settings_applied_this_play", None)
         _kc_noise = False
+        # Set only by the scope controls' own callback: a click there is always the musician's.
+        _scope_click = bool(st.session_state.pop("_backing_scope_control_edit", False))
         if st.session_state.get("_kc_settings_applied_this_play"):
             from backing_key_cycle import settings_change_is_remount_noise
 
@@ -18968,6 +18982,14 @@ def _on_backing_filter_change() -> None:
                     st.session_state["bpm"] = int(_cb)
             except Exception:
                 pass
+        if _kc_noise and _scope_click:
+            # The redrawn Feel control is put back above, but the guard judged the whole callback by that control:
+            # a Full Song / Selected sections click moments after Play was flushed to the saved settings only, so the
+            # next run put the old selection back and nothing built its take (user, 2026-11-28, Fly Me A1 -> Full
+            # Song). The click goes through the musician's path below; the playing take stays until the new one is in.
+            st.session_state.pop("_kc_settings_applied_this_play", None)
+            _kc_noise = False
+        if _kc_noise:
             try:
                 from backing_key_cycle import note_key_cycle_arrangement_settings_changed
 
@@ -19055,6 +19077,12 @@ def _on_backing_filter_change() -> None:
     _sync_canonical_backing_after_edit()
     # Do not st.rerun() from this callback: Streamlit reverts the triggering
     # slider to source/default. Card/banner are filled after the slider in this run.
+
+
+def _on_backing_scope_change() -> None:
+    """Playback scope / Selected sections: Streamlit runs this only for the musician's change to these controls."""
+    st.session_state["_backing_scope_control_edit"] = True
+    _on_backing_filter_change()
 
 
 def _sync_canonical_practice_after_edit() -> None:
