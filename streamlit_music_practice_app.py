@@ -25962,6 +25962,14 @@ elif _studio_page == "backing":
                         commit_handled_card_command(st.session_state)
                         st.rerun()
 
+    # A take still building in the background (a scope / Feel / BPM change while the music plays) is installed only
+    # by a run that sees it finished, and the poller that asks for that run was drawn only in the run that started
+    # the build. Any rerun in between (a control, the sheet) dropped it: the old take played to its end and the new
+    # one never came (browser 2026-11-28, Fly Me A1 -> Full song while playing, Key Cycling off). Keep it on every
+    # run until the take lands.
+    if not (_play_needs_generate or _karaoke_auto_gen) and backing_wav_is_building(st.session_state):
+        _render_backing_wav_building_poller(st)
+
     if _play_clicked:
         _karaoke_voice_play = bool(
             km.is_voice_mode(st.session_state) and km.is_karaoke_session_active(st.session_state)

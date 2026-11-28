@@ -223,3 +223,15 @@ def test_the_slot_read_is_the_signatures_sections_slot():
     body = app[i:i + 600]
     fields = [ln.strip().rstrip(",") for ln in body.splitlines()[1:2 + SIGNATURE_SECTIONS_INDEX]]
     assert fields[SIGNATURE_SECTIONS_INDEX] == "tuple(selected_section_names)"
+
+
+def test_a_background_take_keeps_its_poller_on_every_run_until_it_lands():
+    """Key Cycling off, A1 playing, Full song chosen (browser 2026-11-28): the full take built in the background but
+    was never installed -- only the run that started the build drew the poller that asks for the installing run."""
+    app = APP.read_text(encoding="utf-8")
+    i = app.index("    if not (_play_needs_generate or _karaoke_auto_gen) and backing_wav_is_building(st.session_state):")
+    assert app[i:i + 220].count("_render_backing_wav_building_poller(st)") == 1
+    gen = app.index("    if _play_needs_generate or _karaoke_auto_gen:\n")
+    assert gen < i < app.index("    if _play_clicked:\n        _karaoke_voice_play", gen)
+    # the run that starts the build still draws it there
+    assert "elif _wav_pending:" in app[gen:i] and "_render_backing_wav_building_poller(st)" in app[gen:i]
