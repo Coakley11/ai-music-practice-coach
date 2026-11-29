@@ -1064,6 +1064,14 @@ def activate_composition_by_pick_key(
     # Same-pick re-activate while Composition remains Global Active keeps sticky
     # (continuous owner lifetime). Temporary SBI Composition never enters here.
     reset = bool(not prior or prior != target)
+    # Rule A (user, 2026-11-29): the same Composition picked again in its library starts at its Original too.
+    try:
+        from songs.practice_key_state import song_selection_intent_for
+
+        if song_selection_intent_for(st.session_state, target):
+            reset = True
+    except ImportError:
+        pass
     if restore:
         # Restoring a saved session (refresh / reboot) is not an activation. It
         # runs on an empty session, so ``prior`` is empty and this was being
@@ -1137,13 +1145,24 @@ def activate_composition_song_from_library(
     session.pop(PENDING_COMPOSITION_ACTIVE_SONG_KEY, None)
     session.pop("_composition_activation_from_songs_library", None)
     pick = token if token.startswith("composition::") else f"composition::{token}"
-    return bool(
-        activate_composition_by_pick_key(
-            st,
-            pick,
-            invalidate_backing=invalidate_backing,
+    # Rule A (user, 2026-11-29): a Composition picked in its library starts at its Original (home) key.
+    try:
+        from songs.practice_key_state import clear_song_selection_intent, set_song_selection_intent
+
+        set_song_selection_intent(session, pick, "composition")
+    except ImportError:
+        clear_song_selection_intent = None  # type: ignore[assignment]
+    try:
+        return bool(
+            activate_composition_by_pick_key(
+                st,
+                pick,
+                invalidate_backing=invalidate_backing,
+            )
         )
-    )
+    finally:
+        if clear_song_selection_intent is not None:
+            clear_song_selection_intent(session)
 
 
 def apply_pending_composition_active_song_activation_before_widgets(st: Any) -> bool:

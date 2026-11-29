@@ -530,14 +530,23 @@ def resolve_restore_display_key(
     override: str = "",
     core_display_key: str = "",
     workspace_payload: dict[str, Any] | None = None,
+    pick_key: str = "",
 ) -> str:
-    """Best saved practice/display key for catalog restore (not catalog original)."""
+    """Best saved practice/display key for catalog restore (not catalog original).
+
+    ``pick_key``: the song being restored. Then only that song's own key is used -- its saved Practice Key, or the
+    active-song record when it is that song's -- never the record or pending widget value of the song before it
+    (user, 2026-11-29: a recovery to another song carried the previous song's key into it).
+    """
     dk = str(override or "").strip()
     if dk:
         return dk
     dk = str(core_display_key or "").strip()
     if dk:
         return dk
+    pick = str(pick_key or "").strip()
+    if pick:
+        return canonical_display_key_for_pick(session, pick)
     try:
         from active_song_state import ACTIVE_SONG_STATE_KEY
 

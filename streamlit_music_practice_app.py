@@ -10988,12 +10988,27 @@ def _on_global_genre_change() -> None:
 def _on_global_song_change() -> None:
     from songs.state import apply_explicit_catalog_dropdown_pick
 
-    apply_explicit_catalog_dropdown_pick(
-        st,
-        st.session_state["global_quick_song"],
-        SONG_PICKER_CATALOG,
-        song_library=SONG_LIBRARY,
-    )
+    # Rule A (user, 2026-11-29): a song picked in the quick song selector starts at its Original Key.
+    try:
+        from songs.music_source import normalize_catalog_pick_key
+        from songs.practice_key_state import clear_song_selection_intent, set_song_selection_intent
+
+        _picked = str(st.session_state.get("global_quick_song") or "")
+        set_song_selection_intent(
+            st.session_state, normalize_catalog_pick_key(_picked, session_state=st.session_state) or _picked, "catalog"
+        )
+    except Exception:
+        clear_song_selection_intent = None  # type: ignore[assignment]
+    try:
+        apply_explicit_catalog_dropdown_pick(
+            st,
+            st.session_state["global_quick_song"],
+            SONG_PICKER_CATALOG,
+            song_library=SONG_LIBRARY,
+        )
+    finally:
+        if clear_song_selection_intent is not None:
+            clear_song_selection_intent(st.session_state)
     note_active_source_change(st, invalidate_backing=invalidate_backing_cache)
 
 
@@ -13576,7 +13591,14 @@ def _render_active_song_recent_switch(
             if st.button(label, key=f"recent_pick_{pk}", use_container_width=True):
                 st.session_state[PENDING_MATCHING_SONG_DROPDOWN] = pk
                 set_catalog_source(st.session_state)
-                apply_pick_key(st, pk, SONG_PICKER_CATALOG, song_library=SONG_LIBRARY)
+                # A chip in the Songs browser is an explicit song selection (user, 2026-11-29): Original Key.
+                from songs.practice_key_state import clear_song_selection_intent, set_song_selection_intent
+
+                set_song_selection_intent(st.session_state, pk, "catalog")
+                try:
+                    apply_pick_key(st, pk, SONG_PICKER_CATALOG, song_library=SONG_LIBRARY)
+                finally:
+                    clear_song_selection_intent(st.session_state)
                 _push_recent_pick_key(st.session_state, pk)
                 note_active_source_change(st, invalidate_backing=invalidate_backing_cache)
                 st.rerun()
@@ -14684,6 +14706,13 @@ def _render_catalog_song_picker_block(
         except Exception:
             pass
         st.session_state[PENDING_MATCHING_SONG_DROPDOWN] = resolved_pick
+        # Rule A (user, 2026-11-29): a song picked here starts at its Original Key, also when it is picked again.
+        try:
+            from songs.practice_key_state import set_song_selection_intent
+
+            set_song_selection_intent(st.session_state, resolved_pick, "catalog")
+        except ImportError:
+            pass
         from songs.music_source import (
             SOURCE_CATALOG,
             activate_catalog_song_for_backing,
@@ -14732,6 +14761,12 @@ def _render_catalog_song_picker_block(
                 SONG_PICKER_CATALOG,
                 song_library=SONG_LIBRARY,
             )
+        try:
+            from songs.practice_key_state import clear_song_selection_intent
+
+            clear_song_selection_intent(st.session_state)  # never outlives this click
+        except ImportError:
+            pass
         _push_recent_pick_key(
             st.session_state,
             st.session_state.get(ACTIVE_CATALOG_PICK_KEY) or resolved_pick,
