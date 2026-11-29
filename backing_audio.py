@@ -3631,7 +3631,8 @@ def synthesize_chords_to_numpy(
     if plan is not None and not plan.plays("keys"):
         keys_bus[:] = 0.0  # a band without keys (a Rock trio): the comping lays out entirely
     horns_bus = _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, len(audio), _rhythm_rms,
-                                 style=style, swing=swing_amt, seed=_kit_song_seed, arrangement=arr_plan)
+                                 style=style, swing=swing_amt, seed=_kit_song_seed, arrangement=arr_plan,
+                                 band_parts=(audio, keys_bus, guitar_bus, strings_bus))
     _balance_stats = None
     if drum_bus is not None:
         # The drums take their place under the music (backing_band_balance): softer cymbals, rounded attacks, a
@@ -3690,8 +3691,8 @@ TWO_HORNS_BALANCE = 0.42
 TWO_HORN_TRIM = {"trumpet": 1.0, "tenor": 0.9, "trombone": 0.9}
 
 
-def _sounding_rms(x: np.ndarray, sr: int) -> float:
-    """RMS of the 50 ms frames where ``x`` plays (within 40 dB of its loudest frame): rests do not count."""
+def _sounding_rms(x: np.ndarray, sr: int, within_db: float = 40.0) -> float:
+    """RMS of the 50 ms frames where ``x`` plays (within ``within_db`` of its loudest frame): rests do not count."""
     hop = max(1, int(0.05 * sr))
     m = len(x) // hop
     if m == 0:
@@ -3700,11 +3701,12 @@ def _sounding_rms(x: np.ndarray, sr: int) -> float:
     top = float(fr.max())
     if top <= 1e-9:
         return 0.0
-    on = fr > top * 0.01
+    on = fr > top * 10 ** (-float(within_db) / 20.0)
     return float(np.sqrt(np.mean(fr[on] ** 2)))
 
 
-def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rhythm_rms, *, style, swing, seed, arrangement=None):
+def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rhythm_rms, *, style, swing, seed, arrangement=None,
+                         band_parts=None):
     """The quintet's two horns (``plan.horns``, top first) arranged phrase by phrase (backing_horn_arranger)."""
     import backing_horn_arranger as _arr
     import backing_horns as _bh
@@ -3740,7 +3742,79 @@ def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rh
     horns_rms = _sounding_rms(bus, sr)
     if rhythm_rms > 1e-6 and horns_rms > 1e-9:
         bus *= float(np.clip(TWO_HORNS_BALANCE * rhythm_rms / horns_rms, 0.0, 50.0))
+    if arrangement is not None:
+        bus = _horn_presence_envelope(bus, sr, bar, arrangement, list(arr.phrases), n, band_parts=band_parts)
     LAST_MIX_STATS_PENDING["horn_textures"] = list(arr.phrases)
+    return bus
+
+
+# Horn presence by section (user approval 2026-11-29, local experiment): the quintet was clear only in the heads and
+# all but silent under the solos (answers 14-34 LU under the band). The opening and closing heads come forward a
+# little; an answer or pad under a soloist is brought up to a floor under the rest of the band in that phrase (not
+# under the horns' own level: the band plays louder under a solo, so a horn-relative floor never acted) and capped
+# under it -- still behind the soloist and the heads, never a second lead. Rests stay rests. Needs the arrangement
+# plan's roles (head / solo_pass / out_head).
+HEAD_HORN_LIFT_DB = 3.5
+SOLO_ANSWER_VS_BAND_FLOOR_DB = -10.0  # while it plays, an answer is at least this far under the band (drums aside)
+SOLO_ANSWER_VS_BAND_CEIL_DB = -7.0  # ... and never closer than this (the heads sit near the band's own level)
+SOLO_ANSWER_MAX_LIFT_DB = 6.0
+_ANSWER_NOTE_WINDOW_DB = 20.0  # an answer's level = its notes (within 20 dB of its loudest frame), not their tails
+_HORN_ENVELOPE_RAMP_SEC = 0.03
+
+
+def _band_segment_rms(parts, a, e, sr):
+    """Sounding RMS of the band parts' sum over ``[a, e)``, without building the full-length sum."""
+    seg = None
+    for part in parts or ():
+        if part is None or len(part) <= a:
+            continue
+        x = np.asarray(part[a:e], dtype=np.float64)
+        if seg is None:
+            seg = x.copy()
+        else:
+            seg[: len(x)] += x
+    return _sounding_rms(seg, sr) if seg is not None else 0.0
+
+
+def _horn_presence_envelope(bus, sr, bar_sec, arrangement, phrases, n, band_parts=None):
+    """``bus`` with the head lift and the solo-answer floor applied phrase by phrase (smooth at the joins).
+
+    ``band_parts`` are the rest of the band's buses (drums aside); without them the answers are left as they are.
+    """
+    try:
+        import backing_arrangement_plan as _plan
+    except ImportError:
+        return bus
+    roles = {int(b.index): str(b.role or "") for b in getattr(arrangement, "bars", ()) or ()}
+    if not roles or not phrases or _sounding_rms(bus, sr) <= 1e-9:
+        return bus
+    gain = np.ones(n, dtype=np.float64)
+    last_bar = max(roles) + 1
+    lift = 10 ** (HEAD_HORN_LIFT_DB / 20.0)
+    lo, hi = 10 ** (SOLO_ANSWER_VS_BAND_FLOOR_DB / 20.0), 10 ** (SOLO_ANSWER_VS_BAND_CEIL_DB / 20.0)
+    cap = 10 ** (SOLO_ANSWER_MAX_LIFT_DB / 20.0)
+    for k, (first, texture) in enumerate(phrases):
+        end_bar = phrases[k + 1][0] if k + 1 < len(phrases) else last_bar
+        a, e = int(first * bar_sec * sr), min(n, int(end_bar * bar_sec * sr))
+        if e <= a:
+            continue
+        role = roles.get(int(first), "")
+        if role in (_plan.HEAD, _plan.OUT_HEAD):
+            gain[a:e] = lift
+        elif role == _plan.SOLO_PASS and str(texture) != "rest" and band_parts:
+            seg = _sounding_rms(bus[a:e], sr, _ANSWER_NOTE_WINDOW_DB)
+            band = _band_segment_rms(band_parts, a, e, sr)
+            if seg > 1e-9 and band > 1e-9:
+                if seg < band * lo:
+                    gain[a:e] = min(cap, band * lo / seg)
+                elif seg > band * hi:
+                    gain[a:e] = band * hi / seg
+    ramp = max(1, int(_HORN_ENVELOPE_RAMP_SEC * sr))
+    if ramp > 1:
+        from scipy.ndimage import uniform_filter1d
+
+        gain = uniform_filter1d(gain, size=ramp, mode="nearest")
+    bus *= gain
     return bus
 
 
@@ -3748,7 +3822,8 @@ def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rh
 LAST_MIX_STATS_PENDING: dict = {}
 
 
-def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm_rms, *, style="", swing=0.0, seed=0, arrangement=None):
+def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm_rms, *, style="", swing=0.0, seed=0, arrangement=None,
+                     band_parts=None):
     """The horn background for a plan that plays horns (``MUSIC_HORNS``), else None.
 
     One horn (the Jazz quartet's tenor): a guide-tone pad. Two horns (the Jazz quintet's trumpet and
@@ -3765,7 +3840,7 @@ def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm
         return None
     if len(getattr(plan, "horns", ()) or ()) > 1:
         return _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rhythm_rms,
-                                    style=style, swing=swing, seed=seed, arrangement=arrangement)
+                                    style=style, swing=swing, seed=seed, arrangement=arrangement, band_parts=band_parts)
     spans = []
     for idx, event in enumerate(chord_list):
         for s0, e0, ch in _sounding_segments(str(event.get("chord") or ""), pulses_per_bar):
