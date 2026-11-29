@@ -2053,7 +2053,16 @@ def render_analyze_with_applied_math_sidebar(
     is_music = str(source_app or "").strip().lower() == "music"
     is_nba = str(source_app or "").strip().lower() == "nba"
     if is_music:
-        st.sidebar.markdown(f"### {feature_label('music_coach', 'Ask the Music Coach')}")
+        try:
+            from suite_ami_brand import ami_heading_html
+
+            _ami_head = ami_heading_html("Ask the Music Coach")
+        except Exception:
+            _ami_head = ""
+        if _ami_head:
+            st.sidebar.markdown(_ami_head, unsafe_allow_html=True)
+        else:
+            st.sidebar.markdown(f"### {feature_label('music_coach', 'Ask the Music Coach')}")
         st.sidebar.caption(
             "Get help with practice, theory, navigation, backing tracks, karaoke, or this app."
         )
@@ -2524,9 +2533,21 @@ def render_music_coach_page_entry(
     question_key = f"ami_question_music_{page_suffix}_{send_gen}_page"
     submit_key = f"ami_submit_music_{page_suffix}_page"
 
+    try:
+        from suite_ami_brand import ami_logo_img_html
+
+        _ami_logo = ami_logo_img_html(size=26)
+    except Exception:
+        _ami_logo = ""
+    _coach_title = (
+        f"{_ami_logo}<span>Ask the Music Coach</span>"
+        if _ami_logo
+        else html.escape(feature_label("music_coach", "Ask the Music Coach"))
+    )
     st.markdown(
         '<div class="ui-card soft" style="margin:0 0 0.85rem 0;">'
-        f"<p style=\"margin:0 0 0.2rem 0;font-weight:800;\">{html.escape(feature_label('music_coach', 'Ask the Music Coach'))}</p>"
+        "<p style=\"margin:0 0 0.2rem 0;font-weight:800;display:flex;align-items:center;gap:0.45rem;\">"
+        f"{_coach_title}</p>"
         "<p style=\"margin:0;color:#475569;font-size:0.9rem;\">"
         "Ask about this song, this practice session, theory, or how to use the app. "
         "Your current song and Practice context stay attached to the question."
