@@ -98,43 +98,71 @@ def _high_shelf(x: np.ndarray, sr: int, hz: float, db: float) -> np.ndarray:
 
 
 def soften_spikes(x: np.ndarray, sr: int, *, threshold_db: float = SPIKE_THRESHOLD_DB, ratio: float = SPIKE_RATIO) -> np.ndarray:
-    """Pull in high-band attacks that stand far above the high band's own level; leave the rest alone."""
+    """Pull in high-band attacks that stand far above the high band's own level; leave the rest alone.
+
+    Memory (2026-11-28, Music Dev outage investigation): every intermediate is a full-length float64 array, so
+    each is released as soon as the next step has used it and the last steps run in place. The arithmetic is
+    exactly the original's (``x - hf`` plus ``hf * min(gain, 1)``, the same operations on the same values), so the
+    output is bit-identical; the peak falls from about nine copies of the take to about six.
+    """
     sos = signal.butter(2, SPLIT_HZ, "highpass", fs=sr, output="sos")
     hf = signal.sosfiltfilt(sos, x)
-    low = x - hf
-    rect = np.abs(hf)
     rms = float(np.sqrt(np.mean(hf ** 2)))
     if rms <= 1e-12:
         return x
     from scipy.ndimage import maximum_filter1d
 
     # A centred peak hold looks ahead by half its width, so the gain is already down when a click arrives.
+    rect = np.abs(hf)
     hold = maximum_filter1d(rect, size=max(3, int(_LOOKAHEAD_SEC * sr)), mode="nearest")
+    del rect
     a_rel = np.exp(-1.0 / (_RELEASE_SEC * sr))
-    env = np.maximum(hold, signal.lfilter([1 - a_rel], [1, -a_rel], hold))
+    env = signal.lfilter([1 - a_rel], [1, -a_rel], hold)
+    np.maximum(hold, env, out=env)
+    del hold
     thr = rms * 10 ** (threshold_db / 20.0)
     over = env > thr
     gain = np.ones_like(env)
     gain[over] = (thr / env[over]) ** (1.0 - 1.0 / ratio)
+    del env, over
     a_s = np.exp(-1.0 / (_ATTACK_SEC * sr))
     gain = signal.filtfilt([1 - a_s], [1, -a_s], gain)  # smooth without lag: no zipper, no late attack
-    return low + hf * np.minimum(gain, 1.0)
+    np.minimum(gain, 1.0, out=gain)
+    np.multiply(hf, gain, out=gain)  # hf * min(gain, 1)
+    out = x - hf  # the low band
+    del hf
+    out += gain
+    return out
 
 
-def place_drums(drum_bus: np.ndarray, music: np.ndarray, sr: int, *, style: str, intensity: str = "Medium") -> tuple[np.ndarray, dict]:
-    """The shaped drum bus at its target loudness against ``music``; returns (bus, stats)."""
+def music_loudness(music: np.ndarray, sr: int) -> float:
+    """The musical layers' loudness for :func:`place_drums` (``music_lufs=``), so the caller can free the mix of
+    those layers before the drum bus is shaped instead of holding both at once."""
+    return _lufs(music, sr)
+
+
+def place_drums(drum_bus: np.ndarray, music: np.ndarray | None, sr: int, *, style: str, intensity: str = "Medium",
+                music_lufs: float | None = None) -> tuple[np.ndarray, dict]:
+    """The shaped drum bus at its target loudness against ``music``; returns (bus, stats).
+
+    ``music_lufs``: the musical layers' loudness already measured (:func:`music_loudness`); ``music`` is then not
+    needed. Same numbers either way.
+    """
     x = np.asarray(drum_bus, dtype=np.float64)
     stats = {"drums_lu_before": None, "drums_lu_after": None, "drum_gain_db": 0.0}
     if not np.any(x):
         return x, stats
     x = _high_shelf(x, sr, SHELF_HZ, SHELF_DB.get(style, DEFAULT_SHELF_DB))
     x = soften_spikes(x, sr)
-    l_music = _lufs(music, sr)
+    l_music = float(music_lufs) if music_lufs is not None else _lufs(music, sr)
     if l_music <= -90:
         return x, stats
     before = _lufs(x, sr) - l_music
     target = TARGET_LU.get(style, DEFAULT_TARGET_LU) + INTENSITY_LU_BY_STYLE.get(style, INTENSITY_LU).get(str(intensity), 0.0)
     cut_db = float(np.clip(target - before, -MAX_CUT_DB, 0.0))
-    x = x * 10 ** (cut_db / 20.0)
+    if x is drum_bus:  # nothing shaped it (no shelf, no spikes): never scale the caller's array
+        x = x * 10 ** (cut_db / 20.0)
+    else:
+        x *= 10 ** (cut_db / 20.0)
     stats.update(drums_lu_before=round(before, 2), drums_lu_after=round(before + cut_db, 2), drum_gain_db=round(cut_db, 2))
     return x, stats

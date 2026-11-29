@@ -67,7 +67,12 @@ def integrated_lufs(x: np.ndarray, sr: int) -> float:
     if len(y) < n:
         ms = float(np.mean(y ** 2)) if len(y) else 0.0
         return -0.691 + 10 * math.log10(ms) if ms > 0 else float("-inf")
-    sq = np.concatenate([[0.0], np.cumsum(y ** 2)])
+    # In place (2026-11-28): y is the K-weighting's own output, and one running-sum array replaces y ** 2, its
+    # cumsum and the concatenated copy. Same operations on the same values: the loudness is bit-identical.
+    np.square(y, out=y)
+    sq = np.empty(len(y) + 1)
+    sq[0] = 0.0
+    np.cumsum(y, out=sq[1:])
     starts = np.arange(0, len(y) - n + 1, hop)
     blocks = (sq[starts + n] - sq[starts]) / n
     blocks = blocks[blocks > 0]

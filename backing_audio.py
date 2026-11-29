@@ -3636,15 +3636,22 @@ def synthesize_chords_to_numpy(
     if drum_bus is not None:
         # The drums take their place under the music (backing_band_balance): softer cymbals, rounded attacks, a
         # per-style perceived level against piano, bass, guitar, strings and horns.
+        # Memory (2026-11-28): the musical layers' mix is summed in place, measured, and released before the drum
+        # bus is shaped, and the drum bus is released once it is in the mix -- the same numbers, a lower peak.
         _music = audio + keys_bus
         for _bus in (guitar_bus, strings_bus, horns_bus):
             if _bus is not None:
-                _music = _music + _bus
+                _music += _bus
+        _music_lufs = _bb.music_loudness(_music, sr)
+        del _music
         _mix_key = _bb.SAMBA_ENSEMBLE if (style == _lg.SAMBA and _se.enabled() and pulses_per_bar == 4) else str(style)
         _placed, _balance_stats = _bb.place_drums(
-            drum_bus, _music, sr, style=_mix_key, intensity=(plan.intensity if plan is not None else "Medium"),
+            drum_bus, None, sr, style=_mix_key, intensity=(plan.intensity if plan is not None else "Medium"),
+            music_lufs=_music_lufs,
         )
+        drum_bus = None
         audio += _placed
+        del _placed
     LAST_MIX_STATS.clear()
     LAST_MIX_STATS.update(
         rhythm_rms=float(np.sqrt(np.mean(audio ** 2))),
