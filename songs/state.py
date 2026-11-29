@@ -949,6 +949,7 @@ def apply_saved_music_context(
             restore_dk = resolve_restore_display_key(
                 st.session_state,
                 override=saved_display_key,
+                pick_key=target,
             )
             apply_pick_key(
                 st,
@@ -990,6 +991,7 @@ def apply_saved_music_context(
             restore_dk = resolve_restore_display_key(
                 st.session_state,
                 override=saved_display_key,
+                pick_key=by_title,
             )
             apply_pick_key(
                 st,
@@ -1805,6 +1807,14 @@ def apply_pick_key(
     st.session_state["active_song_title"] = data["title"]
     is_restore = origin in ("recovery", "restore")
     pick_changed = prev is not None and prev != pick_key
+    if pick_changed:
+        # Before anything reassigns it, the live key is still the previous song's (user, 2026-11-29).
+        try:
+            from songs.practice_key_state import note_song_change_live_key
+
+            note_song_change_live_key(st.session_state, str(prev or ""), pick_key)
+        except ImportError:
+            pass
     catalog_owner_switch = bool(catalog_pick and raw_custom_owns)
     live_now = str(st.session_state.get(ACTIVE_CATALOG_PICK_KEY) or "").strip()
     fresh_catalog = bool(
@@ -1902,11 +1912,22 @@ def apply_pick_key(
             restore_display_key = resolve_restore_display_key(
                 st.session_state,
                 override=str(display_key_override or "").strip(),
+                pick_key=pick_key,
             )
         effective_display_key = (
             restore_display_key if (is_restore and restore_display_key) else original_key
         )
         user_song_change = bool((pick_changed or catalog_owner_switch or fresh_catalog) and not is_restore)
+        # Rule A (user, 2026-11-29): a pick made in a song-selection screen is a selection even when it is the same
+        # song again, and it starts at the Original Key over a key saved earlier. A restore never is one.
+        try:
+            from songs.practice_key_state import song_selection_intent_for as _selection_intent_for
+
+            _selection_intent = bool(not is_restore and _selection_intent_for(st.session_state, pick_key))
+        except ImportError:
+            _selection_intent = False
+        if _selection_intent:
+            user_song_change = True
         # An explicitly chosen per-song Practice Key is durable state. Activating
         # or re-activating that exact pick must restore it: "fresh activation =
         # Original" only governs a pick with no saved override. Dropping it here
@@ -1930,6 +1951,10 @@ def apply_pick_key(
                 ).strip()
         except ImportError:
             target_user_override = False
+        if _selection_intent:
+            # The saved choice is not restored: the selection starts at the Original (the reset consumes the intent).
+            target_user_override = False
+            saved_target_key = ""
         if user_song_change:
             try:
                 from songs.practice_key_state import (
@@ -2568,7 +2593,7 @@ def get_song_context(
             try:
                 from songs.key_state import resolve_restore_display_key
 
-                restore_dk = resolve_restore_display_key(st.session_state)
+                restore_dk = resolve_restore_display_key(st.session_state, pick_key=resolved_pk)
             except ImportError:
                 restore_dk = ""
             apply_pick_key(

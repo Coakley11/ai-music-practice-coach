@@ -492,7 +492,20 @@ def canonical_concert_key_for_owner(session: dict[str, Any], owner: str = "") ->
         ctx_tok = _ctx_concert_if_owner(session, kind)
         if ctx_tok:
             return ctx_tok
-        return str(session.get("display_key") or session.get("concert_key") or "").strip()
+        live = str(session.get("display_key") or session.get("concert_key") or "").strip()
+        if kind == OWNER_CATALOG and pick and live:
+            # Nothing saved for this song, and the live key is the one the previous song left behind (user,
+            # 2026-11-29): this song starts at its own Original Key instead.
+            try:
+                from songs.music_source import _catalog_original_key_for_session
+                from songs.practice_key_state import live_key_is_previous_songs
+
+                original = str(_catalog_original_key_for_session(session) or "").strip()
+                if original and live != original and live_key_is_previous_songs(session, pick, live):
+                    return original
+            except Exception:
+                pass
+        return live
     widget = WIDGET_BY_OWNER.get(kind, "")
     if widget:
         tok = str(session.get(widget) or "").strip()
@@ -523,6 +536,17 @@ def _current_custom_pick(session: dict[str, Any]) -> str:
     except Exception:
         pass
     return ""
+
+
+def _catalog_song_has_saved_key(session: dict[str, Any], key: str) -> bool:
+    """The current Catalog song's own saved Practice Key is ``key`` (not a widget or live-key fallback)."""
+    try:
+        from songs.practice_key_state import resolve_practice_source_pick, saved_practice_concert_key
+
+        pick = str(resolve_practice_source_pick(session) or _current_catalog_pick(session) or "").strip()
+        return bool(pick) and str(saved_practice_concert_key(session, pick) or "").strip() == str(key or "").strip()
+    except Exception:
+        return False
 
 
 def _current_catalog_pick(session: dict[str, Any]) -> str:
@@ -626,6 +650,14 @@ def seed_backing_practice_key_widget(
         # belong to an EARLIER jam: a new Generator jam in concert E drew that jam's F#, which then became
         # the concert key everywhere (sidebar Concert F# / Written G#). A jam's key is its own record's; the
         # musician's edit reaches the record in the widget's callback, before this runs.
+        want = canonical
+        if live_widget and live_widget != canonical:
+            session.pop(widget, None)
+            live_widget = canonical
+    elif owner == OWNER_CATALOG and canonical and _catalog_song_has_saved_key(session, canonical):
+        # The song's saved Practice Key wins over what the shared widget still holds from an earlier visit (user,
+        # 2026-11-29: D flat chosen on Songs, Backing kept the A flat its widget held). The musician's edit of this
+        # widget reaches the saved key in its own callback before this runs, so nothing they chose is undone.
         want = canonical
         if live_widget and live_widget != canonical:
             session.pop(widget, None)

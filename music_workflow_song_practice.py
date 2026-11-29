@@ -872,13 +872,24 @@ def reconcile_catalog_practice_key_owner(session: dict[str, Any], *, source: str
         except ImportError:
             pass
 
-    if live and original and live != original and not _is_jam_key(live):
+    # The live key is global: right after a song change it can still be the previous song's (user, 2026-11-29: Just
+    # the Two of Us opened in Perfect's A flat, and a D flat chosen for it was replaced the same way). That left-over
+    # value never outranks this song's own key; the musician's edits of the live key for this song still do.
+    live_is_this_songs = True
+    if live and pick and not (pending and live == pending):
+        try:
+            from songs.practice_key_state import live_key_is_previous_songs
+
+            live_is_this_songs = not live_key_is_previous_songs(session, pick, live)
+        except ImportError:
+            live_is_this_songs = True
+    if live and original and live != original and not _is_jam_key(live) and live_is_this_songs:
         chosen = live
     elif store and original and store != original:
         chosen = store
     elif store:
         chosen = store
-    elif live and not _is_jam_key(live) and live_is_corroborated:
+    elif live and not _is_jam_key(live) and live_is_corroborated and live_is_this_songs:
         chosen = live
     elif song_tok:
         chosen = song_tok

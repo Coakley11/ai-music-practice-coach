@@ -276,17 +276,44 @@ def _snapshot_practice_key(session_state: Any, pick_key: str) -> str:
             return str(saved).strip()
     except Exception:
         pass
-    # Fallbacks: live sidebar / display key / original song key fields
-    for key in (
-        "practice_concert_key",
-        "display_key",
-        "practice_key",
-        "song_key",
-    ):
-        val = str(_state(session_state).get(key) or "").strip()
-        if val:
-            return val
-    sel = _state(session_state).get("selected_song")
+    # The live key is only this song's when this song is the active one and the value is not the one the previous
+    # song left behind (user, 2026-11-29: a setlist entry must not take the previous entry's key). Otherwise the
+    # song's own Original Key.
+    state = _state(session_state)
+    try:
+        from songs.practice_key_state import live_key_is_previous_songs, same_practice_pick
+
+        active = str(state.get("active_catalog_pick_key") or (state.get("selected_song") or {}).get("pick_key") or "")
+        live_is_this_songs = same_practice_pick(active, pick_key)
+    except Exception:
+        live_key_is_previous_songs = None  # type: ignore[assignment]
+        live_is_this_songs = True
+    if live_is_this_songs:
+        for key in (
+            "practice_concert_key",
+            "display_key",
+            "practice_key",
+            "song_key",
+        ):
+            val = str(state.get(key) or "").strip()
+            if val and not (live_key_is_previous_songs and live_key_is_previous_songs(session_state, pick_key, val)):
+                return val
+    else:
+        try:
+            from songs.music_source import ensure_song_picker_catalog, resolve_catalog_song_for_pick
+
+            # A copy: the catalog lookup may stamp context handles, and Karaoke must not write the session here.
+            _probe = dict(state)
+            _sel, original = resolve_catalog_song_for_pick(
+                _probe, pick_key, song_picker_catalog=ensure_song_picker_catalog(_probe) or None
+            )
+            original = str(original or (_sel or {}).get("key") or "").strip()
+            if original:
+                return original
+        except Exception:
+            pass
+        return ""
+    sel = state.get("selected_song")
     if isinstance(sel, dict):
         for key in ("practice_key", "key", "original_key"):
             val = str(sel.get(key) or "").strip()
