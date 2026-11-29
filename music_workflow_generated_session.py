@@ -381,7 +381,8 @@ def commit_jam_session_generation(
     # The musician's own Atmosphere choice is the jam's mood. (The generated dict carries only a description
     # of it -- "edge and backbeat" for Gritty -- which used to land in the record and outlive the choice.)
     mood = str(own.get("mood") or jam.get("mood") or jam.get("atmosphere") or session.get("improv_jam_mood") or "Mellow")
-    groove = str(session.get("improv_groove") or jam.get("style") or style or "")
+    # The Generator's own Groove intensity (improv_groove is Style Jam's control and never this jam's).
+    groove = str(own.get("intensity") or jam.get("intensity") or jam.get("style") or style or "")
     play = _jam_play_settings_mutator(GENERATOR, own)
 
     def _mut(b: WorkflowStateBlob) -> None:

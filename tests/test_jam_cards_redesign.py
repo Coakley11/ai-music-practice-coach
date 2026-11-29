@@ -38,8 +38,32 @@ JAM_WIDGETS_BEFORE: dict[str, tuple] = {
     "improv_jam_intensity": ("selectbox", ("'Groove intensity'", "list(GROOVE_INTENSITY)"), (("key", "'improv_jam_intensity'"), ("on_change", "on_improv_jam_setting_change"), ("persist_state", "'session'"))),
     "improv_gen_jam": ("button", ("'Generate jam session'",), (("args", "(session_state,)"), ("key", "'improv_gen_jam'"), ("on_click", "_queue_jam_session_generation_intent"), ("type", "'primary'"))),
 }
+# User decision 2026-11-28 ("Freeze all"): the forms describe the NEXT jam. Their controls have their own keys
+# (jam_generation_form.FORM_KEYS, read through ``_sjf`` / ``_jgf``) and a callback that writes nothing; label, options,
+# format and creation order are unchanged.
+_FORM_KEY = {
+    "improv_style": "_sjf['style']", "improv_style_key": "_sjf['key']", "improv_difficulty": "_sjf['level']",
+    "improv_mood": "_sjf['mood']", "improv_style_bpm": "_sjf['bpm']", "improv_groove": "_sjf['intensity']",
+    "improv_ensemble": "_jgf['ensemble']", "improv_jam_style": "_jgf['style']", "improv_jam_difficulty": "_jgf['level']",
+    "improv_jam_key": "_jgf['key']", "improv_jam_bpm": "_jgf['bpm']", "improv_jam_mood": "_jgf['mood']",
+    "improv_jam_intensity": "_jgf['intensity']",
+}
+
+
+def _now(name: str, sig: tuple) -> tuple:
+    if name not in _FORM_KEY:
+        return sig
+    call, args, kws = sig
+    kws = tuple(sorted(
+        (k, _FORM_KEY[name] if k == "key" else ("on_generation_form_change" if k == "on_change" else v)) for k, v in kws
+    ))
+    return call, args, kws
+
+
+JAM_WIDGETS_NOW = {name: _now(name, sig) for name, sig in JAM_WIDGETS_BEFORE.items()}
 # Creation order on dev 3587e435 (Style Jam, then the Generator).
 JAM_WIDGET_ORDER_BEFORE = list(JAM_WIDGETS_BEFORE)
+_NAME_BY_FORM_KEY = {v: k for k, v in _FORM_KEY.items()}
 
 
 def _function(name: str) -> ast.FunctionDef:
@@ -54,14 +78,18 @@ def _jam_widgets() -> tuple[list[str], dict[str, tuple]]:
             continue
         kw = {k.arg: k.value for k in node.keywords}
         key = kw.get("key")
-        if not (isinstance(key, ast.Constant) and key.value in JAM_WIDGETS_BEFORE):
+        if isinstance(key, ast.Constant) and key.value in JAM_WIDGETS_BEFORE:
+            name = key.value
+        elif isinstance(key, ast.Subscript) and ast.unparse(key) in _NAME_BY_FORM_KEY:
+            name = _NAME_BY_FORM_KEY[ast.unparse(key)]
+        else:
             continue
         sig = (
             node.func.attr,
             tuple(ast.unparse(a) for a in node.args),
             tuple(sorted((k, ast.unparse(v)) for k, v in kw.items())),
         )
-        calls.append((node.lineno, key.value, sig))
+        calls.append((node.lineno, name, sig))
     calls.sort()
     return [c[1] for c in calls], {c[1]: c[2] for c in calls}
 
@@ -90,7 +118,7 @@ def _split_selectors(group: str) -> list[str]:
 class JamWidgetsUnchangedTests(unittest.TestCase):
     def test_every_jam_widget_keeps_key_label_options_callback_and_args(self) -> None:
         _, sigs = _jam_widgets()
-        self.assertEqual(sigs, JAM_WIDGETS_BEFORE)
+        self.assertEqual(sigs, JAM_WIDGETS_NOW)
 
     def test_jam_widgets_are_created_in_the_same_order(self) -> None:
         order, _ = _jam_widgets()
@@ -119,8 +147,12 @@ class StyleJamCardTests(unittest.TestCase):
         self.assertIn('gen = session_state.get("improv_generated_sections")', self.src)
         self.assertIn("sections=gen,", self.src)
         self.assertIn("for _sec_i, (sec, chs) in enumerate(gen.items()):", self.src)
-        self.assertIn("jam_art.section_head_html(sec, _shown.get(sec, chs), _sec_i)", self.src)  # _shown: gen in guitar shapes
-        self.assertIn("render_creative_progression_block(st, session_state, {sec: chs})", self.src)
+        # One progression per section in the chords the musician plays; the key once (jam_notation, 2026-11-28).
+        self.assertIn("_nota = jam_notation(session_state, gen)", self.src)
+        self.assertIn('jam_art.section_head_html(sec, _nota["main"].get(sec, chs), _sec_i, label=_nota["label"],', self.src)
+        self.assertIn("reference_html=concert_reference_html(_nota, sec)", self.src)
+        self.assertIn("st.markdown(key_summary_html(_nota), unsafe_allow_html=True)", self.src)
+        self.assertNotIn("render_creative_progression_block", self.src)
         for foreign in ("improv_jam_session", "song_data", "preview_sections", "improv_ctx"):
             self.assertNotIn(foreign, self.src)
 
@@ -141,11 +173,14 @@ class GeneratorCardTests(unittest.TestCase):
         self.assertIn("st.container(key=jam_art.GENERATOR_RESULT)", self.src)
         self.assertIn('st.container(key=f"{jam_art.GENERATOR_SECTION_PREFIX}{_sec_i}")', self.src)
         self.assertIn('jam_art.hero_html(\n                    "jam_generator"', self.src)
-        self.assertIn("jam_art.lineup_html(str(ensemble or \"\"), str(session_state.get(\"improv_jam_style\") or \"\"))", self.src)
+        # The form's band preview: the next jam's band and groove (the form's own controls).
+        self.assertIn("jam_art.lineup_html(str(ensemble or \"\"), str(session_state.get(_jgf[\"style\"]) or \"\"))", self.src)
 
     def test_seeding_still_happens_before_any_generator_widget(self) -> None:
         seed = self.src.index('seed_jam_controls_before_mount(session_state, "jam_session_generator")')
-        self.assertLess(seed, self.src.index('key="improv_ensemble"'))
+        self.assertLess(seed, self.src.index('key=_jgf["ensemble"]'))
+        self.assertLess(self.src.index('seed_generation_form(session_state, "jam_session_generator")'),
+                        self.src.index('key=_jgf["ensemble"]'))
         self.assertLess(seed, self.src.index("jam_art.hero_html("))
 
     def test_generated_panel_reads_only_the_generators_own_jam(self) -> None:
@@ -153,7 +188,8 @@ class GeneratorCardTests(unittest.TestCase):
         self.assertIn('_jam_sections = jam.get("sections") or {}', self.src)
         self.assertIn("sections=_jam_sections,", self.src)
         self.assertIn("for _sec_i, (sec, chs) in enumerate(_jam_sections.items()):", self.src)
-        self.assertIn("jam_art.generator_summary(jam, key_label=_jam_key_label)", self.src)
+        self.assertIn("jam_art.generator_summary(_jam_view, key_label=_jam_key_label)", self.src)
+        self.assertIn('_jam_view = {**jam, "original_key": generated_configuration(', self.src)
         for foreign in ("improv_generated_sections", "song_data", "preview_sections", "improv_ctx"):
             self.assertNotIn(foreign, self.src)
 

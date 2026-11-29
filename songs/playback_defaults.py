@@ -988,7 +988,15 @@ def canonicalize_backing_defaults_for_song(
         try:
             from backing_track_state import reset_backing_playback_scope_to_full_song
 
-            if not keep_play:
+            try:
+                from backing_source_navigation import practice_loop_scope_handoff_pending
+
+                _loop_handoff = practice_loop_scope_handoff_pending(st.session_state)
+            except ImportError:
+                _loop_handoff = False
+            # A Practice loop handoff queued this song's sections on the click itself (after its own song-change
+            # start): Full song here would wipe them before the scope controls are built (user, 2026-11-27).
+            if not keep_play and not _loop_handoff:
                 reset_backing_playback_scope_to_full_song(
                     st.session_state,
                     source="catalog_song_change",

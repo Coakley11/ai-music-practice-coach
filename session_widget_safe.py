@@ -199,6 +199,18 @@ def safe_session_assign(
     )
 
 
+def drop_pending_widget_write(session: dict[str, Any], widget_key: str) -> None:
+    """The musician just set ``widget_key`` with its own control: a value queued for it on an earlier run (a
+    fallback assigned while widgets were locked) is stale and must not be applied over the click. Called from that
+    control's on_change, which runs before the script's ``apply_pending_widget_hydrates`` (user, 2026-11-27: a
+    queued Full Song undid a Practice section click on Fly Me to the Moon)."""
+    key = str(widget_key or "")
+    if not key:
+        return
+    session.pop(_PENDING_FOR_WIDGET_KEY.get(key) or _generic_pending_key(key), None)
+    session.pop(_generic_pending_key(key), None)
+
+
 def safe_assign_display_key(
     session: dict[str, Any],
     key: str,
@@ -546,6 +558,7 @@ __all__ = [
     "PENDING_INSTRUMENT_KEY",
     "WIDGET_BOUND_KEYS",
     "apply_pending_widget_hydrates",
+    "drop_pending_widget_write",
     "reconcile_practice_key_fields",
     "safe_assign_display_key",
     "safe_session_assign",

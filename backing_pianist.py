@@ -4,8 +4,9 @@ Off by default: today's comping plays unless ``MUSIC_PIANO_V2`` is set, to ``var
 the existing piano voice, or to ``recorded`` for this playing on a recorded Steinway.
 
 The pianist plays in phrases of uneven length. Each phrase has an idea, a rhythmic cell from the style's
-own vocabulary, which is repeated with small changes: a hit dropped for space, a chord pushed ahead of the
-bar, a different voicing or register, a broken chord, a passing figure into the next phrase. Sections set
+own vocabulary, which is repeated with small changes: a hit dropped for space, a hit moved off the beat,
+a different voicing or register, a broken chord, a passing figure into the next phrase. A new chord starts
+where the chart starts it: a chord is pushed ahead of its beat only where the chart marks the push. Sections set
 how much is played, and nothing happens on a fixed schedule. Every note is a chord tone, an extension that
 suits the chord, or a passing note in a short figure that resolves onto a chord tone.
 """
@@ -65,7 +66,9 @@ def piano_renderer_tag() -> str:
     """Part of saved audio's signature, so takes from another pianist are never replayed as this one."""
     m = mode()
     # pianist2: every change of harmony sounds on its first beat (2026-11-11).
-    return f"+pianist2-{m}" if m else ""
+    # pianist3: the pianist never starts the next chord before the chart does (2026-11-14 fix, integrated
+    # 2026-11-27): a take rendered by the earlier pianist is never replayed as this one.
+    return f"+pianist3-{m}" if m else ""
 
 
 @lru_cache(maxsize=1)
@@ -172,7 +175,7 @@ def voicing_choices(h: Harmony, kind: str) -> list[list[int]]:
 
 # --- The vocabulary. A cell is (beat, beats held, voice, accent). ----------------------------------------
 # Voices: C whole chord, S guide tones, T upper notes only, R rolled chord, L left-hand bass note,
-# N the next chord pushed ahead of the bar, A<n> one note of a broken chord.
+# N an off-beat hit ahead of the bar line (the chord that is sounding), A<n> one note of a broken chord.
 
 _JAZZ = (
     ((0.0, 0.62, "C", 1.0), (1.5, 0.40, "C", 0.84)),  # Charleston
@@ -261,7 +264,7 @@ class StyleHands:
     space: float  # chance of leaving a hit out, for air
     rest_bar: float  # chance of a bar of almost nothing
     fill: float  # chance of a figure at a phrase's end
-    push: float  # chance of pushing the next chord ahead of the bar
+    push: float  # no longer read: the pianist pushes a chord only where the chart marks the push
     velocity: float  # how hard this style plays
     sparse_ideas: tuple[int, ...]  # the quieter ideas, for verses
     pedal: bool = False
@@ -522,7 +525,11 @@ class Pianist:
         return placed
 
     def _figure(self, h: Harmony, target: Harmony | None, start: float, end: float, tag) -> list[Hit]:
-        """A short line into what comes next: chord tones on strong places, passing notes between, landing on a chord tone."""
+        """A short line into what comes next: chord tones on strong places, passing notes between, landing on a chord tone.
+
+        The line lands on the change itself (user, 2026-11-14): its last note, a tone of the next chord, sounds on
+        ``end``, the next chord's first beat, never half a beat before it. Landing early made the piano change
+        harmony ahead of the bass and the Lead Sheet (C -> F at 135 BPM: the F sounded 223 ms early)."""
         goal_pcs = list((target or h).written)
         top = min(self.prev) + 6 if self.prev else self.hands.centre + 4
         top = int(np.clip(top, max(56, self.floor + 4), self.ceiling - 2))
@@ -531,7 +538,7 @@ class Pianist:
         step = (end - start) / n
         direction = -1 if _roll(self.seed, "figd", tag) < 0.55 else 1
         line = [goal]
-        for i in range(n - 1):
+        for i in range(n):
             m = line[-1] - direction * (1 if i == 0 and _roll(self.seed, "figc", tag) < 0.4 else 2)
             line.append(m)
         line = line[::-1]
@@ -677,12 +684,10 @@ class Pianist:
             if self._sparse and voice == "C" and k > 0 and hands.voicing == "rootless":
                 voice = "S"  # a light band: shells (guide tones) after the bar's first chord
             if voice == "N":
-                if next_chord is None or beat + held < 4.0 and seg is not segments[-1]:
-                    voice = "C"
-                else:
-                    chord, push, voice = next_chord, True, "C"
-            elif voice == "C" and beat >= 3.5 and next_chord and _roll(self.seed, "push", tag0, k) < hands.push:
-                chord, push = next_chord, True
+                # The idea's off-beat hit stays, on the chord that is sounding (user, 2026-11-14): the pianist
+                # pushes only where the chart marks a push, and those arrive as segments that start an 8th early,
+                # so the piano, the bass and the Lead Sheet change together.
+                voice = "C"
             limit = (4.0 if push else end) - at
             held = min(held, limit) if not push else min(held, 1.0)
             # Note lengths breathe: a touch longer or shorter each time.

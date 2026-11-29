@@ -596,6 +596,21 @@ def generate_motif(seed: int | None = None) -> dict[str, Any]:
     }
 
 
+_ATMOSPHERE_TEXT = {
+    "Bright": "daylight clarity, forward motion",
+    "Mellow": "warm room, brushed feel",
+    "Dark": "late-night, minor leaning",
+    "Energetic": "uptempo drive, tight hits",
+    "Dreamy": "reverb wash, floating time",
+    "Gritty": "edge and backbeat",
+}
+
+
+def atmosphere_for_mood(mood: str) -> str:
+    """The generated description of an Atmosphere choice."""
+    return _ATMOSPHERE_TEXT.get(str(mood or "").strip(), "focused groove")
+
+
 def generate_jam_session(
     *,
     ensemble: str = "Jazz trio",
@@ -613,14 +628,7 @@ def generate_jam_session(
         mood=mood,
         seed=seed,
     )
-    atmosphere = {
-        "Bright": "daylight clarity, forward motion",
-        "Mellow": "warm room, brushed feel",
-        "Dark": "late-night, minor leaning",
-        "Energetic": "uptempo drive, tight hits",
-        "Dreamy": "reverb wash, floating time",
-        "Gritty": "edge and backbeat",
-    }.get(mood, "focused groove")
+    atmosphere = atmosphere_for_mood(mood)
     return {
         "title": f"{mood} {style} — {ensemble}",
         "ensemble": ensemble,

@@ -106,9 +106,22 @@ def jam_card_facts(
     if not sections:
         chords = [c for c in (getattr(ctx, "progression", None) or []) if _text(c)]
         sections = {style: chords} if chords else {}
+    concert_sections: Mapping[str, Any] = (getattr(state, "concert_sections", None) or {}) if state is not None else {}
     wanted = [n for n in (selected or []) if n in sections]
     if wanted:
         sections = {n: sections[n] for n in wanted}
+    # The same presentation as the Creative jam cards (jam_notation): the large chords are what the musician plays;
+    # when that is not concert pitch it is labelled, and a concert reference is given only where it differs.
+    notation_label = ""
+    reference: dict[str, list[str]] = {}
+    if badge:
+        _shape = _text(getattr(state, "chart_mode", "")) == "shape"
+        for n, chs in sections.items():
+            conc = [str(c) for c in (concert_sections.get(n) or []) if str(c or "").strip()]
+            if conc and conc != [str(c) for c in (chs or [])]:
+                reference[str(n)] = conc
+        if reference or _shape:
+            notation_label = "Guitar shapes" if _shape else "Written chords"
     playing: list[str] = []
     later: list[str] = []
     try:
@@ -162,6 +175,8 @@ def jam_card_facts(
         "playing": playing,
         "not_yet": later,
         "sections": {str(n): [str(c) for c in (chs or [])] for n, chs in sections.items()},
+        "notation_label": notation_label,
+        "concert_reference": reference,
         "chart_mode": chart_mode,
         "chart_label": _text(getattr(state, "chart_badge_label", "")) if badge else "",
         "chart_key": _text(getattr(state, "chart_badge_value", "")) if badge else "",
@@ -330,12 +345,16 @@ def jam_card_facts_html(facts: Mapping[str, Any]) -> str:
             f"<b>{_E(name)}</b><small>{len(chs)} bar{'' if len(chs) == 1 else 's'}</small></span>"
             for i, (name, chs) in enumerate(form)
         )
+        ref = facts.get("concert_reference") or {}
         rows = "".join(
             f'<div class="jb-prog-row"><span class="jb-prog-name jb-tone-{i % art.SECTION_TONES}">{_E(name)}</span>'
             f'<span class="jb-prog-chords">{"".join(f"<span>{_E(c)}</span>" for c in chs)}</span></div>'
+            + (f'<p class="jb-prog-ref">Concert chords: {_E(" · ".join(ref[name]))}</p>' if ref.get(name) else "")
             for i, (name, chs) in enumerate(form)
         )
         summary = f"Form · {len(form)} section{'' if len(form) == 1 else 's'}, {bars} bar{'' if bars == 1 else 's'}"
+        if facts.get("notation_label"):
+            summary += f" · {facts['notation_label']}"
         label = _E("Form: " + ", ".join(n for n, _ in form))
         form_html = (
             f'<div class="jb-form-wrap"><div class="jb-form" role="img" aria-label="{label}">{cells}</div>'
@@ -343,7 +362,43 @@ def jam_card_facts_html(facts: Mapping[str, Any]) -> str:
         )
     else:
         form_html = '<p class="jb-note jb-empty">Generate this jam on Creative to see its progression here.</p>'
-    return f'<div class="jb-facts"><div class="jb-stats">{stats}</div>{band}{form_html}</div>'
+    return f'<div class="jb-facts"><div class="jb-stats">{stats}</div>{jam_config_html(facts)}{band}{form_html}</div>'
+
+
+def jam_config_lines(facts: Mapping[str, Any]) -> tuple[str, str]:
+    """``(generated, practising)``: what the jam was generated with (its own record, which the Creative form never
+    changes) and what Backing plays it with now (Practice Key, tempo, groove). User, 2026-11-28: the card keeps the
+    original generated configuration and the active practice settings apart."""
+    gen = facts.get("generated") or {}
+    if not isinstance(gen, Mapping) or not gen:
+        return "", ""
+    g_parts = [
+        art.key_words(gen.get("key")),
+        _text(gen.get("style")),
+        f"{int(gen['bpm'])} BPM" if str(gen.get("bpm") or "").isdigit() else "",
+        f"{_text(gen.get('mood'))} atmosphere" if _text(gen.get("mood")) else "",
+        f"{_text(gen.get('intensity'))} groove intensity" if _text(gen.get("intensity")) else "",
+        _text(gen.get("level")),
+    ]
+    p_key = _text(facts.get("practice_key"))
+    p_parts = [
+        art.key_words(p_key) + (" (Practice Key)" if p_key and gen.get("key") and not art.same_key(p_key, gen.get("key")) else ""),
+        f"{int(facts.get('bpm') or 0)} BPM" if int(facts.get("bpm") or 0) else "",
+        _text(facts.get("groove")),
+    ]
+    return " · ".join(p for p in g_parts if p), " · ".join(p for p in p_parts if p)
+
+
+def jam_config_html(facts: Mapping[str, Any]) -> str:
+    generated, practising = jam_config_lines(facts)
+    if not generated:
+        return ""
+    return (
+        '<div class="jb-config">'
+        f'<p class="jb-config-row" data-jam-config="generated"><b>Generated</b> {_E(generated)}</p>'
+        f'<p class="jb-config-row" data-jam-config="practising"><b>Practising now</b> {_E(practising)}</p>'
+        "</div>"
+    )
 
 
 def jam_card_html(facts: Mapping[str, Any]) -> str:
@@ -448,6 +503,10 @@ def _card_rules(key: str) -> str:
         "background:var(--jc-chip);border:1px solid var(--jc-chip-line);color:var(--jc-ink)}"
         f"{c} .jb-member-off{{opacity:.55;border-style:dashed}}"
         f"{c} .jb-note{{margin:.35rem 0 0;font-size:.74rem;color:var(--jc-muted)}}"
+        f"{c} .jb-prog-ref{{margin:-.1rem 0 .35rem;font-size:.72rem;line-height:1.35;color:var(--jc-muted);overflow-wrap:anywhere}}"
+        f"{c} .jb-config{{margin:.45rem 0 0;display:grid;gap:.15rem}}"
+        f"{c} .jb-config-row{{margin:0;font-size:.76rem;line-height:1.35;color:var(--jc-muted);overflow-wrap:anywhere}}"
+        f"{c} .jb-config-row b{{font-weight:800;margin-right:.3rem}}"
         f"{c} .jb-form{{display:flex;gap:4px}}"
         f"{c} .jb-form-cell{{min-width:2.6rem;display:flex;flex-direction:column;padding:.28rem .45rem;border-radius:10px;"
         "background:color-mix(in srgb,var(--jc-tone) 16%,transparent);border-top:4px solid var(--jc-tone);color:var(--jc-ink)}"
@@ -556,7 +615,39 @@ def _facts_for(ctx: Any, session: Mapping[str, Any], *, state: Any, groove: str,
         selected = resolve_selected_section_names(session, names) if names else None
     except Exception:
         selected = None
-    return jam_card_facts(ctx, state=shown, groove=groove, meter=meter, bpm=bpm, selected=selected)
+    facts = jam_card_facts(ctx, state=shown, groove=groove, meter=meter, bpm=bpm, selected=selected)
+    try:
+        from jam_generation_form import generated_configuration
+
+        facts["generated"] = generated_configuration(
+            session, "jam_session_generator" if facts["generator"] else "style_jam"
+        )
+    except Exception:
+        facts["generated"] = {}
+    facts["practice_key"] = _text(getattr(shown, "practice_concert_key", "")) if shown is not None else ""
+    return facts
+
+
+# The take signature's groove slot (streamlit_music_practice_app._backing_signature_for_bpm: song, key, level,
+# resolved groove, ...). ``_last_backing_signature`` is the signature of the take installed in the player.
+_SIGNATURE_GROOVE_INDEX = 3
+
+
+def groove_heard_on_card(session: Mapping[str, Any], *, resolved_groove: str, playing: bool) -> tuple[str, str]:
+    """``(groove to name, groove being prepared)`` for the jam card (user, 2026-11-27: the groove shown must be
+    the one the playing audio was generated with).
+
+    Playing: the installed take's own groove (from its signature), and the newly chosen groove as "being prepared"
+    while its take is built. Not playing: the groove the next Play generates -- the same resolution the renderer
+    uses (``resolved_groove``), never the Feel widget on its own."""
+    resolved = str(resolved_groove or "").strip()
+    if playing:
+        sig = session.get("_last_backing_signature") if hasattr(session, "get") else None
+        if isinstance(sig, (tuple, list)) and len(sig) > _SIGNATURE_GROOVE_INDEX:
+            heard = str(sig[_SIGNATURE_GROOVE_INDEX] or "").strip()
+            if heard:
+                return heard, (resolved if resolved and resolved != heard else "")
+    return resolved, ""
 
 
 def render_backing_jam_card(
@@ -580,5 +671,5 @@ def render_backing_jam_card(
 __all__ = (
     "BACKING_GENERATOR_CARD", "BACKING_STYLE_JAM_CARD", "backing_jam_css", "backing_state_html", "backing_state_items",
     "band_size_word", "chart_key_chip", "jam_card_facts", "jam_card_facts_html", "jam_card_head_html", "jam_card_html",
-    "jam_card_key", "render_backing_jam_card",
+    "jam_card_key", "jam_config_html", "jam_config_lines", "render_backing_jam_card",
 )
