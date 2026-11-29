@@ -2134,28 +2134,56 @@ def clear_settings_pending_if_arrangement_applied(
 _REMOUNT_NOISE_SECONDS = 8.0
 
 
+def _song_own_default_groove(session: dict[str, Any]) -> str:
+    """The active song's OWN default groove, independent of anything the musician chose ("" when unknown).
+
+    A Catalog song's comes from its catalog record. Otherwise the play session's defaults, recorded when Backing's
+    temporary settings started. Never the Feel control, a play-session override or the Backing context's style:
+    capturing the musician's choice writes all three, so a "default" read from them was the musician's own
+    groove (Fly Me to the Moon, user, 2026-11-28: Pop chosen, then judged against Pop).
+    """
+    try:
+        from backing_track_state import normalize_backing_groove
+
+        ctx = session.get("backing_context") or {}
+        if not isinstance(ctx, dict):
+            ctx = {}
+        pick = str(ctx.get("bound_pick_key") or session.get("active_catalog_pick_key") or "").strip()
+        if pick:
+            from backing_context import catalog_default_groove_for_pick
+
+            own = normalize_backing_groove(catalog_default_groove_for_pick(pick))
+            if own:
+                return own
+        from backing_play_session import get_backing_play_session
+
+        ps = get_backing_play_session(session) or {}
+        return normalize_backing_groove(((ps.get("defaults") or {}).get("groove")) or "")
+    except Exception:
+        return ""
+
+
 def settings_change_is_remount_noise(session: dict[str, Any]) -> bool:
-    """True when a Backing control's change is the redrawn control, not the musician.
+    """True when a Feel control's change is the redrawn control, not the musician.
 
     Right after Play installs a changed arrangement, a redrawn Feel control can report the song's default
-    (Pop) over the chosen one (Blues). Only exactly that counts: the default groove, over a different chosen
-    groove, within moments of the install. Any other groove, a tempo, loops or scope change is the musician's
-    and is kept.
+    (Pop) over the chosen one (Blues). Only exactly that counts: the song's OWN default groove
+    (:func:`_song_own_default_groove`), over a different chosen groove, within moments of the install. Any other
+    groove is the musician's and is kept; the caller asks only for the Feel control's own change.
     """
     if not session.get("_kc_settings_applied_this_play"):
         return False
     try:
         if time.time() - float(session.get("_kc_settings_applied_at") or 0) > _REMOUNT_NOISE_SECONDS:
             return False
-        from backing_context import backing_page_transport_defaults
         from backing_track_state import canonical_backing_filters, normalize_backing_groove
 
         shown = normalize_backing_groove(session.get("backing_groove_style"))
         chosen = normalize_backing_groove((canonical_backing_filters(session) or {}).get("backing_groove_style"))
-        default = normalize_backing_groove(backing_page_transport_defaults(session)[1])
+        default = _song_own_default_groove(session)
     except Exception:
         return False
-    return bool(shown and chosen and shown != chosen and shown == default)
+    return bool(shown and chosen and default and shown != chosen and shown == default)
 
 
 def note_key_cycle_arrangement_settings_changed(session: dict[str, Any]) -> None:

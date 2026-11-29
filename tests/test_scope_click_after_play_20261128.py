@@ -41,7 +41,7 @@ SCOPE_KEYS = ("backing_track_scope", "backing_track_multi_sections", "backing_tr
 
 def _callbacks(ss: dict, canonical: dict) -> dict:
     tree = ast.parse(APP.read_text(encoding="utf-8"))
-    names = {"_on_backing_filter_change", "_on_backing_scope_change"}
+    names = {"_on_backing_filter_change", "_on_backing_scope_change", "_on_backing_feel_change"}
     nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
 
     def _sync():
@@ -62,10 +62,14 @@ def _run(ss: dict, canonical: dict, which: str) -> None:
     """Run the callback Streamlit runs for that control (the scope controls' own one when the app has it)."""
     cbs = _callbacks(ss, canonical)
     fn = cbs.get("_on_backing_scope_change") if which == "scope" else None
+    if which == "feel":
+        fn = cbs.get("_on_backing_feel_change")  # the Feel control's own callback (2026-11-29)
     fn = fn or cbs["_on_backing_filter_change"]
     with (
         patch("backing_track_state.canonical_backing_filters", side_effect=lambda *_a, **_k: dict(canonical)),
         patch("backing_context.backing_page_transport_defaults", return_value=(120, "Pop groove", "4/4")),
+        # this scenario's song default (the guard now reads the song's OWN default, never the musician's choice)
+        patch("backing_key_cycle._song_own_default_groove", return_value="Pop groove"),
     ):
         fn()
 

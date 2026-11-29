@@ -16299,7 +16299,7 @@ def _render_backing_step2_playback_action(
                     list(GROOVE_STYLE_CHOICES),
                     key="backing_groove_style",
                     label_visibility="collapsed",
-                    on_change=_on_backing_filter_change,
+                    on_change=_on_backing_feel_change,
                 )
                 st.caption("How the backing sounds. The song keeps its own style.")
             st.markdown("</div>", unsafe_allow_html=True)
@@ -19006,10 +19006,27 @@ def _on_backing_filter_change() -> None:
         # Set only by the scope controls' own callback: a click there is always the musician's.
         _scope_click = bool(st.session_state.pop("_backing_scope_control_edit", False))
         _scope_switch = bool(st.session_state.pop("_backing_scope_switch_edit", False))
+        # Set only by the Feel control's own callback. The remount noise is that control's redraw, so only its own
+        # change is ever judged noise: a tempo, loops or scope change never puts the saved groove back over the
+        # musician's Feel (user, 2026-11-29: Fly Me to the Moon, Pop reverted to Jazz swing).
+        _feel_click = bool(st.session_state.pop("_backing_feel_control_edit", False))
+        if not _feel_click:
+            # Tempo, loops, meter, scope or a quick section: the Feel is not this control's to change. A Feel the
+            # musician chose already reached the saved settings through the Feel control's own callback, so the
+            # saved groove stands and a redrawn Feel control is put back on it before this edit is saved -- otherwise
+            # the redraw (Pop) was saved over the chosen groove (Blues) by the unrelated click.
+            try:
+                _saved_feel = normalize_backing_groove(
+                    (canonical_backing_filters(st.session_state) or {}).get("backing_groove_style")
+                )
+                if _saved_feel and normalize_backing_groove(st.session_state.get("backing_groove_style")) != _saved_feel:
+                    st.session_state["backing_groove_style"] = _saved_feel
+            except Exception:
+                pass
         if st.session_state.get("_kc_settings_applied_this_play"):
             from backing_key_cycle import settings_change_is_remount_noise
 
-            _kc_noise = settings_change_is_remount_noise(st.session_state)
+            _kc_noise = _feel_click and settings_change_is_remount_noise(st.session_state)
             if not _kc_noise:
                 # The musician's own edit. Undoing it put the previous groove / tempo back moments later.
                 st.session_state.pop("_kc_settings_applied_this_play", None)
@@ -19125,6 +19142,12 @@ def _on_backing_filter_change() -> None:
 def _on_backing_scope_change() -> None:
     """Playback scope / Selected sections: Streamlit runs this only for the musician's change to these controls."""
     st.session_state["_backing_scope_control_edit"] = True
+    _on_backing_filter_change()
+
+
+def _on_backing_feel_change() -> None:
+    """The Backing Feel (groove) control's own change: only this one can be that control's redraw noise."""
+    st.session_state["_backing_feel_control_edit"] = True
     _on_backing_filter_change()
 
 
