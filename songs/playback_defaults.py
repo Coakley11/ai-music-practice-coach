@@ -158,6 +158,13 @@ def retarget_backing_tempo_ownership(session: dict[str, Any], sync_id: str) -> N
     session["_backing_trace_sync_id"] = sid
     for key in ("_backing_page_bpm_sync_id", "_backing_catalog_default_bpm", "_backing_source_default_bpm"):
         session.pop(key, None)
+    # A song's leftover Quick BPM slider value must not come back as "Current" when the musician returns to it
+    # later: a new visit starts at the song's default (user rule 2026-11-30). Generated jams keep theirs (their
+    # tempo belongs to the jam, not to a song visit). Deleting -- never assigning -- a widget key is safe here.
+    for key in [k for k in list(session.keys()) if str(k).startswith("backing_track_bpm::")]:
+        if "creative_" in str(key):
+            continue
+        session.pop(key, None)
 
 
 def backing_bpm_slider_widget_key(sync_id: str, *, owner: str = "") -> str:
@@ -649,6 +656,21 @@ def _seed_backing_from_canonical_on_cloud_refresh(
     return use_bpm, use_groove
 
 
+def _play_session_belongs_to(session: Any, source_id: str) -> bool:
+    """True when the live Backing play session was made on ``source_id`` (unknown identity counts as yes)."""
+    try:
+        from backing_play_session import get_backing_play_session
+
+        bag = get_backing_play_session(session) or {}
+    except ImportError:
+        return True
+    bag_id = str(bag.get("source_identity") or "").strip()
+    sid = str(source_id or "").strip()
+    if not bag_id or not sid:
+        return True
+    return bag_id == sid
+
+
 def canonicalize_backing_defaults_for_song(
     st: Any,
     *,
@@ -715,6 +737,10 @@ def canonicalize_backing_defaults_for_song(
                         or backing_play_session_has_override(st.session_state, "meter")
                         or is_backing_user_dirty(st.session_state)
                     )
+                    # Only knobs set on THIS source survive its arrival: a play session (or unsaved edit) left over
+                    # from the previous song / jam carried its Feel and tempo onto the new one (user, 2026-11-30).
+                    if keep_play_reset and not _play_session_belongs_to(st.session_state, creative_sync_id):
+                        keep_play_reset = False
                 except ImportError:
                     keep_play_reset = False
                 invalidate_backing_cache(st)

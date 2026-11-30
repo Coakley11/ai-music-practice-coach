@@ -331,7 +331,20 @@ def _source_defaults_from_session(session: dict[str, Any]) -> dict[str, Any]:
                     bpm = bag_def
                 elif ctx_bpm > 0:
                     bpm = ctx_bpm
-            groove = str(getattr(ctx, "style", "") or getattr(ctx, "groove", "") or "").strip()
+            # The source's own Feel: its style first, then its groove field -- which for a jam may hold the
+            # INTENSITY (Light/Medium/Heavy), ignored -- then a style named by its title ("Blues in F minor").
+            style_v = str(getattr(ctx, "style", "") or "").strip()
+            groove_v = str(getattr(ctx, "groove", "") or "").strip()
+            if style_v or groove_v or ctx_source not in {"", "regular_song"}:
+                try:
+                    from backing_context import source_owned_default_groove
+
+                    groove = source_owned_default_groove(
+                        groove=style_v, style=groove_v,
+                        title=getattr(ctx, "song_title", "") if ctx_source not in {"", "regular_song"} else "",
+                    )
+                except ImportError:
+                    groove = style_v or groove_v
             meter = str(getattr(ctx, "meter", "") or meter).strip() or meter
     except ImportError:
         pass
@@ -355,7 +368,20 @@ def _source_defaults_from_session(session: dict[str, Any]) -> dict[str, Any]:
     if int(bpm or 0) <= 0:
         bpm = 100
     if not groove:
-        groove = str(session.get("backing_groove_style") or "").strip()
+        # A Catalog song's own default Feel -- never the live Feel widget, which may still hold the previous song's.
+        try:
+            from backing_context import _canonical_active_song_groove
+
+            # Only when the active song is actually known: with nothing identified that helper names a generic
+            # Pop groove, which is no better than the control.
+            known = bool(str(session.get("active_catalog_pick_key") or "").strip()) or bool(
+                isinstance(session.get("selected_song"), dict) and session.get("selected_song")
+            )
+            groove = str(_canonical_active_song_groove(session) or "").strip() if known else ""
+        except Exception:
+            groove = ""
+        if not groove:
+            groove = str(session.get("backing_groove_style") or "").strip()
     try:
         from songs.playback_defaults import normalize_groove_label
 
@@ -1069,6 +1095,14 @@ def capture_backing_play_session_overrides(
             ps["current_bpm_lock"] = resolved_bpm
             session["backing_track_bpm"] = resolved_bpm
             session["bpm"] = resolved_bpm
+            if bpm is not None:
+                # An explicit tempo choice on the active song's own Backing is the song visit's tempo.
+                try:
+                    from song_visit_bpm import note_song_visit_bpm
+
+                    note_song_visit_bpm(session, resolved_bpm)
+                except Exception:
+                    pass
 
     defaults = dict(ps.get("defaults") or {})
     default_groove = str(defaults.get("groove") or "").strip()
@@ -1730,6 +1764,51 @@ def reset_backing_scope_to_full_song(session: dict[str, Any], *, reason: str) ->
         session[BACKING_PLAY_SESSION_KEY] = ps
 
 
+def reset_backing_groove_to_source_default(session: dict[str, Any], *, reason: str) -> str:
+    """Backing's Feel back to the active source's OWN default (user, 2026-11-30: a groove chosen on Backing is for that
+    visit to Backing; leaving the page ends it, while the chosen BPM stays for the whole song visit). Written like the
+    Scope reset: pending key + value before the controls exist, the saved settings and the play-session bag directly.
+    Returns the default groove ("" when the source names none, then nothing is changed)."""
+    ps = get_backing_play_session(session)
+    default = str(((ps or {}).get("defaults") or {}).get("groove") or "").strip()
+    if not default:
+        default = str(_source_defaults_from_session(session).get("groove") or "").strip()
+    if not default:
+        return ""
+    try:
+        from songs.playback_defaults import BACKING_GROOVE_KEY, PENDING_BACKING_GROOVE
+    except ImportError:
+        BACKING_GROOVE_KEY, PENDING_BACKING_GROOVE = "backing_groove_style", "_pending_backing_groove"
+    before = str(session.get("backing_groove_style") or "")
+    session[PENDING_BACKING_GROOVE] = default
+    session[BACKING_GROOVE_KEY] = default
+    session["backing_groove_style"] = default
+    try:
+        from backing_track_state import BACKING_STATE_KEY
+
+        canon = session.get(BACKING_STATE_KEY)
+        if isinstance(canon, dict):
+            canon = dict(canon)
+            canon["backing_groove_style"] = default
+            canon["last_write_reason"] = reason
+            session[BACKING_STATE_KEY] = canon
+    except ImportError:
+        pass
+    if ps is not None:
+        ps = dict(ps)
+        ov = dict(ps.get("overrides") or {})
+        ov.pop("groove", None)
+        ps["overrides"] = ov
+        session[BACKING_PLAY_SESSION_KEY] = ps
+    try:
+        from backing_groove_ledger import record
+
+        record(session, "page_exit_groove_reset", reason=reason, groove=default, before=(before, 0))
+    except Exception:
+        pass
+    return default
+
+
 def clear_backing_play_session_scope_override(session: dict[str, Any]) -> None:
     """Drop the temporary Scope / sections (the musician chose Full Song); every other temporary setting stays."""
     ps = get_backing_play_session(session)
@@ -1743,6 +1822,23 @@ def clear_backing_play_session_scope_override(session: dict[str, Any]) -> None:
     ps = dict(ps)
     ps["overrides"] = ov
     session[BACKING_PLAY_SESSION_KEY] = ps
+
+
+def _identity_family(identity: str) -> str:
+    """Owner family of a Backing source identity from its own text: creative:<source>:..., custom:..., else a song."""
+    ident = str(identity or "").strip()
+    if not ident:
+        return ""
+    if ident.startswith("creative:"):
+        src = ident.split(":")[1] if ident.count(":") >= 1 else ""
+        if src in {"", "regular_song"}:  # an older spelling of a song's own identity
+            return "song"
+        if src == "custom_progression":
+            return "custom"
+        return "creative:" + src
+    if ident.startswith("custom:") or ident.startswith("cpl::"):
+        return "custom"
+    return "song"
 
 
 def follow_active_song_activation(session: dict[str, Any]) -> bool:
@@ -1823,11 +1919,15 @@ def expire_backing_play_session_on_page_exit(
     prev = str(previous_page or "").strip().lower()
     nxt = str(new_page or "").strip().lower()
     if prev == "backing" and nxt != "backing":
-        if _backing_source_kind(session) in _WORKFLOW_SOURCES:
-            # A Creative jam / Song-Based Improv / Mission backing is not a song: its own page owns its tempo and
-            # feel, so its Backing knobs still end with the visit (unchanged behaviour).
+        if _backing_source_kind(session) == "mission":
+            # A Mission's Backing opens its designated chord / span and owns it: its knobs end with the visit
+            # (unchanged behaviour).
             expire_backing_play_session(session)
         else:
+            # User rule 2026-11-30, every song and generated session alike (Catalog, Custom, Composition, Custom SBI,
+            # Style Jam, Jam Session Generator): the chosen BPM stays for the whole visit to this song; the Feel chosen
+            # on Backing and the Scope are for this visit to Backing, so they return to the source's own defaults.
+            reset_backing_groove_to_source_default(session, reason="backing_page_exit")
             reset_backing_scope_to_full_song(session, reason="backing_page_exit")
         return True
     return False
@@ -1894,7 +1994,13 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
         )
     except Exception:
         pass
-    if ps and not expired and identity_changed and not launch_same:
+    # A different KIND of source (a song -> a jam, a jam -> a Custom song ...) is never a refresh, whatever the launch
+    # id says: its bag would otherwise be re-stamped as the new source's and carry the old Feel / tempo onto it.
+    family_changed = bool(
+        identity_changed and _identity_family(prev_identity) and _identity_family(identity)
+        and _identity_family(prev_identity) != _identity_family(identity)
+    )
+    if ps and not expired and identity_changed and (not launch_same or family_changed):
         expired = True
         session[BACKING_PLAY_SESSION_EXPIRED_KEY] = True
         ps = dict(ps)
@@ -1977,6 +2083,22 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
     # Reboot / restore may remint an empty bag while sealed specialized ctx still
     # holds the visit's BPM/style — recover before projecting source defaults.
     ps = recover_play_session_overrides_from_backing_context(session, ps) or ps
+    # Back on the active song's own Backing (after a jam / Mission / another page): the tempo chosen for this song
+    # visit comes back with it (user rule 2026-11-30).
+    try:
+        from song_visit_bpm import backing_plays_the_active_song, song_visit_bpm
+
+        _visit = int(song_visit_bpm(session) or 0)
+        if _visit > 0 and backing_plays_the_active_song(session) and not (ps.get("overrides") or {}).get("bpm"):
+            ps = dict(ps)
+            ov = dict(ps.get("overrides") or {})
+            ov["bpm"] = _visit
+            ps["overrides"] = ov
+            ps["current_bpm_lock"] = _visit
+            session[BACKING_PLAY_SESSION_KEY] = ps
+            session["_backing_current_bpm_lock"] = _visit
+    except Exception:
+        pass
     defaults = dict(ps.get("defaults") or {})
     default_bpm = int(defaults.get("bpm") or 0)
     if any(

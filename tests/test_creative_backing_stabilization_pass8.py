@@ -483,7 +483,9 @@ class TestPlaySessionBpmLifecycle(unittest.TestCase):
         expire_backing_play_session_on_page_exit(
             session, previous_page="backing", new_page="practice"
         )
-        self.assertTrue(session.get(BACKING_PLAY_SESSION_KEY, {}).get("expired"))
+        # User rule 2026-11-30: leaving Backing keeps the song visit's play session (its BPM) and returns the Feel
+        # chosen on Backing to the song's own default (this test's expired bag predates the 11-19 keep-BPM rule).
+        self.assertFalse(session.get(BACKING_PLAY_SESSION_KEY, {}).get("expired"))
         self.assertEqual(session["backing_groove_style"], "Pop groove")
         sync_backing_play_session_on_backing_page(session)
         self.assertEqual(session["backing_groove_style"], "Pop groove")
