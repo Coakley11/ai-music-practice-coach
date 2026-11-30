@@ -5208,6 +5208,13 @@ def restore_session_widgets_from_backing_context(
                 session["improv_difficulty"] = ctx.difficulty
             if ctx.meter:
                 session["improv_style_meter"] = ctx.meter
+            try:
+                # The jam's own Horn section (Off / On), from the ensemble it plays (backing_catalog_horns).
+                from backing_catalog_horns import style_jam_choice_for_ensemble
+
+                session["improv_style_horns"] = style_jam_choice_for_ensemble(getattr(ctx, "ensemble", ""))
+            except ImportError:
+                pass
             if ctx.progression:
                 sections = _style_jam_sections_for_restore(session, ctx)
                 if sections:

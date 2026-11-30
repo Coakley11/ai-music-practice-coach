@@ -34,6 +34,8 @@ FORM_KEYS: dict[str, dict[str, str]] = {
         "bpm": "improv_style_form_bpm",
         "mood": "improv_style_form_mood",
         "intensity": "improv_style_form_groove",
+        # Horn section Off / On (backing_catalog_horns.STYLE_JAM_HORN_CHOICES): On plays the Jazz quintet's horns.
+        "horns": "improv_style_form_horns",
     },
 }
 

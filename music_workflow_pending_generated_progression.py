@@ -86,9 +86,16 @@ def consume_pending_generated_progression(session: dict[str, Any], *, st: Any | 
             sj_mood = str(form.get("mood") or session.get("improv_mood") or "")
             sj_intensity = str(form.get("intensity") or session.get("improv_groove") or "")
             sj_bpm = int(form.get("bpm") or session.get("improv_style_bpm") or 0)
+            # Horn section: On only where the style takes horns and both recorded horns can play (else Off).
+            try:
+                from backing_catalog_horns import style_jam_ensemble
+
+                sj_horns = "On" if style_jam_ensemble(form.get("horns") or session.get("improv_style_horns"), style) else "Off"
+            except ImportError:
+                sj_horns = "Off"
             # The new jam's own keys describe it from here on (its record is written from them below).
             _adopt(session, "style_jam", {"style": style, "key": k, "level": sj_level, "mood": sj_mood,
-                                          "intensity": sj_intensity, "bpm": sj_bpm})
+                                          "intensity": sj_intensity, "bpm": sj_bpm, "horns": sj_horns})
             sections = generate_style_progression(
                 style=style,
                 key_center=k,
@@ -109,10 +116,10 @@ def consume_pending_generated_progression(session: dict[str, Any], *, st: Any | 
             # What this press generated, for the result heading (a later form change must not relabel it).
             session[STYLE_JAM_GENERATED_SETTINGS_KEY] = {
                 "style": style, "key": k, "level": sj_level, "mood": sj_mood, "intensity": sj_intensity,
-                "bpm": sj_bpm, "token": token,
+                "bpm": sj_bpm, "horns": sj_horns, "token": token,
             }
             _adopt(session, "style_jam", {"style": style, "key": k, "level": sj_level, "mood": sj_mood,
-                                          "intensity": sj_intensity, "bpm": sj_bpm})
+                                          "intensity": sj_intensity, "bpm": sj_bpm, "horns": sj_horns})
             try:
                 from creative_key_sync import PENDING_IMPROV_STYLE_KEY as _psk
             except ImportError:
