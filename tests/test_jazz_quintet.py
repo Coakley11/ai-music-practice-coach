@@ -88,7 +88,8 @@ def test_the_quintets_band_is_what_plays(horns_on):
     assert pp.band_summary(plan) == "Piano, trumpet, tenor sax, bass, drums"
     assert pp.role_names(plan) == ["piano", "trumpet", "tenor sax", "bass", "drums"]
     quartet = pp.resolve_performance_plan(style="Jazz swing", ensemble="Jazz quartet")
-    assert quartet.horns == ("tenor",) and quartet.tag().endswith("-k.h.b.d")  # the quartet's take is unchanged
+    # the quartet's take: its own band, and its tenor bed's level version (level 3, 2026-11-30)
+    assert quartet.horns == ("tenor",) and quartet.tag().endswith("-k.h.b.d-hlvl3")
     assert plan.tag() != quartet.tag() and plan.tag().endswith(A.arranger_tag("trumpet", "tenor"))
 
 

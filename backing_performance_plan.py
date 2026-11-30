@@ -229,6 +229,11 @@ class PerformancePlan:
             from backing_horn_arranger import arranger_tag
 
             horns = arranger_tag(self.horns[0], self.horns[1])
+        elif self.plays("horns") and self.horns:
+            # The quartet's tenor bed is levelled by role since level 3: a re-levelled take is a new take.
+            from backing_horn_arranger import HORN_LEVEL_VERSION
+
+            horns = f"-hlvl{HORN_LEVEL_VERSION}"
         return (
             f"+perf{PLAN_VERSION}-{self.mood[:3]}{self.intensity[:1]}{self.level[:1]}"
             f"-{'.'.join(r[0] for r in self.roles)}{horns}"
