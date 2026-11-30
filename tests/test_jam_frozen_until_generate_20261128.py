@@ -115,7 +115,8 @@ def test_the_form_controls_never_reach_the_record_writing_callbacks():
     for old in ("on_improv_jam_setting_change", "on_improv_style_jam_setting_change", "on_improv_jam_key_change",
                 "on_improv_style_key_change"):
         assert old not in src
-    assert src.count("on_change=on_generation_form_change,") == 13
+    # 14 since 2026-11-30: the Style Jam "Horn section" control joined the form (same callback, never the record).
+    assert src.count("on_change=on_generation_form_change,") == 14
 
 
 def test_the_form_starts_from_the_existing_jam_and_keeps_its_own_choice():

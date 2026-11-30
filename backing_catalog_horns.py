@@ -161,6 +161,12 @@ def horns_playable(names: Sequence[str] = HORN_SECTION) -> bool:
 
 def _meter(time_signature: Any) -> str:
     raw = str(time_signature or "4/4").strip() or "4/4"
+    import re
+
+    # A meter written as N/M is judged as written: the app's normaliser maps meters it has no feel for (5/4, 7/8)
+    # to 4/4, which would offer horns in 5/4.
+    if re.fullmatch(r"\d+\s*/\s*\d+", raw):
+        return raw.replace(" ", "")
     try:
         from songs.meter import normalize_time_signature
 
