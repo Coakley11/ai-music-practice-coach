@@ -593,7 +593,7 @@ def _clip_before(notes: list[bh.HornNote], t: float) -> list[bh.HornNote]:
 
 # The presence envelope by section (backing_audio._horn_presence_envelope, 2026-11-29): a quintet take rendered
 # before it is never replayed as one rendered with it.
-HORN_LEVEL_VERSION = 2  # 2: the solo-answer floor is set against the band, not the horns' own level
+HORN_LEVEL_VERSION = 3  # 3: every phrase at its role's target loudness against the band (2: solo-answer floor vs band)
 
 
 def arranger_tag(top: str, bottom: str) -> str:

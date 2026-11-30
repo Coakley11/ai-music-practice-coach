@@ -28,7 +28,8 @@ def test_switch_on_the_quartet_plays_the_tenor_sax(monkeypatch):
     plan = pp.resolve_performance_plan(style="Jazz swing", ensemble="Jazz quartet")
     assert plan.plays("horns") and "horns" not in plan.unavailable
     assert pp.band_summary(plan) == "Piano, tenor sax, bass, drums"
-    assert plan.tag().endswith("-k.h.b.d")  # a quartet take with the horn is its own take
+    # a quartet take with the horn is its own take; since level 3 (2026-11-30) its tenor bed is levelled by role
+    assert plan.tag().endswith("-k.h.b.d-hlvl3")
     trio = pp.resolve_performance_plan(style="Jazz swing", ensemble="Jazz trio")
     assert not trio.plays("horns")  # only an ensemble with a horn gets one
 
@@ -50,7 +51,10 @@ def test_the_horn_sits_under_the_rhythm_section(monkeypatch):
     with_horn, stats = _render(plan)
     assert stats["horns_rms"] > 0
     ratio_db = 20 * np.log10(stats["horns_rms"] / stats["rhythm_rms"])
-    assert -9.5 < ratio_db < -5.5, ratio_db  # HORNS_BALANCE 0.42 = -7.5 dB
+    # Level 3 (user, 2026-11-30: "pads comfortably behind the piano and bass"): the tenor bed is set phrase by phrase
+    # against the whole band (-12.5 LU without plan roles; -9.5 in heads, -14 under solos with them) -- still clearly
+    # in the mix, no longer at -7.5 dB against the rhythm section alone.
+    assert -17.0 < ratio_db < -10.0, ratio_db
     monkeypatch.delenv("MUSIC_HORNS")
     without, _ = _render(pp.resolve_performance_plan(style="Jazz swing", ensemble="Jazz quartet"))
     n = min(len(with_horn), len(without))

@@ -35,6 +35,7 @@ import backing_groove_profiles as _groove_profiles
 import backing_latin_grooves as _lg
 import backing_latin_percussion as _lp
 import backing_band_balance as _bb
+import backing_drum_voicing as _dv
 import backing_samba_ensemble as _se
 import backing_bass_voice as _bv
 import backing_keys_voice as _kv
@@ -2254,7 +2255,7 @@ def drum_renderer_tag() -> str:
     # the recorded Latin percussionist ("" unless MUSIC_LATIN_GROOVES is on); the drum balance (MUSIC_BAND_BALANCE)
     # + the arrangement plan (MUSIC_ARRANGEMENT_PLAN): a planned take is never replayed as an unplanned one
     return (tag + _lp.renderer_tag() + _se.renderer_tag() + _bb.renderer_tag()  # + the Samba ensemble (MUSIC_SAMBA_ENSEMBLE)
-            + (f"+arrplan{_ap.PLAN_VERSION}" if _ap.enabled() else ""))
+            + (f"+arrplan{_ap.PLAN_VERSION}" if _ap.enabled() else "") + _dv.renderer_tag())
 
 
 def _with_drum_kit(render):
@@ -2365,6 +2366,10 @@ def synthesize_chords_to_numpy(
     keys_bus = np.zeros_like(audio)
     # MUSIC_BAND_BALANCE: the recorded kit and the percussionist play into their own bus, placed at the mix.
     drum_bus = np.zeros_like(audio) if _bb.enabled() else None
+    # The recorded kit's own placement (backing_drum_voicing, on with the kit unless Band Balance is): a float32 bus,
+    # half a take buffer, turned down in place to the style's level before it joins the mix.
+    if drum_bus is None and _dv.enabled():
+        drum_bus = np.zeros(len(audio), dtype=np.float32)
     guitar_part = (
         _rg.start_part(
             len(audio), sr,
@@ -3597,7 +3602,11 @@ def synthesize_chords_to_numpy(
     # the old per-style comp multipliers were tuned for a sustained organ and
     # left the piano at 0.05x the rhythm in Jazz and 0.2x in Pop / Bossa.
     # The band is levelled against the rhythm section as it has always been (bass + drums at today's level).
-    _rhythm_rms = float(np.sqrt(np.mean((audio if drum_bus is None else audio + drum_bus) ** 2)))
+    if drum_bus is not None and _bb.enabled():
+        # Band Balance's path, exactly as it always measured (its takes stay byte-identical).
+        _rhythm_rms = float(np.sqrt(np.mean((audio + drum_bus) ** 2)))
+    else:
+        _rhythm_rms = _bus_sum_rms(audio, drum_bus)  # chunked: no full-length sum with the voicing's float32 bus
     _keys_rms = float(np.sqrt(np.mean(keys_bus ** 2)))
     if _rhythm_rms > 1e-6 and _keys_rms > 1e-6:
         _target = _KEYS_BALANCE.get(style, 0.55) * float(song_profile.get("keys_level", 1.0))
@@ -3630,6 +3639,18 @@ def synthesize_chords_to_numpy(
             guitar_bus = guitar_bus * float(np.clip(_ROCK_GUITAR_BALANCE * _rhythm_rms / _guitar_rms, 0.05, 20.0))
     if plan is not None and not plan.plays("keys"):
         keys_bus[:] = 0.0  # a band without keys (a Rock trio): the comping lays out entirely
+    _dv_stats = None
+    if drum_bus is not None and not _bb.enabled():
+        # The kit at the style's level against the harmony instruments (bass, piano, guitar, strings), measured in
+        # chunks and applied in place; the horns are then levelled against the band WITH these drums.
+        _dv_stats = _dv.place_drums_in_place(drum_bus, (audio, keys_bus, guitar_bus, strings_bus), sr, style=str(style),
+                                             intensity=(plan.intensity if plan is not None else "Medium"))
+        # Into the mix now and released before the horns render (their stage is the render's memory peak). The kit's
+        # redirect held the bus too: every hit (the held hats included) has been placed by now.
+        audio += drum_bus
+        drum_bus = None
+        if _style_kit is not None:
+            _style_kit.redirect = None
     horns_bus = _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, len(audio), _rhythm_rms,
                                  style=style, swing=swing_amt, seed=_kit_song_seed, arrangement=arr_plan,
                                  band_parts=(audio, keys_bus, guitar_bus, strings_bus))
@@ -3665,6 +3686,8 @@ def synthesize_chords_to_numpy(
         LAST_MIX_STATS.update(LAST_MIX_STATS_PENDING)
     if _balance_stats:
         LAST_MIX_STATS.update({f"balance_{k}": v for k, v in _balance_stats.items() if v is not None})
+    if _dv_stats:
+        LAST_MIX_STATS.update({k: v for k, v in _dv_stats.items() if v is not None})
     want = {"rhythm", "keys", "strings", "guitar", "horns"} if layers is None else set(layers)
     if "rhythm" not in want:
         audio[:] = 0.0
@@ -3696,6 +3719,18 @@ TWO_HORNS_BALANCE = 0.42
 # The trumpet over the tenor: the lead a little forward of the lower horn (K-weighted, measured on the
 # quintet's pads and figures; see tests/test_jazz_quintet.py).
 TWO_HORN_TRIM = {"trumpet": 1.0, "tenor": 0.9, "trombone": 0.9}
+
+
+def _bus_sum_rms(a: np.ndarray, b: np.ndarray | None, chunk: int = 1 << 18) -> float:
+    """RMS of ``a + b`` (``b`` may be None or float32) in chunks: the full-length sum is never built."""
+    if b is None:
+        return float(np.sqrt(np.mean(a ** 2))) if len(a) else 0.0
+    n = min(len(a), len(b))
+    acc = 0.0
+    for s in range(0, n, chunk):
+        seg = np.asarray(a[s:s + chunk], dtype=np.float64) + b[s:s + chunk]
+        acc += float(np.dot(seg, seg))
+    return float(np.sqrt(acc / max(1, n)))
 
 
 def _sounding_rms(x: np.ndarray, sr: int, within_db: float = 40.0) -> float:
@@ -3749,8 +3784,9 @@ def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rh
     horns_rms = _sounding_rms(bus, sr)
     if rhythm_rms > 1e-6 and horns_rms > 1e-9:
         bus *= float(np.clip(TWO_HORNS_BALANCE * rhythm_rms / horns_rms, 0.0, 50.0))
-    if arrangement is not None:
-        bus = _horn_presence_envelope(bus, sr, bar, arrangement, list(arr.phrases), n, band_parts=band_parts)
+    # Level 3: every phrase at its role's loudness against the band (with or without the arrangement plan's roles).
+    bus = _horn_presence_envelope(bus, sr, bar, arrangement, list(arr.phrases), n, band_parts=band_parts,
+                                  style=style, intensity=str(plan.intensity or "Medium"))
     LAST_MIX_STATS_PENDING["horn_textures"] = list(arr.phrases)
     return bus
 
@@ -3761,12 +3797,66 @@ def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rh
 # under the horns' own level: the band plays louder under a solo, so a horn-relative floor never acted) and capped
 # under it -- still behind the soloist and the heads, never a second lead. Rests stay rests. Needs the arrangement
 # plan's roles (head / solo_pass / out_head).
-HEAD_HORN_LIFT_DB = 3.5
-SOLO_ANSWER_VS_BAND_FLOOR_DB = -10.0  # while it plays, an answer is at least this far under the band (drums aside)
-SOLO_ANSWER_VS_BAND_CEIL_DB = -7.0  # ... and never closer than this (the heads sit near the band's own level)
-SOLO_ANSWER_MAX_LIFT_DB = 6.0
-_ANSWER_NOTE_WINDOW_DB = 20.0  # an answer's level = its notes (within 20 dB of its loudest frame), not their tails
+#
+# Level 3 (user, 2026-11-30, after the Cloud review of 10efdc42: "musically appropriate horn levels, not simply louder
+# horns"). Level 2 lifted the heads by a fixed 3.5 dB and set answers against the band by RMS: measured, the closing
+# head reached 2.8-3.8 LU under the WHOLE band and 1.0 LU in a Ballad -- a second lead. Each phrase is now set to a
+# target loudness against the rest of the band (BS.1770 K-weighted, the horns measured on their notes, the band on the
+# same stretch), by its role in the form and its texture, then moved by style and intensity, never above a ceiling:
+#   heads (opening / closing) - the tune, clearly heard, still under the band;
+#   answers under a soloist - softer, leaving the soloist room;
+#   pads / sustained beds - behind the piano and bass;
+#   Ballads especially restrained; Heavy a little more energy, never louder than the ceiling.
+HORN_TARGET_LU = {
+    ("head", "lead"): -6.5, ("head", "answer"): -9.5, ("head", "bed"): -9.5,
+    ("solo", "lead"): -11.0, ("solo", "answer"): -12.5, ("solo", "bed"): -14.0,
+    ("other", "lead"): -8.5, ("other", "answer"): -11.5, ("other", "bed"): -12.5,
+}
+HORN_STYLE_OFFSET_LU = {"Ballad": -3.0, "Bossa nova": -1.5, "Latin jazz": -0.5}
+HORN_INTENSITY_OFFSET_LU = {"Light": -1.0, "Medium": 0.0, "Heavy": 1.0}
+HORN_CEILING_LU = -5.0  # no phrase, in any style or intensity, closer than this to the rest of the band
+HORN_GAIN_RANGE_DB = (-18.0, 9.0)  # how far one phrase may be moved from the section's balanced level
+_LEAD_TEXTURES = frozenset({"soli", "riff", "call", "hits", "feature"})
+_BED_TEXTURES = frozenset({"pad", "staggered", "solo_pad"})
 _HORN_ENVELOPE_RAMP_SEC = 0.03
+
+
+def horn_phrase_target_lu(role: str, texture: str, *, style: str = "", intensity: str = "Medium") -> float | None:
+    """The phrase's target loudness against the rest of the band (LU), or None for a rest."""
+    tex = str(texture or "")
+    if tex == "rest":
+        return None
+    try:
+        import backing_arrangement_plan as _plan
+
+        where = "head" if role in (_plan.HEAD, _plan.OUT_HEAD) else ("solo" if role == _plan.SOLO_PASS else "other")
+    except ImportError:
+        where = "other"
+    if tex in _BED_TEXTURES:
+        kind = "bed"
+    elif tex == "response" or (where == "solo" and tex == "call"):
+        kind = "answer"
+    elif where == "head" or tex in _LEAD_TEXTURES:
+        kind = "lead"
+    else:
+        kind = "answer"
+    base = HORN_TARGET_LU.get((where, kind), HORN_TARGET_LU[(where, "bed")])  # a new texture never fails a render
+    t = base + HORN_STYLE_OFFSET_LU.get(str(style), 0.0) + HORN_INTENSITY_OFFSET_LU.get(str(intensity), 0.0)
+    return min(HORN_CEILING_LU, t)
+
+
+def _band_segment(parts, a, e):
+    """The band parts' sum over ``[a, e)`` (a segment-length array; the full-length sum is never built)."""
+    seg = None
+    for part in parts or ():
+        if part is None or len(part) <= a:
+            continue
+        x = np.asarray(part[a:e], dtype=np.float64)
+        if seg is None:
+            seg = x.copy()
+        else:
+            seg[: len(x)] += x
+    return seg
 
 
 def _band_segment_rms(parts, a, e, sr):
@@ -3783,45 +3873,50 @@ def _band_segment_rms(parts, a, e, sr):
     return _sounding_rms(seg, sr) if seg is not None else 0.0
 
 
-def _horn_presence_envelope(bus, sr, bar_sec, arrangement, phrases, n, band_parts=None):
-    """``bus`` with the head lift and the solo-answer floor applied phrase by phrase (smooth at the joins).
+def _horn_presence_envelope(bus, sr, bar_sec, arrangement, phrases, n, band_parts=None, *, style="", intensity="Medium"):
+    """``bus`` with each phrase set to its role's target loudness against the rest of the band (smooth at the joins).
 
-    ``band_parts`` are the rest of the band's buses (drums aside); without them the answers are left as they are.
+    ``phrases`` are ``(first_bar, texture)``; ``arrangement`` gives each bar's role (head / solo pass / out head) when
+    the plan is on (without it every phrase is judged by its texture). ``band_parts`` are the rest of the band's buses
+    as they will sound (with the drums when they are mixed in); without them the bus is left as it is. Memory: one
+    gain per phrase and short ramps at the joins, applied in place -- no full-length gain envelope.
     """
-    try:
-        import backing_arrangement_plan as _plan
-    except ImportError:
+    import backing_loudness as _bl
+
+    if not phrases or not band_parts or _sounding_rms(bus, sr) <= 1e-9:
         return bus
     roles = {int(b.index): str(b.role or "") for b in getattr(arrangement, "bars", ()) or ()}
-    if not roles or not phrases or _sounding_rms(bus, sr) <= 1e-9:
-        return bus
-    gain = np.ones(n, dtype=np.float64)
-    last_bar = max(roles) + 1
-    lift = 10 ** (HEAD_HORN_LIFT_DB / 20.0)
-    lo, hi = 10 ** (SOLO_ANSWER_VS_BAND_FLOOR_DB / 20.0), 10 ** (SOLO_ANSWER_VS_BAND_CEIL_DB / 20.0)
-    cap = 10 ** (SOLO_ANSWER_MAX_LIFT_DB / 20.0)
+    last_bar = max(max(roles) + 1 if roles else 0, int(np.ceil(n / sr / bar_sec)))
+    lo_db, hi_db = HORN_GAIN_RANGE_DB
+    spans = []  # (a, e, gain)
     for k, (first, texture) in enumerate(phrases):
         end_bar = phrases[k + 1][0] if k + 1 < len(phrases) else last_bar
         a, e = int(first * bar_sec * sr), min(n, int(end_bar * bar_sec * sr))
         if e <= a:
             continue
-        role = roles.get(int(first), "")
-        if role in (_plan.HEAD, _plan.OUT_HEAD):
-            gain[a:e] = lift
-        elif role == _plan.SOLO_PASS and str(texture) != "rest" and band_parts:
-            seg = _sounding_rms(bus[a:e], sr, _ANSWER_NOTE_WINDOW_DB)
-            band = _band_segment_rms(band_parts, a, e, sr)
-            if seg > 1e-9 and band > 1e-9:
-                if seg < band * lo:
-                    gain[a:e] = min(cap, band * lo / seg)
-                elif seg > band * hi:
-                    gain[a:e] = band * hi / seg
+        g = 1.0
+        target = horn_phrase_target_lu(roles.get(int(first), ""), str(texture), style=style, intensity=intensity)
+        if target is not None:
+            band = _band_segment(band_parts, a, e)
+            l_h = float(_bl.integrated_lufs(bus[a:e], sr))
+            l_b = float(_bl.integrated_lufs(band, sr)) if band is not None else float("-inf")
+            del band
+            if np.isfinite(l_h) and np.isfinite(l_b):
+                g = 10 ** (float(np.clip(target - (l_h - l_b), lo_db, hi_db)) / 20.0)
+        spans.append((a, e, g))
+    if not spans:
+        return bus
     ramp = max(1, int(_HORN_ENVELOPE_RAMP_SEC * sr))
-    if ramp > 1:
-        from scipy.ndimage import uniform_filter1d
-
-        gain = uniform_filter1d(gain, size=ramp, mode="nearest")
-    bus *= gain
+    for i, (a, e, g) in enumerate(spans):
+        bus[a:e] *= g
+        if i + 1 < len(spans) and ramp > 1:
+            # Crossfade the step at the join: [b - ramp, b) goes from this phrase's gain to the next one's.
+            b, g2 = spans[i + 1][0], spans[i + 1][2]
+            s = max(a, b - ramp)
+            if b > s and g > 0:
+                bus[s:b] *= np.linspace(1.0, g2 / g, b - s, endpoint=False)
+    if spans[0][0] > 0:
+        bus[: spans[0][0]] *= spans[0][2]
     return bus
 
 
@@ -3866,6 +3961,10 @@ def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm
     horns_rms = float(np.sqrt(np.mean(bus ** 2)))
     if rhythm_rms > 1e-6 and horns_rms > 1e-6:
         bus *= float(np.clip(HORNS_BALANCE * rhythm_rms / horns_rms, 0.05, 50.0))
+    # Level 3: the quartet's tenor is a sustained bed -- behind the piano and bass, judged every four bars.
+    n_bars = max(1, len(chord_list))
+    bus = _horn_presence_envelope(bus, sr, bar, arrangement, [(b, "pad") for b in range(0, n_bars, 4)], n,
+                                  band_parts=band_parts, style=style, intensity=str(plan.intensity or "Medium"))
     return bus
 
 

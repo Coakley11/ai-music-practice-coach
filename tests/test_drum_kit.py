@@ -304,7 +304,10 @@ def test_saved_audio_is_named_for_the_drum_sound(monkeypatch: pytest.MonkeyPatch
     recorded = ba.drum_renderer_tag()
     assert recorded.startswith("+drums2-full-")
     monkeypatch.setenv("MUSIC_DRUM_PACK_DIR", "none")
-    assert ba.drum_renderer_tag() == "+drums2-synth" != recorded
+    # + the kit's own placement (backing_drum_voicing, on with the kit since 2026-11-30): a voiced take is its own take
+    assert ba.drum_renderer_tag() == "+drums2-synth+dv1" != recorded
+    monkeypatch.setenv("MUSIC_DRUM_VOICING", "0")
+    assert ba.drum_renderer_tag() == "+drums2-synth"
 
 
 def test_rock_hits_harder_than_jazz_with_the_recorded_kit() -> None:

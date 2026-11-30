@@ -29,6 +29,7 @@ import numpy as np
 from scipy import signal
 
 import backing_drum_samples as _samples
+import backing_drum_voicing as _voicing
 
 # Energy of each current voice at volume 1 (sum of squares / sample rate). tests/test_drum_kit.py checks these.
 _E_KICK = 0.0078
@@ -177,6 +178,8 @@ class DrumKit:
         self.fill_rate = 1.0
         # MUSIC_BAND_BALANCE: (song buffer, drum bus) -- hits meant for the song buffer go to the drum bus instead.
         self.redirect = None
+        # backing_drum_voicing (on with the recorded kit unless Band Balance is): calmer recorded cymbals per hit.
+        self.voiced = _voicing.enabled()
 
     def _place(self, audio: np.ndarray, start_sec: float, sample: np.ndarray, gain: float) -> None:
         if self.redirect is not None and audio is self.redirect[0]:
@@ -197,6 +200,8 @@ class DrumKit:
         gain = float(volume) * float(np.sqrt(energy))
         if recorded is not None:
             gain *= _RECORDED_TRIM.get(voice, 1.0) * _STYLE_TRIM.get(self.style, {}).get(voice, 1.0)
+            if self.voiced:
+                gain *= _voicing.cymbal_trim(voice, self.style)  # backing_drum_voicing: calmer recorded cymbals
         if self.defer_hats and voice in _HAT_VOICES:
             self._hats.append((audio, float(start), sample, gain, voice in _RINGING_HATS))
         else:
