@@ -477,6 +477,12 @@ def creative_jam_owns_practice_settings(session: dict[str, Any]) -> bool:
     except ImportError:
         pass
     page = str(session.get("studio_page") or "").strip().lower()
+    if page and page not in {"creative", "backing"}:
+        # A jam is a temporary session inside Creative / Backing, never the Active Song (user design 2026-11-30).
+        # On Practice, Multitrack, Songs ... the Practice Key is the Active Song's: a live jam Creative session
+        # here routed Blue Bossa's sidebar key into the Style Jam's slot and let the Multitrack guard skip Blue
+        # Bossa's unsaved take as "another owner".
+        return False
     if page == "creative" and jam_tool_current:
         return True
     if page == "backing":

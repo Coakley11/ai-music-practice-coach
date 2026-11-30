@@ -1051,6 +1051,21 @@ def _release_specialized_for_practice_loop(session: dict[str, Any], *, owner: st
             clear_backing_context(session)
     except ImportError:
         pass
+    # The sealed owner envelope outranks the context everywhere on Backing (Practice Key widget, BPM owner). Left on a
+    # jam / Mission it kept the released jam's widget -- and its key -- on the first Backing render of the Active
+    # Song's handoff (user design 2026-11-30: the Practice Melody opens the Active Song's backing, not the jam).
+    try:
+        from backing_owner_envelope import (
+            OWNER_ENTRY_JAM,
+            OWNER_MISSION,
+            clear_backing_owner_envelope,
+            live_backing_owner,
+        )
+
+        if live_backing_owner(session) in {OWNER_ENTRY_JAM, OWNER_MISSION}:
+            clear_backing_owner_envelope(session)
+    except ImportError:
+        pass
     session["_backing_released_specialized_context"] = True
     session.pop("_backing_explicit_handoff_source", None)
     try:
