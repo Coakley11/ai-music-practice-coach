@@ -18674,7 +18674,32 @@ else:
                             or st.session_state.get("concert_key")
                             or ""
                         ).strip()
+                        # Only a key change for the song the take was recorded for can
+                        # touch it. A Style Jam, a Custom SBI preview or another song
+                        # owns its own key; announcing that as a change to (say) an
+                        # unsaved Blue Bossa take was the bug. An owner that cannot be
+                        # named on either side keeps asking (fail closed).
+                        _pk_owner: Any = None
+                        _pk_owned = True
                         if _pk_held_tok and _pk_prior and _pk_held_tok != _pk_prior:
+                            try:
+                                from multitrack_work_state import (
+                                    practice_key_owner as _mt_pk_owner,
+                                    recording_owned_by as _mt_owned_by,
+                                    work_is_at_risk as _mt_at_risk,
+                                )
+
+                                if _mt_at_risk(st.session_state):
+                                    _pk_owner = _mt_pk_owner(st.session_state, _pk_widget_key)
+                                    _pk_owned = _mt_owned_by(st.session_state, _pk_owner)
+                            except ImportError:
+                                _pk_owner, _pk_owned = None, True
+                        if (
+                            _pk_owned
+                            and _pk_held_tok
+                            and _pk_prior
+                            and _pk_held_tok != _pk_prior
+                        ):
                             if switch_is_pending(st.session_state):
                                 st.session_state[_pk_widget_key] = _pk_prior
                                 return
@@ -18684,6 +18709,7 @@ else:
                                 target=_pk_held_tok,
                                 reason="practice_key_change",
                                 revert={_pk_widget_key: _pk_prior},
+                                owner=_pk_owner,
                             )
                             if not _pk_asked.get("allowed", True):
                                 # The key to apply if the answer succeeds. The applier
