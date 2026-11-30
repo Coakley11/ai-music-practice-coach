@@ -1122,9 +1122,15 @@ def set_practice_concert_key(
     allow_catalog_during_sbi_custom: bool = False,
     allow_restore_original: bool = False,
     commit_catalog_practice_key: bool = False,
+    destination_pick: bool = False,
 ) -> None:
     explicit_pick = str(pick_key or "").strip()
-    if commit_catalog_practice_key and explicit_pick and is_song_source_pick(explicit_pick):
+    # destination_pick: the caller names the song this key BELONGS to (a source switch reconciling the song it is
+    # switching to). Without it, a song pick is redirected to a jam's own slot while the jam still owns the practice
+    # settings -- and a Catalog song's key was saved as the Jam Session Generator's (user, 2026-11-30: Recorda Me's Am
+    # in creative::jam_session_generator after a G minor jam). Unlike commit_catalog_practice_key it marks nothing as
+    # the musician's choice.
+    if (commit_catalog_practice_key or destination_pick) and explicit_pick and is_song_source_pick(explicit_pick):
         pk = explicit_pick
     else:
         pk = resolve_settings_pick_for_write(session, pick_key)
