@@ -287,8 +287,16 @@ def compose_section(
     register: tuple[int, int] = (57, 77),
     compound: bool = False,
     chord_at: Callable[[str, float], str] | None = None,
+    shape: Any = None,
+    climax: bool = False,
 ) -> tuple[list[MelodyEvent], int]:
-    """The section's events and the MIDI note it ends on."""
+    """The section's events and the MIDI note it ends on.
+
+    ``shape`` (optional, a ``practice_melody_register_profiles.LevelRegister`` in this melody's pitch domain) makes
+    the line idiomatic for the instrument: the contour aims at the core tessitura, ordinary notes stay at or below
+    the top of the comfortable register, and the peak zone above it is used only by a limited number of climactic
+    notes per 4-bar phrase (more in a ``climax`` section such as a chorus; none for a Beginner), never twice in a
+    row and never reached by a leap larger than the profile allows. Without ``shape`` nothing changes."""
     low, high = register
     family = style_family(style)
     per_beat = 1 if compound else 2
@@ -321,6 +329,19 @@ def compose_section(
     centre, height = low + 0.42 * span, 0.34 * span
     if intent == "scales":
         centre, height = low + 0.45 * span, 0.45 * span
+    # Register shaping (instrument profile): ``top`` is the highest ordinary note; peak-zone notes above it are
+    # rationed per 4-bar phrase. Without a profile ``top`` is the window's top and nothing is rationed.
+    top, peak_top, peak_budget, peak_leap = high, high, 0, leap
+    if shape is not None:
+        top = max(low, min(high, int(shape.comfortable_top)))
+        peak_top = max(top, min(high, int(shape.ceiling_for(climax))))
+        peak_budget = int(shape.peak_budget(climax))
+        peak_leap = int(shape.max_peak_approach)
+        c_lo, c_hi = max(low, int(shape.core[0])), min(top, int(shape.core[1]))
+        # The arch's targets run from centre - 0.45 h (a falling phrase) to centre + h: map that onto the core.
+        h = max(2.0, (c_hi - c_lo + (2 if intent == "scales" else 0)) / 1.45)
+        centre, height = c_hi + (1 if intent == "scales" else 0) - h, h
+    peaks_left, peak_group = peak_budget, -1
     falls = {p: rng.random() < 0.3 for p in range(len(plans) + 1)}
     gestures: dict[int, list[Any]] = {}
     approach_p = _APPROACH.get(family, 0.02) * _LEVEL_APPROACH.get(level, 0.5)
@@ -330,7 +351,7 @@ def compose_section(
     penta_p = 1.0 if intent == "pentatonics" else 0.0 if intent in {"scales", "guide_tones"} else _PENTATONIC.get(family, 0.0)
 
     out: list[MelodyEvent] = []
-    prev = min(max(int(start_midi), low), high)
+    prev = min(max(int(start_midi), low), top)
     forced: int | None = None
     run = 1
     for i, a in enumerate(attacks):
@@ -356,6 +377,16 @@ def compose_section(
         arch = math.sin(math.pi * min(1.0, t * 1.05))
         target = centre + height * (arch if not falls[plan["phrase"]] else 0.55 - arch)
         final = i == last_note
+        # How high this note may go: the window's top without a profile; with one, the comfortable top, or a
+        # peak-zone note when the phrase still has a peak left, the contour is at its height, the previous note was
+        # not itself a peak, and the leap up into it stays within what the instrument allows.
+        ceil_now = high
+        if shape is not None:
+            if bar // 4 != peak_group:
+                peak_group, peaks_left = bar // 4, peak_budget
+            ceil_now = top
+            if peaks_left > 0 and prev <= top and not final and not falls[plan["phrase"]] and arch >= 0.7:
+                ceil_now = max(top, min(peak_top, prev + peak_leap))
         strong = a["pos"] == 0 or a["pos"] == half or a["len"] >= 3 or final or intent == "walking"
         first_of_chord = bool(notes) and (i == notes[0] or sounding_chord(attacks[_before(notes, i)]["bar"], attacks[_before(notes, i)]["pos"]) != chord)
         remembered = None
@@ -372,10 +403,10 @@ def compose_section(
                 wanted = _guide_pcs(chord, pcs) if intent == "guide_tones" else pcs[:2]
             elif plan["end"] and a["pos"] == 0 and intent != "guide_tones":
                 wanted = [pc for pc in strong_pool if pc in pcs[:3]] or strong_pool
-            candidates = _in_window(wanted, low, high)
+            candidates = _in_window(wanted, low, ceil_now)
             reach = [m for m in candidates if abs(m - prev) <= leap]
             if not reach:
-                reach = [m for m in _in_window(pcs, low, high) if abs(m - prev) <= leap and not final] or candidates or _in_window(pcs, low, high)
+                reach = [m for m in _in_window(pcs, low, ceil_now) if abs(m - prev) <= leap and not final] or candidates or _in_window(pcs, low, ceil_now)
             degree = remembered[1] if isinstance(remembered, tuple) and remembered[0] == "degree" else None
 
             def cost(m: int) -> float:
@@ -389,7 +420,7 @@ def compose_section(
             midi = min(reach, key=cost)
         else:
             midi, role = _connect(
-                prev, target, pcs, pool, scale, low, high, leap, rng,
+                prev, target, pcs, pool, scale, low, ceil_now, leap, rng,
                 direction=remembered[1] if isinstance(remembered, tuple) and remembered[0] == "step" else 0,
                 arpeggio_p=arpeggio_p, colour=blue_note_pcs(chord, style) if level != "Beginner" and intent != "scales" else [],
                 long_run=run,
@@ -403,14 +434,16 @@ def compose_section(
         ):
             next_chord = sounding_chord(bar + 1, 0)
             if next_chord != chord:
-                goals = [m for m in _in_window(_pcs(next_chord), low, high) if 1 <= abs(m - prev) <= 5]
+                goals = [m for m in _in_window(_pcs(next_chord), low, top) if 1 <= abs(m - prev) <= 5]
                 rng.shuffle(goals)
                 for goal in goals:
                     side = -1 if goal > prev else 1
                     lean = goal + side
-                    if low <= lean <= high and lean != prev and abs(lean - prev) <= leap:
+                    if low <= lean <= top and lean != prev and abs(lean - prev) <= leap:
                         midi, role, forced = lean, "approach", goal
                         break
+        if shape is not None and midi > top:
+            peaks_left -= 1
         run = run + 1 if midi == prev else 1
         gestures.setdefault(bar, []).append(
             ("degree", pcs.index(midi % 12)) if role == "chord_tone" and midi % 12 in pcs and strong

@@ -22,6 +22,7 @@ from music_theory import transpose_sections_dict
 from practice_melody_composer import mark_events, note_intent, style_family
 from practice_melody_generator import GENERATOR_VERSION, generate_practice_melody, register_window
 from practice_melody_model import MelodyEvent, MelodySection, PracticeMelody
+from practice_melody_register_profiles import BASS, GUITAR, PROFILE_VERSION, LevelRegister, is_climax_section, level_register
 from practice_melody_transpose import transpose_practice_melody
 
 LIBRARY_KEY = "practice_melody_library"
@@ -29,10 +30,11 @@ MEMO_KEY = "_practice_melody_memo"
 _MAX_SOURCES, _MAX_ALTS, _MAX_KEPT, _MAX_MEMO = 30, 24, 12, 24
 
 # Written ranges of instruments whose register the wind tables do not describe (bass reads bass clef; the guitar is
-# written an octave above where it sounds).
+# written an octave above where it sounds). Derived from their comfortable-register profiles (one source of truth):
+# Bass E2-G3 / E2-C4 / E2-E4, Guitar G3-D5 / E3-E5 / E3-G5 -- the same windows as before 2026-11-30.
 _WRITTEN_RANGE: dict[str, dict[str, tuple[int, int]]] = {
-    "bass": {"Beginner": (40, 55), "Intermediate": (40, 60), "Advanced": (40, 64)},
-    "guitar": {"Beginner": (55, 74), "Intermediate": (52, 76), "Advanced": (52, 79)},
+    "bass": {level: reg.window() for level, reg in BASS.levels.items()},
+    "guitar": {level: reg.window() for level, reg in GUITAR.levels.items()},
 }
 
 
@@ -55,6 +57,15 @@ def display_register(instrument: str, level: str, written_offset: int = 0) -> tu
     return register_window(level, instrument, written_offset)
 
 
+def fit_register(instrument: str, level: str, written_offset: int = 0) -> LevelRegister | None:
+    """The instrument's comfortable-register plan in the melody's pitch domain, inside :func:`display_register`;
+    None for piano / unknown instruments (they keep the plain window fitting)."""
+    window = display_register(instrument, level, written_offset)
+    if window is None:
+        return None
+    return level_register(instrument, level, written_offset, window=window)
+
+
 # --- fitting -----------------------------------------------------------------------------------------
 
 
@@ -68,11 +79,19 @@ def _best_shift(midis: Sequence[int], low: int, high: int, shifts: Sequence[int]
                                       abs(sum(midis) / len(midis) + s - centre) > 8, abs(s)))
 
 
-def fit_to_register(melody: PracticeMelody, window: tuple[int, int] | None) -> PracticeMelody:
-    """The same tune in the player's register: whole-melody octave first, then whole phrases, then single notes."""
+def fit_to_register(
+    melody: PracticeMelody, window: tuple[int, int] | None, register: LevelRegister | None = None
+) -> PracticeMelody:
+    """The same tune in the player's register: whole-melody octave first, then whole phrases, then single notes.
+
+    With a comfortable-register plan (``register``, see ``practice_melody_register_profiles``) the octaves are chosen
+    for the instrument's core tessitura rather than merely to stay inside ``window``: see :func:`_fit_comfortably`.
+    """
     midis = [e.midi for s in melody.sections for e in s.events if e.midi is not None]
     if not window or not midis:
         return melody
+    if register is not None:
+        return _fit_comfortably(melody, window, register)
     low, high = window
     shift = _best_shift(midis, low, high, (-36, -24, -12, 0, 12, 24, 36))
     if shift == 0 and _outside(midis, low, high) == 0:
@@ -100,6 +119,136 @@ def fit_to_register(melody: PracticeMelody, window: tuple[int, int] | None) -> P
             phrase = []
         sections.append(replace(section, events=tuple(events)))
     return replace(melody, sections=tuple(sections))
+
+
+# Largest interval an ordinary line should have per level (the composer's own leap limits).
+_FIT_LEAP = {"Beginner": 7, "Intermediate": 9, "Advanced": 12}
+
+
+def _register_cost(m: int, reg: LevelRegister) -> float:
+    """How far a note is from where an ordinary phrase on this instrument lives. Below the core is cheaper than
+    above it (a fold should go DOWN out of the top), and the peak zone is expensive."""
+    c_lo, c_hi = reg.core
+    top = reg.comfortable_top
+    if m < c_lo:
+        return 0.6 * (c_lo - m)
+    if m <= c_hi:
+        return 0.0
+    if m <= top:
+        return 0.9 * (m - c_hi)
+    return 0.9 * (top - c_hi) + 2.5 + 1.5 * (m - top)
+
+
+def _fit_comfortably(melody: PracticeMelody, window: tuple[int, int], reg: LevelRegister) -> PracticeMelody:
+    """Octave placement for an instrument's comfortable register (user, 2026-11-30).
+
+    1. The whole melody moves by the octave whose notes best fit the core tessitura (not merely the fewest notes
+       outside the window).
+    2. Then, per section, each note takes one of its octaves inside [floor, ceiling] by a small dynamic programme:
+       notes cost by their distance from the core (cheaper below than above, so folds go down out of the peak zone);
+       changing octave costs a little at a rest and a lot mid-phrase (so whole phrases move, not single notes);
+       leaps beyond the level's limit cost; a clarinet's break costs a little per crossing. Hard rules: never above
+       the section's ceiling (a chorus may go a little higher), at most the level's number of peak-zone notes per
+       4-bar phrase (none for a Beginner), never two peak-zone notes in a row, and never a leap into the peak zone
+       larger than the instrument allows.
+    Pitch classes and rhythm never change; the result is deterministic."""
+    low = max(int(window[0]), reg.floor)
+    high = min(int(window[1]), int(reg.climax_ceiling))
+    if high - low < 11:
+        low, high = int(window[0]), int(window[1])
+    reg = reg.clamped(low, high)
+    max_leap = _FIT_LEAP.get(melody.level, 9)
+    midis = [e.midi for s in melody.sections for e in s.events if e.midi is not None]
+
+    def whole_cost(shift: int) -> tuple[float, int]:
+        total = 0.0
+        for m in midis:
+            m += shift
+            total += _register_cost(m, reg) + 6.0 * (max(0, low - m) + max(0, m - reg.ceiling))
+        return total, abs(shift)
+
+    shift = min((-36, -24, -12, 0, 12, 24, 36), key=whole_cost)
+    sections = []
+    for section in melody.sections:
+        climax = is_climax_section(section.section_type or section.section_id)
+        ceiling = min(high, reg.ceiling_for(climax))
+        budget = reg.peak_budget(climax)
+        events = list(section.events)
+        notes: list[tuple[int, int, int, bool]] = []  # (event index, base midi, 4-bar group, rest before)
+        rest = False
+        for i, e in enumerate(events):
+            if e.is_rest or e.midi is None:
+                rest = True
+                continue
+            notes.append((i, int(e.midi) + shift, int(e.measure) // 4, rest))
+            rest = False
+        chosen = _place_notes(notes, reg, low, ceiling, budget, max_leap)
+        for (i, _b, _g, _r), m in zip(notes, chosen):
+            events[i] = replace(events[i], midi=int(m))
+        sections.append(replace(section, events=tuple(events)))
+    return replace(melody, sections=tuple(sections))
+
+
+def _place_notes(
+    notes: Sequence[tuple[int, int, int, bool]], reg: LevelRegister, low: int, ceiling: int, budget: int, max_leap: int
+) -> list[int]:
+    """The octave of every note of one section (see :func:`_fit_comfortably`). State: (note, peaks used in the
+    current 4-bar phrase); a non-peak option always exists (the comfortable register is at least 12 wide)."""
+    if not notes:
+        return []
+    top = reg.comfortable_top
+    brk = reg.register_break
+    cands: list[list[int]] = []
+    for _i, b, _g, _r in notes:
+        first = low + (b - low) % 12
+        cands.append(list(range(first, ceiling + 1, 12)) or [first])
+
+    def node(k: int, m: int) -> float:
+        return _register_cost(m, reg) + 0.15 * abs(m - notes[k][1]) / 12
+
+    # One layer per note: {(midi, peaks used): (cost, previous state)}.
+    Layer = dict
+    layers: list[Layer] = []
+    first_layer: Layer = {}
+    for m in cands[0]:
+        used = int(m > top)
+        if used <= budget:
+            first_layer[(m, used)] = (node(0, m), None)
+    layers.append(first_layer)
+    for k in range(1, len(notes)):
+        _i, b, group, rest = notes[k]
+        pb, pgroup = notes[k - 1][1], notes[k - 1][2]
+        layer: Layer = {}
+        for (pm, pu), (pcost, _back) in layers[-1].items():
+            used_before = pu if group == pgroup else 0
+            for m in cands[k]:
+                peak = m > top
+                if peak and (pm > top or m - pm > reg.max_peak_approach):
+                    continue
+                used = used_before + int(peak)
+                if used > budget:
+                    continue
+                cost = pcost + node(k, m)
+                if m - b != pm - pb:
+                    cost += 2.0 if rest else 6.0
+                d = abs(m - pm)
+                if d > max_leap:
+                    cost += (0.75 if rest else 1.5) * (d - max_leap)
+                if brk is not None and not rest and (m >= brk) != (pm >= brk):
+                    cost += 0.5
+                key = (m, used)
+                if key not in layer or cost < layer[key][0]:
+                    layer[key] = (cost, (pm, pu))
+        layers.append(layer)
+    state = min(layers[-1], key=lambda key: (layers[-1][key][0], key))
+    out: list[int] = []
+    for layer in reversed(layers):
+        out.append(state[0])
+        back = layer[state][1]
+        if back is None:
+            break
+        state = back
+    return list(reversed(out))
 
 
 def _with_chart_chords(melody: PracticeMelody, sections: Mapping[str, Sequence[str]], key_center: str) -> PracticeMelody:
@@ -276,7 +425,7 @@ def resolve(
     view = str(entry.get("viewing") or "")
     kept = next((k for k in entry.get("kept") or [] if k.get("id") == view), None) if view else None
     cache = repr((identity, name, alts[at], view, home, shown, sections_key, _form(sections, order), instrument, written_offset,
-                  focus, style, float(tempo_bpm or 0), title, level))
+                  focus, style, float(tempo_bpm or 0), title, level, GENERATOR_VERSION, PROFILE_VERSION))
     memo = session.get(MEMO_KEY)
     if isinstance(memo, dict) and cache in memo:
         return memo[cache]
@@ -302,7 +451,11 @@ def resolve(
         melody = _with_chart_chords(melody, chart, shown)
     elif kept is not None:
         melody = _with_chart_chords(melody, {s.section_id: list(s.chords) for s in melody.sections}, shown)
-    melody = fit_to_register(melody, display_register(instrument, level, written_offset) if instrument else None)
+    melody = fit_to_register(
+        melody,
+        display_register(instrument, level, written_offset) if instrument else None,
+        fit_register(instrument, level, written_offset) if instrument else None,
+    )
     marked = tuple(
         replace(s, events=tuple(mark_events(list(s.events), level=melody.level, style=melody.style if kept else style, focus=focus,
                                             bars=s.measures)))
@@ -378,7 +531,8 @@ def drop_kept(session: MutableMapping[str, Any], identity: str, kept_id: str) ->
 
 
 __all__ = (
-    "LIBRARY_KEY", "alternatives", "display_register", "drop_kept", "fit_to_register", "fits", "has_melody", "keep",
+    "LIBRARY_KEY", "alternatives", "display_register", "drop_kept", "fit_register", "fit_to_register", "fits", "has_melody",
+    "keep",
     "kept_melodies", "melody_clef", "recipe_for", "resolve", "show_on_backing", "shown_on_backing",
     "view_kept", "viewing",
 )
