@@ -2175,15 +2175,20 @@ def build_entry_jam_context(session: dict[str, Any]) -> BackingContext:
                     from creative_key_sync import retranspose_generated_sections
                     from music_theory import normalize_root, semitone_distance, split_chord
 
+                    from music_workflow_generated_session import declared_major_frame
+
                     inferred = infer_major_tonic_from_progression(progression)
-                    if inferred and concert_key:
+                    # A MAJOR tonic is inferred: compare it with the declared key's major frame (a minor key's
+                    # relative major), or a G minor jam is moved to E minor (see declared_major_frame).
+                    dest_major = declared_major_frame(str(concert_key or ""))
+                    if inferred and dest_major:
                         inf_root = normalize_root(split_chord(inferred)[0])
-                        dest_root = normalize_root(split_chord(str(concert_key))[0])
+                        dest_root = normalize_root(split_chord(dest_major)[0])
                         if inf_root and dest_root and semitone_distance(inf_root, dest_root) != 0:
                             sections_dict = retranspose_generated_sections(
                                 sections_dict,
                                 from_key=inferred,
-                                to_key=str(concert_key),
+                                to_key=dest_major,
                             )
                             try:
                                 from improvisation_intelligence import flatten_sections

@@ -446,6 +446,22 @@ def commit_jam_session_generation(
     return act.ok
 
 
+def declared_major_frame(declared: str) -> str:
+    """The major key whose signature a declared Concert Key uses: itself for a major key, its relative major for a
+    minor one (G minor -> B-flat). This is what a chord-based MAJOR tonic inference is compared with."""
+    token = str(declared or "").strip()
+    if not token:
+        return ""
+    try:
+        from music_theory import key_is_minor, relative_major_of_minor, split_chord
+
+        if key_is_minor(token):
+            return str(relative_major_of_minor(token) or "")
+        return str(split_chord(token)[0] or "")
+    except Exception:
+        return token
+
+
 def align_generated_session_to_declared_concert_key(session: dict[str, Any]) -> bool:
     """Retranspose generated sections onto the declared jam Concert Key before seal.
 
@@ -454,16 +470,29 @@ def align_generated_session_to_declared_concert_key(session: dict[str, Any]) -> 
     rebuilds from it.
     """
     entry = str(session.get("improv_entry_mode") or "").strip()
-    owner = "jam_session_generator" if entry == "Jam Session Generator" else "style_jam"
-    declared = resolve_generated_concert_key_for_owner(session, owner)
     ptr = get_active_workflow_pointer(session)
+    ptr_owner = str(getattr(ptr, "workflow_owner", "") or "") if ptr is not None else ""
+    if entry == "Jam Session Generator":
+        owner = "jam_session_generator"
+    elif "Style Jam" in entry:
+        owner = "style_jam"
+    elif ptr_owner in {"style_jam", "jam_session_generator"}:
+        # On Backing the Creative entry-mode control is not drawn, so its key can be empty. The jam being aligned is
+        # the active workflow's: an empty entry mode used to fall back to Style Jam and read ITS key (default G) as a
+        # Generator jam's -- an A-flat Generator jam was moved to G, its Practice Key and Original followed, and a take
+        # was transposed twice (user report 2026-11-29, reproduced: entry='' declared='G' jam key 'Ab').
+        owner = ptr_owner
+    else:
+        return False  # no way to know which jam this is: change nothing
     blob = None
-    if ptr is not None and str(ptr.workflow_owner or "") in {"style_jam", "jam_session_generator"}:
-        ptr_owner = str(ptr.workflow_owner or "")
+    if ptr is not None and ptr_owner in {"style_jam", "jam_session_generator"}:
         # Leftover Generator pointer must not retarget a live Style Jam F onto Eb.
         if not ("Style Jam" in entry and ptr_owner == "jam_session_generator"):
             owner = ptr_owner or owner
             blob = get_workflow_blob(session, ptr.workflow_owner, ptr.workflow_session_id)
+    # The declared key is the key of the jam actually being aligned (decided above), never another tool's.
+    declared = resolve_generated_concert_key_for_owner(session, owner)
+    if ptr is not None and ptr_owner in {"style_jam", "jam_session_generator"}:
         if blob is not None:
             try:
                 from music_theory import key_center_token
@@ -503,10 +532,16 @@ def align_generated_session_to_declared_concert_key(session: dict[str, Any]) -> 
     if not inferred:
         return True
     inf_root = normalize_root(split_chord(inferred)[0])
-    dest_root = normalize_root(split_chord(str(declared))[0])
+    # The inference names a MAJOR tonic. A minor Concert Key's chords live in its relative major's key signature, so
+    # a G minor jam (Gm7 - Cm7 - D7) infers B-flat: that is the jam already in G minor, not a jam in another key.
+    # Comparing B-flat with G "aligned" every minor jam three semitones down -- G minor played and shown as E minor
+    # (user, 2026-11-29: Jazz quintet in G minor heard in E minor, read as written F-sharp minor on clarinet).
+    dest_major = declared_major_frame(str(declared))
+    dest_root = normalize_root(split_chord(dest_major)[0]) if dest_major else ""
     if not inf_root or not dest_root or semitone_distance(inf_root, dest_root) == 0:
         return True
-    aligned = retranspose_generated_sections(sections, from_key=inferred, to_key=str(declared))
+    # A jam whose chords really sit in another key comes home by the difference between the two major frames.
+    aligned = retranspose_generated_sections(sections, from_key=inferred, to_key=dest_major)
     if owner == "jam_session_generator":
         jam = session.get("improv_jam_session")
         if isinstance(jam, dict):
