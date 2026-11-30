@@ -9,7 +9,11 @@ re-checked against the notes before it is made:
 - a colour scale (altered, diminished, whole-tone, lydian dominant) is named only when
   notes on that chord actually come from it and not from the plain chord-scale;
 - a pentatonic is named only when the chord's notes (approaches aside) fit it;
-- "syncopation" needs an off-beat onset that sustains across the next beat.
+- "syncopation" needs an off-beat onset that sustains across the next beat;
+- in a developed line ("How the line grows from a starting idea"), each new note's function is
+  computed from the finished melody and the chord at that note (passing / neighbour tone only
+  for a non-chord tone moving by step; enclosure only when verified), never from the
+  generator's own label for it.
 
 Works on a concert motif or a written (projected) one: pass the chart key and the chord
 symbols as displayed, and every name is spelled in that chart.
@@ -58,13 +62,6 @@ COLOR_NAMES = {
     "lydian_dominant": "Lydian dominant",
     "lydian": "Lydian (♯11 colour)",
     "side_slip": "side-slip",
-}
-DETAIL_TEXT = {
-    "passing": "passing tone",
-    "neighbour": "neighbour tone",
-    "chord_tone": "chord tone",
-    "chromatic_passing": "chromatic passing tone",
-    "enclosure": "enclosure",
 }
 
 
@@ -285,15 +282,19 @@ def explain_span_motif(
         if not f:
             color = colors.get(ci)
             col = _color_info(color, ctx, symbols[ci]) if color else None
+            # Passing = reached and left by step in one direction; neighbour = a step away and back.
+            inner = 0 < k < len(midis) - 1
+            by_step = inner and 1 <= abs(midis[k - 1] - mid) <= 2 and 1 <= abs(midis[k + 1] - mid) <= 2
+            passing = by_step and (midis[k - 1] - mid) * (mid - midis[k + 1]) > 0
             if col and pc in col["pcs"] and pc not in ctx.scale_pcs:
                 f = "colour tension"
             elif pc not in ctx.scale_pcs:
-                f = "chromatic passing tone" if 0 < k < len(midis) - 1 and (midis[k - 1] - mid) * (mid - midis[k + 1]) > 0 else "chromatic note"
+                f = "chromatic passing tone" if passing else "chromatic note"
             elif pc in ctx.chord_pcs:
                 f = "chord tone"
-            elif 0 < k < len(midis) - 1 and (midis[k - 1] - mid) * (mid - midis[k + 1]) > 0:
+            elif passing:
                 f = "passing tone"
-            elif 0 < k < len(midis) - 1 and midis[k - 1] == midis[k + 1]:
+            elif by_step and midis[k - 1] == midis[k + 1]:
                 f = "neighbour tone"
             else:
                 f = "scale tone"
@@ -427,8 +428,23 @@ def explain_span_motif(
             s_ev = [e for e in events_from_json(seed_motif.get("rhythm_events") or []) if not e.rest]
             seed_cell = display_rhythm([e for e in s_ev if e.onset < m.bar], meter)
             if seed_cell and seed_cell != cell_text:
-                rhythm.append({"kind": "development", "bars": [1],
-                               "text": f"Seed rhythm {seed_cell} is subdivided to {cell_text}: the seed's notes keep their beats, new notes fill the split values"})
+                # Only claim the starting idea's notes keep their beats when every one of them does
+                # (a note added *before* a starting-idea note pushes that note later in its beat).
+                origins = list(motif.get("seed_note_origin") or [])
+                pass_len = m.bar * sum(int(t["bars"]) for t in timeline[:n_slots_seed])
+                seen_origin: set[int] = set()
+                same_beats = True
+                for k, origin in enumerate(origins):
+                    if origin is None or origin in seen_origin or k >= len(events) or origin >= len(s_ev):
+                        continue
+                    seen_origin.add(origin)
+                    shift = pass_len * (cis[k] // max(1, n_slots_seed)) if k < len(cis) else 0
+                    if events[k].onset - shift != s_ev[origin].onset:
+                        same_beats = False
+                how = ("its notes keep their beats and the new notes fill the split values" if same_beats else
+                       "its notes stay in the same order, but some now start later in the beat to make room for new notes")
+                rhythm.append({"kind": "development", "bars": [1], "same_beats": same_beats,
+                               "text": f"Starting-idea rhythm {seed_cell} is subdivided to {cell_text}: {how}"})
     if rank >= 1:
         syncs = [k for k, e in enumerate(events) if _crosses_beat(e.onset, e.duration, m.beat)]
         cap = 6 if rank == 2 else 2
@@ -463,27 +479,13 @@ def explain_span_motif(
         if rank >= 1 or k == len(events) - 1:
             rhythm.append({"kind": "long", "bars": [bar], "index": k, "text": f"Held {pretty(names[k])} ({where}, bar {bar}): {reason}"})
 
-    # ---- development (Build): where the seed lives in the exercise
-    development = []
+    # ---- development (Build): how the line grows from its starting idea
+    development: list[dict[str, Any]] = []
     if seed_idx and motif.get("span_length") in ("standard", "extended"):
-        for i in range(len(timeline)):
-            idx = list(range(first_note(i), last_note(i) + 1))
-            kept = [pretty(names[k]) for k in idx if k in seed_idx]
-            added = []
-            for k in idx:
-                if k in seed_idx:
-                    continue
-                d = details[k] if k < len(details) else ""
-                verified = _verify_detail(d, k, midis, ctxs[cis[k]])
-                added.append(f"{pretty(names[k])} ({DETAIL_TEXT.get(verified, 'added note')})")
-            pass_no = i // n_slots_seed + 1 if len(timeline) > n_slots_seed else None
-            label = pretty(symbols[i]) + (f" (pass {pass_no})" if pass_no else "")
-            if kept:
-                text = f"{label}: seed {' – '.join(kept)} kept"
-                text += f"; added {', '.join(added)}" if added else ""
-            else:
-                text = f"{label}: new line back to the opening ({' – '.join(pretty(names[k]) for k in idx)})"
-            development.append({"chord_index": i, "text": text, "kept": kept, "added": added})
+        development = _development(
+            motif, names=names, midis=midis, cis=cis, ctxs=ctxs, symbols=symbols, timeline=timeline,
+            seed_idx=seed_idx, n_slots_seed=n_slots_seed, vl=vl,
+        )
 
     summary = []
     key_ctx = build_context(key, None)
@@ -497,23 +499,227 @@ def explain_span_motif(
     }
 
 
-def _verify_detail(detail: str, k: int, midis: Sequence[int], ctx: Any) -> str:
-    """The generator's label for an added note, kept only if the notes bear it out."""
-    if not 0 < k < len(midis) - 1:
-        return detail if detail in DETAIL_TEXT else ""
-    a, x, b = midis[k - 1], midis[k], midis[k + 1]
-    between = (a - x) * (x - b) > 0
-    if detail == "passing" and between:
-        return "passing"
-    if detail == "chromatic_passing" and between and x % 12 not in ctx.scale_pcs:
-        return "chromatic_passing"
-    if detail == "chord_tone" and x % 12 in ctx.chord_pcs:
-        return "chord_tone"
-    if detail == "enclosure":
-        return "enclosure"
-    if detail in ("neighbour", "passing") and (abs(x - a) <= 2 or abs(x - b) <= 2):
-        return "passing" if between else "neighbour"
-    return ""
+# --------------------------------------------------------------------------- development wording
+#
+# A developed line (Build, and the Harder Mission examples) is made from a short *starting idea*
+# (internally the "seed"): its notes come back in the same order and new notes are added between
+# them. Every word below is computed from the finished line itself — the pitches, the chord at each
+# note and the notes either side — never from the generator's own label for an added note.
+
+DEVELOPMENT_HEADING = "**How the line grows from a starting idea**"
+_INTERVAL_NAMES = {1: "a half step", 2: "a whole step", 3: "a minor 3rd", 4: "a major 3rd", 5: "a 4th", 6: "a tritone",
+                   7: "a 5th", 8: "a minor 6th", 9: "a major 6th", 10: "a minor 7th", 11: "a major 7th", 12: "an octave"}
+_ALTERED_TENSIONS = {"♭9", "♯9", "♯11", "♭13"}
+
+
+def _motion(a: int, b: int) -> str:
+    """'steps up a half step', 'leaps down a 4th', 'repeats' — the move from ``a`` to ``b``."""
+    d = b - a
+    if d == 0:
+        return "repeats"
+    size = abs(d)
+    verb = "steps" if size <= 2 else "leaps"
+    return f"{verb} {'up' if d > 0 else 'down'} {_INTERVAL_NAMES.get(size, 'more than an octave')}"
+
+
+_TENSION_LETTER_STEPS = {"♭9": 1, "♯9": 1, "♯11": 3, "♭13": 5}
+
+
+def _tone_desc(pc: int, ctx: Any, sym: str, name: str = "") -> str:
+    """What a pitch is on a chord: '3rd of A7', '9th of Dm7', '♭9 of G7', or 'a chromatic note'.
+
+    An outside note on a dominant is named as an altered tension only when its spelling is that
+    tension's (A♭ on G7 is the ♭13; D♯, spelled to rise into E, is just a chromatic note)."""
+    deg = degree_label(ctx, pc)
+    if pc in ctx.chord_pcs or pc in ctx.scale_pcs:
+        return f"{deg} of {sym}"
+    if ctx.quality == "dom" and deg in _ALTERED_TENSIONS:
+        root = _root_name(sym.replace("♭", "b").replace("♯", "#"))
+        letter = (name or "")[:1].upper()
+        if letter in LETTERS and (LETTERS.index(letter) - LETTERS.index(root[0].upper())) % 7 == _TENSION_LETTER_STEPS[deg]:
+            return f"{deg} of {sym}, an altered tension"
+    return f"a chromatic note against {sym}"
+
+
+def _the(desc: str) -> str:
+    return desc if desc.startswith("a ") else f"the {desc}"
+
+
+def _enclosure_around(k: int, midis: Sequence[int], cis: Sequence[int], ctxs: Sequence[Any]) -> tuple[int, int] | None:
+    """(partner index, target index) when note ``k`` and a neighbouring note surround the next
+    chord tone from both sides, each a half or whole step away; else None."""
+    for partner, target in ((k - 1, k + 1), (k + 1, k + 2)):
+        if partner < 0 or target >= len(midis) or min(partner, target) < 0:
+            continue
+        t = midis[target]
+        a, b = midis[min(k, partner)], midis[max(k, partner)]
+        if not (1 <= abs(a - t) <= 2 and 1 <= abs(b - t) <= 2 and (a - t) * (b - t) < 0):
+            continue
+        if t % 12 not in ctxs[cis[target]].chord_pcs:
+            continue
+        return partner, target
+    return None
+
+
+def describe_new_note(
+    k: int, midis: Sequence[int], names: Sequence[str], cis: Sequence[int], ctxs: Sequence[Any], symbols: Sequence[str],
+) -> tuple[str, str]:
+    """(function code, musician wording) for note ``k`` of the finished line.
+
+    Codes: chord_tone · passing · neighbour · enclosure · chromatic_approach · other. Each is
+    claimed only when the notes bear it out against the chord sounding at that note:
+    - chord tone: the pitch is in that chord;
+    - passing tone: not a chord tone, reached and left by step (≤ 2 semitones) in one direction;
+    - neighbour tone: not a chord tone, a step away from a note it returns straight to;
+    - enclosure: it and the note beside it sit a step above and a step below the next chord tone;
+    - chromatic approach: outside the chord's scale, a half step from the chord tone it moves to.
+    Anything else is described by what it is and how the line moves — never with a wrong term.
+    """
+    x = midis[k]
+    pc = x % 12
+    ctx = ctxs[cis[k]]
+    sym = pretty(symbols[cis[k]])
+    prev = midis[k - 1] if k > 0 else None
+    nxt = midis[k + 1] if k + 1 < len(midis) else None
+    p_name = pretty(names[k - 1]) if k > 0 else ""
+    n_name = pretty(names[k + 1]) if k + 1 < len(midis) else ""
+    inside = pc in ctx.scale_pcs
+    enc = _enclosure_around(k, midis, cis, ctxs)
+    enc_text = ""
+    if enc is not None:
+        partner, target = enc
+        t_ctx, t_sym = ctxs[cis[target]], pretty(symbols[cis[target]])
+        enc_text = (f"with {pretty(names[partner])} it surrounds {pretty(names[target])} "
+                    f"({degree_label(t_ctx, midis[target] % 12)} of {t_sym}) from above and below")
+    if pc in ctx.chord_pcs:
+        text = f"chord tone ({degree_label(ctx, pc)} of {sym})"
+        return "chord_tone", text + (f"; {enc_text} (an enclosure)" if enc_text else "")
+    if prev is not None and nxt is not None:
+        d_in, d_out = x - prev, nxt - x
+        if prev == nxt and 1 <= abs(d_in) <= 2:
+            side = "upper" if d_in > 0 else "lower"
+            colour = "" if inside else "chromatic "
+            return "neighbour", (f"{colour}{side} neighbour tone — steps {'up' if d_in > 0 else 'down'} from {p_name} "
+                                 f"and straight back")
+        if 1 <= abs(d_in) <= 2 and 1 <= abs(d_out) <= 2 and d_in * d_out > 0:
+            colour = "" if inside else "chromatic "
+            return "passing", (f"{colour}passing tone — connects {p_name} and {n_name} by step, "
+                               f"moving {'up' if d_in > 0 else 'down'}")
+    if enc_text:
+        return "enclosure", f"enclosure note — {enc_text}"
+    if nxt is not None and not inside and abs(nxt - x) == 1 and nxt % 12 in ctxs[cis[k + 1]].chord_pcs:
+        n_desc = f"{degree_label(ctxs[cis[k + 1]], nxt % 12)} of {pretty(symbols[cis[k + 1]])}"
+        return "chromatic_approach", (f"chromatic approach — a half step {'below' if x < nxt else 'above'} "
+                                      f"{n_name} ({n_desc}), leading into it")
+    what = _tone_desc(pc, ctx, sym, names[k])
+    what = what if what.startswith("a chromatic") else f"the {what}, not a chord tone"
+    moves = []
+    if prev is not None:
+        moves.append(f"{_motion(prev, x)} from {p_name}")
+    if nxt is not None:
+        moves.append(f"then {_motion(x, nxt)} to {n_name}")
+    return "other", f"{what}" + (f": {', '.join(moves)}" if moves else "")
+
+
+def _development(
+    motif: dict[str, Any], *, names: Sequence[str], midis: Sequence[int], cis: Sequence[int], ctxs: Sequence[Any],
+    symbols: Sequence[str], timeline: Sequence[dict[str, Any]], seed_idx: set[int], n_slots_seed: int,
+    vl: Sequence[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """The 'How the line grows from a starting idea' items: the idea, each chord in played order
+    with its new notes explained, and how the line moves into each chord (the resolution last)."""
+    out: list[dict[str, Any]] = []
+    origins = list(motif.get("seed_note_origin") or [])
+    first_of: dict[int, int] = {}
+    for k, origin in enumerate(origins):
+        if origin is not None and k in seed_idx and origin not in first_of:
+            first_of[int(origin)] = k
+    idea_idx = [first_of[o] for o in sorted(first_of)] if first_of else sorted(seed_idx)
+    idea = [pretty(names[k]) for k in idea_idx]
+    extended = len(timeline) > n_slots_seed
+    out.append({
+        "kind": "intro", "starting_idea": idea, "starting_idea_indices": idea_idx,
+        "text": (f"Starting idea: {' – '.join(idea)}. The finished line is built from this idea: "
+                 + ("each pass plays its notes in the same order" if extended else "its notes are played in the same order")
+                 + " (some with shorter rhythms), and new notes are added to connect them. New notes are in brackets."),
+        "lines": [],
+    })
+    for i, slot in enumerate(timeline):
+        lo, hi = int(slot["first_note"]), int(slot["last_note"])
+        idx = list(range(lo, hi + 1))
+        bars = list(range(int(slot["first_bar"]) + 1, int(slot["first_bar"]) + int(slot["bars"]) + 1))
+        pass_no = i // n_slots_seed + 1 if extended else None
+        label = f"{pretty(symbols[i])} ({_bars_text(bars)}" + (f", pass {pass_no}" if pass_no else "") + ")"
+        played = " – ".join(pretty(names[k]) if k in seed_idx else f"({pretty(names[k])})" for k in idx)
+        notes = [{"index": k, "name": pretty(names[k]), "new": k not in seed_idx} for k in idx]
+        new_notes = []
+        for k in idx:
+            if k in seed_idx:
+                continue
+            code, words = describe_new_note(k, midis, names, cis, ctxs, symbols)
+            new_notes.append({"index": k, "name": pretty(names[k]), "function": code, "text": words})
+        if not any(k in seed_idx for k in idx):
+            text = f"{label}: {played} — all new notes, leading back to the opening"
+        elif new_notes:
+            text = f"{label}: {played}"
+        else:
+            text = f"{label}: {played} — the starting idea's notes, nothing added"
+        out.append({"kind": "chord", "chord_index": i, "text": text, "notes": notes, "new_notes": new_notes,
+                    "lines": [f"{n['name']} (new): {n['text']}" for n in new_notes]})
+    kinds_at = {int(item["to_chord"]): set(item["kinds"]) for item in vl}
+    last_change = len(timeline) - 1
+    for i in range(1, len(timeline)):
+        t_idx = int(timeline[i]["first_note"])
+        p_idx = int(timeline[i - 1]["last_note"])
+        if not 0 <= p_idx < t_idx < len(midis):
+            continue
+        a_ctx, b_ctx = ctxs[i - 1], ctxs[i]
+        a_sym, b_sym = pretty(symbols[i - 1]), pretty(symbols[i])
+        p, t = midis[p_idx], midis[t_idx]
+        p_name, t_name = pretty(names[p_idx]), pretty(names[t_idx])
+        t_desc = _tone_desc(t % 12, b_ctx, b_sym, names[t_idx])
+        p_desc = _tone_desc(p % 12, a_ctx, a_sym, names[p_idx])
+        if p == t:
+            sentence = f"{p_name} ({p_desc}) is held into {b_sym}, where it is {_the(t_desc)}"
+            code = "held"
+        else:
+            sentence = f"{p_name} ({p_desc}) {_motion(p, t)} to {t_name} ({t_desc})"
+            code = "move"
+        notes = []
+        kinds = kinds_at.get(i, set())
+        if "7→3" in kinds:
+            sevenths = [k for k in range(int(timeline[i - 1]["first_note"]), p_idx + 1)[-3:]
+                        if degree_label(a_ctx, midis[k] % 12) == "7th" and midis[k] % 12 in a_ctx.chord_pcs]
+            s = sevenths[-1] if sevenths else None
+            if s == p_idx:
+                notes.append(f"the 7th of {a_sym} resolving by step to the 3rd of {b_sym} (a guide-tone resolution)")
+            elif s is not None:
+                notes.append(f"just before, {pretty(names[s])} (7th of {a_sym}) leads by step to {t_name}, "
+                             f"the 3rd of {b_sym} (a guide-tone resolution)")
+        if "leading_tone" in kinds:
+            notes.append(f"the 3rd of {a_sym} is its leading tone, rising a half step to the root of {b_sym}")
+        enc = _enclosure_around(p_idx, midis, cis, ctxs)
+        if enc is not None and enc[1] == t_idx:
+            notes.append(f"with {pretty(names[enc[0]])} just before, it encloses {t_name} from above and below")
+        elif abs(t - p) == 1 and p % 12 not in a_ctx.scale_pcs:
+            notes.append("a chromatic approach into the new chord")
+        text = sentence + ("; " + "; ".join(notes) if notes else "")
+        a_root, b_root = a_ctx.chord_pcs[0], b_ctx.chord_pcs[0]
+        if a_ctx.quality == "dom" and (b_root - a_root) % 12 == 5:
+            text += f". {a_sym} is the dominant (V) of {b_sym}, so arriving here releases its tension"
+        if i == last_change:
+            end = len(midis) - 1
+            e_ctx = ctxs[cis[end]]
+            text += (f". The line ends on {pretty(names[end])}, "
+                     f"{_the(_tone_desc(midis[end] % 12, e_ctx, pretty(symbols[cis[end]]), names[end]))}")
+            heading = f"Resolution into {b_sym}"
+        elif extended and i % n_slots_seed == 0:
+            heading = f"Back to the opening on {b_sym}"
+        else:
+            heading = f"Into {b_sym}"
+        out.append({"kind": "change", "chord_index": i, "from_index": p_idx, "to_index": t_idx, "motion": code,
+                    "text": f"{heading}: {text}.", "lines": []})
+    return out
 
 
 def _chord_lines(rows: Sequence[dict[str, Any]], collection: dict[str, Any] | None, evidence: Sequence[str], rank: int) -> list[str]:
@@ -589,10 +795,13 @@ def explanation_markdown(expl: dict[str, Any]) -> list[str]:
     rhythm = [r["text"] for r in expl.get("rhythm") or []]
     if rhythm:
         out.append("**Rhythm**  \n" + "  \n".join(f"• {x}" for x in rhythm))
-    dev = [d["text"] for d in expl.get("development") or []]
+    dev = []
+    for d in expl.get("development") or []:
+        dev.append(f"• {d['text']}")
+        dev.extend(f"◦ {line}" for line in d.get("lines") or [])
     if dev:
-        out.append("**Where the seed is**  \n" + "  \n".join(f"• {x}" for x in dev))
+        out.append(f"{DEVELOPMENT_HEADING}  \n" + "  \n".join(dev))
     return out
 
 
-__all__ = ["degree_label", "explain_span_motif", "explanation_markdown", "mode_name", "pretty", "spell_from_root"]
+__all__ = ["DEVELOPMENT_HEADING", "degree_label", "describe_new_note", "explain_span_motif", "explanation_markdown", "mode_name", "pretty", "spell_from_root"]

@@ -451,7 +451,7 @@ class TestUiCard(unittest.TestCase):
         self.assertIn("**Harmony & melody**", text)
         self.assertIn("**Voice leading**", text)
         self.assertIn("**Rhythm**", text)
-        self.assertIn("**Where the seed is**", text)
+        self.assertIn("**How the line grows from a starting idea**", text)  # was "Where the seed is" (2026-11-30 wording)
         built = ss[SPAN_MOTIF_STATE_KEY]["current"]
         first = pretty_name(built["notes"][built["seed_note_indices"][0]])
         self.assertIn(f"**{first}**", text)
