@@ -10098,6 +10098,16 @@ def _render_multitrack_session_setup_panel(
                 key="mt_groove_style",
                 disabled=_free_layering,
             )
+    # An older project that never saved its tempo: say which stand-in is in use, once, until
+    # the musician sets the tempo (moving the slider ends it). Never the current song's tempo.
+    try:
+        from multitrack_project_tempo import project_tempo_notice
+
+        _mt_tempo_note = project_tempo_notice(st.session_state)
+        if _mt_tempo_note:
+            st.info(_mt_tempo_note)
+    except Exception:
+        pass
     section_close_fn(st)
 
     section_open_fn(st, "Count-in", icon="🎙")

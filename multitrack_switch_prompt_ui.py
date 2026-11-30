@@ -244,25 +244,26 @@ def _save_action(st_obj: Any, session_state: Any, *, save_mode: str, song_title:
     return run
 
 
-#: The take's recording-time identity. ``reset_multitrack_working_session`` leaves these
-#: behind, and ``freeze_recording_identity`` is idempotent - so the next take recorded
-#: after a Discard would inherit the discarded take's song, key and level.
-_DISCARDED_IDENTITY_KEYS = ("mt_recording_identity", "mt_layer_recording_keys")
-
-
 def _discard_action(session_state: Any):
     """Throw away this session's working layers. Saved library rows are untouched."""
 
     def run() -> None:
-        from multitrack_session_persistence import reset_multitrack_working_session
+        from multitrack_session_persistence import (
+            clear_working_recording_ownership,
+            reset_multitrack_working_session,
+        )
         from multitrack_work_state import mark_project_saved
 
         reset_multitrack_working_session(session_state)
+        # The take's recording-time identity goes with it: ``freeze_recording_identity`` is
+        # idempotent, so the next take would otherwise inherit the discarded take's song, key
+        # and level. The reset already does this through the same shared helper New Project
+        # uses; it is said again so Discard never depends on what that reset happens to clear.
+        clear_working_recording_ownership(session_state)
         # That helper leaves the prepared-backing stamp, which on its own still counts
         # as saveable content - so a discard would come back still "at risk".
         for key in ("mt_backing_prepared_at", "multitrack_catalog_active_id",
-                    "mt_hist_active_item", "_last_catalog_multitrack_id",
-                    *_DISCARDED_IDENTITY_KEYS):
+                    "mt_hist_active_item", "_last_catalog_multitrack_id"):
             session_state.pop(key, None)
         mark_project_saved(session_state)      # nothing left to be at risk
 
