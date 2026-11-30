@@ -468,19 +468,36 @@ def remove_practice_melody(session: Any, identity: str) -> None:
 
 # ---- which melody controls a Backing source offers (user, 2026-11-27) ---------------------------------------------
 # Both stay on the page for every source; the ones that do not apply are greyed out and do nothing.
-#   Mission Backing (any mission entry)            Practice Melody off, My Uploaded Melodies off
+#   Mission Backing with a chord loop              Practice Melody on,  My Uploaded Melodies off (user, 2026-11-30)
+#   Mission Backing without any chord              Practice Melody off, My Uploaded Melodies off -- with the reason
 #   Jam Session Generator / Entry & Style Jam      Practice Melody on,  My Uploaded Melodies off
 #   Catalog, Custom, Composition                   both on
 #   Song-Based Improvisation over one of them      that song's rules: both on
-# Decided by the Backing source itself (BackingContext.source / entry_mode), never by a title or a label.
+# Decided by the Backing source itself (BackingContext.source / entry_mode / progression), never by a title or a label.
+# A Mission's Practice Melody is written over the Mission's own chord loop (practice_melody_source), which is all
+# Mission Backing plays; My Uploaded Melodies belong to a song's own chart, not to a Mission loop.
 
 ELIGIBILITY_NOTES = {
-    "mission": "Not available for Mission Backing.",
+    "mission": "My Uploaded Melodies belong to a song, so they aren't available for Mission Backing.",
+    "mission_no_chords": (
+        "This Mission has no chord loop yet, so there is nothing to write a Practice Melody over. Choose the Mission's "
+        "chord (or chords) first."
+    ),
     "jam_session_generator": "My Uploaded Melodies belong to a song, so they aren't available for a generated jam.",
     "style_jam": "My Uploaded Melodies belong to a song, so they aren't available for an Entry & Style Jam.",
 }
 
 _UNSET = object()
+
+
+def _mission_has_chords(ctx: Any) -> bool:
+    """A Mission's Backing loops ``ctx.progression`` (its chord, or its 2-3 chord span); without one there is nothing
+    for a Practice Melody to follow."""
+    try:
+        from practice_melody_generator import _is_silent
+    except Exception:
+        _is_silent = lambda c: False  # noqa: E731
+    return any(str(c or "").strip() and not _is_silent(str(c).strip()) for c in (getattr(ctx, "progression", None) or []))
 
 
 def melody_controls_eligibility(session: Any, ctx: Any = _UNSET) -> tuple[bool, bool, str]:
@@ -497,7 +514,9 @@ def melody_controls_eligibility(session: Any, ctx: Any = _UNSET) -> tuple[bool, 
             ctx = None
     src = str(getattr(ctx, "source", "") or "") if ctx is not None else ""
     if src == "mission":
-        return False, False, "mission"
+        if _mission_has_chords(ctx):
+            return True, False, "mission"
+        return False, False, "mission_no_chords"
     if src == "entry_jam":
         generator = str(getattr(ctx, "entry_mode", "") or "").strip() == "Jam Session Generator"
         return True, False, ("jam_session_generator" if generator else "style_jam")

@@ -24067,6 +24067,22 @@ elif _studio_page == "backing":
         and sections
     ):
         sections_for_backing = sections
+    # A Creative source's Practice Melody (Song-Based Improvisation, Mission) is written over exactly this dict -- the
+    # one Backing's chord events, and so its follow timeline, are built from -- so its measures join that timeline
+    # bar for bar. Kept with the key it sounds in (the Key Cycling sounding key while cycling).
+    _pmb_backing_sections = dict(sections_for_backing or {}) if isinstance(sections_for_backing, dict) else {}
+    _pmb_backing_sections_key = str(
+        (_backing_musical.progression_key_audio or _backing_musical.practice_concert_key)
+        if _backing_musical is not None
+        else ""
+    ).strip()
+    try:
+        from backing_key_cycle import is_cycle_active as _pmb_kc_on, temporary_playback_key as _pmb_kc_key
+
+        if _pmb_kc_on(st.session_state) and str(_pmb_kc_key(st.session_state) or "").strip():
+            _pmb_backing_sections_key = str(_pmb_kc_key(st.session_state)).strip()  # retransposed above
+    except Exception:
+        pass
     performed_sections, _hri_annotations = _humanized_backing_sections(
         sections_for_backing,
         song_data=_humanize_song_data,
@@ -24136,6 +24152,11 @@ elif _studio_page == "backing":
                     _fb_performed, selected_section_names, song_data=song_data
                 )
                 _backing_digest_sections = _fallback_sections
+                # The events came from this dict (Practice Key pitch), so a Practice Melody follows it too.
+                _pmb_backing_sections = dict(_fallback_sections)
+                _pmb_backing_sections_key = str(
+                    getattr(_backing_musical, "practice_concert_key", "") or ""
+                ).strip()
         except Exception:
             pass
     if not backing_chords and str(_backing_card_kind or "") == "composition":
@@ -28330,14 +28351,36 @@ elif _studio_page == "backing":
         from practice_melody_notation import practice_melody_sections_abc
         from songs.music_source import resolve_active_song_identity
 
-        # A jam on Backing is its own melody source: its chords, key and identity, never the active song's.
-        from practice_melody_source import jam_melody_source
+        # A Creative source on Backing (a jam, Song-Based Improvisation over a Catalog / Custom / Composition song, a
+        # Mission) is its own melody source: the chords Backing plays, its keys and its own identity -- never the
+        # globally active song's (Custom SBI leaves the previous Catalog song active on purpose).
+        from practice_melody_source import creative_melody_source
 
-        _pmb_jam = jam_melody_source(_creative_backing_ctx, _backing_musical)
-        _pmb_song_identity = (
-            _pmb_jam.identity if _pmb_jam is not None else resolve_active_song_identity(st.session_state)
+        try:
+            _pmb_played, _pmb_played_key = _pmb_backing_sections, _pmb_backing_sections_key
+        except NameError:
+            _pmb_played, _pmb_played_key = {}, ""
+        try:
+            from songs.form import section_names_from_song as _pmb_names_from_song
+
+            _pmb_song_names = _pmb_names_from_song(song_data)
+        except Exception:
+            _pmb_song_names = None
+        _pmb_src = creative_melody_source(
+            _creative_backing_ctx,
+            _backing_musical,
+            session=st.session_state,
+            backing_sections=_pmb_played,
+            backing_sections_key=_pmb_played_key,
+            section_names=_pmb_song_names,
         )
-        _pmb_target_key = str((_pmb_jam.display_key if _pmb_jam is not None else chart_key) or "").strip()
+        if _pmb_src is not None:
+            _pmb_song_identity = _pmb_src.identity
+        elif _creative_backing_ctx is not None:
+            _pmb_song_identity = ""  # a Creative source that could not be read shows no melody, not the song's
+        else:
+            _pmb_song_identity = resolve_active_song_identity(st.session_state)
+        _pmb_target_key = str((_pmb_src.display_key if _pmb_src is not None else chart_key) or "").strip()
         try:
             from backing_key_cycle import is_cycle_active, project_cycle_display_key, temporary_playback_key
 
@@ -28356,7 +28399,7 @@ elif _studio_page == "backing":
             current_key_center=_pmb_target_key,
         )
     except Exception:
-        _pmb_melody, _pmb_jam, _pmb_song_identity, _pmb_target_key = None, None, "", str(chart_key or "")
+        _pmb_melody, _pmb_src, _pmb_song_identity, _pmb_target_key = None, None, "", str(chart_key or "")
     if _pmb_melody is not None:
         # The Backing BPM the musician chose (the same key Practice reads): re-timed, never regenerated.
         try:
@@ -28366,8 +28409,9 @@ elif _studio_page == "backing":
         except Exception:
             pass
 
-    # Which melody controls this Backing source offers (user, 2026-11-27): Missions neither, jams only the Practice
-    # Melody, a song's own backing both. Decided by the source itself; nothing is written or deleted here.
+    # Which melody controls this Backing source offers (user, 2026-11-27; Missions 2026-11-30): a Mission with a chord
+    # loop and a jam only the Practice Melody, a song's own backing both. Decided by the source itself; nothing is
+    # written or deleted here.
     try:
         from backing_melody_modes import melody_controls_eligibility as _bk_melody_eligibility
 
@@ -28385,10 +28429,12 @@ elif _studio_page == "backing":
         from practice_melody_session import instrument_register_args as _pmb_register_args
         from songs.playback_defaults import normalize_groove_label as _pmb_groove
 
-        if _pmb_jam is not None:
-            _pmb_chords, _pmb_chords_key = _pmb_jam.sections, _pmb_jam.concert_key
-            _pmb_order, _pmb_title = list(_pmb_chords), _pmb_jam.title
-            _pmb_level = _pmb_jam.level or level
+        if _pmb_src is not None:
+            _pmb_chords, _pmb_chords_key = _pmb_src.sections, _pmb_src.concert_key
+            _pmb_order, _pmb_title = list(_pmb_src.section_order or _pmb_chords), _pmb_src.title
+            _pmb_level = _pmb_src.level or level
+        elif _creative_backing_ctx is not None:
+            _pmb_chords, _pmb_chords_key, _pmb_order, _pmb_title, _pmb_level = {}, "", [], "", level
         else:
             # In Guitar Shape Mode the song's chords here are the concert ones.
             _pmb_chords = sections if isinstance(sections, dict) else {}
@@ -28398,8 +28444,8 @@ elif _studio_page == "backing":
             _pmb_order = list((song_data or {}).get("section_order") or _pmb_chords)
             _pmb_title, _pmb_level = song, level
         _pmb_style = str(resolved_groove or "")
-        if _pmb_jam is not None and _pmb_jam.style and _pmb_groove(_pmb_jam.style) == _pmb_groove(_pmb_style):
-            _pmb_style = _pmb_jam.style  # the jam's own style name (Neo Soul, Modal Vamp ...), not only its groove
+        if _pmb_src is not None and _pmb_src.style and _pmb_groove(_pmb_src.style) == _pmb_groove(_pmb_style):
+            _pmb_style = _pmb_src.style  # the source's own style name (Neo Soul, Modal Vamp ...), not only its groove
         _pmb_meter = _pmb_parse_meter(str(backing_time_signature or "4/4"))
         _pmb_recipe = _pml.recipe_for(_pmb_level, _pmb_style, focus, _pmb_meter)
         _pmb_reg = _pmb_register_args(st.session_state, str(instrument or ""))
@@ -28473,8 +28519,17 @@ elif _studio_page == "backing":
                 if _pmb_scope_sections
                 else "Full song"
             )
+            try:
+                from practice_melody_source import KIND_LABELS as _PMB_KIND_LABELS
+            except ImportError:
+                _PMB_KIND_LABELS = {}
+            _pmb_kind_label = (
+                _PMB_KIND_LABELS.get(_pmb_src.kind, "Jam") if _pmb_src is not None else "Song"
+            )
+            if _pmb_src is not None and _pmb_src.note:
+                st.caption(_pmb_src.note)  # e.g. a Mission loops only its own chords
             st.caption(
-                f"{'Jam' if _pmb_jam is not None else 'Song'} **{_pmb_melody.song_title or song}** · "
+                f"{_pmb_kind_label} **{_pmb_melody.song_title or song}** · "
                 f"section **{_pmb_scope_label}** · "
                 f"level **{level_label(_pmb_melody.level)}** · "
                 f"key **{_pmb_melody.key_center}** · "
