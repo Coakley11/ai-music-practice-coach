@@ -63,10 +63,6 @@ REMOVE_PRACTICE_BUTTON_KEY = "backing_practice_melody_remove"
 HIDE_UPLOADED_BUTTON_KEY = "backing_uploaded_section_hide"
 #: Set when Practice Melody was pressed but this song / jam has no chords to write one over (its identity).
 PRACTICE_UNAVAILABLE_KEY = "_backing_practice_melody_unavailable"
-#: One-shot request from the Practice page (2026-11-30): open Practice Melody on Backing for this Creative source
-#: (``{"source": "entry_jam" | "song_improv" | "mission"}``). Practice cannot know the identity Backing computes for
-#: the source's melody, so Backing applies it with its own identity -- only when it plays that kind of source.
-PRACTICE_OPEN_REQUEST_KEY = "_backing_practice_melody_open_request"
 
 #: Per song: the uploaded references chosen for Backing ({owner identity: [document ids]}).
 SELECTED_REFERENCES_KEY = "_backing_uploaded_reference_selection"
@@ -101,10 +97,7 @@ __all__ = [
     "REMOVE_PRACTICE_BUTTON_KEY",
     "PRACTICE_PICKER_HELP",
     "PRACTICE_PICKER_LABEL",
-    "PRACTICE_OPEN_REQUEST_KEY",
     "PRACTICE_UNAVAILABLE_KEY",
-    "consume_practice_melody_open_request",
-    "request_practice_melody_open",
     "UPLOADED_OPEN_KEY",
     "mark_open_from_practice_shown",
     "note_studio_page",
@@ -452,28 +445,6 @@ def open_practice_melody(session: Any, identity: str, choose: Callable[..., Any]
     except Exception:
         return False
     return True
-
-
-def request_practice_melody_open(session: Any, source: str) -> None:
-    """Ask, from the Practice page, for Backing to open Practice Melody for the Creative ``source`` it reopens."""
-    if str(source or "").strip():
-        _set(session, PRACTICE_OPEN_REQUEST_KEY, {"source": str(source).strip()})
-
-
-def consume_practice_melody_open_request(
-    session: Any, *, ctx: Any, identity: str, choose: Callable[..., Any] | None
-) -> bool:
-    """On Backing, before the melody sections are drawn: a pending Practice-page request is spent once. It opens
-    Practice Melody (:func:`open_practice_melody`, exactly the Practice Melody button) only when Backing plays that
-    same kind of Creative source; for anything else it is dropped. True when it opened the melody."""
-    request = _pop(session, PRACTICE_OPEN_REQUEST_KEY)
-    if not isinstance(request, Mapping):
-        return False
-    want = str(request.get("source") or "").strip()
-    have = str(getattr(ctx, "source", "") or "") if ctx is not None else ""
-    if not want or want != have or not identity:
-        return False
-    return open_practice_melody(session, identity, choose)
 
 
 def remove_practice_melody(session: Any, identity: str) -> None:

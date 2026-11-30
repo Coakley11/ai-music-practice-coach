@@ -21857,29 +21857,11 @@ elif _studio_page == "practice":
                 _practice_melody_panel_open = bool(
                     st.session_state.get("practice_melody_panel_open", False)
                 )
-                # A jam, Song-Based Improvisation or a Mission that owns practice (the ownership layer's own answer,
-                # practice_page_creative_context) has its Practice Melody on Backing, built from what Backing plays.
-                # The global song's melody is never resolved here then: it would be another song's melody.
-                try:
-                    from practice_page_creative_context import practice_page_creative_source
-
-                    _pm_creative_ctx = practice_page_creative_source(st.session_state)
-                except ImportError:
-                    _pm_creative_ctx = None
                 with st.expander(
                     feature_label("practice_melody_generated", "Generated Practice Melody"),
                     expanded=_practice_melody_panel_open,
                 ):
-                    if _pm_creative_ctx is not None:
-                        from practice_page_creative_context import render_creative_practice_melody_notice
-
-                        if render_creative_practice_melody_notice(
-                            st, st.session_state, _pm_creative_ctx, page_song=str(song or "")
-                        ):
-                            set_pending_anchor(st.session_state, ANCHOR_BACKING_FOLLOW_ALONG)
-                            navigate_studio_page(st.session_state, "backing")
-                            st.rerun()
-                    elif not _practice_melody_panel_open:
+                    if not _practice_melody_panel_open:
                         st.caption(
                             "Generated Practice Melody is hidden by default to keep the "
                             "page responsive."
@@ -28515,14 +28497,6 @@ elif _studio_page == "backing":
                 **_kw,
             )
 
-        if _bk_melodies_on and _bk_pm_ok:
-            # Practice page -> "Open Practice Melody on Backing" for a jam / SBI / Mission: opened once, here, with the
-            # identity and chords Backing computed for the source (practice_page_creative_context).
-            from backing_melody_modes import consume_practice_melody_open_request as _bk_consume_pm_open
-
-            _bk_consume_pm_open(
-                st.session_state, ctx=_creative_backing_ctx, identity=_pmb_song_identity, choose=_pmb_choose
-            )
         if _bk_melodies_on and (
             _pmb_melody is not None or _pml.shown_on_backing(st.session_state, _pmb_song_identity)
         ) and _bk_pm_ok:
