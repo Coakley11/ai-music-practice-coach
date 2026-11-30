@@ -154,7 +154,9 @@ class TestOnlyWhitespaceChanged(unittest.TestCase):
         abc = practice_melody_section_abc(melody, melody.sections[0])
         self._assert_content(
             abc,
-            '"Dm7"f!>!a2ff2z2|"G7"b!>!d\'2bb2z2|"Cmaj7"c\'3(e\'c\'2)z2|"A7"^c\'2.az5|',   # the phrase / motif composer (2026-11-25)
+            # drawn at the stored octave since 2026-11-30 (PRACTICE_MELODY_ABC_OCTAVE_SHIFT): the same notes one octave
+            # lower than the 2026-11-25 golden, which drew every Practice Melody note an octave too high
+            '"Dm7"F!>!A2FF2z2|"G7"B!>!d2BB2z2|"Cmaj7"c3(ec2)z2|"A7"^c2.Az5|',
         )
 
     def test_notation_exercise_content_unchanged(self) -> None:
