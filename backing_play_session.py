@@ -1095,6 +1095,14 @@ def capture_backing_play_session_overrides(
             ps["current_bpm_lock"] = resolved_bpm
             session["backing_track_bpm"] = resolved_bpm
             session["bpm"] = resolved_bpm
+            if bpm is not None:
+                # An explicit tempo choice on the active song's own Backing is the song visit's tempo.
+                try:
+                    from song_visit_bpm import note_song_visit_bpm
+
+                    note_song_visit_bpm(session, resolved_bpm)
+                except Exception:
+                    pass
 
     defaults = dict(ps.get("defaults") or {})
     default_groove = str(defaults.get("groove") or "").strip()
@@ -2075,6 +2083,22 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
     # Reboot / restore may remint an empty bag while sealed specialized ctx still
     # holds the visit's BPM/style — recover before projecting source defaults.
     ps = recover_play_session_overrides_from_backing_context(session, ps) or ps
+    # Back on the active song's own Backing (after a jam / Mission / another page): the tempo chosen for this song
+    # visit comes back with it (user rule 2026-11-30).
+    try:
+        from song_visit_bpm import backing_plays_the_active_song, song_visit_bpm
+
+        _visit = int(song_visit_bpm(session) or 0)
+        if _visit > 0 and backing_plays_the_active_song(session) and not (ps.get("overrides") or {}).get("bpm"):
+            ps = dict(ps)
+            ov = dict(ps.get("overrides") or {})
+            ov["bpm"] = _visit
+            ps["overrides"] = ov
+            ps["current_bpm_lock"] = _visit
+            session[BACKING_PLAY_SESSION_KEY] = ps
+            session["_backing_current_bpm_lock"] = _visit
+    except Exception:
+        pass
     defaults = dict(ps.get("defaults") or {})
     default_bpm = int(defaults.get("bpm") or 0)
     if any(

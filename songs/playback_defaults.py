@@ -158,6 +158,13 @@ def retarget_backing_tempo_ownership(session: dict[str, Any], sync_id: str) -> N
     session["_backing_trace_sync_id"] = sid
     for key in ("_backing_page_bpm_sync_id", "_backing_catalog_default_bpm", "_backing_source_default_bpm"):
         session.pop(key, None)
+    # A song's leftover Quick BPM slider value must not come back as "Current" when the musician returns to it
+    # later: a new visit starts at the song's default (user rule 2026-11-30). Generated jams keep theirs (their
+    # tempo belongs to the jam, not to a song visit). Deleting -- never assigning -- a widget key is safe here.
+    for key in [k for k in list(session.keys()) if str(k).startswith("backing_track_bpm::")]:
+        if "creative_" in str(key):
+            continue
+        session.pop(key, None)
 
 
 def backing_bpm_slider_widget_key(sync_id: str, *, owner: str = "") -> str:

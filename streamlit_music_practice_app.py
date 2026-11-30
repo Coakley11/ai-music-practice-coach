@@ -9929,7 +9929,17 @@ def _render_multitrack_session_setup_panel(
 ]:
     """Step 1 — session setup card. Returns session control values for downstream steps."""
     setup_header_fn(st)
-    _mt_bpm_default = int(st.session_state.get("multitrack_bpm") or st.session_state.get("bpm", 100))
+    # A project's own tempo once it has one (never re-timed); a new project starts at the active song's tempo for
+    # this visit (user rule 2026-11-30), never a jam's tempo left on Backing.
+    try:
+        from song_visit_bpm import practice_tempo as _mt_visit_tempo
+
+        _mt_bpm_default = int(
+            st.session_state.get("multitrack_bpm")
+            or _mt_visit_tempo(st.session_state, int(st.session_state.get("bpm", 100) or 100))
+        )
+    except Exception:
+        _mt_bpm_default = int(st.session_state.get("multitrack_bpm") or st.session_state.get("bpm", 100))
     _mt_groove_default = str(st.session_state.get("mt_groove_style", "Auto") or "Auto")
     _scope_default = st.session_state.get("mt_playback_scope", "Full song")
     _mt_single = str(st.session_state.get("mt_single_section", "") or "")
@@ -20639,7 +20649,14 @@ try:
 except Exception:
     _musician_chart_key = chart_key
 
-_practice_bpm = int(st.session_state.get("backing_track_bpm", _default_song_bpm))
+# The active song's tempo for this visit (user rule 2026-11-30): the BPM chosen on Backing for this song, else
+# Backing's live tempo while it plays this song, else the song's default -- never a jam's / Mission's tempo.
+try:
+    from song_visit_bpm import practice_tempo as _practice_visit_tempo
+
+    _practice_bpm = int(_practice_visit_tempo(st.session_state, int(_default_song_bpm or 0)) or _default_song_bpm)
+except Exception:
+    _practice_bpm = int(st.session_state.get("backing_track_bpm", _default_song_bpm))
 if __import__("os").environ.get("PM_GROOVE_DIAG"):
     _ss_d = st.session_state
     print(
@@ -21997,7 +22014,14 @@ elif _studio_page == "practice":
                             _composition_doc.get("global"), dict
                         ) else {}
                         _comp_meter = str(_comp_pg.get("time_signature") or _time_sig or "4/4")
-                        _comp_bpm = int(_comp_pg.get("bpm") or _practice_bpm or 96)
+                        # A tempo chosen for this song visit outranks the document's saved one (never written to it).
+                        try:
+                            from song_visit_bpm import song_visit_bpm as _comp_visit_bpm
+
+                            _comp_visit = int(_comp_visit_bpm(st.session_state) or 0)
+                        except Exception:
+                            _comp_visit = 0
+                        _comp_bpm = int(_comp_visit or _comp_pg.get("bpm") or _practice_bpm or 96)
 
                         for _cm_sec_name, _cm_events in _comp_melody_by_sec.items():
                             _cm_render_events = _cm_project(
@@ -28533,7 +28557,13 @@ elif _studio_page == "backing":
                 (_bk_comp_doc or {}).get("global"), dict
             ) else {}
             _bk_meter = str(_bk_comp_pg.get("time_signature") or backing_time_signature or "4/4")
-            _bk_bpm = int(_bk_comp_pg.get("bpm") or bpm or 96)
+            try:
+                from song_visit_bpm import song_visit_bpm as _bk_visit_bpm
+
+                _bk_visit = int(_bk_visit_bpm(st.session_state) or 0)
+            except Exception:
+                _bk_visit = 0
+            _bk_bpm = int(_bk_visit or _bk_comp_pg.get("bpm") or bpm or 96)
 
             _bk_projected: dict[str, list] = {}
             for _bk_sec_name, _bk_events in _bk_melody_by_sec.items():
