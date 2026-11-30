@@ -1066,6 +1066,36 @@ def _release_specialized_for_practice_loop(session: dict[str, Any], *, owner: st
             clear_backing_owner_envelope(session)
     except ImportError:
         pass
+    # The released session's tempo identity goes with it. A jam stamps its own id into the cached active-song BPM
+    # sync id; left there, the song's Backing resolved to the jam's play session and reopened at its tempo and Feel
+    # (browser QA 2026-11-30: Blue Bossa at the Style Jam's 82 BPM). Dropped, the song's own id is derived again.
+    try:
+        from backing_play_session import _identity_family
+
+        _tempo_ids = ("_active_bpm_sync_id", "_backing_trace_sync_id", "_backing_page_bpm_sync_id")
+        if any(
+            _identity_family(str(session.get(k) or "")).startswith("creative:") for k in _tempo_ids
+        ):
+            for k in _tempo_ids + ("_backing_catalog_default_bpm", "_backing_source_default_bpm"):
+                session.pop(k, None)
+            # Re-derived now, not on a later render: Backing's pre-widget play-session sync runs first, and an empty
+            # identity let it keep the jam's play session.
+            from songs.playback_defaults import resolve_active_bpm_sync_id
+
+            _pick = str(session.get("active_catalog_pick_key") or "").strip()
+            if owner == "catalog" and _pick and not _pick.startswith(("custom::", "composition::", "creative::")):
+                resolve_active_bpm_sync_id(session, pick_key=_pick)
+            elif owner == "custom":
+                _cpl = session.get("cpl_active_progression")
+                _cpl = _cpl if isinstance(_cpl, dict) else {}
+                resolve_active_bpm_sync_id(
+                    session,
+                    custom_name=str(_cpl.get("name") or ""),
+                    custom_revision=str(_cpl.get("id") or ""),
+                    is_custom=True,
+                )
+    except ImportError:
+        pass
     session["_backing_released_specialized_context"] = True
     session.pop("_backing_explicit_handoff_source", None)
     try:
@@ -1228,6 +1258,14 @@ def begin_practice_loop_backing_handoff(
     except ImportError:
         pass
     owner = resolve_regular_practice_backing_owner(session)
+    # Asked before the release drops the jam's context: while a jam / SBI / Mission held Backing, the shared transport
+    # keys are its tempo, never the song's (browser QA 2026-11-30: Blue Bossa's Backing opened at the Style Jam's 82).
+    try:
+        from song_visit_bpm import backing_tempo_is_a_workflows
+
+        _workflow_tempo = bool(backing_tempo_is_a_workflows(session))
+    except ImportError:
+        _workflow_tempo = False
     _release_specialized_for_practice_loop(session, owner=owner)
     # A fresh handoff always gets its own one-shot default scope, regardless
     # of leftover "user edited Backing's scope" state from a previous visit
@@ -1287,6 +1325,13 @@ def begin_practice_loop_backing_handoff(
         bpm = int(session.get("backing_track_bpm") or session.get("bpm") or 0)
     except (TypeError, ValueError):
         bpm = 0
+    if _workflow_tempo:
+        try:
+            from song_visit_bpm import active_song_own_bpm
+
+            bpm = int(active_song_own_bpm(session) or 0)
+        except ImportError:
+            bpm = 0
     names = [str(n).strip() for n in list(section_keys or []) if str(n).strip()]
     section = str(section_key or "").strip()
     if not names and section:

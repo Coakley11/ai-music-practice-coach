@@ -200,7 +200,9 @@ def test_a_jam_tempo_never_becomes_the_active_songs_visit_bpm(make):
     s["backing_track_bpm"] = 150
     assert note_song_visit_bpm(s, 150) is False
     assert song_visit_bpm(s) == 0
-    assert practice_tempo(s, 120) == 120
+    # While the jam holds Backing, a caller's default (often read from the jam's transport keys) gives way to the
+    # song's own tempo.
+    assert practice_tempo(s, 150) == _song_bpm_and_groove()[0]
 
 
 @pytest.mark.parametrize("make", [_style_jam_on_backing, _generator_jam_on_backing], ids=["style", "generator"])
@@ -312,3 +314,146 @@ def test_a_practice_key_edit_off_backing_is_the_active_songs(make, page):
     _pre_widget_rerun(s)
     assert not creative_jam_owns_practice_settings(s)
     assert resolve_settings_pick_for_write(s) == _pick(s)
+
+
+# ---- tempo and Feel: a jam's never become the Active Song's (browser QA 2026-11-30, round 2) ------------------------
+#
+# Style Jam at 82 BPM -> Practice -> "Practice with Backing" opened Blue Bossa's Backing at 82; after a Generator jam
+# at 112 the Practice header read 112. Both read Backing's shared transport keys (backing_track_bpm / bpm /
+# backing_groove_style), which hold the jam's values while the jam is Backing's context, and the jam's id stayed in the
+# cached active-song BPM sync id, so the song's Backing reused the jam's play session.
+
+JAM_BPM = 82
+
+
+def _blue_bossa_song_data() -> dict:
+    from song_catalog.catalog import load_song_catalog
+
+    lib, *_ = load_song_catalog()
+    data = dict(lib["Jazz"]["Blue Bossa"])
+    data.setdefault("title", "Blue Bossa")
+    return data
+
+
+def _practice_sync(s: dict) -> tuple[int, str]:
+    """The Practice / Multitrack page's own sync of the active song's tempo and Feel, as the app calls it."""
+    import types
+
+    from backing_audio import infer_groove_style
+    from songs.playback_defaults import (
+        canonical_active_song_bpm,
+        default_groove_for_song,
+        playback_song_id,
+        sync_playback_defaults_for_active_song,
+    )
+
+    data = _blue_bossa_song_data()
+    return sync_playback_defaults_for_active_song(
+        types.SimpleNamespace(session_state=s),
+        song_id=playback_song_id(is_custom=False, song_title="Blue Bossa", song_artist=str(data.get("artist", ""))),
+        default_bpm=canonical_active_song_bpm(data),
+        default_groove=default_groove_for_song(data, infer_fn=infer_groove_style),
+        song_data=data,
+        infer_fn=infer_groove_style,
+        pick_key=s["active_catalog_pick_key"],
+    )
+
+
+def _song_bpm_and_groove() -> tuple[int, str]:
+    from backing_audio import infer_groove_style
+    from songs.playback_defaults import canonical_active_song_bpm, default_groove_for_song
+
+    data = _blue_bossa_song_data()
+    return canonical_active_song_bpm(data), default_groove_for_song(data, infer_fn=infer_groove_style)
+
+
+def _jam_round(make) -> dict:
+    """Blue Bossa stamped on Practice, then a jam on Backing whose tempo the musician set to 82, then Backing is left."""
+    from backing_play_session import (
+        capture_backing_play_session_overrides,
+        expire_backing_play_session_on_page_exit,
+        sync_backing_play_session_on_backing_page,
+    )
+
+    s = _blue_bossa()
+    s.pop("backing_track_bpm", None)
+    _practice_sync(s)
+    s = make(s)
+    _pre_widget_rerun(s)
+    sync_backing_play_session_on_backing_page(s)
+    s["backing_track_bpm"] = s["bpm"] = JAM_BPM
+    capture_backing_play_session_overrides(s, bpm=JAM_BPM)
+    expire_backing_play_session_on_page_exit(s, previous_page="backing", new_page="practice")
+    return s
+
+
+@pytest.mark.parametrize("make", [_style_jam_on_backing, _generator_jam_on_backing], ids=["style", "generator"])
+@pytest.mark.parametrize("page", ["practice", "multitrack"])
+def test_practice_and_multitrack_use_the_songs_own_tempo_and_feel_after_a_jam(make, page):
+    from song_visit_bpm import practice_tempo, song_visit_bpm
+
+    song_bpm, song_groove = _song_bpm_and_groove()
+    assert song_bpm != JAM_BPM
+    s = _jam_round(make)
+    s["studio_page"] = page
+    _pre_widget_rerun(s)
+    bpm, groove = _practice_sync(s)
+    assert (bpm, groove) == (song_bpm, song_groove)
+    assert song_visit_bpm(s) == 0
+    assert practice_tempo(s, bpm) == song_bpm
+    # The Multitrack page's new-project default reads ``bpm`` -- the jam's -- as its fallback.
+    assert practice_tempo(s, int(s.get("bpm") or 0)) == song_bpm
+    # The jam's own values are left where the jam keeps them.
+    assert s["backing_track_bpm"] == JAM_BPM
+
+
+@pytest.mark.parametrize("make", [_style_jam_on_backing, _generator_jam_on_backing], ids=["style", "generator"])
+def test_a_tempo_chosen_for_the_song_still_wins_after_a_jam(make):
+    from active_song_transition import active_song_activation_epoch
+    from song_visit_bpm import SONG_VISIT_BPM_KEY, practice_tempo
+
+    s = _jam_round(make)
+    s[SONG_VISIT_BPM_KEY] = {"epoch": int(active_song_activation_epoch(s) or 0), "bpm": 120}
+    s["studio_page"] = "practice"
+    _pre_widget_rerun(s)
+    bpm, _groove = _practice_sync(s)
+    assert bpm == 120 and practice_tempo(s, bpm) == 120
+
+
+@pytest.mark.parametrize("make", [_style_jam_on_backing, _generator_jam_on_backing], ids=["style", "generator"])
+def test_the_jam_keeps_its_own_tempo_after_backing_practice_backing(make):
+    from backing_play_session import apply_backing_play_session_to_widgets, sync_backing_play_session_on_backing_page
+
+    s = _jam_round(make)
+    s["studio_page"] = "practice"
+    _pre_widget_rerun(s)
+    _practice_sync(s)
+    s["studio_page"] = "backing"
+    _pre_widget_rerun(s)
+    sync_backing_play_session_on_backing_page(s)
+    apply_backing_play_session_to_widgets(s)
+    assert s["backing_track_bpm"] == JAM_BPM
+    assert get_backing_context(s).source == "entry_jam"
+    assert s["display_key"] == JAM_PK
+
+
+@pytest.mark.parametrize("make", [_style_jam_on_backing, _generator_jam_on_backing], ids=["style", "generator"])
+def test_practice_with_backing_opens_the_song_at_its_own_tempo_and_feel(make):
+    from backing_play_session import apply_backing_play_session_to_widgets, sync_backing_play_session_on_backing_page
+    from backing_source_navigation import begin_practice_loop_backing_handoff, hydrate_backing_source_for_page
+
+    song_bpm, song_groove = _song_bpm_and_groove()
+    s = _jam_round(make)
+    s["studio_page"] = "practice"
+    _pre_widget_rerun(s)
+    _practice_sync(s)
+    snap = begin_practice_loop_backing_handoff(s, loops=4)
+    assert snap["bpm"] == song_bpm
+    s["studio_page"] = "backing"
+    hydrate_backing_source_for_page(s, st_like=None)
+    assert get_backing_context(s).source == "regular_song"
+    sync_backing_play_session_on_backing_page(s)  # the app's pre-widget order
+    apply_backing_play_session_to_widgets(s)
+    assert s["backing_track_bpm"] == song_bpm
+    assert s["backing_groove_style"] == song_groove
+    assert s["display_key"] == ACTIVE_PK

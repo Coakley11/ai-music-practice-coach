@@ -64,9 +64,71 @@ def song_visit_bpm(session: Mapping[str, Any]) -> int:
         return 0
 
 
+#: Backing sources that are a temporary / workflow session, never the active song (a jam, Song-Based Improv, a Mission).
+WORKFLOW_BACKING_SOURCES = frozenset({"entry_jam", "song_improv", "mission"})
+
+
+def backing_tempo_is_a_workflows(session: Mapping[str, Any]) -> bool:
+    """True while Backing's context is a jam / SBI / Mission: the shared transport keys (``backing_track_bpm``,
+    ``bpm``, ``backing_groove_style``) then hold THAT session's tempo and feel, never the active song's (browser QA
+    2026-11-30: a Style Jam's 82 BPM opened Blue Bossa's Backing, a Generator jam's 112 showed on Practice)."""
+    try:
+        from backing_context import get_backing_context
+
+        ctx = get_backing_context(session)  # type: ignore[arg-type]
+    except Exception:
+        return False
+    return ctx is not None and str(getattr(ctx, "source", "") or "").strip() in WORKFLOW_BACKING_SOURCES
+
+
+def active_song_own_bpm(session: Mapping[str, Any], song_default: int = 0) -> int:
+    """The active song's own tempo, read only from the song: the visit's chosen BPM, else its saved per-source BPM,
+    else ``song_default`` (else its catalog BPM). Never Backing's shared transport keys. 0 when nothing is known."""
+    v = song_visit_bpm(session)
+    if v > 0:
+        return v
+    try:
+        base = int(song_default or 0)
+    except (TypeError, ValueError):
+        base = 0
+    pick = ""
+    try:
+        from songs.practice_key_state import resolve_practice_source_pick
+
+        pick = str(resolve_practice_source_pick(session) or "").strip()  # type: ignore[arg-type]
+    except Exception:
+        pick = str(session.get("active_catalog_pick_key") or "").strip()
+    if pick.startswith("creative::"):
+        pick = str(session.get("active_catalog_pick_key") or "").strip()
+    if base <= 0 and pick:
+        try:
+            from songs.music_source import catalog_transport_bpm_for_pick
+
+            base = int(catalog_transport_bpm_for_pick(session, pick) or 0)  # type: ignore[arg-type]
+        except Exception:
+            base = 0
+    if base <= 0 and pick.startswith("custom::"):
+        cpl = session.get("cpl_active_progression")
+        try:
+            base = int((cpl or {}).get("bpm") or 0) if isinstance(cpl, Mapping) else 0
+        except (TypeError, ValueError):
+            base = 0
+    if pick and not pick.startswith("creative::"):
+        try:
+            from songs.practice_key_state import get_source_bpm
+
+            saved = int(get_source_bpm(session, pick, default=0) or 0)  # type: ignore[arg-type]
+            if saved > 0:
+                return saved
+        except Exception:
+            pass
+    return max(0, base)
+
+
 def practice_tempo(session: Mapping[str, Any], default: int) -> int:
     """Practice-page tempo for the active song: the visit's chosen BPM, else Backing's live tempo while Backing plays
-    this song, else the song's own default. A jam / Mission tempo on Backing never becomes the song's."""
+    this song, else the song's own default. A jam / Mission tempo on Backing never becomes the song's: while one
+    holds Backing's transport, ``default`` (often read from those shared keys) is replaced by the song's own tempo."""
     v = song_visit_bpm(session)
     if v > 0:
         return v
@@ -77,11 +139,18 @@ def practice_tempo(session: Mapping[str, Any], default: int) -> int:
             live = 0
         if live > 0:
             return live
+    if backing_tempo_is_a_workflows(session):
+        own = active_song_own_bpm(session)
+        if own > 0:
+            return own
     return int(default or 0)
 
 
 __all__ = [
     "SONG_VISIT_BPM_KEY",
+    "WORKFLOW_BACKING_SOURCES",
+    "active_song_own_bpm",
+    "backing_tempo_is_a_workflows",
     "backing_plays_the_active_song",
     "note_song_visit_bpm",
     "practice_tempo",

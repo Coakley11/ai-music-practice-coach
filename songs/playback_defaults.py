@@ -1379,6 +1379,26 @@ def sync_playback_defaults_for_active_song(
             _karaoke_transport = karaoke_owns_backing_transport(st.session_state)
         except ImportError:
             pass
+        if not _karaoke_transport and str(st.session_state.get("studio_page") or "").strip().lower() not in {
+            "backing",
+            "creative",
+        }:
+            # Off Backing / Creative (where the jam itself is shown) the active song is the context. While a jam / SBI / Mission still holds Backing's shared
+            # transport keys they are THAT session's tempo and feel: reading them here gave Practice the Generator
+            # jam's 112 BPM over Blue Bossa (browser QA 2026-11-30). Answer from the song only and leave the shared
+            # keys alone, so the jam finds its own tempo again when Backing returns to it.
+            try:
+                from song_visit_bpm import active_song_own_bpm, backing_tempo_is_a_workflows
+
+                if backing_tempo_is_a_workflows(st.session_state):
+                    own_default = canonical_active_song_bpm(song_data) if song_data else int(default_bpm)
+                    bpm = int(active_song_own_bpm(st.session_state, own_default) or own_default or default_bpm)
+                    groove = normalize_groove_label(default_groove, song_data=song_data, infer_fn=infer_fn)
+                    if PRACTICE_GROOVE_KEY not in st.session_state:
+                        st.session_state[PRACTICE_GROOVE_KEY] = groove
+                    return bpm, groove
+            except ImportError:
+                pass
         if _karaoke_transport or should_skip_regular_song_defaults(st.session_state):
             bpm = int(st.session_state.get("backing_track_bpm") or default_bpm)
             groove = str(
