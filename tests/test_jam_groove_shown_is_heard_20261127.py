@@ -40,10 +40,11 @@ def test_the_card_takes_its_groove_from_the_renderers_resolution():
 
 def test_a_jam_never_infers_its_groove_from_the_active_catalog_song():
     i = APP.index("resolved_groove = infer_groove_style(song_data, groove_style)")
-    guard = APP[i - 1200:i]
-    assert 'str(getattr(_creative_backing_ctx, "source", "") or "") == "entry_jam"' in guard
+    guard = APP[i - 2400:i]
+    # 2026-11-30: the guard covers every non-Catalog source (jams included), resolving "Auto" from the source itself.
+    assert 'str(getattr(_auto_src_ctx, "source", "") or "") not in ("", "regular_song")' in guard
     assert 'str(groove_style or "").strip() in ("", "Auto")' in guard
-    assert "_backing_groove_style_from_ctx(_creative_backing_ctx)" in guard
+    assert "source_owned_default_groove(" in guard
 
 
 def test_signature_groove_slot_matches_the_helper():
