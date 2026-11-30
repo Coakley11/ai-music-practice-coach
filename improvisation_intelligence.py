@@ -63,9 +63,11 @@ STYLE_PROGRESSIONS: dict[str, list[tuple[str, list[str]]]] = {
         ("Verse", ["C", "G", "Am", "F"]),
         ("Chorus", ["F", "G", "C", "C"]),
     ],
+    # Written in C like every major template (it was written in E -- I-bVII-IV riff, bVI-bVII-I chorus -- and
+    # transposed from C, so a Rock jam sounded four semitones above its key: "A-flat" played around C; user 2026-11-30).
     "Rock": [
-        ("Riff", ["E", "E", "D", "A"]),
-        ("Chorus", ["C", "D", "E", "E"]),
+        ("Riff", ["C", "C", "Bb", "F"]),
+        ("Chorus", ["Ab", "Bb", "C", "C"]),
     ],
     "Neo Soul": [
         ("Vamp", ["Dm9", "G13", "Cmaj9", "Fmaj7"]),
@@ -382,7 +384,9 @@ def generate_style_progression(
             root = _chord_root(transposed[0])
             transposed = [f"{root}m7"] * len(transposed)
         if mood == "Dark" and not minor_tonic and _chord_quality(transposed[0]) == "major":
-            transposed[0] = transpose_chord(transposed[0], -3, reference_key=key_center)
+            # "late-night, minor leaning": open on the relative minor (vi). Moving the major chord down a minor third
+            # kept it major -- C major's jam opened on A major, outside the key.
+            transposed[0] = _chord_root(transpose_chord(transposed[0], -3, reference_key=key_center)) + "m"
         sections[f"{label} ({style})"] = transposed
     if rng.random() < 0.3 and len(sections) >= 1:
         first_key = next(iter(sections))

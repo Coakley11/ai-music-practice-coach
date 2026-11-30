@@ -580,7 +580,8 @@ def reconcile_practice_key_after_active_source_change(
         else:
             chosen = original
         if pick and chosen and not pending:
-            set_practice_concert_key(session, chosen, pick_key=pick)
+            # The song being switched TO owns this key: never a jam's slot, even while the jam still owns settings.
+            set_practice_concert_key(session, chosen, pick_key=pick, destination_pick=True)
             if source_changed or shared_leak:
                 # Record that this pick's Practice Key was just established by a
                 # source change. The live display_key still belongs to the
@@ -613,6 +614,7 @@ def reconcile_practice_key_after_active_source_change(
                         chosen,
                         pick_key=pick,
                         allow_restore_original=True,
+                        destination_pick=True,
                     )
     except ImportError:
         pass
