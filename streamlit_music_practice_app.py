@@ -25138,45 +25138,86 @@ elif _studio_page == "backing":
     except Exception:
         pass
 
-    coach_section = (
-        selected_section_names[0]
-        if selected_section_names
-        else next(
-            (
+    # Beginner "How to Play Along" tips (user, 2026-11-30; backing_play_along_tips.py). This replaced the
+    # Backing page's "Quick coaching" expander: Beginners get one or two plain-English things to try now, built
+    # from the chords of every section in the playback scope; Intermediate and Advanced get no coaching block on
+    # Backing at all. The Practice page's coaching (_section_overlay) is unchanged.
+    if str(level or "").strip().lower().startswith("beg"):
+        try:
+            from backing_play_along_tips import (
+                beginner_play_along_tips,
+                chords_in_scope,
+                play_along_title,
+                project_chords,
+            )
+            from backing_track_state import _scope_words as _pa_scope_words
+
+            _pa_order = [
                 name
-                for name, chs in section_order(
+                for name, _chs in section_order(
                     chart_sections,
                     section_names=section_names_from_song(song_data),
                 )
-                if chs
-            ),
-            "",
-        )
-    )
-    coach_chords = chart_sections.get(coach_section, []) if coach_section else []
-
-    if coach_chords:
-        with st.expander(
-            f"💡 Quick coaching — {coach_section}",
-            expanded=False,
-        ):
-            st.markdown(
-                _section_overlay(
-                    instrument,
-                    focus,
-                    coach_chords,
-                    section_name=coach_section,
-                    groove_style=resolved_groove,
-                    time_signature=default_time_signature(song, chart_sections),
-                    bpm=bpm,
-                    level=level,
-                    song_title=song,
-                    song_artist=str(song_data.get("artist") or ""),
-                    catalog_key=str(original_key or song_data.get("key") or ""),
-                    practice_key=_audio_signature_key or chart_key,
-                ),
-                unsafe_allow_html=True,
+            ]
+            # chart_sections are spelled in chart_display_key (concert, written or guitar shapes).
+            _pa_chart_chords = chords_in_scope(chart_sections, selected_section_names, _pa_order)
+            _pa_concert_key = str(_audio_signature_key or chart_key or "").strip()
+            _pa_display_key = str(chart_display_key or _pa_concert_key or "").strip()
+            _pa_t_type = (
+                selected_transposing_type(st.session_state, instrument)
+                if is_transposing_instrument(instrument)
+                else ""
             )
+            if _pa_t_type:
+                # B♭ / E♭ instruments are told the notes they finger: the written key, whether or not the
+                # chart itself is shown in it.
+                from instrument_transposition import written_key_for_type as _pa_written_for
+
+                _pa_written_key = str(_pa_written_for(_pa_concert_key, _pa_t_type) or _pa_concert_key)
+                _pa_chords = project_chords(
+                    _pa_chart_chords, from_key=_pa_display_key, to_key=_pa_written_key
+                )
+            else:
+                _pa_written_key = _pa_display_key
+                _pa_chords = _pa_chart_chords
+            _pa_voice = bool(km.is_voice_mode(st.session_state)) or str(instrument or "") == "Voice"
+            _pa_has_pm = False
+            try:
+                # Same rule as the Practice Melody section below: no melodies during a Karaoke Set.
+                if not (km.is_voice_mode(st.session_state) and km.is_karaoke_session_active(st.session_state)):
+                    from practice_melody_library import shown_on_backing as _pa_pm_shown
+                    from practice_melody_source import jam_melody_source as _pa_jam_source
+                    from songs.music_source import resolve_active_song_identity as _pa_identity
+
+                    _pa_jam = _pa_jam_source(_creative_backing_ctx, _backing_musical)
+                    _pa_has_pm = bool(
+                        _pa_pm_shown(
+                            st.session_state,
+                            _pa_jam.identity if _pa_jam is not None else _pa_identity(st.session_state),
+                        )
+                    )
+            except Exception:
+                _pa_has_pm = False
+            _pa_scope = _pa_scope_words(selected_section_names)
+            _pa_tips = beginner_play_along_tips(
+                instrument=str(instrument or ""),
+                transposing_type=_pa_t_type,
+                focus=str(focus or ""),
+                groove=str(resolved_groove or ""),
+                concert_key=_pa_concert_key,
+                written_key=_pa_written_key,
+                bpm=bpm,
+                meter=str(backing_time_signature or "4/4"),
+                scope_label=_pa_scope,
+                chords_written=_pa_chords,
+                voice_mode=_pa_voice,
+                has_practice_melody=_pa_has_pm,
+            )
+        except Exception:
+            _pa_tips, _pa_scope, _pa_voice = [], "", False
+        if _pa_tips:
+            with st.expander(play_along_title(_pa_scope, voice_mode=_pa_voice), expanded=False):
+                st.markdown("\n".join(f"- {tip}" for tip in _pa_tips))
 
     _follow_key_prefix = (
         f"backing::{song}::{tuple(selected_section_names)}::"
