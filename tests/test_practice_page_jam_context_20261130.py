@@ -35,10 +35,10 @@ def _ctx(source: str, **kw) -> BackingContext:
 
 
 def _jam(**kw):
-    return _ctx(
-        "entry_jam", song_title="Entry Style Jam", style="Jazz Swing", groove="Swing", entry_mode="Style Jam Mode",
-        progression=["Cmaj7", "A7", "Dm7", "G7"], **kw,
-    )
+    d = dict(song_title="Entry Style Jam", style="Jazz Swing", groove="Swing", entry_mode="Style Jam Mode",
+             progression=["Cmaj7", "A7", "Dm7", "G7"])
+    d.update(kw)  # a test may name its own entry mode / style
+    return _ctx("entry_jam", **d)
 
 
 def _sbi(**kw):
@@ -187,20 +187,20 @@ def test_the_route_does_nothing_for_an_ordinary_song():
 # ---- Backing spends the request once, with its own identity ---------------------------------------------------------
 
 
-class _Melody:
-    pass
-
-
 def test_backing_opens_practice_melody_for_the_requested_source_once():
     s: dict = {}
     bmm.request_practice_melody_open(s, "entry_jam")
     made = []
-
-    def choose(**_kw):
-        made.append(1)
-        return _Melody()
-
     ident = "jam::style_jam::abc"
+    sections = {"Head": ["Cmaj7", "A7", "Dm7", "G7"]}
+
+    def choose(**kw):  # the real engine, as Backing's own chooser (a library entry for this jam)
+        made.append(1)
+        return library.resolve(s, identity=ident, title="Entry Style Jam", sections=sections,
+                               section_order=list(sections), sections_key="C", key_center="C",
+                               level="Intermediate", tempo_bpm=100.0, style="Jazz swing", meter=(4, 4), focus="",
+                               instrument="", **kw)
+
     assert bmm.consume_practice_melody_open_request(s, ctx=_jam(), identity=ident, choose=choose) is True
     assert made == [1] and library.shown_on_backing(s, ident)
     assert bmm.PRACTICE_OPEN_REQUEST_KEY not in s
@@ -211,13 +211,13 @@ def test_backing_opens_practice_melody_for_the_requested_source_once():
 def test_a_request_for_another_source_is_dropped_without_opening_anything(ctx):
     s: dict = {}
     bmm.request_practice_melody_open(s, "entry_jam")
-    assert bmm.consume_practice_melody_open_request(s, ctx=ctx, identity="song::x", choose=lambda **_: _Melody()) is False
+    assert bmm.consume_practice_melody_open_request(s, ctx=ctx, identity="song::x", choose=lambda **_: object()) is False
     assert bmm.PRACTICE_OPEN_REQUEST_KEY not in s and not library.shown_on_backing(s, "song::x")
 
 
 def test_without_a_request_backing_opens_nothing():
     s: dict = {}
-    assert bmm.consume_practice_melody_open_request(s, ctx=_jam(), identity="jam::x", choose=lambda **_: _Melody()) is False
+    assert bmm.consume_practice_melody_open_request(s, ctx=_jam(), identity="jam::x", choose=lambda **_: object()) is False
     assert not library.shown_on_backing(s, "jam::x")
 
 
