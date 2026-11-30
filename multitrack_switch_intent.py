@@ -65,8 +65,8 @@ CHOICE_CONTINUE_EDITING = "Continue Editing"
 CHOICE_DISCARD = "Discard"
 CHOICE_CANCEL = "Cancel"
 
-#: Answers that keep the musician where they are. Both revert the widgets; they differ
-#: only in what the musician was told they were doing.
+#: Answers that keep the recording as it is. Both revert the widgets. Cancel stays on
+#: the current page; Continue Editing also takes the musician back to the recording.
 _STAY = (CHOICE_CONTINUE_EDITING, CHOICE_CANCEL)
 
 
@@ -107,22 +107,30 @@ def request_switch(
     revert: Mapping[str, Any] | None = None,
     reason: str = "",
     payload: Any = None,
+    owner: Any = None,
 ) -> dict[str, Any]:
     """Ask to replace or re-point the working recording.
 
     Returns a record whose ``allowed`` says whether the caller may go ahead *now*. When
     it is false the request has been stored and the caller must do nothing else - the
     prompt will render on the next rerun.
-    """
-    from multitrack_work_state import switch_guard
 
-    guard = switch_guard(session_state, reason=reason or kind, target=target)
+    ``owner`` names the song or session the requested change belongs to (see
+    ``multitrack_work_state.practice_key_owner``). When it provably differs from the
+    recording's own song the change cannot affect the take, so it is allowed without
+    asking. ``None`` keeps the old behaviour: any at-risk work is asked about.
+    """
+    from multitrack_work_state import recording_project_label, switch_guard
+
+    guard = switch_guard(session_state, reason=reason or kind, target=target, owner=owner)
     if guard.get("allowed"):
-        # Nothing to lose, so nothing to ask. A clean workspace is never interrupted.
+        # Nothing to lose, or not this recording's change - nothing to ask. A clean
+        # workspace is never interrupted.
         return {**guard, "kind": kind, "pending": False}
 
     record = {
         **guard,
+        "work_label": recording_project_label(session_state),
         "kind": kind,
         "target": str(target or ""),
         "revert": dict(revert or {}),
@@ -153,11 +161,15 @@ def describe_pending(session_state: Mapping[str, Any]) -> dict[str, Any]:
         ),
         KIND_NEW_PROJECT: "Starting a new project",
     }.get(kind, "This change")
+    # Name the work by its own song or project - the take recorded for Blue Bossa is
+    # "your unsaved Blue Bossa recording" wherever the musician is now.
+    work = str(record.get("work_label") or "").strip() or "your current recording"
     return {
         **record,
-        "heading": f"{where} would affect your current recording",
+        "heading": f"{where} would affect {work}",
         "message": str(record.get("message") or ""),
         "choices": list(record.get("choices") or []),
+        "recording_title": str(record.get("recording_title") or ""),
     }
 
 
@@ -177,13 +189,16 @@ def resolve_choice(
     save_as_new: Callable[[], Any] | None = None,
     discard: Callable[[], Any] | None = None,
     apply_switch: Callable[[], Any] | None = None,
+    continue_editing: Callable[[], Any] | None = None,
 ) -> dict[str, Any]:
     """Carry out one answer. The move happens only if the answer's own action succeeded.
 
     ``status`` is one of:
 
     ``stale``     nothing was pending - a double click, or a refresh after the answer.
-    ``stayed``    Cancel or Continue Editing: widgets reverted, nothing else touched.
+    ``stayed``    Cancel or Continue Editing: widgets reverted, the recording untouched.
+                  Continue Editing then runs ``continue_editing`` (the UI's "go back to
+                  Multitrack"); Cancel leaves the musician on the page they are on.
     ``switched``  the move was applied.
     ``failed``    the save (or discard) did not succeed; the request is still pending.
     """
@@ -195,8 +210,14 @@ def resolve_choice(
 
     if answer in _STAY:
         _revert(session_state, record)
+        navigated = False
+        if answer == CHOICE_CONTINUE_EDITING and continue_editing is not None:
+            # Going back to the recording is a convenience on top of staying; if it
+            # fails the musician has still stayed, with nothing changed.
+            ok, _detail = _run(continue_editing)
+            navigated = ok
         return {"status": "stayed", "choice": answer, "switched": False,
-                "kind": record.get("kind", "")}
+                "kind": record.get("kind", ""), "navigated": navigated}
 
     action = {
         CHOICE_SAVE_CHANGES: save_changes,
