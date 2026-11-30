@@ -16404,6 +16404,22 @@ def _render_backing_step2_playback_action(
                     st.caption(f"Developer · Backing sound: {sound_engine_line()}")
                 except Exception as _sound_status_err:
                     st.caption(f"Developer · Backing sound: unavailable ({type(_sound_status_err).__name__})")
+                # Who last changed the Feel / tempo, for which source (user, 2026-11-30). No personal data.
+                try:
+                    from backing_groove_ledger import last_change as _ledger_last, ledger_lines as _ledger_lines
+
+                    _lg, _lb = _ledger_last(st.session_state, "groove"), _ledger_last(st.session_state, "bpm")
+                    if _lg or _lb:
+                        _bits = []
+                        if _lg:
+                            _bits.append(f"groove {_lg['groove'][0] or '—'} → {_lg['groove'][1]} by {_lg['component']}")
+                        if _lb:
+                            _bits.append(f"BPM {_lb['bpm'][0] or '—'} → {_lb['bpm'][1]} by {_lb['component']}")
+                        st.caption("Developer · Last change: " + " · ".join(_bits))
+                    with st.expander("Developer · Groove/BPM ledger", expanded=False):
+                        st.code(chr(10).join(_ledger_lines(st.session_state)) or "(no changes yet)", language=None)
+                except Exception:
+                    pass
 
             try:
                 from backing_key_cycle import render_backing_key_cycle_controls
@@ -23885,17 +23901,30 @@ elif _studio_page == "backing":
             groove_style = _cg
     except Exception:
         pass
+    _auto_src_ctx = _creative_backing_ctx
+    if _auto_src_ctx is None:
+        try:
+            from backing_context import get_backing_context as _auto_get_ctx
+
+            _auto_src_ctx = _auto_get_ctx(st.session_state)
+        except Exception:
+            _auto_src_ctx = None
     if (
-        _creative_backing_ctx is not None
-        and str(getattr(_creative_backing_ctx, "source", "") or "") == "entry_jam"
+        _auto_src_ctx is not None
+        and str(getattr(_auto_src_ctx, "source", "") or "") not in ("", "regular_song")
         and str(groove_style or "").strip() in ("", "Auto")
     ):
-        # A jam's groove is its own style. "Auto" would infer one from the active CATALOG song (song_data is its
-        # chart bundle) -- a ballad song made a Rock jam play and read as Ballad (user, 2026-11-27).
+        # Every non-Catalog source's "Auto" groove is its OWN Feel. "Auto" would infer one from the active CATALOG
+        # song (song_data is its chart bundle): a ballad song made a Rock jam play as Ballad (user, 2026-11-27) and a
+        # Custom "Blues in F minor" opened after Blue Bossa played as Bossa nova (user, 2026-11-30).
         try:
-            from backing_context import _backing_groove_style_from_ctx
+            from backing_context import source_owned_default_groove
 
-            groove_style = _backing_groove_style_from_ctx(_creative_backing_ctx) or groove_style
+            groove_style = source_owned_default_groove(
+                groove=getattr(_auto_src_ctx, "style", "") or getattr(_auto_src_ctx, "groove", ""),
+                style=getattr(_auto_src_ctx, "groove", ""),
+                title=getattr(_auto_src_ctx, "song_title", ""),
+            ) or groove_style
         except Exception:
             pass
     resolved_groove = infer_groove_style(song_data, groove_style)
@@ -24559,6 +24588,13 @@ elif _studio_page == "backing":
                         _current_backing_signature,
                     )
                 st.session_state["_last_backing_signature"] = _current_backing_signature
+                try:
+                    from backing_groove_ledger import record as _ledger_record
+
+                    _ledger_record(st.session_state, "take_rendered", reason="key_cycle",
+                                   groove=str(resolved_groove or ""), bpm=int(bpm or 0))
+                except Exception:
+                    pass
                 st.session_state.pop("_last_backing_wav_b64", None)
                 _kc_store_prep(
                     st.session_state,
@@ -25677,6 +25713,13 @@ elif _studio_page == "backing":
                     },
                 )
                 st.session_state["_last_backing_signature"] = _current_backing_signature
+                try:
+                    from backing_groove_ledger import record as _ledger_record
+
+                    _ledger_record(st.session_state, "take_rendered", reason="generate",
+                                   groove=str(resolved_groove or ""), bpm=int(bpm or 0))
+                except Exception:
+                    pass
                 # Spill large WAV to disk — keeping 50–80MB in session_state stalls the
                 # post-Play rerun before the audio player can mount.
                 spill_backing_wav_to_disk(st.session_state, wav, _current_backing_signature)

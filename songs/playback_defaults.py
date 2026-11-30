@@ -649,6 +649,21 @@ def _seed_backing_from_canonical_on_cloud_refresh(
     return use_bpm, use_groove
 
 
+def _play_session_belongs_to(session: Any, source_id: str) -> bool:
+    """True when the live Backing play session was made on ``source_id`` (unknown identity counts as yes)."""
+    try:
+        from backing_play_session import get_backing_play_session
+
+        bag = get_backing_play_session(session) or {}
+    except ImportError:
+        return True
+    bag_id = str(bag.get("source_identity") or "").strip()
+    sid = str(source_id or "").strip()
+    if not bag_id or not sid:
+        return True
+    return bag_id == sid
+
+
 def canonicalize_backing_defaults_for_song(
     st: Any,
     *,
@@ -715,6 +730,10 @@ def canonicalize_backing_defaults_for_song(
                         or backing_play_session_has_override(st.session_state, "meter")
                         or is_backing_user_dirty(st.session_state)
                     )
+                    # Only knobs set on THIS source survive its arrival: a play session (or unsaved edit) left over
+                    # from the previous song / jam carried its Feel and tempo onto the new one (user, 2026-11-30).
+                    if keep_play_reset and not _play_session_belongs_to(st.session_state, creative_sync_id):
+                        keep_play_reset = False
                 except ImportError:
                     keep_play_reset = False
                 invalidate_backing_cache(st)

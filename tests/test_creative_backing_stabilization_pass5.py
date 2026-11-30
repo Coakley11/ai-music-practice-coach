@@ -181,7 +181,9 @@ class TestBackingBpmWidgetLifecycle(unittest.TestCase):
         open_backing_from_creative(session, source="entry_jam", st_like=st)
         self.assertEqual(int(session.get("backing_track_bpm") or 0), 112)
 
-    def test_leave_backing_expires_temporary_bpm_override(self) -> None:
+    def test_leave_backing_keeps_the_jams_temporary_bpm_override(self) -> None:
+        # User rule 2026-11-30 (replaces "leaving ends a jam's temporary BPM"): the BPM chosen for a jam stays for
+        # its visit, as for songs.
         session = _style_jam_session(bpm=130)
         st = _FakeSt(session)
         open_backing_from_creative(session, source="entry_jam", st_like=st)
@@ -192,7 +194,7 @@ class TestBackingBpmWidgetLifecycle(unittest.TestCase):
         expire_backing_play_session_on_page_exit(
             session, previous_page="backing", new_page="creative"
         )
-        self.assertFalse(backing_play_session_has_override(session, "bpm"))
+        self.assertTrue(backing_play_session_has_override(session, "bpm"))
 
     def test_resolve_prefers_domain_over_stale_slider_before_widget(self) -> None:
         # Pre-widget seeding (open_backing / seed helper) must align slider to Current BPM.

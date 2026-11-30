@@ -1192,9 +1192,60 @@ def gather_backing_filters(session: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+# The saved Backing settings belong to ONE source (user, 2026-11-30: a jam / Custom song played another song's saved
+# Feel and tempo). Every write stamps the owner; a reader whose active source is provably another one sees no saved
+# settings. Unknown on either side (a fresh session, an older saved blob) keeps the previous behaviour.
+BACKING_STATE_OWNER_FIELD = "source_owner"
+
+
+def _note_ledger(session: dict[str, Any], component: str, reason: str, filters: dict[str, Any]) -> None:
+    """Developer groove/BPM ledger row for a saved-settings write (only when it changes the saved Feel or tempo)."""
+    try:
+        from backing_groove_ledger import record
+
+        prev = session.get("_dev_ledger_saved_pair")
+        now = (str(filters.get("backing_groove_style") or ""), int(filters.get("backing_track_bpm") or 0))
+        if prev is not None and tuple(prev) == now:
+            return
+        session["_dev_ledger_saved_pair"] = now
+        record(session, component, reason=reason, groove=now[0], bpm=now[1],
+               before=tuple(prev) if prev is not None else ("", 0))
+    except Exception:
+        pass
+
+
+def backing_state_owner(session: dict[str, Any]) -> str:
+    """The active Backing source as an ownership token: the Backing source identity, with every launch of a
+    generated jam folded into one owner (its launch id churns within one visit)."""
+    try:
+        from backing_play_session import _backing_owner_family, resolve_backing_source_identity
+
+        ident = str(resolve_backing_source_identity(session) or "").strip()
+        if not ident:
+            return ""
+        if _backing_owner_family(session, ident) == "entry_jam":
+            return "entry_jam"
+        return ident
+    except Exception:
+        return ""
+
+
+def backing_state_owner_matches(session: dict[str, Any], stored_owner: Any) -> bool:
+    stored = str(stored_owner or "").strip()
+    live = backing_state_owner(session)
+    if not stored or not live:
+        return True
+    if stored == live:
+        return True
+    # A Custom song's pick / revision string flicker is the same song (as sync_backing_play_session_on_backing_page).
+    return stored.startswith("custom:") and live.startswith("custom:") and stored.split(":", 1)[1].split("::")[0] == live.split(":", 1)[1].split("::")[0]
+
+
 def canonical_backing_filters(session: dict[str, Any]) -> dict[str, Any] | None:
     meta = session.get(BACKING_STATE_KEY)
     if not isinstance(meta, dict):
+        return None
+    if not backing_state_owner_matches(session, meta.get(BACKING_STATE_OWNER_FIELD)):
         return None
     filters = _normalize_filters(meta)
     if _filters_have_content(filters):
@@ -1668,12 +1719,15 @@ def write_canonical_backing_state(
     *,
     reason: str = "",
     local_edit: bool = False,
+    owner: str | None = None,
 ) -> dict[str, Any]:
     normalized = _normalize_filters(filters)
     session[BACKING_STATE_KEY] = {
         **normalized,
         "last_write_reason": reason or None,
+        BACKING_STATE_OWNER_FIELD: backing_state_owner(session) if owner is None else str(owner or ""),
     }
+    _note_ledger(session, "saved_settings", reason, normalized)
     if not session.get(BACKING_USER_EDITS_ALLOWED_KEY):
         _apply_filters_to_session_keys(session, normalized)
     if local_edit:
@@ -1740,7 +1794,9 @@ def commit_backing_canonical_blob_only(
     session[BACKING_STATE_KEY] = {
         **normalized,
         "last_write_reason": reason or None,
+        BACKING_STATE_OWNER_FIELD: backing_state_owner(session),
     }
+    _note_ledger(session, "saved_settings", reason, normalized)
     if local_edit:
         mark_backing_local_edit(session)
     session.pop(BACKING_PENDING_SYNC_KEY, None)
@@ -1885,7 +1941,12 @@ def apply_cloud_backing_state_if_allowed(session: dict[str, Any], state: dict[st
         session.pop(BACKING_RESTORED_KEY, None)
         session["_backing_restore_source"] = "skipped_no_blob"
         return False
-    write_canonical_backing_state(session, filters, reason="cloud_restore")
+    # Restored settings keep the owner they were saved for (never re-stamped as the source active right now).
+    stored_owner = ""
+    meta = state.get(BACKING_STATE_KEY) if isinstance(state, dict) else None
+    if isinstance(meta, dict):
+        stored_owner = str(meta.get(BACKING_STATE_OWNER_FIELD) or "")
+    write_canonical_backing_state(session, filters, reason="cloud_restore", owner=stored_owner)
     session[BACKING_RESTORED_KEY] = True
     session.pop(BACKING_WIDGETS_SEEDED_KEY, None)
     session["_backing_restore_skipped_reason"] = None
