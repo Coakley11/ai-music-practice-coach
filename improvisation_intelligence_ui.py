@@ -3688,6 +3688,12 @@ def _render_span_motif_card(
 
     st.markdown(f"**Notes:** {phrase_notes_html(motif, notes)}", unsafe_allow_html=True)
     st.markdown("  \n".join(parts))
+    if is_build and seed_idx and not isinstance(seed_motif, dict):
+        # A developed example shown without its starting idea (Missions, Harder): say what bold means.
+        st.caption(
+            "Bold notes are the line's starting idea, played in order; the other notes were added to connect them "
+            "(see “How the line grows from a starting idea” below)."
+        )
     if is_build and isinstance(seed_motif, dict):
         from span_motif_engine import motif_identity
 
