@@ -5,18 +5,23 @@ belongs in (:data:`HORN_STYLES`), in 4/4, while both recorded horns can play on 
 (``MUSIC_HORNS`` and the trumpet and tenor packs: :func:`horns_playable`). With the switch off nothing here runs
 and the take renders byte-for-byte as before.
 
-It does not add a horn engine: the notes come from the Jam Session Generator quintet's arranger
-(:mod:`backing_horn_arranger`) and are levelled by the same level-3 presence envelope
-(``backing_audio._horn_presence_envelope``). What this module adds is *what the horns play where* in a song --
-decided per four-bar phrase from the chart's own section labels (intro, verse, chorus, bridge, solo, outro via
-:func:`backing_section_arrangement.section_role`) and the groove:
+The horns are levelled by the Jam Session Generator quintet's level-3 presence envelope
+(``backing_audio._horn_presence_envelope``), each phrase in the level class its planned texture names. This module
+decides *where the horns play* in a song -- per four-bar phrase from the chart's own section labels (intro, verse,
+chorus, bridge, solo, outro via :func:`backing_section_arrangement.section_role`) and the groove -- and *what each
+phrase that plays plays* (:func:`plan_figures`), written by :mod:`backing_catalog_horn_lines` (version 2,
+2026-11-30, after the listening review "isolated notes that disappear": the first version played the Generator's
+behind-the-soloist textures, one held note per chord or a two-note answer):
 
-* **Jazz swing** - backgrounds: held guide tones, a staggered entry, a soft answer at the end of the melody's
-  phrase, now and then a short call and answer in a chorus; lay out under a solo.
-* **Blues groove** - stabs, short harmonised riffs and call-and-response; shots that set up the next line.
-* **Funk groove** (Soul / R&B / Funk charts) - tight short coordinated hits and syncopated riffs; no pads.
-* **Ballad** - soft, sparse held backgrounds; most phrases rest.
-* **Bossa nova** - restrained: one horn holding, a quiet answer, rarely both.
+* **Jazz swing** - two-bar harmonised trumpet + tenor phrases on guide tones (swung, bebop-style passing notes),
+  tenor fills between the melody's phrases, the tenor stating and the trumpet answering, trades; the last
+  phrase an ensemble passage into a held chord (three parts with the trombone); lay out under a solo.
+* **Blues groove** - call and response, harmonised riffs that move with the changes, stab figures; a pickup into
+  a new chorus.
+* **Funk groove** (Soul / R&B / Funk charts) - tight syncopated sixteenth-note stab riffs and lines, harmonised
+  (three parts in a chorus), re-voiced to every chord; no pads.
+* **Ballad** - sustained harmony that moves by voice leading, a soft tenor fill; most phrases rest.
+* **Bossa nova** - relaxed, longer lines in thirds with gentle anticipations, a quiet answer; two horns only.
 
 Rests are guaranteed: the first phrase of a song and its intro (but for a short figure into the tune) rest, the
 horns never play more than :data:`StylePolicy.max_run` phrases in a row (two at most: never two choruses' worth
@@ -35,9 +40,19 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
-CATALOG_HORNS_VERSION = 1
+# 2: the phrases that play are written as horn-section phrases (backing_catalog_horn_lines): harmonised lines, fills,
+#    call and response, riffs re-voiced to the changes, pickups, an ensemble passage; the trombone's third part.
+CATALOG_HORNS_VERSION = 2
+# Seeds which phrases play and which rest (plan_textures): kept at 1, so the same phrases play as in version 1 (the
+# horns are not more present: only what those phrases play changed).
+PLAN_VERSION = 1
 HORN_SECTION: tuple[str, str] = ("trumpet", "tenor")  # top first: the Jazz quintet's front line
 HORN_SECTION_LABEL = "Trumpet + tenor sax"
+# The recorded trombone (backing_horns.HORNS["trombone"], F2-G4) adds a third part under the tenor in ensemble and
+# harmonised passages of the grooves a three-horn front line belongs in; only while its pack is present. A Ballad or
+# a Bossa keeps the lighter two-horn sound.
+TROMBONE = "trombone"
+TROMBONE_STYLES: tuple[str, ...] = ("Jazz swing", "Blues groove", "Funk groove")
 
 # The grooves a horn section belongs in. Pop / Rock / Jewish grooves are not offered: a horn section there is a
 # different arrangement (and would compete with the guitar / the tune). Soul and R&B charts play the Funk groove.
@@ -202,7 +217,13 @@ def take_tag(horns: Sequence[str]) -> str:
         return ""
     from backing_horn_arranger import arranger_tag
 
-    return f"+cathorns{CATALOG_HORNS_VERSION}" + arranger_tag(horns[0], horns[1])
+    tb = "tb" if trombone_playable() else ""  # the third part plays (Jazz / Blues / Funk) only with its pack
+    return f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(horns[0], horns[1])
+
+
+def trombone_playable() -> bool:
+    """The trombone's pack can play on this server (``MUSIC_HORNS`` on): the third part is possible."""
+    return horns_playable((TROMBONE,))
 
 
 # --- Planning (pure) ---------------------------------------------------------------------------------------
@@ -217,6 +238,9 @@ class HornPhrase:
     first_in_block: bool = False
     last_in_block: bool = False
     last_of_take: bool = False
+    block: int = 0  # section block within one pass of the song (backing_section_arrangement.BarPlace)
+    loop: int = 0
+    loops: int = 1
 
 
 def group_for_role(role: str) -> str:
@@ -248,6 +272,7 @@ def phrases_for(chord_list: Sequence[dict], cycle_len: int) -> list[HornPhrase]:
         ph.first_in_block = prv is None or places[prv.first_bar].block != p_first.block or places[prv.first_bar].loop != p_first.loop
         ph.last_of_take = nxt is None
         ph.last_in_block = nxt is None or places[nxt.first_bar].block != p_first.block or places[nxt.first_bar].loop != p_first.loop
+        ph.block, ph.loop, ph.loops = int(p_first.block), int(p_first.loop), int(p_first.loops)
     return out
 
 
@@ -268,7 +293,7 @@ def plan_textures(phrases: Sequence[HornPhrase], style: str, *, seed: int = 0) -
     pol = policy(style)
     if pol is None:
         return ["rest"] * len(phrases)
-    rng = random.Random(zlib.crc32(f"catalog-horns:{CATALOG_HORNS_VERSION}:{style}:{int(seed)}".encode()))
+    rng = random.Random(zlib.crc32(f"catalog-horns:{PLAN_VERSION}:{style}:{int(seed)}".encode()))
     n = len(phrases)
     if n <= 2:
         # A short take (one section looped once or twice): one sparse figure at its end, the rest left to the band.
@@ -336,6 +361,109 @@ def longest_run(textures: Sequence[str]) -> int:
     return best
 
 
+# --- What a phrase that plays plays (pure) -----------------------------------------------------------------
+#
+# The plan above decides WHICH phrases play and their level class (the texture: a bed, an answer or a lead, levelled
+# by backing_audio.horn_phrase_target_lu exactly as before). This decides WHAT they play: a horn-section figure in
+# the style's vocabulary (backing_catalog_horn_lines), from the phrase's place in the song --
+#   * the song's last main section (its last chorus / A section of the last pass): an ensemble passage, three parts
+#     with the trombone in Jazz / Blues / Funk;
+#   * under a solo: one horn's short answer, a trade or a light stab figure -- never a line over the soloist;
+#   * a phrase whose next phrase rests: its last bar is a tenor fill into the gap (Jazz / Blues / Ballad);
+#   * a phrase that starts a new section after a rest: a pickup into it (not in a Ballad).
+
+
+def _final_blocks(phrases: Sequence[HornPhrase]) -> set[tuple[int, int]]:
+    """(loop, block) of the song's last main section: the last pass's last block that is not an intro, solo or outro."""
+    if not phrases:
+        return set()
+    last_loop = max(p.loop for p in phrases)
+    main = [p for p in phrases if p.loop == last_loop and p.group not in (INTRO, SOLO, OUTRO)]
+    if not main:
+        return set()
+    return {(last_loop, max(p.block for p in main))}
+
+
+def plan_figures(phrases: Sequence[HornPhrase], textures: Sequence[str], style: str, *, seed: int = 0,
+                 trombone: bool = False) -> list:
+    """One :class:`backing_catalog_horn_lines.Figure` per phrase (``rest`` where the plan rests). Deterministic."""
+    from backing_catalog_horn_lines import Figure
+
+    rest = Figure("rest")
+    if policy(style) is None:
+        return [rest] * len(phrases)
+    rng = random.Random(zlib.crc32(f"catalog-horn-figures:{CATALOG_HORNS_VERSION}:{style}:{int(seed)}".encode()))
+    three = 3 if (trombone and style in TROMBONE_STYLES) else 2
+    final = _final_blocks(phrases)
+    n = len(phrases)
+    out = []
+    n_solo = 0
+    for k, (ph, tex) in enumerate(zip(phrases, textures)):
+        if tex == "rest":
+            out.append(rest)
+            continue
+        prev_rest = k == 0 or textures[k - 1] == "rest"
+        next_rest = k == n - 1 or textures[k + 1] == "rest"
+        in_final = (ph.loop, ph.block) in final
+        under_solo = ph.group == SOLO
+        lead = ("tenor", "trumpet")[n_solo % 2]
+        bars = len(ph.bars)
+        if style == "Ballad":
+            if tex == "solo_pad" and not ph.last_of_take:
+                n_solo += 1
+                fig = Figure("moving_pad", lead="tenor", parts=1, fill=bars >= 3)
+            elif tex == "staggered":
+                fig = Figure("moving_pad", lead="tenor", parts=2)
+            else:
+                fig = Figure("moving_pad", lead="trumpet", parts=2,
+                             fill=bars >= 3 and next_rest and not ph.last_of_take)
+        elif under_solo:
+            # Room for the soloist: a short answer in the gap at the end of the soloist's phrase.
+            n_solo += 1
+            if tex == "call" and style != "Bossa nova":
+                fig = Figure("trade")
+            elif tex in ("hits", "riff") and style in ("Blues groove", "Funk groove"):
+                fig = Figure("stabs", parts=2)
+            else:
+                fig = Figure("answer_solo", lead=lead, parts=1)
+        elif ph.last_of_take:
+            if style in ("Blues groove", "Funk groove"):
+                fig = Figure("stabs", parts=three)
+            else:
+                fig = Figure("ending", parts=three if style == "Jazz swing" else 2)
+        elif ph.group == INTRO:
+            fig = Figure("stabs", parts=2) if tex == "hits" else Figure("answer", parts=2)
+        elif tex == "solo_pad":
+            # Once a harmonised trumpet + tenor phrase, once one horn's phrase (the tenor first), by turns.
+            n_solo += 1
+            if n_solo % 2 == 1:
+                fig = Figure("line", parts=2, fill=style != "Bossa nova" and bars >= 4)
+            else:
+                fig = Figure("solo_line", lead="tenor" if n_solo % 4 == 2 else "trumpet", parts=1,
+                             fill=style != "Bossa nova" and bars >= 4)
+        elif tex == "staggered":
+            fig = Figure("line_answer", parts=2)
+        elif tex == "pad":
+            fig = (Figure("ensemble", parts=three) if in_final
+                   else Figure("line", parts=2, fill=style != "Bossa nova" and next_rest and bars >= 4))
+        elif tex == "response":
+            fig = Figure("trade") if (style == "Jazz swing" and rng.random() < 0.4) else Figure("answer", parts=2)
+        elif tex == "call":
+            fig = (Figure("ensemble", parts=three) if (in_final and style == "Jazz swing")
+                   else Figure("call_response", parts=2))
+        elif tex == "riff":
+            fig = Figure("riff", parts=three if (in_final or ph.group in (CHORUS, INTERLUDE)) else 2)
+        elif tex == "hits":
+            fig = Figure("stabs", parts=three if (in_final or ph.group in (CHORUS, INTERLUDE, OUTRO)) else 2)
+        else:
+            fig = Figure("answer", parts=2)
+        if (k > 0 and prev_rest and ph.first_in_block and not under_solo and style != "Ballad"
+                and fig.name in ("line", "line_answer", "solo_line", "ensemble", "riff", "call_response")):
+            fig = Figure(fig.name, fig.lead, fig.parts, True, fig.fill)  # a pickup into the new section
+        out.append(fig)
+    return out
+
+
 # --- What the renderer reads -------------------------------------------------------------------------------
 
 
@@ -367,18 +495,37 @@ class CatalogHornArrangement:
     phrases: tuple[tuple[int, str], ...]  # (first bar, texture), as planned
     setups: bool = False
     extra_lu: float = 0.0
-    catalog_horns: bool = True  # backing_audio._two_horn_background: read setups / extra_lu from here
+    catalog_horns: bool = True  # backing_audio._two_horn_background: write() the phrases, level them with extra_lu
+    figures: tuple = ()  # (first bar, backing_catalog_horn_lines.Figure) per phrase
+    specs: tuple = ()  # backing_catalog_horn_lines.PhraseSpec per phrase: what write() plays
+    trombone: bool = False  # the trombone's third part may play (its pack is present, a Jazz / Blues / Funk song)
 
     def describe(self) -> list[str]:
-        return [f"bar {b + 1}: {t}" for b, t in self.phrases]
+        figs = dict(self.figures)
+        return [f"bar {b + 1}: {t}" + (f" ({figs[b].label()})" if b in figs and t != "rest" else "")
+                for b, t in self.phrases]
+
+    def write(self, bars: Sequence, *, horns: Sequence[str] = HORN_SECTION, swing: float = 0.5, seed: int = 0):
+        """Every horn's notes for the take's ``bars`` (backing_horn_arranger.ArrBar): backing_catalog_horn_lines.write."""
+        import backing_catalog_horn_lines as _lines
+
+        return _lines.write(bars, self.specs, style=self.style, swing=swing, seed=seed, horns=tuple(horns)[:2],
+                            trombone=self.trombone)
 
 
-def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0) -> CatalogHornArrangement | None:
+def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0,
+                      trombone: bool = False) -> CatalogHornArrangement | None:
+    """The song's horn plan: which phrases play (their level class) and what each plays. ``trombone``: the third part
+    may play (only for :data:`TROMBONE_STYLES`)."""
     pol = policy(style)
     if pol is None or not chord_list:
         return None
+    from backing_catalog_horn_lines import PhraseSpec
+
     phrases = phrases_for(chord_list, cycle_len)
     textures = plan_textures(phrases, style, seed=seed)
+    trombone = bool(trombone and style in TROMBONE_STYLES)
+    figures = plan_figures(phrases, textures, style, seed=seed, trombone=trombone)
     try:
         from backing_arrangement_plan import SOLO_PASS
     except ImportError:
@@ -390,9 +537,15 @@ def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str,
         for i in ph.bars:
             # Every bar of the phrase carries its texture, so the arranger finds it whichever bar starts its phrase.
             bars.append(HornBar(index=i, role=role, horn_weights={tex: 1.0}, horn_dynamic=dyn))
+    specs = tuple(
+        PhraseSpec(first=ph.first_bar, n_bars=len(ph.bars), texture=tex, figure=fig,
+                   dynamic=float(pol.velocity + _GROUP_DYNAMIC.get(ph.group, 0.0)))
+        for ph, tex, fig in zip(phrases, textures, figures)
+    )
     return CatalogHornArrangement(
         style=str(style), bars=tuple(bars), phrases=tuple((ph.first_bar, t) for ph, t in zip(phrases, textures)),
         setups=pol.setups, extra_lu=pol.extra_lu,
+        figures=tuple((ph.first_bar, f) for ph, f in zip(phrases, figures)), specs=specs, trombone=trombone,
     )
 
 
@@ -401,7 +554,8 @@ def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: in
     horns = tuple(horns or ())
     if len(horns) < 2 or not style_supported(style) or not horns_playable(horns):
         return None
-    arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed)
+    arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
+                                    trombone=str(style) in TROMBONE_STYLES and trombone_playable())
     if arrangement is None:
         return None
     return CatalogHornPlan(horns=horns), arrangement
@@ -426,9 +580,10 @@ def set_choice(session: Any, sync_id: Any, on: bool) -> None:
 
 
 HELP_TEXT = (
-    "Adds a recorded trumpet and tenor sax to the band. They play short backgrounds, riffs and answers that "
-    "suit the groove, rest between phrases and lay out under solos. Arrangement only: song, key and tempo "
-    "stay the same. Resets when you change song."
+    "Adds a recorded trumpet and tenor sax to the band (with a trombone in jazz, blues and funk ensemble "
+    "passages). They play harmonised phrases, fills, riffs and answers that suit the groove, rest between "
+    "phrases and lay out under solos. Arrangement only: song, key and tempo stay the same. Resets when you "
+    "change song."
 )
 
 # Style Jam's Horn section control (jam_generation_form): its values and the ensemble each one plays.
@@ -467,10 +622,14 @@ __all__ = (
     "eligible",
     "horns_for_take",
     "horns_playable",
+    "PLAN_VERSION",
+    "TROMBONE_STYLES",
     "phrases_for",
+    "plan_figures",
     "plan_textures",
     "render_setup",
     "set_choice",
     "style_jam_ensemble",
     "take_tag",
+    "trombone_playable",
 )

@@ -7,7 +7,9 @@ the same renderer the app uses (backing_audio.synthesize_chords_to_numpy), with 
     python scripts/render_horns_ab_20261130.py OUT_DIR [--seconds 75] [--only fly,blues] [--mp3] [--target -18]
 
 Writes ``<name>_A_off.wav`` / ``<name>_B_horns.wav`` (and .mp3 with --mp3 when ffmpeg is on PATH) plus
-``summary.json`` (style, BPM, bars, the horns' phrase plan, loudness, peaks) into OUT_DIR.
+``summary.json`` (style, BPM, bars, the horns' phrase plan, loudness, peaks; for a song's Horn section also what each
+playing phrase plays -- ``horn_figures`` -- its note count and the horns that played, the trombone included when its
+pack is present) into OUT_DIR.
 
 Memory: renders ONE take at a time and frees it (and collects) before the next; peak = one full take plus its horn
 stage (the same as a Jam Session Generator quintet take). Run it alone (heavy-job lock), not beside a test suite.
@@ -148,6 +150,10 @@ def _render_pair(name: str, out_dir: pathlib.Path, args, render_off, render_on, 
             "excerpt_lufs": round(lufs_out, 2) if math.isfinite(lufs_out) else None,
             "horns_rms": stats.get("horns_rms"),
             "horn_textures": stats.get("horn_textures"),
+            # A song's Horn section: what each phrase that plays plays, how many notes it wrote, which horns played.
+            "horn_figures": stats.get("horn_figures"),
+            "horn_note_counts": stats.get("horn_note_counts"),
+            "horn_parts": stats.get("horn_parts"),
             "catalog_horns": stats.get("catalog_horns", False),
             "master_lufs_out": stats.get("master_lufs_out"),
         }
@@ -155,6 +161,10 @@ def _render_pair(name: str, out_dir: pathlib.Path, args, render_off, render_on, 
         gc.collect()
         print(f"  {name} {tag}: {row[tag]['render_sec']} s render, take {row[tag]['take_sec']} s, "
               f"textures {row[tag]['horn_textures']}")
+        if row[tag]["horn_figures"]:
+            counts = dict(row[tag]["horn_note_counts"] or ())
+            print("    " + " | ".join(f"bar {b + 1}: {f} ({counts.get(b, 0)} notes)"
+                                      for b, f in row[tag]["horn_figures"] if f != "rest"))
     return row
 
 
@@ -178,6 +188,7 @@ def main() -> int:
 
     if not ch.horns_playable():
         raise SystemExit("the horns cannot play here: MUSIC_HORNS and assets/instruments/{trumpet,tenor_sax} needed")
+    print(f"trombone third part (Jazz / Blues / Funk): {'on' if ch.trombone_playable() else 'off (no pack)'}")
 
     summary = {"env": {k: os.environ.get(k) for k in DEV_ENV} | {
         "MUSIC_ARRANGEMENT_PLAN": os.environ.get("MUSIC_ARRANGEMENT_PLAN"),

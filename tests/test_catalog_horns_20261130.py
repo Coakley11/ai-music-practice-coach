@@ -259,7 +259,12 @@ def test_the_horn_stage_is_untouched_without_horns():
     src = (ROOT / "backing_audio.py").read_text(encoding="utf-8")
     # The song path only runs with horns and no jam plan; the jam path passes its own plan and arrangement plan.
     assert "_horn_plan, _horn_arr = plan, arr_plan\n    if horns and plan is None and pulses_per_bar == 4:" in src
-    assert '_extra = {"setups": bool(getattr(arrangement, "setups", True))} if _catalog else {}' in src
+    # 2026-11-30 revision: a song's horns write their own phrases (backing_catalog_horn_lines); the jam path calls the
+    # quintet's arranger exactly as before 25a98a47 (no setups argument: its default).
+    assert '_catalog = bool(getattr(arrangement, "catalog_horns", False)) and hasattr(arrangement, "write")' in src
+    assert ("arr = _arr.arrange(bars, top=top, bottom=bottom, intensity=plan.intensity, mood=plan.mood, level=plan.level,\n"
+            "                           phrase_weights=weights, phrase_dynamics=(dynamics if arrangement is not None else None),\n"
+            "                           swing=swing_at, seed=_seed)") in src
 
 
 def _arrangement_tag_fn():
@@ -285,7 +290,9 @@ def test_the_take_tag_is_unchanged_off_and_changes_on():
     on = tag(True, None, ("trumpet", "tenor"))
     assert on != before and on.startswith(before) and on.endswith(ch.take_tag(("trumpet", "tenor")))
     assert ch.take_tag(()) == "" and ch.take_tag(("tenor",)) == ""
-    assert "+cathorns1" in ch.take_tag(("trumpet", "tenor"))
+    # Version 2 (2026-11-30): the phrases are written as horn-section phrases; a take made before is not replayed.
+    assert ch.CATALOG_HORNS_VERSION == 2
+    assert f"+cathorns{ch.CATALOG_HORNS_VERSION}" in ch.take_tag(("trumpet", "tenor"))
 
 
 def test_the_app_passes_horns_only_when_they_play():
@@ -430,3 +437,312 @@ def test_generate_adopts_style_jams_horn_choice(monkeypatch):
     assert s[STYLE_JAM_GENERATED_SETTINGS_KEY]["horns"] == "Off" and s["improv_style_horns"] == "Off"
     s = press("Jazz Swing", "Off")
     assert s[STYLE_JAM_GENERATED_SETTINGS_KEY]["horns"] == "Off"
+
+
+# --- What the phrases that play play (2026-11-30 revision: backing_catalog_horn_lines) -------------------------------
+#
+# Listening review: "the horns play isolated notes and disappear". The same phrases play and rest as before (and keep
+# their level class); what they play is now horn-section writing. Pure note lists: nothing renders.
+
+import backing_catalog_horn_lines as hl  # noqa: E402
+
+BPM_BEAT = 0.5  # 120 BPM
+FIG_STYLES = list(CASES)
+
+
+def _bars(events):
+    import backing_horn_arranger as A
+
+    return [A.ArrBar(index=i, start_sec=i * 4 * BPM_BEAT, beat_sec=BPM_BEAT, chords=((e["chord"], 0.0, 4.0),),
+                     bar_in_section=e["bar_in_section"], section_bars=e["section_bars"]) for i, e in enumerate(events)]
+
+
+def _written(style, seed=7, trombone=True):
+    s, lp = CASES[style]
+    cl, n = _events(s, lp)
+    arr = ch.build_arrangement(cl, n, style=style, seed=seed, trombone=trombone)
+    swing = 0.5 if style in ("Bossa nova", "Funk groove") else 0.62
+    return cl, arr, arr.write(_bars(cl), swing=swing, seed=seed)
+
+
+def _in_bars(notes, first, n_bars):
+    a, e = first * 4 * BPM_BEAT - 0.05, (first + n_bars) * 4 * BPM_BEAT - 0.05
+    return [x for ns in notes.values() for x in ns if a <= x.start_sec < e]
+
+
+@pytest.mark.parametrize("style", FIG_STYLES)
+@pytest.mark.parametrize("seed", [0, 7, 123, 2026])
+def test_every_phrase_that_plays_plays_a_phrase_not_a_note(style, seed):
+    _cl, arr, w = _written(style, seed)
+    spec = {s.first: s for s in arr.specs}
+    played = 0
+    for (first, tex), (_f, count) in zip(w.phrases, w.counts):
+        if tex == "rest":
+            assert count == 0
+            continue
+        played += 1
+        notes = _in_bars(w.notes, first, spec[first].n_bars)
+        assert len(notes) >= 4, (style, seed, first, spec[first].figure)
+        assert len({x.midi for x in notes}) >= 3, (style, seed, first, spec[first].figure)  # a line, not one pitch
+    assert played
+
+
+@pytest.mark.parametrize("style", FIG_STYLES)
+def test_rests_are_left_alone_and_the_same_phrases_play_as_before(style):
+    _cl, arr, w = _written(style, 11)
+    textures = [t for _b, t in arr.phrases]
+    assert [f.name == "rest" for _b, f in arr.figures] == [t == "rest" for t in textures]
+    # The plan's rest / play choices are seeded as in version 1: the horns are not more present than before.
+    assert ch.PLAN_VERSION == 1
+    assert any(t == "rest" for t in textures)
+    spec = {s.first: s for s in arr.specs}
+    playing = [(s.first, s.first + s.n_bars) for s in arr.specs if s.texture != "rest"]
+    for x in (x for ns in w.notes.values() for x in ns):
+        bar = (x.start_sec + 0.05) / (4 * BPM_BEAT)
+        inside = any(a <= bar < e for a, e in playing)
+        # Outside a playing phrase only a pickup: the last beats before a phrase that starts with one.
+        pickup = any(spec[a].figure.pickup and a - 0.5 - 1e-6 <= bar < a for a, _e in playing)
+        assert inside or pickup, (style, bar)
+
+
+def _strong_ok(x, events, beat=BPM_BEAT):
+    """A note on a beat or held a beat or more is a chord tone / safe tension of its chord (an anticipation on the
+    last off-beat of a bar may take the next bar's chord)."""
+    bar_sec = 4 * beat
+    bi = int((x.start_sec + 0.05) // bar_sec)
+    pos = (x.start_sec - bi * bar_sec) / beat
+    on_beat = abs(pos - round(pos)) < 0.06
+    if not (on_beat or x.dur_sec >= 0.7 * beat) or bi >= len(events):
+        return True
+    chords = [events[bi]["chord"]] + ([events[bi + 1]["chord"]] if pos > 3.4 and bi + 1 < len(events) else [])
+    return any(x.midi % 12 in hl.chord_info(c).strong for c in chords)
+
+
+@pytest.mark.parametrize("style", FIG_STYLES)
+@pytest.mark.parametrize("seed", [0, 7, 123])
+def test_notes_on_the_beat_are_chord_tones_and_passing_notes_pass(style, seed):
+    cl, arr, w = _written(style, seed)
+    playing = [(s.first, s.first + s.n_bars) for s in arr.specs if s.texture != "rest"]
+    for h, ns in w.notes.items():
+        for x in ns:
+            bar = (x.start_sec + 0.05) / (4 * BPM_BEAT)
+            if not any(a <= bar < e for a, e in playing):
+                continue  # a pickup: approach notes stepping into the phrase
+            assert _strong_ok(x, cl), (style, seed, h, round(bar, 2), x.midi)
+
+
+def test_chord_tones_and_scales():
+    c7 = hl.chord_info("C7")
+    assert {0, 4, 7, 10} <= c7.strong and set(c7.guides) == {4, 10} and 5 in c7.scale and 11 not in c7.scale
+    m7b5 = hl.chord_info("Dm7b5")
+    assert {2, 5, 8, 0} <= m7b5.strong and 9 not in m7b5.scale  # locrian: Ab, not A
+    alt = hl.chord_info("G7#5")
+    assert 3 in alt.strong and 2 not in alt.scale  # the written #5; the natural 5th is not a passing note
+    assert hl.chord_info("") is None
+
+
+@pytest.mark.parametrize("style", FIG_STYLES)
+def test_the_parts_are_harmonised_below_the_lead(style):
+    pairs, good = 0, 0
+    for seed in (0, 7, 123, 2026):
+        _cl, _arr, w = _written(style, seed)
+        for up, lo in (("trumpet", "tenor"), ("tenor", "trombone")):
+            for x in w.notes.get(lo, ()):
+                for u in w.notes.get(up, ()):
+                    if abs(u.start_sec - x.start_sec) < 0.03:
+                        d = u.midi - x.midi
+                        pairs += 1
+                        assert d >= 3 and d != 13, (style, seed, up, lo, u.midi, x.midi)  # under it, never a 2nd / b9
+                        good += d in (3, 4, 5, 6, 7, 8, 9, 15, 16)
+    assert pairs >= 8 and good / pairs >= 0.8, (style, pairs, good)
+
+
+@pytest.mark.parametrize("style", FIG_STYLES)
+def test_registers(style):
+    lo_hi = {"trumpet": (59, 79), "tenor": (48, 74), "trombone": (44, 65)}
+    for seed in (0, 7, 123):
+        _cl, _arr, w = _written(style, seed)
+        for h, ns in w.notes.items():
+            for x in ns:
+                assert lo_hi[h][0] <= x.midi <= lo_hi[h][1], (style, h, x.midi)
+        if style in hl.SOFT_STYLES:
+            assert all(x.midi <= 76 for x in w.notes.get("trumpet", ()))  # the trumpet's warm middle
+
+
+def test_pickups_lead_into_a_new_section_after_a_rest():
+    seen = 0
+    for style in ("Jazz swing", "Blues groove", "Funk groove", "Bossa nova"):
+        phrases = ch.phrases_for(*_events(*CASES[style]))
+        by_first = {p.first_bar: (k, p) for k, p in enumerate(phrases)}
+        for seed in range(8):
+            _cl, arr, w = _written(style, seed)
+            textures = [t for _b, t in arr.phrases]
+            for (first, fig), (env, _t) in zip(arr.figures, w.envelope):
+                if not fig.pickup:
+                    continue
+                k, ph = by_first[first]
+                assert ph.first_in_block and textures[k - 1] == "rest", (style, seed, first)
+                t0 = first * 4 * BPM_BEAT
+                before = [x for ns in w.notes.values() for x in ns if t0 - 2 * BPM_BEAT - 0.05 <= x.start_sec < t0 - 0.05]
+                assert before, (style, seed, first)  # notes in the last beats of the bar before it
+                assert first - 0.5 < env < first  # levelled with the phrase it leads into
+                seen += 1
+    assert seen
+    for seed in range(8):  # a Ballad never: its pads swell in
+        assert not any(f.pickup for _b, f in _written("Ballad", seed)[1].figures)
+
+
+def test_a_riff_moves_with_the_changes():
+    import backing_horn_arranger as A
+
+    events = [{"chord": c, "section": "Chorus", "bar_in_section": i, "section_bars": 4}
+              for i, c in enumerate(["F7", "F7", "Bb7", "F7"])]
+    bars = [A.ArrBar(index=i, start_sec=i * 2.0, beat_sec=0.5, chords=((e["chord"], 0.0, 4.0),), bar_in_section=i,
+                     section_bars=4) for i, e in enumerate(events)]
+    spec = hl.PhraseSpec(first=0, n_bars=4, texture="riff", figure=hl.Figure("riff", parts=2))
+    w = hl.write(bars, [spec], style="Blues groove", swing=0.62, seed=3)
+    tr = w.notes["trumpet"]
+
+    def in_bar(b):
+        return [x for x in tr if b * 2.0 - 0.05 <= x.start_sec < (b + 1) * 2.0 - 0.05]
+
+    one, three = in_bar(0), in_bar(2)
+    assert len(one) == len(three) >= 3  # the same riff again two bars later ...
+    assert [round(x.start_sec, 1) for x in one] == [round(x.start_sec - 4.0, 1) for x in three]  # ... same rhythm
+    assert [x.midi for x in one] != [x.midi for x in three]  # ... re-voiced for Bb7
+    assert all(_strong_ok(x, events) for x in one + three)
+    assert in_bar(3) and not in_bar(1)  # developed in its last bar, space in between
+    assert w.notes["tenor"] and all(_strong_ok(x, events) for x in w.notes["tenor"])
+
+
+def test_revoice_keeps_the_shape_and_takes_the_new_chords_tones():
+    cell = ((0, .5), (0.5, .5), (1, 1), (2.5, .5), (3, 1))
+    f7 = hl.line(cell, lambda pb: "F7", 62, 79, 70, "up", span=3.0)
+    bb7 = hl.revoice(f7, cell, lambda pb: "F7", lambda pb: "Bb7", f7[0], 62, 79)
+    assert None not in bb7 and bb7 != f7
+    for (o, ln), p in zip(cell, bb7):
+        if hl.is_strong(o, ln):
+            assert p % 12 in hl.chord_info("Bb7").strong
+    # The contour (up / down between notes) is kept, within a step or two.
+    assert sum((b - a > 0) == (d - c > 0) for a, b, c, d in zip(f7, f7[1:], bb7, bb7[1:])) >= len(cell) - 2
+
+
+def test_each_style_has_its_own_vocabulary():
+    names = {s: set() for s in FIG_STYLES}
+    for style in FIG_STYLES:
+        for seed in range(12):
+            names[style] |= {f.name for _b, f in _written(style, seed)[1].figures}
+    assert names["Ballad"] <= {"rest", "moving_pad"}
+    assert names["Funk groove"] <= {"rest", "stabs", "riff"}  # tight figures, no lines or pads
+    assert names["Bossa nova"] <= {"rest", "line", "solo_line", "line_answer", "answer", "answer_solo", "ending"}
+    assert {"line", "answer"} <= names["Bossa nova"]
+    assert {"stabs", "riff", "call_response"} <= names["Blues groove"]
+    assert "stabs" not in names["Jazz swing"] and {"line", "ending"} <= names["Jazz swing"]
+
+
+def test_under_a_solo_the_horns_only_answer():
+    for style in FIG_STYLES:
+        phrases = ch.phrases_for(*_events(*CASES[style]))
+        for seed in range(10):
+            arr = _written(style, seed)[1]
+            for ph, (_b, fig) in zip(phrases, arr.figures):
+                if ph.group == ch.SOLO:
+                    assert fig.name in ("rest", "answer_solo", "trade", "stabs", "moving_pad"), (style, seed, fig)
+                    assert fig.parts <= 2 and not fig.pickup
+
+
+def test_the_horns_take_no_more_bars_than_the_plan_allows():
+    # The share of bars with horn notes (a pickup's bar counted) stays within the style's play share: the plan's
+    # rests are where they were.
+    for style in FIG_STYLES:
+        pol = ch.policy(style)
+        for seed in (0, 7, 123, 2026):
+            cl, arr, w = _written(style, seed)
+            bar_sec = 4 * BPM_BEAT
+            used = {int((x.start_sec + 0.05) // bar_sec) for ns in w.notes.values() for x in ns}
+            pickups = sum(1 for _b, f in arr.figures if f.pickup)
+            assert len(used) <= (1 - pol.min_rest) * len(cl) + pickups + 1e-9, (style, seed, len(used), len(cl))
+
+
+def test_the_trombone_plays_a_third_part_only_where_it_belongs():
+    for style in FIG_STYLES:
+        for seed in range(6):
+            _cl, arr, w = _written(style, seed, trombone=True)
+            if style not in ch.TROMBONE_STYLES:
+                assert "trombone" not in w.notes and not arr.trombone
+                assert all(f.parts < 3 for _b, f in arr.figures)
+                continue
+            three = [(s.first, s.n_bars) for s in arr.specs if s.figure.parts == 3]
+            for x in w.notes.get("trombone", []):
+                bar = (x.start_sec + 0.05) / (4 * BPM_BEAT)
+                assert any(a - 0.5 <= bar < a + n for a, n in three), (style, seed, bar)  # ensemble / harmonised only
+                assert hl.TROMBONE_RANGE[0] <= x.midi <= hl.TROMBONE_RANGE[1]
+            _cl, arr2, w2 = _written(style, seed, trombone=False)
+            assert "trombone" not in w2.notes and all(f.parts < 3 for _b, f in arr2.figures)
+            assert [f.name for _b, f in arr2.figures] == [f.name for _b, f in arr.figures]  # same figures, two parts
+
+
+def test_the_trombone_needs_its_pack(monkeypatch):
+    cl, n = _events(JAZZ_AABA)
+    monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: tuple(names) != (ch.TROMBONE,))
+    _plan, arr = ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing")
+    assert not arr.trombone and "+cathorns2+" in ch.take_tag(("trumpet", "tenor"))
+    monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: True)
+    _plan, arr = ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing")
+    assert arr.trombone and "+cathorns2tb+" in ch.take_tag(("trumpet", "tenor"))
+    _plan, arr = ch.render_setup(("trumpet", "tenor"), *_events(BOSSA_SONG), style="Bossa nova")
+    assert not arr.trombone  # a Bossa keeps two horns
+
+
+def test_the_trombone_pack_covers_the_third_parts_register():
+    import json
+
+    import backing_horns as bh
+
+    m = json.loads((bh.horn("trombone").pack / "manifest.json").read_text(encoding="utf-8"))
+    keys = [z["key"] for z in m["zones"]]
+    stac = [z["key"] for z in m["articulations"]["staccato"]]
+    lo, hi, _c = hl.TROMBONE_RANGE
+    assert bh.horn("trombone").low <= lo and hi <= bh.horn("trombone").high
+    for midi in range(lo, hi + 1):  # every note of the part within two semitones of a recording, both articulations
+        assert min(abs(k - midi) for k in keys) <= 2 and min(abs(k - midi) for k in stac) <= 2
+    assert {len(z["layers"]) for z in m["zones"]} == {2}  # two dynamics
+
+
+def test_the_envelope_starts_a_phrase_with_its_pickup_and_keeps_the_level_classes():
+    src = (ROOT / "backing_audio.py").read_text(encoding="utf-8")
+    assert "_role_bar = int(first) if first == int(first) else int(first) + 1" in src
+    _cl, _arr, w = _written("Blues groove", 3)
+    assert all(isinstance(b, int) for b, _t in w.phrases)  # what the stats report: the plan's own bars
+    assert [t for _b, t in w.envelope] == [t for _b, t in w.phrases]  # the same level classes, phrase by phrase
+
+
+def test_the_written_horns_are_deterministic():
+    a = _written("Jazz swing", 5)[2]
+    b = _written("Jazz swing", 5)[2]
+    assert a.notes == b.notes and a.figures == b.figures
+
+
+def test_the_jam_session_generators_horns_are_unchanged():
+    """The Generator's quintet (backing_horn_arranger.arrange) writes exactly what it wrote before this revision."""
+    import hashlib
+
+    import backing_horn_arranger as A
+
+    chords = ["Dm7", "G7", "Cmaj7", "A7", "Dm7", "G7", "Em7b5", "A7", "Fmaj7", "Fm6", "Em7", "A7", "Dm7", "G7", "C6",
+              "Dm7 G7"]
+    bars = [A.ArrBar(index=i, start_sec=i * 2.4, beat_sec=0.6, chords=((c, 0.0, 4.0),), bar_in_section=i % 8,
+                     section_bars=8) for i, c in enumerate(chords)]
+
+    def digest(arr):
+        return hashlib.sha256(repr(
+            [(k, [(round(n.start_sec, 6), round(n.dur_sec, 6), n.midi, round(n.velocity, 6), n.articulation,
+                   round(n.swell, 3)) for n in v]) for k, v in sorted(arr.notes.items())] + [arr.phrases]
+        ).encode()).hexdigest()[:16]
+
+    plain = A.arrange(bars, intensity="Medium", mood="Mellow", swing=0.62, seed=11)
+    weights = {i: ({"pad": 1.0} if i < 8 else {"call": 1.0, "riff": 1.0}) for i in range(16)}
+    planned = A.arrange(bars, intensity="Heavy", swing=0.62, seed=5, phrase_weights=weights,
+                        phrase_dynamics={0: -0.05, 4: 0.0, 8: 0.03, 12: 0.0})
+    # Digests taken at checkpoint/horns-e620e97e (this revision does not change the arranger).
+    assert (digest(plain), digest(planned)) == ("4cfa94167d435df9", "4f9e711f34efdb6c")
