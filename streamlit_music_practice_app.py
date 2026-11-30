@@ -18704,9 +18704,20 @@ else:
                             request_switch,
                             switch_is_pending,
                         )
+                        _pk_snap = st.session_state.get("_pk_widget_rendered_prior")
+                        _pk_snap_val = (
+                            str(_pk_snap.get("value") or "").strip()
+                            if isinstance(_pk_snap, dict) and _pk_snap.get("key") == _pk_widget_key
+                            else ""
+                        )
                         _pk_prior = str(
                             st.session_state.get("improv_mission_concert_key")
-                            or st.session_state.get("display_key")
+                            or _pk_snap_val
+                            or (
+                                st.session_state.get("display_key")
+                                if _pk_widget_key != "display_key"
+                                else st.session_state.get("concert_key")
+                            )
                             or st.session_state.get("concert_key")
                             or ""
                         ).strip()
@@ -18966,6 +18977,13 @@ else:
             )
         except ImportError:
             pass
+        # The key the control shows as it is drawn: the Multitrack guard's "previous key" (user QA 2026-11-30). By
+        # the time the on_change callback runs Streamlit has already moved the widget, so for the plain sidebar
+        # control (widget key "display_key") the old code read the NEW key as the previous one and never asked.
+        st.session_state["_pk_widget_rendered_prior"] = {
+            "key": _pk_widget_key,
+            "value": str(st.session_state.get(_pk_widget_key) or "").strip(),
+        }
         if str(st.session_state.get("studio_page") or "").strip().lower() == "backing":
             # On Backing this widget renders on the card (see
             # _render_backing_card_practice_key); the sidebar keeps a slot for
