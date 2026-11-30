@@ -217,7 +217,13 @@ def build_multitrack_export_fields(
     song = str(song_title or session_state.get("active_song_title") or "").strip()
     active_song_id = str(session_state.get("active_song_id") or session_state.get("selected_song_id") or "").strip()
     instrument = str(session_state.get("instrument") or "").strip()
-    bpm = session_state.get("multitrack_bpm") or session_state.get("backing_track_bpm")
+    try:
+        from multitrack_project_tempo import project_tempo_for_save
+
+        # None while a loaded legacy project's tempo is unknown: a stand-in is not a fact.
+        bpm = project_tempo_for_save(session_state)
+    except ImportError:
+        bpm = session_state.get("multitrack_bpm") or session_state.get("backing_track_bpm")
 
     snapshot: dict[str, Any] = {
         "multitrack_id": multitrack_id or None,

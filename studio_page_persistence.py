@@ -234,6 +234,11 @@ _PAGE_LOCAL_KEYS: dict[str, frozenset[str]] = {
             "mt_single_section",
             "mt_multi_sections",
             "multitrack_bpm",
+            # A loaded older project that never stored its tempo: the control shows a stand-in
+            # and saves keep the tempo unknown until the musician sets one. A refresh must not
+            # quietly turn that stand-in into the project's tempo.
+            "mt_project_tempo_unknown",
+            "mt_project_tempo_fallback_bpm",
             "mt_section_loops",
             "mt_groove_style",
             "mt_time_signature",
