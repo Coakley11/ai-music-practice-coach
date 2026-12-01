@@ -21,7 +21,34 @@ def run_coach_submit(question, session_state=None, *, ami_ctx=None):
         return route_question(question, session_state, ami_ctx=ami_ctx), display
     req, response = _run_coach_submit(question, session_state, ami_ctx=ami_ctx)
     note_name_display.remember(response, session_state)
+    _remember_last_result(session_state, question, response)
     return req, response
+
+
+LAST_RESULT_KEY = "_ami_conv_last_result"   # conversation state: purged with the rest on an account / workspace change
+
+
+def _remember_last_result(session_state: Any, question: str, response: CoachResponse | None) -> None:
+    """The last answer, as plain data, so an interrupted run can SHOW it again without applying the change twice."""
+    if response is None or session_state is None:
+        return
+    try:
+        from dataclasses import asdict
+
+        session_state[LAST_RESULT_KEY] = {"q": str(question), "resp": asdict(response)}
+    except Exception:
+        pass
+
+
+def cached_result(session_state: Any, question: str) -> CoachResponse | None:
+    """The cached answer to exactly ``question`` (the last one AMI computed), or None."""
+    try:
+        held = session_state.get(LAST_RESULT_KEY) if session_state is not None else None
+        if isinstance(held, dict) and held.get("q") == str(question) and isinstance(held.get("resp"), dict):
+            return CoachResponse(**held["resp"])
+    except Exception:
+        return None
+    return None
 
 
 def _run_coach_submit(

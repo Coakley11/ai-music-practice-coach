@@ -673,7 +673,7 @@ def queue_question(session: MutableMapping[str, Any], text: str, insight_id: str
         from music_coach_ami.session_scope import ensure_owner, stamp
 
         ensure_owner(session)
-        session[QUEUE_KEY] = stamp({"q": text, "insight_id": insight_id}, session)
+        session[QUEUE_KEY] = stamp({"q": text, "insight_id": insight_id, "turns_at_queue": _turn_count(session)}, session)
     except Exception:
         return False
     session[CLICKED_KEY] = insight_id
@@ -681,6 +681,35 @@ def queue_question(session: MutableMapping[str, Any], text: str, insight_id: str
 
 
 MAX_SEND_ATTEMPTS = 2
+
+
+def _turn_count(session: Any) -> int:
+    try:
+        from music_coach_ami import conversation_state as conv
+
+        return len(conv.history(session).get("turns") or [])
+    except Exception:
+        return 0
+
+
+def _pipeline_already_answered(session: Any, held: Mapping[str, Any]) -> bool:
+    """A previous attempt got as far as AMI answering (its turn is recorded) but was interrupted before the card."""
+    try:
+        from music_coach_ami import conversation_state as conv
+
+        turns = conv.history(session).get("turns") or []
+        return int(held.get("attempts") or 0) >= 1 and len(turns) > int(held.get("turns_at_queue") or 0) and             turns[-1].get("q") == str(held.get("q") or "")
+    except Exception:
+        return False
+
+
+def next_queued_send(session: Any, pending: Any) -> tuple[str, bool]:
+    """(question, replay): what to send on THIS run. ``replay`` means AMI already answered it in an interrupted run -
+    show that answer again (``pipeline.cached_result``) instead of running the change a second time."""
+    held = session.get(QUEUE_KEY) if isinstance(session, MutableMapping) else None
+    replay = isinstance(held, Mapping) and _pipeline_already_answered(session, held)
+    q = next_queued_question(session, pending)
+    return q, bool(q and replay)
 
 
 def next_queued_question(session: Any, pending: Any) -> str:

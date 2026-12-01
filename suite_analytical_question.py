@@ -1610,6 +1610,7 @@ def _execute_coach_question_submit(
     context_summary: str = "",
     developer_mode: bool = False,
     on_after_send: Callable[[], None] | None = None,
+    replay: bool = False,
 ) -> dict[str, Any] | None:
     """Music Coach send: routed AMI pipeline first, else legacy Command Center handoff."""
     q = str(question_raw or "").strip()
@@ -1762,7 +1763,17 @@ def _execute_coach_question_submit(
     else:
         try:
             session_state["_ami_claude_dev_mode"] = bool(developer_mode)
-            coach_req, coach_resp = run_coach_submit(q, session_state, ami_ctx=submit_ctx)
+            cached = None
+            if replay:   # AMI already answered this in an interrupted run: show that answer, never apply the change twice
+                from music_coach_ami.pipeline import cached_result
+
+                cached = cached_result(session_state, q)
+            if cached is not None:
+                from music_coach_ami.router import route_question as _route
+
+                coach_req, coach_resp = _route(q, session_state, ami_ctx=submit_ctx), cached
+            else:
+                coach_req, coach_resp = run_coach_submit(q, session_state, ami_ctx=submit_ctx)
         except Exception as exc:
             # Never treat a structured-solver crash as a silent "unsupported question".
             log.exception("Structured Music Coach pipeline failed for %s", source_page)
@@ -1999,10 +2010,10 @@ def _submit_queued_music_followup(
     """
     try:
         from applied_math_return_insight import SESSION_PENDING_KEY
-        from music_coach_ami.followup_suggestions import next_queued_question
+        from music_coach_ami.followup_suggestions import next_queued_send
     except ImportError:
         return False
-    q = next_queued_question(session_state, session_state.get(SESSION_PENDING_KEY))
+    q, replay = next_queued_send(session_state, session_state.get(SESSION_PENDING_KEY))
     if not q:
         return False
     try:
@@ -2023,6 +2034,7 @@ def _submit_queued_music_followup(
         source_state_builder=source_state_builder,
         developer_mode=developer_mode,
         on_after_send=on_after_send,
+        replay=replay,
     )
     return True
 

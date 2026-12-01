@@ -427,3 +427,37 @@ def test_the_retrying_queue_still_refuses_another_owner():
     fu.queue_question(s, "Use sixteenth notes", "card1")
     s["_suite_active_workspace_id"] = "w2"
     assert fu.next_queued_question(s, {}) == "" and fu.QUEUE_KEY not in s
+
+
+def test_a_retry_after_ami_already_answered_replays_the_answer_and_never_applies_the_change_twice():
+    """Browser 390 px 2026-12-01: the interrupted first attempt HAD applied the change (versions 1 -> 2). A retry must
+    show that answer again, not run "Make it slower" a second time."""
+    from music_coach_ami import warmup_plan as wp
+    from music_coach_ami.pipeline import cached_result
+
+    ctx = dict(BLUE_BOSSA)
+    s = _session(ctx)
+    _ask(s, "Give me a C major scale", ctx)
+    bpm0 = wp.current(s)["spec"]["bpm"]
+    card = {"insight_id": "card1-abcdef", "question": "Give me a C major scale"}
+    assert fu.queue_question(s, "Make it slower", card["insight_id"])
+    q, replay = fu.next_queued_send(s, card)
+    assert (q, replay) == ("Make it slower", False)
+    run_coach_submit(q, s, ami_ctx=dict(ctx))                      # AMI answers ... and the run is interrupted here
+    bpm1 = wp.current(s)["spec"]["bpm"]
+    assert bpm1 < bpm0
+    q, replay = fu.next_queued_send(s, card)                       # the next run: the card still shows the old answer
+    assert (q, replay) == ("Make it slower", True)
+    again = cached_result(s, q)
+    assert again is not None and f"♩ = {bpm1}" in again.direct_answer
+    assert wp.current(s)["spec"]["bpm"] == bpm1                    # applied once, not twice
+
+
+def test_a_retry_whose_first_attempt_never_reached_ami_sends_it_for_real():
+    ctx = dict(BLUE_BOSSA)
+    s = _session(ctx)
+    _ask(s, "Give me a C major scale", ctx)
+    card = {"insight_id": "card1-abcdef", "question": "Give me a C major scale"}
+    fu.queue_question(s, "Make it slower", card["insight_id"])
+    assert fu.next_queued_send(s, card) == ("Make it slower", False)   # interrupted BEFORE AMI ran
+    assert fu.next_queued_send(s, card) == ("Make it slower", False)   # so the retry really sends it
