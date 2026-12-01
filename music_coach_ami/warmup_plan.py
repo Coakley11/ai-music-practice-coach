@@ -252,12 +252,14 @@ _PREV = re.compile(r"^\s*(?:please\s+)?(?:previous(?:\s+(?:exercise|one|item))?|
                    r"show\s+(?:me\s+)?the\s+previous\s+(?:exercise|one))[\s.!]*$", re.I)
 _ALL = re.compile(r"\b(?:show|see|display|open|go\s+(?:back\s+)?to|return\s+to|back\s+to)\s+(?:me\s+)?(?:the\s+)?(?:whole|full|entire|complete|all\s+of\s+the|all)\s*(?:warm[\s-]?up|plan|list|exercises)?\b|"
                   r"\b(?:overview|whole\s+plan|full\s+plan)\b", re.I)
-_GOTO = re.compile(r"\b(?:show|go\s+to|jump\s+to|open|take\s+me\s+to|start\s+(?:with|at)|play)\s+(?:me\s+)?(?:the\s+)?(?:exercise\s*#?\s*(\d+)|(\w+)\s+exercise|number\s+(\d+))\b", re.I)
-_REF_NUM = re.compile(r"\b(?:exercise|number|no\.?|item|drill)\s*#?\s*(\d+)\b|#\s*(\d+)\b", re.I)
+# "exercise two" is the same reference as "exercise 2" (a spelled-out number used to fall through to a whole-plan change).
+_NUM_REF = r"(?:\d+|(?:one|two|three|four|five|six|seven|eight|nine|ten)(?![\s-]*notes?\b))"
+_GOTO = re.compile(r"\b(?:show|go\s+to|jump\s+to|open|take\s+me\s+to|start\s+(?:with|at)|play)\s+(?:me\s+)?(?:the\s+)?(?:exercise\s*#?\s*(" + _NUM_REF + r")|(\w+)\s+exercise|number\s+(" + _NUM_REF + r"))\b", re.I)
+_REF_NUM = re.compile(r"\b(?:exercise|number|no\.?|item|drill)\s*#?\s*(" + _NUM_REF + r")\b|#\s*(\d+)\b", re.I)
 _REF_ORD = re.compile(r"\b(?:the\s+)?(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|1st|2nd|3rd|4th|5th|6th|7th|8th|9th|10th)\s+(?:exercise|one|item|drill|part)\b", re.I)
 _ORD_WORD = r"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|last|1st|2nd|3rd|4th|5th|6th|7th|8th|9th|10th)"
 _PRESERVE = re.compile(r"(?:[,;]\s*)?(?:\b(?:but|and|while|though)\s+)?\b(?:keep|leave|don[’']?t\s+(?:change|touch|alter)|do\s+not\s+(?:change|touch|alter))\s+"
-                       r"(?:the\s+)?(?:" + _ORD_WORD + r"(?:\s+(?:exercise|one|item|drill|part))?|(?:exercise|number|item|drill)\s*#?\s*\d+)\s*(?:exactly\s+|just\s+)?"
+                       r"(?:the\s+)?(?:" + _ORD_WORD + r"(?:\s+(?:exercise|one|item|drill|part))?|(?:exercise|number|item|drill)\s*#?\s*" + _NUM_REF + r")\s*(?:exactly\s+|just\s+)?"
                        r"(?:as\s+(?:it\s+is|is|they\s+are)|alone|the\s+same|unchanged|untouched)?", re.I)
 
 
@@ -266,8 +268,14 @@ def _preserved_ref(text: str) -> dict[str, Any]:
     if m:
         w = m.group(0).lower()
         return {"index": -1 if w == "last" else _ORDINALS[w]}
-    m = re.search(r"\d+", text)
-    return {"index": int(m.group(0))} if m else {}
+    m = re.search(r"\b" + _NUM_REF + r"\b", text, re.I)
+    return {"index": _ref_number(m.group(0))} if m else {}
+
+
+def _ref_number(token: str) -> int:
+    """``"2"`` or ``"two"`` -> 2."""
+    t = str(token or "").strip().lower()
+    return int(t) if t.isdigit() else int(_NUMBER_WORDS[t])
 
 
 _VERB_REMOVE = r"(?:remove|drop|delete|take\s+out|get\s+rid\s+of|skip|cut|lose|ditch|leave\s+out|eliminate)"
@@ -284,7 +292,7 @@ def ref_from(text: str) -> dict[str, Any]:
     """Which exercise a phrase points at: {'index': 2} (1-based, 'last' = -1), {'family': 'scale'} or {}."""
     m = _REF_NUM.search(text)
     if m:
-        return {"index": int(m.group(1) or m.group(2))}
+        return {"index": _ref_number(m.group(1) or m.group(2))}
     m = _REF_ORD.search(text)
     if m:
         w = m.group(1).lower()
@@ -313,7 +321,7 @@ def parse_revision(question: str, section_names: tuple[str, ...] | list[str] = (
         return {"op": OP_PREV}
     gm = _GOTO.search(low)
     if gm:
-        n = gm.group(1) or gm.group(3) or ""
+        n = str(_ref_number(gm.group(1) or gm.group(3))) if (gm.group(1) or gm.group(3)) else ""
         if not n and gm.group(2):
             n = str(_ORDINALS.get(gm.group(2).lower(), "")) or ("-1" if gm.group(2).lower() == "last" else "")
         if n:
@@ -325,6 +333,8 @@ def parse_revision(question: str, section_names: tuple[str, ...] | list[str] = (
     ref = ref_from(low)
     if ref and ref in [x for x in preserved if x]:
         return {"op": OP_UNSUPPORTED}
+    if ref.get("index") and _EXPLAIN_ITEM.search(low) and not re.search(r"\b(?:make|change|add|remove|drop|set|replace|swap)\b", low):
+        return {"op": OP_EXPLAIN, "ref": ref}   # "explain exercise two", "what does exercise 2 develop?" - read-only
     sop = song_revision(low, section_names)
     if sop is not None and not (sop["op"] == OP_INSTRUMENT and _asks_for_a_new_warmup_text(low)):
         return sop
@@ -410,6 +420,7 @@ _BAR_NUM = r"(\d+|" + "|".join(_NUMBER_WORDS) + r")"
 _SMOOTH = re.compile(r"\b(?:smoother|smooth(?:er)?\s+(?:voice[\s-]?leading|movement|line|motion|connections?)|more\s+smoothly|less\s+(?:jumpy|leaping|angular)|fewer\s+leaps|"
                      r"voice[\s-]?lead\w*\s+(?:better|smoother|more\s+smoothly))\b", re.I)
 _EXPLAIN = re.compile(r"\b(?:explain|why)\b", re.I)
+_EXPLAIN_ITEM = re.compile(r"\b(?:explain|why|describe|tell\s+me\s+about|what\s+(?:does|is)\b[^.?!]*\b(?:develop|for|work\s+on|train|build|improve|practi[cs]e|do))\b", re.I)
 _EXPLAIN_SUBJECT = re.compile(r"\b(?:notes?|work|works|line|chosen|choose|picked|guide|those|these|that)\b", re.I)
 _CHANGE_VERB = re.compile(r"\b(?:change|switch|move|put|transpose|convert|swap)\b", re.I)
 _CHORDLINE = re.compile(r"\barpeggios?\b|\bchord[\s-]?tones?\b|\bapproach(?:es|ing)?\b|\bapproach[\s-](?:notes?|tones?)\b|\benclosures?\b", re.I)
@@ -1747,7 +1758,13 @@ def revise(op: dict[str, Any], question: str, session_ref: Any, ami_ctx: dict[st
     if kind == OP_UNSUPPORTED:
         return _unsupported(session, plan0)
     if kind == OP_EXPLAIN:
-        return _plan_response(plan0, lead=_explain_text(plan0, view), view=view, session_ref=session)
+        explain_view = view
+        if (op.get("ref") or {}).get("index"):
+            hits, err = _resolve_ref(plan0["items"], op["ref"])
+            if err:
+                return _simple(err + " The warmup is unchanged.", failed="no_such_exercise", plan=plan0, session_ref=session)
+            explain_view = {"mode": "item", "index": _index_of(plan0, hits[0]["uid"]) - 1}
+        return _plan_response(plan0, lead=_explain_text(plan0, explain_view), view=view, session_ref=session)
 
     # ----- changes (a new version each)
     try:
