@@ -1976,6 +1976,55 @@ def _execute_coach_question_submit(
     return {**result, "routed": False}
 
 
+def _submit_queued_music_followup(
+    st: Any,
+    ui: Any,
+    session_state: dict[str, Any],
+    *,
+    source_page: str,
+    page_suffix: str,
+    send_gen: int,
+    surface_tag: str,
+    context_extra_builder: Callable[[], dict[str, Any] | None] | None = None,
+    source_state_builder: Callable[[], dict[str, Any] | None] | None = None,
+    developer_mode: bool = False,
+    on_after_send: Callable[[], None] | None = None,
+) -> bool:
+    """Send a clicked follow-up suggestion as the next question, through the same path as a typed one.
+
+    The suggestion was queued by the answer card's click callback. It is popped (so a rerun cannot send it twice) and
+    handed to ``_execute_coach_question_submit`` with this entry's own context builders - the same song, Practice Key,
+    instrument and workspace context a typed question gets. Returns True when a question was sent.
+    """
+    try:
+        from music_coach_ami.followup_suggestions import pop_queued_question
+    except ImportError:
+        return False
+    q = pop_queued_question(session_state)
+    if not q:
+        return False
+    try:
+        st.toast(f"Asking the Music Coach: {q}", icon="💬")
+    except Exception:
+        pass
+    _execute_coach_question_submit(
+        st,
+        ui,
+        session_state,
+        question_raw=q,
+        source_app="music",
+        source_page=source_page,
+        page_suffix=page_suffix,
+        send_gen=send_gen,
+        surface_tag=f"{surface_tag}_followup",
+        context_extra_builder=context_extra_builder,
+        source_state_builder=source_state_builder,
+        developer_mode=developer_mode,
+        on_after_send=on_after_send,
+    )
+    return True
+
+
 def _stage_music_instant_insight(
     st: Any,
     session_state: dict[str, Any],
@@ -2052,6 +2101,20 @@ def render_analyze_with_applied_math_sidebar(
 
     is_music = str(source_app or "").strip().lower() == "music"
     is_nba = str(source_app or "").strip().lower() == "nba"
+    if is_music and _submit_queued_music_followup(
+        st,
+        st.sidebar,
+        ss,
+        source_page=source_page,
+        page_suffix=page_suffix,
+        send_gen=send_gen,
+        surface_tag="sidebar",
+        context_extra_builder=context_extra_builder,
+        source_state_builder=source_state_builder,
+        developer_mode=developer_mode,
+        on_after_send=on_after_send,
+    ):
+        return
     if is_music:
         try:
             from suite_ami_brand import ami_heading_html
@@ -2532,6 +2595,20 @@ def render_music_coach_page_entry(
     send_gen = int(ss.get(f"_ami_send_gen_music_{page_suffix}") or 0)
     question_key = f"ami_question_music_{page_suffix}_{send_gen}_page"
     submit_key = f"ami_submit_music_{page_suffix}_page"
+    if _submit_queued_music_followup(
+        st,
+        st,
+        ss,
+        source_page=source_page,
+        page_suffix=page_suffix,
+        send_gen=send_gen,
+        surface_tag="practice_page",
+        context_extra_builder=context_extra_builder,
+        source_state_builder=source_state_builder,
+        developer_mode=developer_mode,
+        on_after_send=on_after_send,
+    ):
+        return
 
     try:
         from suite_ami_brand import ami_logo_img_html
