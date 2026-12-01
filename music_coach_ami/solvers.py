@@ -96,6 +96,30 @@ def _practice_key_when_no_tonic(spec, req: CoachRequest):
         return spec
 
 
+def _concert_pitch_note(req: CoachRequest, spec: object) -> str:
+    """The "Show me ... scale" notation is written at CONCERT pitch. A transposing player must be told so: a tenor read
+    K:D for "Show me the D major scale" and would have sounded C major (the "Give me ..." drill writes the part)."""
+    try:
+        from instrument_transposition import is_transposing_instrument, written_key_for_instrument
+        from practice_setup_globals import get_active_instrument_display_name
+
+        extra = req.context.extra if isinstance(req.context.extra, dict) else {}
+        session = extra.get("session_ref")
+        instrument = str(req.entities.instrument or req.context.instrument or "").strip()
+        if not instrument or not is_transposing_instrument(instrument):
+            return ""
+        tonic = str(spec.tonic or "").strip()
+        written = str(written_key_for_instrument(tonic, instrument, session if session is not None else {}) or "").strip()
+        if not written or written == tonic:
+            return ""
+        display = str(get_active_instrument_display_name(session) or instrument) if session is not None else instrument
+        ask = (f" Ask “Give me a {tonic} {spec.scale_type} scale” for your written part."
+               if spec.scale_type in ("major", "natural minor") else "")
+        return (f"\n\n_Shown at **concert pitch**. On your **{display}** this scale is written from **{written}**.{ask}_")
+    except Exception:
+        return ""
+
+
 def solve_scale_practice(req: CoachRequest) -> CoachResponse:
     from music_coach_ami.musical_idea_knowledge import (
         compose_musical_idea_suggestion,
@@ -209,6 +233,7 @@ def solve_scale_practice(req: CoachRequest) -> CoachResponse:
     else:
         interval_title = _interval_pattern_title(pattern) if pattern else "Diatonic intervals"
         heading = f"## {result.display_label} — {interval_title.lower()}"
+    heading += _concert_pitch_note(req, spec)
 
     steps: list[str] = list(format_scale_request_summary(spec))
     if straight:

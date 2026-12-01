@@ -339,3 +339,16 @@ def test_improvisation_line_does_not_capture_new_requests_or_concepts():
     for q in ("Give me another improvisation over the bridge", "What is a ii-V-I?", "Give me a G major scale"):
         r, _ = _ask(q, s, **_BRIDGE)
         assert "isn't stored as an editable exercise" not in (r.direct_answer if r else ""), q
+
+
+# ------------------------------------------------------------------- 5. "Show me" scales are labelled concert pitch
+def test_show_me_scale_tells_a_tenor_player_it_is_concert_pitch():
+    s = _s(instrument="Saxophone", selected_transposing_instrument="Tenor saxophone (Bb)", practice_key="C")
+    r, _ = _ask("Show me the D major scale", s, instrument="Saxophone", display_key="C")
+    assert "concert pitch" in r.direct_answer and "written from **E**" in r.direct_answer
+    assert "Give me a D major scale" in r.direct_answer
+
+
+def test_show_me_scale_on_piano_has_no_concert_note():
+    r, _ = _ask("Show me the D major scale", _s(instrument="Piano"), instrument="Piano", display_key="C")
+    assert "concert pitch" not in r.direct_answer

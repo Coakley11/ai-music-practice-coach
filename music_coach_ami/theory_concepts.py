@@ -54,7 +54,7 @@ _MODE_ROWS: dict[str, dict[str, Any]] = {
     "phrygian": dict(name="Phrygian", degree=3, root="E", ints=(0, 1, 3, 5, 7, 8, 10), formula="1 ♭2 ♭3 4 5 ♭6 ♭7",
                      what="a minor scale with a **♭2** — the half step just above the root",
                      chord="minor chords and sus4(♭9) voicings",
-                     sound="dark, with a Spanish / flamenco flavour (flamenco often raises the 3rd — that variant "
+                     sound="dark, with a Spanish / flamenco flavor (flamenco often raises the 3rd — that variant "
                            "is a different scale, Phrygian dominant)"),
     "lydian": dict(name="Lydian", degree=4, root="F", ints=(0, 2, 4, 6, 7, 9, 11), formula="1 2 3 ♯4 5 6 7",
                    what="a major scale with a **♯4** — the raised 4th removes the major scale's clash between "
@@ -358,7 +358,7 @@ def _mode_answer(question: str, ctx: dict[str, Any]) -> tuple[str, list[str], st
             pk_root, pk_notes = _practical(tonic, row["ints"])
             steps.append(f"**In your Practice Key ({_show(tonic)}):** {_show(pk_root)} {row['name']} = {_row(pk_notes)}.")
     steps.append(f"**Try it:** hold a {_show(root)} drone (or loop one chord) and play the mode slowly, leaning on its "
-                 f"colour note so you hear what makes it {row['name']}.")
+                 f"color note so you hear what makes it {row['name']}.")
     # staff: the example mode, in the written pitch the musician reads
     player = ctx.get("player")
     written_root = _written_root(root, player) if player is not None else root
@@ -522,7 +522,7 @@ _TEXT: dict[str, tuple[str, list[str], list[dict[str, str]]]] = {
         "The **blues scale** is the minor pentatonic plus one extra note, the **♭5 (blue note)**: in C, **C E♭ F "
         "G♭ G B♭**.",
         ["**Formula:** 1 ♭3 4 ♭5 5 ♭7.",
-         "**The blue note:** G♭ is a passing colour between F and G — slide through it rather than landing on it.",
+         "**The blue note:** G♭ is a passing color between F and G — slide through it rather than landing on it.",
          "**Major blues:** 1 2 ♭3 3 5 6 (C D E♭ E G A) — the major pentatonic plus the ♭3."],
         [{"text": "What is a pentatonic scale?", "kind": "explore"}, {"text": "Explain the Mixolydian mode", "kind": "continue"},
          {"text": "What are chord tones?", "kind": "modify"}]),
@@ -571,7 +571,7 @@ _TEXT: dict[str, tuple[str, list[str], list[dict[str, str]]]] = {
         [{"text": "What is syncopation?", "kind": "explore"}, {"text": "What is a motif?", "kind": "continue"},
          {"text": "What are guide tones?", "kind": "modify"}]),
     "motif": (
-        "A **motif** is a short, recognisable musical idea — a few notes with a distinct rhythm and contour — that is "
+        "A **motif** is a short, recognizable musical idea — a few notes with a distinct rhythm and contour — that is "
         "repeated and developed.",
         ["**Classic example:** the opening of Beethoven's Fifth Symphony — short-short-short-long (G G G E♭).",
          "**Ways to develop one:** repeat it, *sequence* it (same shape from another note), change its rhythm, "
@@ -592,7 +592,7 @@ _TEXT: dict[str, tuple[str, list[str], list[dict[str, str]]]] = {
     "arpeggio": (
         "An **arpeggio** plays a chord's notes one at a time instead of together: C major = **C E G C**; Cmaj7 = "
         "**C E G B**.",
-        ["**Why practise them:** they put chord tones under your fingers, so lines outline the harmony.",
+        ["**Why practice them:** they put chord tones under your fingers, so lines outline the harmony.",
          "**Practice:** arpeggiate each chord of a progression up and down, then start each from the 3rd or the 7th."],
         [{"text": "What are chord tones?", "kind": "explore"}, {"text": "What are guide tones?", "kind": "continue"},
          {"text": "What is a ii-V-I?", "kind": "modify"}]),
