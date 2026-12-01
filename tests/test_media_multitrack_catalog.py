@@ -23,6 +23,39 @@ from media_multitrack_catalog import (
 from multitrack_project_load_trace import begin_project_load_trace
 from media_persistence import build_media_ami_payload, load_media_catalog
 from media_state import is_real_multitrack_track, merge_catalog, migrate_multitrack_session, normalize_multitrack_sessions, real_multitrack_tracks
+import datetime as _dt
+
+
+class _FixedDate(_dt.date):
+    """A controlled "today" for the AMI 30-day window (the fixtures carry fixed June/July 2026 dates)."""
+
+    @classmethod
+    def today(cls):  # type: ignore[override]
+        return cls(2026, 7, 10)
+
+
+def _ami_catalog(updated_at: str) -> dict:
+    return {
+        "uploaded_recordings": [],
+        "multitrack_sessions": [
+            {
+                "multitrack_id": "m1",
+                "title": "Trial 1",
+                "song": "Say",
+                "updated_at": updated_at,
+                "tracks": [
+                    {
+                        "track_id": "t1",
+                        "slot": "Guitar",
+                        "name": "Guitar",
+                        "storage_ref": "supabase://music-media/u/ws/m1/t1.wav",
+                        "analysis_summary": {"has_audio": True},
+                    },
+                    {"track_id": "e1", "slot": "Bass", "name": "Bass", "analysis_summary": {"has_audio": False}},
+                ],
+            }
+        ],
+    }
 from multitrack_history import build_multitrack_history_payload
 from multitrack_session_persistence import clear_multitrack_persisted_state, count_mt_layers
 from multitrack_slots import MULTITRACK_SLOTS
@@ -353,33 +386,24 @@ class TestMediaMultitrackCatalog(unittest.TestCase):
     def test_ami_payload_excludes_empty_slot_tracks(self) -> None:
         import json
 
-        catalog = {
-            "uploaded_recordings": [],
-            "multitrack_sessions": [
-                {
-                    "multitrack_id": "m1",
-                    "title": "Trial 1",
-                    "song": "Say",
-                    "updated_at": "2026-06-28T10:00:00+00:00",
-                    "tracks": [
-                        {
-                            "track_id": "t1",
-                            "slot": "Guitar",
-                            "name": "Guitar",
-                            "storage_ref": "supabase://music-media/u/ws/m1/t1.wav",
-                            "analysis_summary": {"has_audio": True},
-                        },
-                        {"track_id": "e1", "slot": "Bass", "name": "Bass", "analysis_summary": {"has_audio": False}},
-                    ],
-                }
-            ],
-        }
-        payload = build_media_ami_payload(None, catalog, window_days=30)
+        catalog = _ami_catalog("2026-06-28T10:00:00+00:00")
+        # The fixture's session is 12 days before the controlled "today" -- inside the 30-day window, whatever the
+        # real date is (this test failed from 2026-07-28 on, once the fixed fixture date fell out of the window).
+        with patch("media_state.date", _FixedDate):
+            payload = build_media_ami_payload(None, catalog, window_days=30)
         mt = (payload.get("multitrack_sessions") or [])[0]
         self.assertEqual(mt.get("track_count"), 1)
         text = json.dumps(payload)
         self.assertNotIn("Bass", text)
         self.assertFalse(is_real_multitrack_track({"slot": "Bass", "analysis_summary": {"has_audio": False}}))
+
+    def test_ami_payload_keeps_the_30_day_window(self) -> None:
+        # The retention rule itself, at the same controlled "today": 29 days old is in, 30+ days old is out.
+        with patch("media_state.date", _FixedDate):
+            inside = build_media_ami_payload(None, _ami_catalog("2026-06-11T09:00:00+00:00"), window_days=30)
+            outside = build_media_ami_payload(None, _ami_catalog("2026-06-10T09:00:00+00:00"), window_days=30)
+        self.assertEqual(len(inside.get("multitrack_sessions") or []), 1)
+        self.assertEqual(outside.get("multitrack_sessions") or [], [])
 
     def test_summary_empty_slots_only(self) -> None:
         session = {
