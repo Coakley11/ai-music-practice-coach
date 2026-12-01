@@ -141,6 +141,7 @@ def _rule_route(normalized: str, coach_page: str) -> tuple[CoachIntent, float]:
         p in low
         for p in (
             "lick",
+            "motif",
             "phrase",
             "pattern",
             "riff",

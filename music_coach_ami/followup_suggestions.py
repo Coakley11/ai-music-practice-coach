@@ -288,6 +288,9 @@ def _answer_facts(response: Any, session: Any) -> dict[str, Any]:
     if isinstance(ex, Mapping) and isinstance(ex.get("intent"), Mapping):
         facts.update(family="chord_idea", exercise=ex, intent=dict(ex["intent"]))
         return facts
+    if diag.get("theory_concept") and isinstance(diag.get("theory_followups"), list):
+        facts.update(family="theory", followups=list(diag["theory_followups"]))
+        return facts
     if diag.get("song_exercise_menu"):
         facts.update(family="song_menu", song=str(diag.get("song") or ""), first_chord=str(diag.get("first_chord") or ""))
         return facts
@@ -616,6 +619,9 @@ def build_suggestions(
         cands = _song_plan_cands(facts)
     elif family == "song_menu":
         cands = _song_menu_cands(facts, session)
+    elif family == "theory":   # other concept questions - answered by the same verified explainer
+        cands = [_cand(str(f.get("text") or ""), str(f.get("kind") or EXPLORE)) for f in facts.get("followups") or []
+                 if f.get("text") and f.get("kind") in KIND_ORDER]
     elif family == "song_improv":
         cands = _song_cands(ami_ctx, str(facts.get("section") or ""))
     elif family == "text" and response is not None and not facts.get("failed"):

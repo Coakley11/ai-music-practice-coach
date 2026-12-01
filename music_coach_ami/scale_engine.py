@@ -43,12 +43,18 @@ _BARE_SCALE_PHRASE_RE = re.compile(
 
 _TONIC_MULTIWORD = r"[A-Ga-g]\s+(?:flat|b|♭|sharp|#|♯)"
 
-_MODE_NAMES = r"(?:dorian|mixolydian|lydian|locrian|phrygian)"
+_MODE_NAMES = r"(?:dorian|mixolydian|lydian|locrian|phrygian|aeolian|ionian)"
 
 _MODE_SCALE_PHRASE_RE = re.compile(
     rf"\b(?P<tonic>{_TONIC_SPELLING}|{_TONIC_MULTIWORD})\s+"
     rf"(?:(?:natural|harmonic|melodic)\s+)?(?:minor\s+)?"
     rf"(?P<mode>{_MODE_NAMES})(?:\s+scale)?\b",
+    re.I,
+)
+
+# "a C blues scale" - without this the standalone-letter fallback read the article "a" as the tonic (A blues).
+_BLUES_PENTA_PHRASE_RE = re.compile(
+    rf"\b(?P<tonic>{_TONIC_SPELLING}|{_TONIC_MULTIWORD})\s+(?:(?:major|minor)\s+)?(?:blues|pentatonic)\b",
     re.I,
 )
 
@@ -184,7 +190,11 @@ def _parse_scale_type(text: str) -> str:
     if "lydian" in low:
         return "lydian"
     if "phrygian" in low:
-        return "locrian"
+        return "phrygian"   # was "locrian": every Phrygian request was answered with the Locrian mode
+    if "aeolian" in low:
+        return "natural minor"
+    if "ionian" in low:
+        return "major"
     if "locrian" in low:
         return "locrian"
     if re.search(r"\bminor\b", low) and "pentatonic" not in low:
@@ -318,6 +328,7 @@ def _parse_tonic(text: str, cleaned: str) -> tuple[str, str]:
     for pattern, prov in (
         (_MODE_OCTAVES_OF_RE, "octaves_of_mode_phrase"),
         (_MODE_SCALE_PHRASE_RE, "mode_scale_phrase"),
+        (_BLUES_PENTA_PHRASE_RE, "blues_pentatonic_phrase"),
         (_OCTAVES_OF_RE, "octaves_of_scale_phrase"),
         (_SCALE_PHRASE_WITH_SCALE_WORD_RE, "scale_phrase_with_scale_word"),
         (_SCALE_PHRASE_RE, "scale_phrase"),
@@ -804,12 +815,22 @@ def pairs_to_pitched_notes(
     return _assign_interval_pair_octaves(pairs, start_octave=start_octave, ascending=asc)
 
 
+_STANDARD_MAJOR_KEYS = frozenset({"Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#"})
+
+
+class ScaleNotationUnverified(ValueError):
+    """The scale cannot be notated with a real key signature, or its notation does not decode to the scale's pitches."""
+
+
 def _abc_key_field(tonic: str, scale_type: str) -> str:
-    from music_theory import abc_key_signature_for_mode, abc_key_signature_for_reference
+    from music_theory import abc_key_signature_for_reference, parent_major_root_for_mode
 
     st = str(scale_type or "major").lower()
-    if st in ("dorian", "mixolydian", "lydian", "locrian"):
-        return abc_key_signature_for_mode(tonic, st)
+    if st in ("dorian", "phrygian", "mixolydian", "lydian", "locrian"):
+        parent = parent_major_root_for_mode(tonic, st)
+        if parent not in _STANDARD_MAJOR_KEYS:
+            raise ScaleNotationUnverified(f"{tonic} {st} would need the theoretical key signature of {parent} major")
+        return parent
     ref = tonic
     if "minor" in scale_type and "major" not in scale_type and not str(tonic).endswith("m"):
         ref = f"{tonic}m"
@@ -1803,7 +1824,9 @@ def generate_scale_practice(spec: ScalePracticeSpec) -> ScalePracticeResult:
         extra_g, extra_l = enrich_exercise_coaching(spec)
         guidance.extend(extra_g)
         listen.extend(extra_l)
-    notation_sections = [s for s in abc_sections if s]
+    notation_sections = [restate_carried_accidentals(s) for s in abc_sections if s]
+    # Melodic minor descends in its natural form, so both directions' spellings are the scale.
+    verify_scale_notation(notation_sections, list(scale) + spell_scale_degrees_for_direction(spec.tonic, spec.scale_type, "descending"), label)
     abc = notation_sections[0] if notation_sections else ""
 
     return ScalePracticeResult(
@@ -1830,3 +1853,123 @@ def generate_scale_practice(spec: ScalePracticeSpec) -> ScalePracticeResult:
         what_to_listen_for=listen,
         chosen_start_octave=start_oct,
     )
+
+
+# --- notation self-check -------------------------------------------------------------------------------------------
+# The note encoder is stateless, so a scale that uses one letter twice in a bar (blues: Gb then G) rendered the second
+# note with the first one's accidental. Every accidental is restated where the bar's carried state differs from the
+# key signature, and the finished notation is decoded and compared with the spelled scale before it is shown.
+_SIG_SHARPS, _SIG_FLATS = "FCGDAEB", "BEADGCF"
+_SIG_FIFTHS = {"Cb": -7, "Gb": -6, "Db": -5, "Ab": -4, "Eb": -3, "Bb": -2, "F": -1, "C": 0, "G": 1, "D": 2, "A": 3,
+               "E": 4, "B": 5, "F#": 6, "C#": 7}
+_SIG_MINOR = {"Ab": -7, "Eb": -6, "Bb": -5, "F": -4, "C": -3, "G": -2, "D": -1, "A": 0, "E": 1, "B": 2, "F#": 3,
+              "C#": 4, "G#": 5, "D#": 6, "A#": 7}
+_LETTER_PCS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+_ABC_ACC = {"^^": 2, "^": 1, "=": 0, "_": -1, "__": -2}
+_ABC_NOTE = re.compile(r"(\^\^|__|\^|_|=)?([A-Ga-g])([,']*)")
+_NON_MUSIC = re.compile(r'("[^"]*"|![^!]*!|\[[A-Za-z]:[^\]]*\])')
+
+
+def _signature(k_field: str) -> dict[str, int] | None:
+    k = (str(k_field or "").strip().split() or ["C"])[0]
+    minor = k.endswith("m") and k not in _SIG_FIFTHS
+    fifths = (_SIG_MINOR if minor else _SIG_FIFTHS).get(k[:-1] if minor else k)
+    if fifths is None:
+        return None
+    sig = {letter: 0 for letter in _LETTER_PCS}
+    for letter in (_SIG_SHARPS[:fifths] if fifths > 0 else _SIG_FLATS[:-fifths]):
+        sig[letter] = 1 if fifths > 0 else -1
+    return sig
+
+
+def _split_body(abc: str) -> tuple[list[str], list[str], str]:
+    head, body, k_field = [], [], "C"
+    for line in str(abc or "").splitlines():
+        if re.match(r"^[A-Za-z]:", line):
+            head.append(line)
+            if line.startswith("K:"):
+                k_field = line[2:].strip()
+        else:
+            body.append(line)
+    return head, body, k_field
+
+
+def _walk_notes(abc: str, on_note) -> list[str] | None:
+    """Call ``on_note(match, carried, sig)`` for every note (bar-carried accidental state tracked); returns all lines,
+    music lines rebuilt from what ``on_note`` returns, or None for an unknown K: field."""
+    _head, _body, k_field = _split_body(abc)
+    sig = _signature(k_field)
+    if sig is None:
+        return None
+    out_lines = []
+    for line in str(abc or "").splitlines():
+        if re.match(r"^[A-Za-z]:", line) or line.lstrip().startswith("%"):
+            out_lines.append(line)   # header, lyrics and directive lines keep their place and are not notes
+            continue
+        carried: dict[tuple[str, str], int] = {}
+        chunks = []
+        for chunk in _NON_MUSIC.split(line):
+            if _NON_MUSIC.fullmatch(chunk or "x") and chunk:
+                chunks.append(chunk)
+                continue
+            pieces, pos = [], 0
+            for m in _ABC_NOTE.finditer(chunk):
+                between = chunk[pos:m.start()]
+                if "|" in between:
+                    carried = {}
+                pieces.append(between)
+                pieces.append(on_note(m, carried, sig))
+                pos = m.end()
+            if "|" in chunk[pos:]:
+                carried = {}
+            pieces.append(chunk[pos:])
+            chunks.append("".join(pieces))
+        out_lines.append("".join(chunks))
+    return out_lines
+
+
+def restate_carried_accidentals(abc: str) -> str:
+    def on_note(m, carried, sig):
+        acc, letter, octs = m.group(1), m.group(2), m.group(3)
+        key, want = (letter, octs), sig[letter.upper()]
+        if acc:
+            carried[key] = _ABC_ACC[acc]
+            return m.group(0)
+        if carried.get(key, want) != want:
+            carried[key] = want
+            return {2: "^^", 1: "^", 0: "=", -1: "_", -2: "__"}[want] + letter + octs
+        return m.group(0)
+
+    lines = _walk_notes(abc, on_note)
+    if lines is None:
+        return abc
+    return "\n".join(lines) + ("\n" if str(abc).endswith("\n") else "")
+
+
+def abc_pitch_classes(abc: str) -> list[int] | None:
+    """Pitch classes of the notes in one ABC tune (bar-carried accidentals applied), or None for an unknown K: field."""
+    pcs: list[int] = []
+
+    def on_note(m, carried, sig):
+        acc, letter, octs = m.group(1), m.group(2), m.group(3)
+        if acc:
+            carried[(letter, octs)] = _ABC_ACC[acc]
+        pcs.append((_LETTER_PCS[letter.upper()] + carried.get((letter, octs), sig[letter.upper()])) % 12)
+        return m.group(0)
+
+    return None if _walk_notes(abc, on_note) is None else pcs
+
+
+def _spelled_pc(name: str) -> int:
+    n = str(name or "C").strip()
+    return (_LETTER_PCS.get(n[:1].upper(), 0) + n[1:].count("#") - n[1:].count("b")) % 12
+
+
+def verify_scale_notation(sections: list[str], scale: list[str], label: str) -> None:
+    allowed = {_spelled_pc(n) for n in scale if n}
+    for abc in sections:
+        pcs = abc_pitch_classes(abc)
+        if pcs is None:
+            raise ScaleNotationUnverified(f"{label}: unknown key signature")
+        if not pcs or not set(pcs) <= allowed:
+            raise ScaleNotationUnverified(f"{label}: notation does not match the scale")

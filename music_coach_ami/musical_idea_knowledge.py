@@ -60,6 +60,7 @@ def is_musical_idea_content_request(normalized: str, low: str) -> bool:
         w in text
         for w in (
             "lick",
+            "motif",   # "a motif for the bridge" = the lick engine's core motif + its development (was generic song advice)
             "phrase",
             "pattern",
             "riff",
@@ -895,6 +896,8 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
 
     bpm_out = int(idea.tempo_bpm or bpm or 96)
     object_words = str(composition.object_type or obj or "idea").replace("_", " ")
+    if object_words == "lick" and re.search(r"\bmotif", str(req.raw_question or req.normalized_question or ""), re.I):
+        object_words = "motif"   # built by the lick engine, named the way the musician asked
     object_title = object_words.title()
     section_display = format_section_display_label(section_label) or section_label
     if idea.song_relative and section_display:
@@ -959,10 +962,11 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     ton = idea.tonality or composition.tonality or composition.style
     lick_meta = dict(getattr(composition, "motif_meta", None) or {})
     motif_bars = int(lick_meta.get("motif_bars") or 0)
+    core_word = "motif" if re.search(r"\bmotif", q_text, re.I) else "lick"
     if obj == "lick" and motif_bars and idea.song_relative and section_display:
         core_label = f"{motif_bars} bar{'s' if motif_bars != 1 else ''}"
         direct = (
-            f"**Core lick — {core_label}**\n\n"
+            f"**Core {core_word} — {core_label}**\n\n"
             f"Then the same idea moves through **{section_display}**."
         )
         if written_note:
@@ -1016,7 +1020,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
                 kind = "adapted motif"
             move_lines.append(f"{span}: {kind}")
         steps = [
-            f"**Core lick — {motif_bars} bar{'s' if motif_bars != 1 else ''}** — learn this compact idea first.",
+            f"**Core {core_word} — {motif_bars} bar{'s' if motif_bars != 1 else ''}** — learn this compact idea first.",
             f"**How it moves through {section_display}**",
             *move_lines,
             f"Use a comfortable register on **{display_inst}**.",

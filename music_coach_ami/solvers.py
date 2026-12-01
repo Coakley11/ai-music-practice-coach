@@ -177,7 +177,26 @@ def solve_scale_practice(req: CoachRequest) -> CoachResponse:
         focus_provenance=focus_prov,
         instrument_provenance="question_entity" if instrument else "empty",
     )
-    result = generate_scale_practice(spec)
+    from music_coach_ami.scale_engine import ScaleNotationUnverified
+
+    try:
+        result = generate_scale_practice(spec)
+    except ScaleNotationUnverified:
+        # Never show notation that does not decode to the scale asked for (or needs a theoretical key signature).
+        from music_coach_ami.scale_engine import _scale_type_label
+
+        name = f"{spec.preferred_spelling or spec.tonic} {_scale_type_label(spec.scale_type)}"
+        enh = {"C#": "Db", "Db": "C#", "D#": "Eb", "Eb": "D#", "F#": "Gb", "Gb": "F#", "G#": "Ab", "Ab": "G#",
+               "A#": "Bb", "Bb": "A#", "Cb": "B", "B": "Cb", "Fb": "E", "E#": "F"}.get(spec.tonic)
+        hint = (f" Ask for **{enh} {_scale_type_label(spec.scale_type)}** instead — the same pitches spelled without a "
+                f"theoretical key signature.") if enh else ""
+        return CoachResponse(
+            intent=CoachIntent.SCALE_PRACTICE,
+            direct_answer=f"I can't notate **{name}** reliably, so I haven't shown it.{hint}",
+            source_solver="ScalePracticeSolver",
+            confidence=0.9,
+            diagnostics={"scale_notation_unverified": True, "exercise_followup_failed": True},
+        )
 
     straight = len(spec.interval_patterns) == 1 and spec.interval_patterns[0] in (
         "straight",
@@ -954,24 +973,12 @@ def solve_repertoire_recommendation(req: CoachRequest) -> CoachResponse | None:
 
 
 def solve_theory_explanation(req: CoachRequest) -> CoachResponse | None:
-    try:
-        from music_ami_instant_solver import _music_theory_answer
+    # Every theory question used to get the same generic paragraph ("I = home, IV = lift ..."), whatever was asked.
+    # Answer the concepts with a verified explanation, and say plainly when there is none instead of guessing.
+    from music_coach_ami.theory_concepts import explain, unknown_topic_response
 
-        legacy_ctx = {
-            "display_key": req.context.current_practice_key,
-            "practice_focus_section": req.context.active_section,
-            "instrument": req.entities.instrument or req.context.instrument,
-        }
-        result = _music_theory_answer(req.raw_question, legacy_ctx)
-        return CoachResponse(
-            intent=CoachIntent.THEORY_EXPLANATION,
-            direct_answer=result.short_answer,
-            explanation="Connect this concept to the key and section you are practicing.",
-            source_solver="TheorySolver",
-            confidence=0.78,
-        )
-    except ImportError:
-        return None
+    answered = explain(req.raw_question or req.normalized_question)
+    return answered if answered is not None else unknown_topic_response()
 
 
 def solve_song_coaching(req: CoachRequest) -> CoachResponse:

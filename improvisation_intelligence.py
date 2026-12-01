@@ -152,6 +152,9 @@ _SCALE_INTERVALS: dict[str, tuple[int, ...]] = {
     "dorian": (0, 2, 3, 5, 7, 9, 10),
     "lydian": (0, 2, 4, 6, 7, 9, 11),
     "locrian": (0, 1, 3, 5, 6, 8, 10),
+    # Phrygian was missing, so "E phrygian" resolved to the longest matching key - none - and came back as E MAJOR.
+    "phrygian": (0, 1, 3, 5, 7, 8, 10),
+    "ionian": (0, 2, 4, 5, 7, 9, 11),
     "blues": (0, 3, 5, 6, 7, 10),
     "minor blues": (0, 3, 5, 6, 7, 10),
     "major blues": (0, 2, 3, 4, 7, 9),
@@ -192,10 +195,45 @@ def coaching_reference_key(*, key_center: str = "C", display_key: str = "") -> s
     return text or "C"
 
 
+# A six-note blues scale shares one letter between two degrees (b5/5 in the minor blues, b3/3 in the major blues). The
+# one-letter-per-degree speller produced F G# A# B C D# for F blues and Fb for the 3rd of C major blues.
+_BLUES_LETTER_OFFSETS: dict[str, tuple[int, ...]] = {
+    "blues": (0, 2, 3, 4, 4, 6),
+    "minor blues": (0, 2, 3, 4, 4, 6),
+    "major blues": (0, 1, 2, 2, 4, 5),
+}
+_LETTER_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def _spell_blues(root: str, intervals: tuple[int, ...], offsets: tuple[int, ...]) -> list[str]:
+    head = str(root or "C").strip() or "C"
+    letter = head[0].upper() if head[0].upper() in _LETTER_PC else "C"
+    acc = head[1:2] if head[1:2] in ("#", "b") else ""
+    root_pc = (_LETTER_PC[letter] + (1 if acc == "#" else -1 if acc == "b" else 0)) % 12
+    letters = "CDEFGAB"
+    out: list[str] = []
+    blue = 2 if offsets[2] == offsets[3] else 3   # the blue note: b3 of the major blues, b5 of the minor blues
+    for i, (semi, off) in enumerate(zip(intervals, offsets)):
+        name_letter = letters[(letters.index(letter) + off) % 7]
+        diff = ((root_pc + semi) - _LETTER_PC[name_letter]) % 12
+        diff = diff - 12 if diff > 6 else diff
+        if abs(diff) > 1:   # a double accidental: use the plain enharmonic instead (Ab blues: B, not Cb's neighbour Ebb)
+            from music_theory import spell_note_in_key
+
+            out.append(spell_note_in_key((root_pc + semi) % 12, head))
+            continue
+        name = name_letter + ("#" if diff == 1 else "b" if diff == -1 else "")
+        # F blues is written F Ab Bb B C Eb: a blue note that would be Cb / Fb / E# / B# takes the natural instead.
+        out.append({"Cb": "B", "Fb": "E", "E#": "F", "B#": "C"}.get(name, name) if i == blue else name)
+    return out
+
+
 def spell_scale_notes(root: str, kind: str, reference_key: str) -> list[str]:
     """Spell scale degrees from a root and mode name (diatonic letter per degree)."""
     canon = _resolve_scale_kind(kind)
     intervals = _SCALE_INTERVALS[canon]
+    if canon in _BLUES_LETTER_OFFSETS:
+        return _spell_blues(root, intervals, _BLUES_LETTER_OFFSETS[canon])
     try:
         from music_theory import spell_diatonic_scale_from_root
 

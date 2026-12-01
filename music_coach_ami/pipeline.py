@@ -73,6 +73,16 @@ def _run_coach_submit(
         _conv.record_turn(session_state, question, key_facts.direct_answer)
         return req, key_facts
 
+    # "What is a ii-V-I?" / "Explain the Dorian mode": a concept question is answered from verified theory, never by the
+    # generic theory paragraph or the Command Center, and never changes the exercise on screen.
+    from music_coach_ami.theory_concepts import explain as explain_concept
+
+    concept = explain_concept(question, session_state, ami_ctx)
+    if concept is not None:
+        req = route_question(question, session_state, ami_ctx=ami_ctx)
+        _conv.record_turn(session_state, question, concept.direct_answer)
+        return req, concept
+
     # "Give me an exercise using my uploaded melody / over this recording": AMI cannot read either, so say so FIRST - the
     # melody generator otherwise wrote a new melody and silently ignored the upload (browser 2026-12-01).
     from music_coach_ami.song_exercise_menu import handle as _song_menu, names_unreadable_source
