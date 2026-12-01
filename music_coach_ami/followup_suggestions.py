@@ -284,6 +284,9 @@ def _answer_facts(response: Any, session: Any) -> dict[str, Any]:
     if isinstance(ex, Mapping) and isinstance(ex.get("intent"), Mapping):
         facts.update(family="chord_idea", exercise=ex, intent=dict(ex["intent"]))
         return facts
+    if diag.get("song_exercise_menu"):
+        facts.update(family="song_menu", song=str(diag.get("song") or ""), first_chord=str(diag.get("first_chord") or ""))
+        return facts
     if diag.get("musical_object") == "improvisation":
         facts.update(family="song_improv", section=str(diag.get("display_song_section") or ""))
         return facts
@@ -482,6 +485,14 @@ def _warmup_cands(facts: dict[str, Any], ctx: Mapping[str, Any] | None) -> list[
 
 
 def _song_plan_cands(facts: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every suggestion for a song-built plan depends on that song: withheld once the active song changes (browser 12-01)."""
+    out = _song_plan_cands_raw(facts)
+    for c in out:
+        c["needs"] = sorted(set(c["needs"]) | {NEEDS_SONG})
+    return out
+
+
+def _song_plan_cands_raw(facts: dict[str, Any]) -> list[dict[str, Any]]:
     """A warmup or single exercise built from the song's own chart (guide tones, chord-tone permutations, bebop lines).
 
     Only phrasings the song engine executes are used; plan-wide changes ("make it advanced") are not offered for a
@@ -497,7 +508,8 @@ def _song_plan_cands(facts: dict[str, Any]) -> list[dict[str, Any]]:
     level = str(plan.get("level") or (facts.get("spec") or {}).get("level") or "")
     out: list[dict[str, Any]] = []
     if len(items) == 1:
-        out.append(_cand("Keep the notes but alter the rhythm", MODIFY, NEEDS_WORKING))
+        if jazz:   # the jazz engine owns rhythm rewrites; a bass song exercise does not (caught by the executability test)
+            out.append(_cand("Keep the notes but alter the rhythm", MODIFY, NEEDS_WORKING))
         out.append(_cand("Make it slower", MODIFY, NEEDS_WORKING))
         out.append(_cand("Explain why those notes work", EXPLORE, NEEDS_WORKING))
         if "chord_tones" in fams and "third" not in titles:
@@ -519,6 +531,17 @@ def _song_plan_cands(facts: dict[str, Any]) -> list[dict[str, Any]]:
     out.append(_cand("Explain why those notes work", EXPLORE, NEEDS_WORKING))
     if level != "Advanced":
         out.append(_cand("Make it advanced", CONTINUE, NEEDS_WORKING))
+    return out
+
+
+def _song_menu_cands(facts: dict[str, Any], session: Any) -> list[dict[str, Any]]:
+    """The options the song menu names, as exact requests. The arpeggio permutation engine is saxophone-only."""
+    out: list[dict[str, Any]] = []
+    if "sax" in context_signature(session)["instrument"].lower() and facts.get("song"):
+        out.append(_cand(f"Give me an advanced arpeggio permutation over {facts['song']}", MODIFY, NEEDS_SONG, NEEDS_INSTRUMENT))
+    if facts.get("first_chord"):
+        out.append(_cand(f"Give me a guide tone line over {facts['first_chord']}", EXPLORE, NEEDS_SONG, NEEDS_INSTRUMENT))
+    out.append(_cand("Give me guide tones through the changes", CONTINUE, NEEDS_SONG, NEEDS_INSTRUMENT))
     return out
 
 
@@ -587,6 +610,8 @@ def build_suggestions(
         cands = _warmup_cands(facts, ami_ctx)
     elif family == "song_plan":
         cands = _song_plan_cands(facts)
+    elif family == "song_menu":
+        cands = _song_menu_cands(facts, session)
     elif family == "song_improv":
         cands = _song_cands(ami_ctx, str(facts.get("section") or ""))
     elif family == "text" and response is not None and not facts.get("failed"):

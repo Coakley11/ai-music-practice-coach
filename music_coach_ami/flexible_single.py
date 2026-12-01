@@ -71,6 +71,12 @@ def _response(plan, session, lead=""):
         f"♩ = {r['bpm']}; play {r['reps']} time(s).", plan, session)
 
 
+# "Explain the Dorian mode" with a scale on screen is a theory question, not "explain this exercise" (browser 2026-12-01:
+# it was answered with the scale's note list).
+_THEORY_TOPIC = re.compile(r"\b(?:modes?|dorian|ionian|phrygian|lydian|mixolydian|aeolian|locrian|ii[\s-]*v|two[\s-]*five|"
+                           r"chord\s+progressions?|progression|theory|circle\s+of|cadences?|what\s+is|what\s+are)\b")
+
+
 def _staff_key_label(written_key: str) -> str:
     """The written key as the STAFF spells it. Concert E on alto is written C# major, but the staff uses the practical
     enharmonic (Db, 5 flats) - the text said "written key C#" under a Db key signature."""
@@ -370,7 +376,7 @@ def handle(question: str, session, ami_ctx: dict | None = None) -> CoachResponse
             st["cursor"] = target
             return _response(wp.current(session), session, "Restored the exact stored version. ")
         return _reply("There is no version to restore.", plan, session)
-    if re.match(r"explain|why", q):
+    if re.match(r"explain|why", q) and not _THEORY_TOPIC.search(q):
         r = plan["items"][0]
         return _reply(f"These are the written notes: {', '.join(r['written_notes'])}. "
                       f"They use the requested {plan['spec']['family']} vocabulary. Sounding pitches are the written MIDI pitches "

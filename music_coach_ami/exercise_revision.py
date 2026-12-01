@@ -179,6 +179,20 @@ def _response(direct: str, steps: list[str], *, listen: list[str] | None = None,
     )
 
 
+def _last_answer_was_unstructured(session_ref: Any) -> bool:
+    """The answer just before this question was a free improvisation line that was shown but not stored."""
+    if session_ref is None:
+        return False
+    try:
+        from music_coach_ami.pipeline import UNSTRUCTURED_KEY
+
+        held = session_ref.get(UNSTRUCTURED_KEY)
+        turns = cs.history(session_ref).get("turns") or []
+        return isinstance(held, dict) and bool(turns) and turns[-1].get("q") == held.get("q")
+    except Exception:
+        return False
+
+
 def _stored_plan_title(session_ref: Any) -> str:
     """Title of the single exercise / warmup the musician is looking at (the other exercise store), or ''."""
     if session_ref is None:
@@ -198,6 +212,16 @@ def _stored_plan_title(session_ref: Any) -> str:
 
 def no_exercise_response(raw: str, *, kind: str, session_ref: Any = None) -> CoachResponse:
     what = {"undo": "undo", "redo": "redo"}.get(kind, "change")
+    if _last_answer_was_unstructured(session_ref):
+        return _response(
+            "The improvisation line above is shown as an example but isn't stored as an editable exercise, so I can't change "
+            "or explain it yet.",
+            ["To get one I can revise and explain, ask for a line over a chord — for example “Give me a guide tone line over "
+             "the first chord” — or “Give me guide tones through the changes”."],
+            next_action="Ask for a guide tone line or an arpeggio exercise.",
+            diag={"exercise_revision_kind": kind, "exercise_revision_failed": True,
+                  "exercise_revision_failure_reason": "last_answer_not_structured", "utterance": raw},
+        )
     shown = _stored_plan_title(session_ref)
     if shown and kind not in ("undo", "redo"):   # a lick, scale or warmup IS on screen - only this change is unavailable for it
         return _response(

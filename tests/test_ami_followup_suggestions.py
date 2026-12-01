@@ -198,6 +198,7 @@ _SETUPS = [
     ("Give me an advanced alto sax arpeggio permutation over Blue Bossa.",),
     ("Give me an advanced bebop improvisation exercise for Blue Bossa",),
     ("Give me a ten-minute alto sax jazz improvisation warmup over Blue Bossa.",),
+    ("Give me an exercise for this song",),
 ]
 _INSTRUMENTS = ["Alto Saxophone", "Tenor Saxophone", "Flute", "Clarinet", "Trumpet", "Bass"]
 

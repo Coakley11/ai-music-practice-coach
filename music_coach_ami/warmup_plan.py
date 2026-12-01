@@ -2116,6 +2116,32 @@ def _asks_for_a_new_warmup(question: str) -> bool:
     return bool(_STARTS_FRESH.match(low)) and not _ADDITIVE.search(low)
 
 
+def stale_song_plan(question: str, session: MutableMapping, ami_ctx: dict[str, Any] | None) -> CoachResponse | bool | None:
+    """A song-built warmup / exercise after the active song changed (the exercise store's own stale_song_response twin).
+
+    Found in the browser 2026-12-01: after switching Blue Bossa -> Autumn Leaves, "Give me an exercise for this song" was
+    taken as a change to the Blue Bossa exercise and refused, and that exercise stayed the conversation's target.
+    Returns None (not stale), a refusal for a CHANGE request, or True when the request is new work: the old plan is then
+    deactivated so the request is answered for the current song.
+    """
+    plan = current(session)
+    song = ((plan or {}).get("spec") or {}).get("song") or {}
+    made_for = _clean(song.get("title") if isinstance(song, dict) else "")
+    now = _clean(((ami_ctx or {}).get("active_song") or {}).get("title"))
+    if not made_for or not now or made_for.lower() == now.lower():
+        return None
+    op = parse_revision(question, tuple(song.get("order") or ()))
+    asks_new = is_warmup_request(question) or is_song_request(question) or bool(re.match(r"^\s*(?:please\s+)?(?:give|create|write|build|show)\s+me\b", question, re.I))
+    if op is not None and op["op"] not in (OP_UNSUPPORTED,) and not asks_new:
+        return _simple(f"Your last exercise was built for **{made_for}**, and the active song is now **{now}**, so I haven't changed it. "
+                       f"Ask for a new exercise for {now} — or switch back to {made_for} and carry on.", failed="song_changed", plan=plan,
+                       session_ref=session, extra={"exercise_song": made_for, "active_song": now})
+    if op is None and not asks_new:
+        return None                        # not about the plan at all: leave everything as it is
+    deactivate(session)
+    return True
+
+
 def handle(question: str, session_ref: Any, ami_ctx: dict[str, Any] | None = None) -> CoachResponse | None:
     """The warmup answer for ``question``, or None when it isn't about warmups (the rest of AMI then answers)."""
     session = _mutable(session_ref)
@@ -2123,6 +2149,11 @@ def handle(question: str, session_ref: Any, ami_ctx: dict[str, Any] | None = Non
         return None
     ensure_owner(session)
     active = is_active(session)
+    stale = stale_song_plan(question, session, ami_ctx) if active else None
+    if stale is not None:
+        if isinstance(stale, CoachResponse):
+            return stale
+        active = False                     # a NEW request after a song change: the old song's plan must not capture it
     if active and current(session)["spec"].get("single"):
         if is_song_request(question) or (is_warmup_request(question) and _asks_for_a_new_warmup(question)):
             return create(question, session, ami_ctx)
