@@ -1124,6 +1124,7 @@ def history(session_ref: Any) -> dict[str, Any]:
 
 
 def _push(session: MutableMapping, plan: dict[str, Any], label: str, *, fresh: bool = False) -> None:
+    session.pop("_ami_conv_last_unstructured", None)   # pipeline.UNSTRUCTURED_KEY: a stored exercise is now the latest music
     st = _state(session, create=True)
     if fresh:
         st["versions"], st["cursor"] = [], -1

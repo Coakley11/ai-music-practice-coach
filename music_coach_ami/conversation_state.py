@@ -123,6 +123,7 @@ def push_version(
     session = _mutable(session_ref)
     if session is None or not isinstance(exercise, dict) or not exercise.get("id"):
         return None
+    session.pop("_ami_conv_last_unstructured", None)   # pipeline.UNSTRUCTURED_KEY: a stored exercise is now the latest music
     st = _state(session, create=True)
     clean = {k: v for k, v in copy.deepcopy(exercise).items() if k != "_owner"}
     tempo = int(tempo_bpm or DEFAULT_BPM)

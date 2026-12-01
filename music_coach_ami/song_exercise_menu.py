@@ -36,6 +36,11 @@ def names_unreadable_source(question: str) -> bool:
     return bool(_UPLOAD.match(q) or _RECORDING.match(q))
 
 
+def names_mission(question: str) -> bool:
+    """An exercise request for "the current Mission" (answered honestly up front when no Mission is open)."""
+    return bool(_MISSION.match(str(question or "")))
+
+
 def is_generic_song_exercise_request(question: str) -> bool:
     return bool(_GENERIC.match(str(question or "")))
 

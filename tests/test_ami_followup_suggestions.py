@@ -169,7 +169,8 @@ def test_no_song_means_no_song_suggestions_and_fewer_is_fine():
     s = _session(ctx)
     resp, sugg = _ask(s, "What is a ii-V-I?", ctx)
     assert resp is not None
-    assert sugg == []
+    # A concept answer now offers other concept questions (2026-12-01 finishing pass), never song chips without a song.
+    assert all(not c["needs"] and not re.search(r"song|over |changes|section", c["text"], re.I) for c in sugg), sugg
 
 
 def test_an_unrouted_answer_gets_no_suggestions():

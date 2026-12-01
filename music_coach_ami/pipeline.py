@@ -83,11 +83,23 @@ def _run_coach_submit(
         _conv.record_turn(session_state, question, concept.direct_answer)
         return req, concept
 
+    # "Make this improvisation harder" / "Use more sixteenth notes" / "Explain the harmony" / "Undo" right after a song
+    # improvisation line: that line is not stored, so say so - instead of no answer, "no exercise", or a change applied
+    # to an OLDER stored exercise the musician is no longer looking at.
+    from music_coach_ami.exercise_revision import unstructured_followup
+
+    line_reply = unstructured_followup(question, session_state)
+    if line_reply is not None:
+        req = route_question(question, session_state, ami_ctx=ami_ctx)
+        _conv.record_turn(session_state, question, line_reply.direct_answer)
+        return req, line_reply
+
     # "Give me an exercise using my uploaded melody / over this recording": AMI cannot read either, so say so FIRST - the
     # melody generator otherwise wrote a new melody and silently ignored the upload (browser 2026-12-01).
-    from music_coach_ami.song_exercise_menu import handle as _song_menu, names_unreadable_source
+    from music_coach_ami.song_exercise_menu import handle as _song_menu, names_mission, names_unreadable_source
 
-    if names_unreadable_source(question):
+    # ... and "a motif for the current Mission" with no Mission open (the lick engine would otherwise build one anyway).
+    if names_unreadable_source(question) or names_mission(question):
         req = route_question(question, session_state, ami_ctx=ami_ctx)
         honest = _song_menu(question, req)
         if honest is not None:
@@ -217,7 +229,12 @@ def _remember(question: str, session_state: Any, response: CoachResponse | None)
         # A free improvisation / phrase line is shown but not stored as an editable exercise. Remember that it was the last
         # answer, so a follow-up is told the truth instead of "there's no exercise from this conversation".
         if diag.get("musical_object") and not ex_id and (response.notation_abc or response.notation_abc_sections):
-            session_state[UNSTRUCTURED_KEY] = {"q": str(question)[:240], "object": str(diag.get("musical_object"))}
+            chords = diag.get("harmonic_timeline_concert") if diag.get("harmony_source") == "song" else None
+            session_state[UNSTRUCTURED_KEY] = {
+                "q": str(question)[:240], "object": str(diag.get("musical_object")),
+                "section": str(diag.get("display_song_section") or "")[:60],
+                "chords": [str(c)[:12] for c in chords][:16] if isinstance(chords, list) else [],
+            }
         else:
             session_state.pop(UNSTRUCTURED_KEY, None)
         _conv.record_turn(session_state, question, response.direct_answer, exercise_id=ex_id)

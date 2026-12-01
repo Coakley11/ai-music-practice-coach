@@ -272,9 +272,9 @@ def test_theory_question_leaves_the_exercise_on_screen_alone():
 
 
 # --------------------------------------------------------------------------------------------- 3. motif over a section
-_BRIDGE = {"instrument": "Alto Saxophone", "bpm": 96, "active_song": {"title": "Bridge Test", "key": "F", "default_key": "F"},
+_BRIDGE = {"instrument": "Alto Saxophone", "bpm": 96, "display_key": "F", "active_song": {"title": "Bridge Test", "key": "F", "default_key": "F"},
            "chart_sections": {"Verse": ["F", "Bb", "C7", "F"], "Bridge": ["Dm7", "G7", "Gm7", "C7"]}, "chart_sections_key": "F"}
-_NO_BRIDGE = {"instrument": "Alto Saxophone", "bpm": 96, "active_song": {"title": "Blue Bossa", "key": "Cm", "default_key": "Cm"},
+_NO_BRIDGE = {"instrument": "Alto Saxophone", "bpm": 96, "display_key": "Cm", "active_song": {"title": "Blue Bossa", "key": "Cm", "default_key": "Cm"},
               "chart_sections": {"A": ["Cm7", "Fm7", "Dm7b5", "G7"], "B": ["Ebm7", "Ab7", "Dbmaj7"]}, "chart_sections_key": "Cm"}
 
 
@@ -294,3 +294,48 @@ def test_motif_for_a_missing_bridge_names_the_real_sections():
     assert not r.notation_abc
     assert "doesn't have a section labeled **bridge**" in r.direct_answer
     assert "Part A" in r.direct_answer and "Part B" in r.direct_answer
+
+
+# ----------------------------------------------------------------------------------- 4. follow-ups to a song improvisation
+_IMPROV_FOLLOWUPS = ["Make this improvisation harder.", "Use more sixteenth notes.", "Start each phrase on the third.",
+                     "Keep the rhythm but change the notes.", "Explain the harmony.", "Undo.", "Redo."]
+
+
+def _improv_session():
+    s = _sax("F")
+    r, _ = _ask("Give me an improvisation over the bridge", s, **_BRIDGE)
+    assert r.notation_abc and r.diagnostics.get("musical_object") == "improvisation"
+    return s
+
+
+@pytest.mark.parametrize("q", _IMPROV_FOLLOWUPS)
+def test_improvisation_followups_get_an_honest_answer_not_silence(q):
+    s = _improv_session()
+    r, _ = _ask(q, s, **_BRIDGE)
+    assert r is not None, q                     # 4 of these used to reach the Command Center with no answer
+    assert "isn't stored as an editable exercise" in r.direct_answer, (q, r.direct_answer)
+    assert "**Bridge**" in r.direct_answer
+    assert "Dm7 – G7 – Gm7 – C7" in "\n".join(r.practice_steps)
+    assert not r.notation_abc                   # nothing new or unrelated replaces the line
+
+
+def test_honest_answer_survives_an_unrelated_question_in_between():
+    s = _improv_session()
+    _ask("What is a ii-V-I?", s, **_BRIDGE)
+    r, _ = _ask("Undo.", s, **_BRIDGE)
+    assert "can't undo the improvisation line" in r.direct_answer
+
+
+def test_a_stored_exercise_after_the_line_is_revised_normally():
+    s = _improv_session()
+    g, _ = _ask("Give me a guide tone line over Dm7", s, **_BRIDGE)
+    assert g.notation_abc
+    r, _ = _ask("Make it harder", s, **_BRIDGE)
+    assert "isn't stored" not in r.direct_answer and r.notation_abc
+
+
+def test_improvisation_line_does_not_capture_new_requests_or_concepts():
+    s = _improv_session()
+    for q in ("Give me another improvisation over the bridge", "What is a ii-V-I?", "Give me a G major scale"):
+        r, _ = _ask(q, s, **_BRIDGE)
+        assert "isn't stored as an editable exercise" not in (r.direct_answer if r else ""), q
