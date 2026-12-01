@@ -513,12 +513,19 @@ def _approach_kind(low: str) -> str:
     return ""
 
 
+_ONE_CHORD = re.compile(r"\bover\s+(?:the\s+)?(?:first|second|third|fourth|fifth|last|next|final|opening|\d+(?:st|nd|rd|th))\s+chord\b", re.I)
+
+
 def is_song_request(question: str) -> bool:
     """A request for a warmup or exercise built from the ACTIVE SONG's chords: 'warm me up for soloing over X', 'a guide-tone exercise over the chorus',
     'practice the thirds and sevenths of these chords'. Requests about specific chords or spans (ii-V, 'over Dm7') are not these."""
     q = _clean(question)
     low = q.lower()
     if not low or _QUESTION_START.match(low) or _SPAN_CHORDS.search(q):
+        return False
+    # "a guide tone line over the first chord of this song / my progression" names ONE chord: a single line, not a
+    # whole-song warmup (browser 2026-12-01: it came back as a 10-minute, 4-exercise warmup).
+    if _ONE_CHORD.search(low):
         return False
     asks = bool(_PRACTICE_ASK.search(low))
     warm = bool(_WARM.search(low)) or bool(re.match(r"^\s*(?:please\s+)?(?:can\s+you\s+|could\s+you\s+)?warm\s+(?:me|us|myself)\s+up\b", low))

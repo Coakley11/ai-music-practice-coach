@@ -250,15 +250,20 @@ def _insight_for(session, q, ctx):
     return insight
 
 
-def test_song_change_withholds_song_suggestions_but_keeps_the_rest():
+def test_song_change_withholds_every_suggestion_about_the_old_songs_exercise():
     ctx = dict(BLUE_BOSSA)
     s = _session(ctx)
     card = _insight_for(s, "Give me a guide tone line over Cm7", ctx)
-    assert "Give me a guide tone line over Fm7" in _texts(fu.usable_suggestions(card, s))
+    assert {"Give me a guide tone line over Fm7", "Make it harder"} <= set(_texts(fu.usable_suggestions(card, s)))
     s["active_catalog_pick_key"] = "catalog::autumn-leaves"
     left = _texts(fu.usable_suggestions(card, s))
     assert "Give me a guide tone line over Fm7" not in left
-    assert "Make it harder" in left
+    # The exercise was built for Blue Bossa, so revising it after the switch is refused (stale_song_response):
+    # "Make it harder" would have been a dead chip (browser 2026-12-01, Say -> Blue Bossa).
+    assert "Make it harder" not in left
+    autumn = {**ctx, "active_song": {"title": "Autumn Leaves", "key": "Gm", "default_key": "Gm"}}
+    _, refused = run_coach_submit("Make it harder", copy.deepcopy(s), ami_ctx=autumn)
+    assert "built for **Blue Bossa**" in refused.direct_answer
 
 
 def test_instrument_change_withholds_everything_instrument_specific():

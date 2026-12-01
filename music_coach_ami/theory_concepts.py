@@ -293,7 +293,7 @@ def _abc(title: str, key_root: str, bars: list[tuple[str, list[tuple[str, int]]]
             toks[0] = f'"{chord_name}"' + toks[0]
         body.append(" ".join(toks))
     clef_txt = " clef=bass" if clef == "bass" else ""
-    return f"X:1\nT:{title}\nM:4/4\nL:1/4\nQ:1/4=72\nK:{key_root}{clef_txt}\n" + " | ".join(body) + " |\n"
+    return f"X:1\nT:{title}\nM:4/4\nL:1/4\nQ:1/4=72\nK:{key_root}{clef_txt}\n" + " | ".join(body) + " |"
 
 
 def notation_pitch_classes(abc: str) -> list[int]:

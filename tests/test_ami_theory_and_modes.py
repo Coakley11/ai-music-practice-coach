@@ -352,3 +352,21 @@ def test_show_me_scale_tells_a_tenor_player_it_is_concert_pitch():
 def test_show_me_scale_on_piano_has_no_concert_note():
     r, _ = _ask("Show me the D major scale", _s(instrument="Piano"), instrument="Piano", display_key="C")
     assert "concert pitch" not in r.direct_answer
+
+
+# ------------------------------------------------------------------ 6. browser round 2026-12-01 (finishing pass)
+_BB = {"instrument": "Saxophone", "display_key": "Cm", "active_song": {"title": "Blue Bossa", "key": "Cm", "default_key": "Cm"},
+       "chart_sections": {"A": ["Cm9", "Fm7", "Dm7b5", "G7"]}, "chart_sections_key": "Cm"}
+
+
+@pytest.mark.parametrize("q", ["Give me a guide tone line over the first chord of this song",
+                               "Give me a guide tone line over the first chord of my progression"])
+def test_a_guide_tone_line_over_one_chord_is_a_line_not_a_song_warmup(q):
+    r, _ = _ask(q, _sax("Cm"), **_BB)
+    assert r.source_solver != "AdaptiveWarmup", r.direct_answer[:120]
+    assert "guide tones" in r.direct_answer and "Cm9" in r.direct_answer
+
+
+def test_theory_abc_has_no_trailing_newline_so_the_card_draws_it_verbatim():
+    r, _ = _ask("What is a ii-V-I?", _s(instrument="Piano", practice_key="C"), instrument="Piano", display_key="C")
+    assert r.notation_abc == r.notation_abc.strip()

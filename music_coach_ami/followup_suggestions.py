@@ -436,11 +436,15 @@ def _chord_idea_cands(facts: dict[str, Any], ctx: Mapping[str, Any] | None, rece
     intent = facts["intent"]
     ex = facts["exercise"]
     level = str(ex.get("level") or intent.get("level_override") or (ctx or {}).get("level") or "")
+    # An exercise built for a song is refused once the song changes (exercise_revision.stale_song_response), so its
+    # revision chips depend on the song too (browser 2026-12-01: two dead chips survived a Say -> Blue Bossa switch).
+    song_built = bool(str((ex.get("context") or {}).get("song_title") or "").strip())
+    w = (NEEDS_WORKING, NEEDS_SONG) if song_built else (NEEDS_WORKING,)
     out: list[dict[str, Any]] = [
-        _cand("Make it easier" if level == "Advanced" else "Make it harder", MODIFY, NEEDS_WORKING),
-        _cand("Give me a different rhythm", MODIFY, NEEDS_WORKING),
-        _cand("Move it up", MODIFY, NEEDS_WORKING),
-        _cand("Explain the notes in this exercise", EXPLORE, NEEDS_WORKING),
+        _cand("Make it easier" if level == "Advanced" else "Make it harder", MODIFY, *w),
+        _cand("Give me a different rhythm", MODIFY, *w),
+        _cand("Move it up", MODIFY, *w),
+        _cand("Explain the notes in this exercise", EXPLORE, *w),
     ]
     phrase = _VOCAB_PHRASE.get(str(intent.get("vocabulary") or ""))
     chord = str(intent.get("explicit_chord") or intent.get("target_chord") or "").strip()
