@@ -34,7 +34,7 @@ def _no_live_api(monkeypatch):
 
 BLUE_BOSSA = {"instrument": "Alto Saxophone", "level": "Intermediate", "focus": "Improvisation",
               "active_song": {"title": "Blue Bossa", "key": "Cm", "default_key": "Cm"},
-              "chart_sections": {"A": ["Cm7", "Fm7", "Dm7b5", "G7"]}, "chart_sections_key": "Cm", "bpm": 96, "practice_key_hint": "Cm"}
+              "chart_sections": {"A": ["Cm7", "Fm7", "Dm7b5", "G7"]}, "chart_sections_key": "Cm", "bpm": 96, "practice_key_hint": "Cm", "display_key": "Cm"}
 # A refusal, a clarifying question or a no-op is NOT an executed suggestion.
 _REFUSAL = re.compile(r"can't|couldn't|cannot|no exercise from this conversation|nothing to undo|no generated exercise|isn't supported|"
                       r"No exercise changed|Which exercise number|Already at those settings|revision is unavailable|"
