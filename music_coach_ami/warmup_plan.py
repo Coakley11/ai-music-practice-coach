@@ -2171,6 +2171,11 @@ def handle(question: str, session_ref: Any, ami_ctx: dict[str, Any] | None = Non
         return revise(op, question, session, ami_ctx)
     if is_warmup_request(question) and not (op is not None and op["op"] != OP_UNSUPPORTED and not _asks_for_a_new_warmup(question)):
         return create(question, session, ami_ctx)
+    if op is not None and op["op"] == OP_UNSUPPORTED and _asks_for_a_new_warmup_text(_clean(question).lower()):
+        # A NEW request that is not a warmup ("Give me an interval exercise in the song's key", "...over the chords of my
+        # composition") was refused as an impossible change to the open warmup - five times in one browser round. It is
+        # not about the warmup, so the rest of AMI answers it; the warmup stays exactly as it was.
+        return None
     if op is not None:
         return revise(op, question, session, ami_ctx)
     return None

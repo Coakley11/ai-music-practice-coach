@@ -46,6 +46,17 @@ def _run_coach_submit(
         _conv.record_turn(session_state, question, key_facts.direct_answer)
         return req, key_facts
 
+    # "Give me an exercise using my uploaded melody / over this recording": AMI cannot read either, so say so FIRST - the
+    # melody generator otherwise wrote a new melody and silently ignored the upload (browser 2026-12-01).
+    from music_coach_ami.song_exercise_menu import handle as _song_menu, names_unreadable_source
+
+    if names_unreadable_source(question):
+        req = route_question(question, session_state, ami_ctx=ami_ctx)
+        honest = _song_menu(question, req)
+        if honest is not None:
+            _conv.record_turn(session_state, question, honest.direct_answer)
+            return req, honest
+
     # A warmup / song exercise built for another song must not capture this request (jazz, sax and scale revisions are
     # answered by handlers that run before warmup_plan.handle, so the guard sits here, ahead of all of them).
     if _warmup.is_active(session_state):

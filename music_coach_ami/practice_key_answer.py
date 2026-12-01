@@ -15,7 +15,7 @@ from music_coach_ami.types import CoachIntent, CoachResponse
 
 _KEY_QUESTION = re.compile(
     r"^\s*(?:(?:so|ok|okay|hey|and)[,\s]+)?(?:"
-    r"(?:what|which)\s+key\s+(?:am\s+i|are\s+we|is\s+(?:this|it))\s+(?:currently\s+|now\s+)?(?:practi[cs]ing|playing|working|in)\b(?:\s+in)?"
+    r"(?:what|which)\s+key\s+(?:am\s+i|are\s+we|is\s+(?:this|it))\s+(?:currently\s+|now\s+)?(?:practi[cs]ing|playing|singing|working|in)\b(?:\s+in)?"
     r"|(?:what|which)\s+key\s+is\s+(?:this|the|my)\s+(?:song|tune|chart|piece)(?:\s+in)?"
     r"|(?:what|which)(?:'s|\s+is)\s+(?:my|the)\s+(?:current\s+)?practi[cs]e\s+key"
     r"|(?:what|which)\s+key\s+should\s+i\s+(?:read|play)\s+in(?:\s+for\s+this\s+song)?"
