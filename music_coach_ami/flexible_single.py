@@ -151,6 +151,16 @@ def build(spec: dict) -> dict:
         roots = [i for i, (_, name) in enumerate(candidates) if name == tonic]
         span = len(names)
         valid = [i for i in roots if i + span < len(candidates)]
+        if not valid and spec["register"] == "middle":
+            # The middle slice of the level window is 19 semitones, so an octave fitted only 7 of the 12 tonics (alto
+            # written D4-D5 and flute F4-F5 were refused). Use the level's own window - never wider - and the octave
+            # whose centre sits nearest the middle of it.
+            lo, hi = player.window(spec["level"])
+            candidates = sorted((m, name) for name in names for m in range(lo, hi + 1) if m % 12 == sph.pc_of(name))
+            mid = (lo + hi) / 2
+            roots = [i for i, (_, name) in enumerate(candidates) if name == tonic]
+            valid = sorted((i for i in roots if i + span < len(candidates)),
+                           key=lambda i: abs((candidates[i][0] + candidates[i + span][0]) / 2 - mid))[:1]
         if not valid:
             raise we.WarmupUnavailable("a complete octave does not fit this level and register; choose another key or register")
         base = valid[-1] if spec["register"] == "high" else valid[0]
@@ -174,7 +184,9 @@ def build(spec: dict) -> dict:
         elif spec["direction"] == "up and down":
             chosen += chosen[-2::-1]
     unit = spec.get("rhythm") or unit
-    notes = [we.Note(name, (m - sph.pc_of(name)) // 12 - 1, unit,
+    # The octave number follows the LETTER (Cb6 is MIDI 83, B#4 is MIDI 72); deriving it from the pitch class put a
+    # Cb an octave low (Eb minor: ... Bb4 Cb4 ...).
+    notes = [we.Note(name, sph.octave_for(name, m), unit,
                      spec.get("articulation", "")) for m, name in chosen]
     if family == "long_tones":
         notes = [part for n in notes for part in (n, we.Note("", 0, "whole"))]

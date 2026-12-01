@@ -137,7 +137,9 @@ def test_tampered_diagram_and_recipe_cannot_create_unverified_fingerings():
   with pytest.raises(ValueError):data.groups(recipe)
 
 def test_ordinary_F_scale_range_refusal_matches_unbound_existing_owner():
- q='Give me an Intermediate flute scale exercise in F.'
+ # Beginner F still has no complete octave inside the Beginner flute window (G4-C6); the refusal must be the same
+ # with or without a stored exercise and must leave that exercise untouched.
+ q='Give me a Beginner flute scale exercise in F.'
  fresh=setup();a=ask(fresh,q)
  s=ready();seed(s);p,h=current(s),history(s);b=ask(s,q)
  assert 'complete octave does not fit' in a.direct_answer and a.direct_answer==b.direct_answer and current(s)==p and history(s)==h
