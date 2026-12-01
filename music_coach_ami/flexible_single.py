@@ -67,8 +67,20 @@ def _response(plan, session, lead=""):
     p, r, spec = plan["player"], plan["items"][0], plan["spec"]
     return _reply(
         f"{lead}**{r['title']}** — {p['label']}, {spec['level']}, {spec['register']} register. "
-        f"Concert key {p['concert_key']}; written key {p['written_key']}. "
+        f"Concert key {p['concert_key']}; written key {_staff_key_label(p['written_key'])}. "
         f"♩ = {r['bpm']}; play {r['reps']} time(s).", plan, session)
+
+
+def _staff_key_label(written_key: str) -> str:
+    """The written key as the STAFF spells it. Concert E on alto is written C# major, but the staff uses the practical
+    enharmonic (Db, 5 flats) - the text said "written key C#" under a Db key signature."""
+    try:
+        tonic, mode = we.split_key(written_key)
+        p_tonic, p_mode = we.practical_key(tonic, mode)
+        staff = p_tonic + ("m" if p_mode == "natural minor" else "")
+        return staff if staff == written_key else f"{staff} (enharmonic {written_key})"
+    except Exception:
+        return str(written_key)
 
 
 def _direction_in(q: str) -> str:

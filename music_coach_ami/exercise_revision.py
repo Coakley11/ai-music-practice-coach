@@ -179,8 +179,34 @@ def _response(direct: str, steps: list[str], *, listen: list[str] | None = None,
     )
 
 
-def no_exercise_response(raw: str, *, kind: str) -> CoachResponse:
+def _stored_plan_title(session_ref: Any) -> str:
+    """Title of the single exercise / warmup the musician is looking at (the other exercise store), or ''."""
+    if session_ref is None:
+        return ""
+    try:
+        from music_coach_ami import warmup_plan as wp
+
+        plan = wp.current(session_ref)
+        if isinstance(plan, dict) and plan.get("items"):
+            if (plan.get("spec") or {}).get("single"):
+                return str(plan["items"][0].get("title") or "").strip()
+            return "your warmup"
+    except Exception:
+        return ""
+    return ""
+
+
+def no_exercise_response(raw: str, *, kind: str, session_ref: Any = None) -> CoachResponse:
     what = {"undo": "undo", "redo": "redo"}.get(kind, "change")
+    shown = _stored_plan_title(session_ref)
+    if shown and kind not in ("undo", "redo"):   # a lick, scale or warmup IS on screen - only this change is unavailable for it
+        return _response(
+            f"I can't make that change to the exercise on screen (“{shown}”) — it is unchanged.",
+            ["Ask for a change that exercise supports, or ask for a new exercise that has it built in."],
+            next_action="Try another change, or ask for a new exercise.",
+            diag={"exercise_revision_kind": kind, "exercise_revision_failed": True,
+                  "exercise_revision_failure_reason": "unsupported_for_current_exercise", "utterance": raw},
+        )
     return _response(
         f"There's no exercise from this conversation to {what} yet, so I haven't changed anything.",
         ["Ask for one first — for example “Give me an A minor pentatonic line” or “Give me a guide-tone exercise over Blue Bossa” — "
@@ -524,14 +550,14 @@ def handle_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | N
         from music_coach_ami.exercise_explain import LAST_CHANGE, parse_explanation
 
         if parse_explanation(question) == LAST_CHANGE:          # "what did that change do?" with nothing changed yet
-            return no_exercise_response(question, kind="change"), ""
+            return no_exercise_response(question, kind="change", session_ref=session_ref), ""
         from music_coach_ami.scale_pattern_recipe import parse_pattern_change
 
         change = parse_pattern_change(question)
         if (change is not None and _refers_to_existing(question)
                 and not all(op[0].startswith("approach") for op in change.ops)    # "Make it more chromatic" keeps its established reply
                 and not (len(change.ops) == 1 and change.ops[0][0] in ("harder", "easier") and not change.unsupported)):
-            return no_exercise_response(question, kind="change"), ""
+            return no_exercise_response(question, kind="change", session_ref=session_ref), ""
     rev = parse_revision(question, has_exercise=has)
     if has and (rev is None or (rev.kind == KIND_UNSUPPORTED and rev.category in ("other", "explanation", "instrument", "section"))):
         interpreted = _interpreted_revision(question, session_ref, ami_ctx)      # experimental, developer-only, off by default
@@ -540,11 +566,11 @@ def handle_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | N
     if rev is None:
         return None, ""
     if rev.kind == KIND_UNSUPPORTED and rev.category == "bare_accent":
-        return (None, rev.rewrite) if has else (no_exercise_response(rev.raw, kind="expression"), "")
+        return (None, rev.rewrite) if has else (no_exercise_response(rev.raw, kind="expression", session_ref=session_ref), "")
     if not has:
         if rev.kind == KIND_UNSUPPORTED and rev.category == "other":
             return None, ""
-        return no_exercise_response(rev.raw, kind=rev.kind), ""
+        return no_exercise_response(rev.raw, kind=rev.kind, session_ref=session_ref), ""
     if rev.kind == KIND_TEMPO:
         return _apply_tempo(rev, session_ref), ""
     if rev.kind in (KIND_UNDO, KIND_REDO):
