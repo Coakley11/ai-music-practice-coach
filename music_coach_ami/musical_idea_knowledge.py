@@ -952,6 +952,28 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         except Exception as exc:  # the legacy answer is returned unchanged if it cannot be structured safely
             sp_ex = None
             scale_pattern_diag = {"scale_pattern_exercise_failed": f"{type(exc).__name__}: {exc}"}
+    # Stage B: a song improvisation / lick / phrase over the chart's real chords becomes a stored, revisable exercise - exactly the line
+    # shown (verified to re-render byte for byte), so "make it harder", "undo" ... act on it instead of on nothing.
+    if (not pattern_kind and abc and obj in ("improvisation", "lick", "phrase", "riff", "melody", "solo") and concert_chords_raw
+            and not piano_section and (idea.song_relative or not idea.explicit_key)):
+        try:
+            from music_coach_ami import scale_pattern_harmony as _sph_b
+            from music_coach_ami.exercise_scale_pattern import context_for as _ctx_for
+            from music_coach_ami.exercise_song_improv import build_exercise as _build_improv
+
+            _key = _sph_b.practice_key_scale(concert_key, str(req.context.song_original_key or ""))
+            _lvl = str(idea.difficulty or idea.level or "")
+            _ctx = _ctx_for(written_ctx=written_ctx, concert_key=concert_key, instrument=instrument, notation_instrument=notation_inst,
+                            song_title=song_title, section=str(section_label or ""), level=_lvl,
+                            practice_focus=str(getattr(req.context, "practice_focus", "") or ""), meter=str(composition.meter or "4/4"),
+                            bpm=bpm_out, key=_key, original_key=str(req.context.song_original_key or ""))
+            imp_ex = _build_improv(concert=concert_composition, written=composition, abc_shown=abc, ctx=_ctx, key=_key, question=q_text,
+                                   title=title, bpm=bpm_out, section=str(section_label or ""), timeline=list(timeline_concert),
+                                   object_type=str(composition.object_type or obj), notation_instrument=notation_inst, level=_lvl)
+            scale_pattern_diag = {"generated_exercise_id": imp_ex.id, "generated_exercise": imp_ex.to_dict(), "last_exercise_stored": True,
+                                  "song_improv_exercise": True, "exercise_validation": imp_ex.validation}
+        except Exception as exc:   # unverifiable: the line is shown unstored, exactly as before
+            scale_pattern_diag = {"song_improv_exercise_failed": f"{type(exc).__name__}: {exc}"}
     if pattern_kind:
         scale_pattern_diag.setdefault("scale_pattern_kind", pattern_kind)
         if key_scale is not None:

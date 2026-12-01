@@ -301,9 +301,15 @@ _IMPROV_FOLLOWUPS = ["Make this improvisation harder.", "Use more sixteenth note
                      "Keep the rhythm but change the notes.", "Explain the harmony.", "Undo.", "Redo."]
 
 
+# Stage B (2026-12-01) stores saxophone / trumpet / flute improvisation lines as editable exercises
+# (tests/test_ami_song_improv_editable.py). A piano line (grand staff) is still shown unstored, so the honest
+# answers below are checked on piano.
+_PIANO_BRIDGE = {**_BRIDGE, "instrument": "Piano"}
+
+
 def _improv_session():
-    s = _sax("F")
-    r, _ = _ask("Give me an improvisation over the bridge", s, **_BRIDGE)
+    s = _s(instrument="Piano", practice_key="F")
+    r, _ = _ask("Give me an improvisation over the bridge", s, **_PIANO_BRIDGE)
     assert r.notation_abc and r.diagnostics.get("musical_object") == "improvisation"
     return s
 
@@ -311,7 +317,7 @@ def _improv_session():
 @pytest.mark.parametrize("q", _IMPROV_FOLLOWUPS)
 def test_improvisation_followups_get_an_honest_answer_not_silence(q):
     s = _improv_session()
-    r, _ = _ask(q, s, **_BRIDGE)
+    r, _ = _ask(q, s, **_PIANO_BRIDGE)
     assert r is not None, q                     # 4 of these used to reach the Command Center with no answer
     assert "isn't stored as an editable exercise" in r.direct_answer, (q, r.direct_answer)
     assert "**Bridge**" in r.direct_answer
@@ -321,23 +327,23 @@ def test_improvisation_followups_get_an_honest_answer_not_silence(q):
 
 def test_honest_answer_survives_an_unrelated_question_in_between():
     s = _improv_session()
-    _ask("What is a ii-V-I?", s, **_BRIDGE)
-    r, _ = _ask("Undo.", s, **_BRIDGE)
+    _ask("What is a ii-V-I?", s, **_PIANO_BRIDGE)
+    r, _ = _ask("Undo.", s, **_PIANO_BRIDGE)
     assert "can't undo the improvisation line" in r.direct_answer
 
 
 def test_a_stored_exercise_after_the_line_is_revised_normally():
     s = _improv_session()
-    g, _ = _ask("Give me a guide tone line over Dm7", s, **_BRIDGE)
+    g, _ = _ask("Give me a guide tone line over Dm7", s, **_PIANO_BRIDGE)
     assert g.notation_abc
-    r, _ = _ask("Make it harder", s, **_BRIDGE)
+    r, _ = _ask("Make it harder", s, **_PIANO_BRIDGE)
     assert "isn't stored" not in r.direct_answer and r.notation_abc
 
 
 def test_improvisation_line_does_not_capture_new_requests_or_concepts():
     s = _improv_session()
     for q in ("Give me another improvisation over the bridge", "What is a ii-V-I?", "Give me a G major scale"):
-        r, _ = _ask(q, s, **_BRIDGE)
+        r, _ = _ask(q, s, **_PIANO_BRIDGE)
         assert "isn't stored as an editable exercise" not in (r.direct_answer if r else ""), q
 
 

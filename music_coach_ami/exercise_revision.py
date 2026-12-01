@@ -391,7 +391,12 @@ def _restored(ver: dict[str, Any], header: str, rev: Revision, kind: str, sessio
     ex = GeneratedExercise.from_dict(ver["exercise"])
     from music_coach_ami.exercise_scale_pattern import _prose as scale_prose, is_scale_pattern
 
-    prose = scale_prose(ex, ex.context.instrument) if is_scale_pattern(ex) else exercise_prose(ex, display_instrument=ex.context.instrument)
+    from music_coach_ami.exercise_song_improv import is_song_improv, prose as improv_prose
+
+    if is_song_improv(ex):
+        prose = improv_prose(ex)
+    else:
+        prose = scale_prose(ex, ex.context.instrument) if is_scale_pattern(ex) else exercise_prose(ex, display_instrument=ex.context.instrument)
     h = cs.history(session_ref)
     diag = {"exercise_revision_kind": kind, "utterance": rev.raw, "generated_exercise_id": ex.id, "generated_exercise": ver["exercise"],
             "tempo_to": int(ver["tempo_bpm"]), "version_index": h["cursor"] + 1, "version_count": h["versions"],
@@ -626,8 +631,38 @@ def _interpreted_revision(question: str, session_ref: Any, ami_ctx: dict[str, An
     return _push_and_respond(out, base, ver, session_ref, question, bpm, extra_diag=meta, lead=lead)
 
 
+def _song_improv_revision(question: str, session_ref: Any) -> CoachResponse | None:
+    """Stage B: the working exercise is a stored song improvisation. Its own operations answer; any OTHER revision wording (accents,
+    move it up, another one ...) is refused in words - never handed to an engine that would re-render it as a different exercise.
+    Undo / redo / tempo keep their shared handling."""
+    from music_coach_ami import exercise_song_improv as si
+
+    ver = cs.current_version(session_ref)
+    if ver is None or not si.is_song_improv(ver.get("exercise")):
+        return None
+    answered = si.handle(question, session_ref)
+    if answered is not None:
+        return answered
+    rev = parse_revision(question, has_exercise=True)
+    if rev is not None and rev.kind in (KIND_UNDO, KIND_REDO, KIND_TEMPO):
+        return None
+    from music_coach_ami.exercise_followup import parse_followup
+
+    fresh = bool(re.search(r"\b(?:give|write|show|generate|create)\s+(?:me\s+)?(?:a|an|another|some|the)\b", question, re.I))
+    if not fresh and (rev is not None or parse_followup(question) is not None):
+        return _response(
+            "I can't make that change to this improvisation yet, so it is unchanged.",
+            [f"What I can change on it now: {si.SUPPORTED_TEXT}."], next_action="Try one of those, or ask for a new improvisation.",
+            diag={"exercise_revision_kind": "song_improvisation", "exercise_revision_failed": True,
+                  "exercise_revision_failure_reason": "unsupported_for_song_improvisation", "utterance": question})
+    return None
+
+
 def handle_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | None = None) -> tuple[CoachResponse | None, str]:
     """Answer a revision this module owns. Returns (response, "") or (None, rewrite) / (None, "") to let the pipeline go on."""
+    improv = _song_improv_revision(question, session_ref)
+    if improv is not None:
+        return improv, ""
     m1b = _m1b_revision(question, session_ref, ami_ctx)
     if m1b is not None:
         return m1b, ""
