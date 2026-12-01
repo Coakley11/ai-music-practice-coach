@@ -317,5 +317,11 @@ def test_revisions_write_only_ami_conversation_keys(session):
     for q in ("Make it slower", "Undo that", "Redo", "Add accents", "Set it to 100 BPM"):
         ask(session, q)
     added = set(session) - set(before)
-    assert added <= {AMI_LAST_EXERCISE_KEY, cs.STATE_KEY, "_ami_conv_owner", "_ami_conv_note_names_snapshot", "_music_workflow_state_store"}   # the last one is the engines' own
+    from music_coach_ami.pipeline import LAST_RESULT_KEY   # the last answer, kept so an interrupted chip tap can re-show it
+    from music_coach_ami.session_scope import is_conversation_key
+
+    assert added <= {AMI_LAST_EXERCISE_KEY, cs.STATE_KEY, "_ami_conv_owner", "_ami_conv_note_names_snapshot", LAST_RESULT_KEY,
+                     "_music_workflow_state_store"}   # the last one is the engines' own
+    # Every key a revision adds (except the engines' cache) is conversation state that an account / workspace change purges.
+    assert all(is_conversation_key(k) for k in added - {"_music_workflow_state_store"})
     assert all(session[k] == v for k, v in before.items())
