@@ -249,6 +249,10 @@ def _answer_facts(response: Any, session: Any) -> dict[str, Any]:
     solver = str(getattr(response, "source_solver", "") or "") if response is not None else ""
     facts: dict[str, Any] = {"solver": solver, "failed": _failed(diag, response)}
 
+    if diag.get("warmup_failed") and str(diag.get("warmup_failure_reason") or "") in ("no_player", "no_warmup", "too_long"):
+        # The request itself could not be served (e.g. a voice warmup): chips about some OTHER stored warmup would mislead.
+        facts["family"] = "text"
+        return facts
     plan = diag.get("single_exercise_plan")
     if not isinstance(plan, Mapping) and (diag.get("single_exercise") or diag.get("warmup")):
         plan = _stored_plan(session)

@@ -355,7 +355,10 @@ def test_instruments_whose_pitch_projection_cannot_be_verified_keep_the_legacy_a
     resp = ask(s, ASK, instrument=instrument)
     assert resp.notation_abc and not resp.diagnostics.get("generated_exercise_id")
     assert "can't verify the written pitch and range" in resp.direct_answer and AMI_LAST_EXERCISE_KEY not in s
-    assert "no exercise from this conversation" in ask(s, "Make it slower", instrument=instrument).direct_answer.lower()
+    # Nothing is stored, so nothing can change. Since 2026-12-01 the reply says so accurately ("the line above isn't
+    # stored as an editable exercise") instead of claiming no exercise exists while the legacy line is on screen.
+    follow = ask(s, "Make it slower", instrument=instrument).direct_answer.lower()
+    assert "no exercise from this conversation" in follow or "isn't stored as an editable exercise" in follow
 
 
 def test_baritone_sax_is_not_structured_because_its_app_window_and_real_written_range_barely_overlap():
@@ -415,7 +418,8 @@ def test_an_adapter_failure_leaves_the_legacy_answer_and_no_stale_exercise(monke
     monkeypatch.setattr(sp, "build_exercise", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     resp = ask(s, "Give me a beginner scale pattern")
     assert resp.notation_abc and "scale_pattern_exercise_failed" in resp.diagnostics and AMI_LAST_EXERCISE_KEY not in s
-    assert "no exercise from this conversation" in ask(s, "Make it slower").direct_answer.lower()
+    follow = ask(s, "Make it slower").direct_answer.lower()   # nothing stored: either honest wording (see above)
+    assert "no exercise from this conversation" in follow or "isn't stored as an editable exercise" in follow
 
 
 def test_concert_midi_matches_the_notes_and_every_event_has_a_duration():

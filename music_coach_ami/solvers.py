@@ -70,6 +70,32 @@ def solve_practice_plan(req: CoachRequest) -> CoachResponse:
     )
 
 
+def _practice_key_when_no_tonic(spec, req: CoachRequest):
+    """A scale / interval request that names no tonic uses the Practice Key, not C.
+
+    Browser QA 2026-12-01: on "Say" (Practice Key B-flat), "Give me an interval exercise in the song's key" was written in
+    C major - the parser's fallback - although the coach context held B-flat. A minor Practice Key gives the natural minor
+    unless the question named its own scale type.
+    """
+    if getattr(spec, "tonic_provenance", "") != "default":
+        return spec
+    key = str(getattr(req.context, "current_practice_key", "") or "").strip()
+    if not key:
+        return spec
+    try:
+        import dataclasses
+
+        from music_coach_ami import warmup_engine as we
+
+        tonic, mode = we.split_key(key)
+        named_type = re.search(r"\b(?:major|minor|dorian|mixolydian|lydian|locrian|phrygian|pentatonic|blues)\b",
+                               str(req.raw_question or req.normalized_question or ""), re.I)
+        scale_type = "natural minor" if (mode == "natural minor" and not named_type and spec.scale_type == "major") else spec.scale_type
+        return dataclasses.replace(spec, tonic=tonic, preferred_spelling=tonic, scale_type=scale_type, tonic_provenance="practice_key")
+    except Exception:
+        return spec
+
+
 def solve_scale_practice(req: CoachRequest) -> CoachResponse:
     from music_coach_ami.musical_idea_knowledge import (
         compose_musical_idea_suggestion,
@@ -120,6 +146,7 @@ def solve_scale_practice(req: CoachRequest) -> CoachResponse:
         req.raw_question or req.normalized_question,
         instrument=req.entities.instrument,
     )
+    spec = _practice_key_when_no_tonic(spec, req)
     from music_coach_ami.exercise_patterns import apply_exercise_profile, exercise_profile_to_dev_dict
     from music_coach_ami.request_resolution import (
         display_coach_instrument,

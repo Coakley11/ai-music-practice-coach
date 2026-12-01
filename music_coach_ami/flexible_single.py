@@ -341,7 +341,10 @@ def handle(question: str, session, ami_ctx: dict | None = None) -> CoachResponse
         if re.search(r"\b(?:minutes?|duration|dynamics?|slur|swing|triplet)\b", q):
             return _reply("This standalone slice supports note values, tempo and repetition count, but not that duration, dynamics or slur instruction yet. No exercise was changed.", failed="parameters")
         family = "long_tones" if re.search(r"long[ -]?tones?", q) else "arpeggio" if "arpeggio" in q or re.search(r"maj7|dominant|major seventh", q) else "scale" if re.search(r"\bscale|finger technique|finger[ -]?buster", q) else "register"
-        if re.search(r"harmonic minor|melodic minor|dorian|pentatonic|chromatic|enclosure", q):
+        # Modes and synthetic scales this drill cannot spell. Phrygian / Lydian / Mixolydian / Locrian / blues requests used
+        # to fall through and come back as a C MAJOR scale from C (browser QA 2026-12-01; same on 06142cd1).
+        if re.search(r"harmonic minor|melodic minor|dorian|phrygian|lydian|locrian|aeolian|ionian|\bmodes?\b|pentatonic|blues|"
+                     r"whole[ -]?tone|diminished|octatonic|altered|bebop scale|chromatic|enclosure", q):
             return _reply("That pitch vocabulary isn't supported by this standalone drill yet. Ask for a major or natural-minor scale, or a major/minor arpeggio.", failed="vocabulary")
         unsupported = we.supports(player, family)
         if unsupported:
