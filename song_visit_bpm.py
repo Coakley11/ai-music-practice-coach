@@ -107,6 +107,17 @@ def active_song_own_bpm(session: Mapping[str, Any], song_default: int = 0) -> in
             base = int(catalog_transport_bpm_for_pick(session, pick) or 0)  # type: ignore[arg-type]
         except Exception:
             base = 0
+    if pick.startswith("composition::"):
+        # A Composition song's own tempo is its document's (browser QA 2026-11-30: it was unknown here, so Practice fell
+        # back to 100 and the Practice Melody handoff to the jam's 82).
+        try:
+            from backing_context import _composition_bpm_for_pick
+
+            comp = int(_composition_bpm_for_pick(session, pick) or 0)  # type: ignore[arg-type]
+        except Exception:
+            comp = 0
+        if comp > 0:
+            base = comp
     if base <= 0 and pick.startswith("custom::"):
         cpl = session.get("cpl_active_progression")
         try:
