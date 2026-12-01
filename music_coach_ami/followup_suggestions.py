@@ -680,6 +680,42 @@ def queue_question(session: MutableMapping[str, Any], text: str, insight_id: str
     return True
 
 
+MAX_SEND_ATTEMPTS = 2
+
+
+def next_queued_question(session: Any, pending: Any) -> str:
+    """The queued suggestion to send on THIS run, or ''. The queue is kept until its answer is on the card.
+
+    Found at 390 px in the browser (2026-12-01): a second tap arrived while the first tap's submit was running; Streamlit
+    interrupted that run after AMI had answered but before the answer was staged, and because the question had already
+    been popped the tap was lost - the old card just greyed out. Now the queued question stays until the pending answer
+    card shows it (or a second attempt has been made), so an interrupted attempt is simply sent again on the next run.
+    """
+    if not isinstance(session, MutableMapping):
+        return ""
+    held = session.get(QUEUE_KEY)
+    if not isinstance(held, Mapping):
+        return ""
+    try:
+        from music_coach_ami.session_scope import is_owned
+
+        owned = is_owned(held, session)
+    except Exception:
+        owned = False
+    q = str(held.get("q") or "").strip()
+    answered = isinstance(pending, Mapping) and str(pending.get("question") or "").strip() == q and \
+        str(pending.get("insight_id") or "")[:12] != str(held.get("insight_id") or "")
+    attempts = int(held.get("attempts") or 0)
+    if not owned or not q or answered or attempts >= MAX_SEND_ATTEMPTS:
+        session.pop(QUEUE_KEY, None)
+        return ""
+    if attempts + 1 >= MAX_SEND_ATTEMPTS:
+        session.pop(QUEUE_KEY, None)           # the last try: never a third send, whatever happens to this run
+    else:
+        session[QUEUE_KEY] = {**dict(held), "attempts": attempts + 1}
+    return q
+
+
 def pop_queued_question(session: Any) -> str:
     """Take the queued suggestion (once). Refuses a queue written for another account or workspace."""
     if not isinstance(session, MutableMapping):

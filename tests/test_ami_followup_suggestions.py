@@ -397,3 +397,33 @@ def test_an_alto_to_tenor_switch_counts_as_an_instrument_change():
             fu.SIGNATURE_KEY: fu.context_signature(alto)}
     assert len(fu.usable_suggestions(card, alto)) == 2
     assert fu.usable_suggestions(card, tenor) == []
+
+
+# ---------------------------------------------------------------- a second tap on a phone must not lose the question
+
+
+def test_an_interrupted_send_is_retried_and_the_answer_then_clears_the_queue():
+    """390 px browser QA 2026-12-01: a second tap interrupted the run after AMI answered but before staging, and the
+    already-popped question was lost. The queue now survives until the card shows the answer."""
+    s = {"_suite_auth_user_id": "u1", "_suite_active_workspace_id": "w1"}
+    old_card = {"insight_id": "card1-abcdef", "question": "Give me an A major scale"}
+    assert fu.queue_question(s, "Use sixteenth notes", "card1-abcdef")
+    assert fu.next_queued_question(s, old_card) == "Use sixteenth notes"          # attempt 1 ... interrupted before staging
+    assert fu.queue_question(s, "Use sixteenth notes", "card1-abcdef") is False   # the second tap is still ignored
+    assert fu.next_queued_question(s, old_card) == "Use sixteenth notes"          # attempt 2 - the last one
+    assert fu.QUEUE_KEY not in s and fu.next_queued_question(s, old_card) == ""   # never a third send
+
+
+def test_once_the_answer_is_on_the_card_the_question_is_not_sent_again():
+    s = {"_suite_auth_user_id": "u1", "_suite_active_workspace_id": "w1"}
+    fu.queue_question(s, "Use sixteenth notes", "card1-abcdef")
+    assert fu.next_queued_question(s, {"insight_id": "card1-abcdef", "question": "Give me an A major scale"}) == "Use sixteenth notes"
+    answered = {"insight_id": "card2-123456", "question": "Use sixteenth notes"}
+    assert fu.next_queued_question(s, answered) == "" and fu.QUEUE_KEY not in s
+
+
+def test_the_retrying_queue_still_refuses_another_owner():
+    s = {"_suite_auth_user_id": "u1", "_suite_active_workspace_id": "w1"}
+    fu.queue_question(s, "Use sixteenth notes", "card1")
+    s["_suite_active_workspace_id"] = "w2"
+    assert fu.next_queued_question(s, {}) == "" and fu.QUEUE_KEY not in s

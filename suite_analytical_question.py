@@ -1992,15 +1992,17 @@ def _submit_queued_music_followup(
 ) -> bool:
     """Send a clicked follow-up suggestion as the next question, through the same path as a typed one.
 
-    The suggestion was queued by the answer card's click callback. It is popped (so a rerun cannot send it twice) and
-    handed to ``_execute_coach_question_submit`` with this entry's own context builders - the same song, Practice Key,
-    instrument and workspace context a typed question gets. Returns True when a question was sent.
+    The suggestion was queued by the answer card's click callback and is handed to ``_execute_coach_question_submit``
+    with this entry's own context builders - the same song, Practice Key, instrument and workspace context a typed
+    question gets. The queue is kept until the answer card shows that question (at most two sends), so a run that
+    Streamlit interrupts mid-submit - a second tap on a phone - no longer loses the question. Returns True when sent.
     """
     try:
-        from music_coach_ami.followup_suggestions import pop_queued_question
+        from applied_math_return_insight import SESSION_PENDING_KEY
+        from music_coach_ami.followup_suggestions import next_queued_question
     except ImportError:
         return False
-    q = pop_queued_question(session_state)
+    q = next_queued_question(session_state, session_state.get(SESSION_PENDING_KEY))
     if not q:
         return False
     try:
