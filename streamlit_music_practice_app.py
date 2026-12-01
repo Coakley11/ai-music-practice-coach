@@ -18347,6 +18347,43 @@ else:
             tok = str(
                 st.session_state.get(CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET) or ""
             ).strip()
+            # Multitrack protection for a Custom song (browser QA 2026-11-30: this control had no guard, so changing
+            # the Practice Key of a Custom song with an unsaved take on it never asked). Same rule as the Catalog
+            # control: only a recording owned by THIS Custom song (or one whose song cannot be named) holds the change.
+            _cpk_prior = str(st.session_state.get("_pk_custom_widget_rendered_prior") or "").strip()
+            if tok and _cpk_prior and tok != _cpk_prior:
+                try:
+                    from custom_progression_lab import cpl_active_from_session as _cpk_active
+                    from multitrack_switch_intent import KIND_PRACTICE_KEY, request_switch, switch_is_pending
+                    from multitrack_work_state import (
+                        owner_key as _cpk_owner_key,
+                        recording_owned_by as _cpk_owned_by,
+                        work_is_at_risk as _cpk_at_risk,
+                    )
+                    from songs.music_source import custom_pick_key_for as _cpk_pick_for
+
+                    if _cpk_at_risk(st.session_state):
+                        _cpk_pick = str(_cpk_pick_for(_cpk_active(st.session_state)) or "").strip()
+                        _cpk_owner = (_cpk_owner_key("custom", _cpk_pick),) if _cpk_pick else None
+                        if _cpk_owner is None or _cpk_owned_by(st.session_state, _cpk_owner):
+                            if switch_is_pending(st.session_state):
+                                st.session_state[CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET] = _cpk_prior
+                                return
+                            _cpk_asked = request_switch(
+                                st.session_state,
+                                kind=KIND_PRACTICE_KEY,
+                                target=tok,
+                                reason="practice_key_change",
+                                revert={CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET: _cpk_prior},
+                                owner=_cpk_owner,
+                            )
+                            if not _cpk_asked.get("allowed", True):
+                                # Held: the control goes back until the musician answers; after Save / Discard
+                                # they choose the key again (nothing is applied behind their back).
+                                st.session_state[CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET] = _cpk_prior
+                                return
+                except ImportError:
+                    pass
             # Issue 69C: the third explicit control. A Custom progression can be
             # the song being sung, and it has its own Practice Key widget.
             _karaoke_retune_after_explicit_key_change(tok)
@@ -18497,6 +18534,11 @@ else:
             except Exception:
                 on_sidebar_practice_concert_key_change()
 
+        # The key the Custom control shows as it is drawn: the Multitrack guard's "previous key" (as for the Catalog
+        # control; on_change sees the widget already moved).
+        st.session_state["_pk_custom_widget_rendered_prior"] = str(
+            st.session_state.get(CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET) or ""
+        ).strip()
         if str(st.session_state.get("studio_page") or "").strip().lower() == "backing":
             # On Backing this widget renders on the card (see
             # _render_backing_card_practice_key); the sidebar keeps a slot for
