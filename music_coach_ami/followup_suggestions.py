@@ -346,8 +346,11 @@ def _scale_cands(facts: dict[str, Any], recent: list[str]) -> list[dict[str, Any
     finer = _finer_rhythm(str(spec.get("rhythm") or ""), level)
     if finer:
         out.append(_cand(f"Use {finer} notes", MODIFY, NEEDS_WORKING))
-    if str(spec.get("direction") or "ascending") == "ascending":
+    direction = str(spec.get("direction") or "ascending")
+    if direction == "ascending":
         out.append(_cand("Make it descending", MODIFY, NEEDS_WORKING))
+    elif direction == "descending":
+        out.append(_cand("Make it ascending and descending", MODIFY, NEEDS_WORKING))
     if level != "Advanced" and family == "scale" and quality == "major":
         out.append(_cand("Make it harder", MODIFY, NEEDS_WORKING))
     out.append(_cand("Make it slower", MODIFY, NEEDS_WORKING))

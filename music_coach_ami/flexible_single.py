@@ -71,6 +71,14 @@ def _response(plan, session, lead=""):
         f"♩ = {r['bpm']}; play {r['reps']} time(s).", plan, session)
 
 
+def _direction_in(q: str) -> str:
+    """'ascending', 'descending' or 'up and down' ("ascending and descending" used to become descending only)."""
+    up, down = "ascending" in q, "descending" in q
+    if (up and down) or re.search(r"\bup\s+and\s+(?:back\s+)?down\b", q):
+        return "up and down"
+    return "descending" if down else "ascending" if up else ""
+
+
 def _window(player, level, register):
     # Split the existing level window, never widen a Beginner to the overall range.
     lo, hi = player.window(level)
@@ -326,7 +334,7 @@ def handle(question: str, session, ami_ctx: dict | None = None) -> CoachResponse
         spec = {"single": True, "instrument": player.key, "concert_key": key, "family": family, "quality": quality,
                 "level": req["level"] or str(getattr(page, "level", "") or ctx.get("level") or "Intermediate").capitalize(),
                 "register": "high" if re.search(r"\b(?:high|upper)[ -]", q) else "low" if re.search(r"\blow(?:[ -]|$)", q) else "middle",
-                "direction": "descending" if "descending" in q else "ascending", "buster": buster,
+                "direction": _direction_in(q) or "ascending", "buster": buster,
                 "count": 3, "reps": 1, "bpm": 50 if "slow" in q or family == "long_tones" else 72, "articulation": "", "rhythm": ""}
         count = re.search(r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:(?:low|middle|high)[ -]register\s+)?long[ -]?tones?", q)
         if count:
@@ -358,8 +366,8 @@ def handle(question: str, session, ami_ctx: dict | None = None) -> CoachResponse
     if not re.match(r"(?:now |please )?(?:make|change|keep|use|add|start|slower|faster)", q):
         return None
     spec = copy.deepcopy(plan["spec"])
-    if "descending" in q or "ascending" in q:
-        spec["direction"] = "descending" if "descending" in q else "ascending"
+    if _direction_in(q):
+        spec["direction"] = _direction_in(q)
     elif "slower" in q or "faster" in q:
         spec["bpm"] = max(36, min(160, spec["bpm"] + (-10 if "slower" in q else 10)))
     elif re.search(r"higher|lower|middle|high|low", q):
