@@ -1034,6 +1034,89 @@ def _practice_loop_owner_ctx_source(owner: str) -> str:
     return "regular_song"
 
 
+def release_workflow_tempo_to_active_song(session: dict[str, Any], *, owner: str = "") -> bool:
+    """A released jam / SBI / Mission takes its tempo with it; the Active Song's own tempo takes Backing's transport.
+
+    Call once that session's Backing context has been released for the Active Song (``owner``: "catalog", "custom"
+    or "composition"; derived when empty). A no-op unless the cached BPM sync ids or the play session still belong to
+    a generated session. Returns True when it released something.
+    """
+    if not owner:
+        try:
+            owner = resolve_regular_practice_backing_owner(session)
+        except Exception:
+            owner = ""
+    released = False
+    # The released session's tempo goes with it. A jam stamps its own id into the cached active-song BPM sync id and
+    # keeps its tempo / Feel in its Backing play session. Left behind, the song's Backing resolved to that play session
+    # (an empty or jam identity matches it) and reopened at the jam's tempo and Feel (browser QA 2026-11-30: Blue Bossa
+    # and a Composition at the Style Jam's 82 BPM). Both are dropped and the song's own id is derived again now --
+    # Backing's pre-widget play-session sync runs before any render could derive it.
+    try:
+        from backing_play_session import BACKING_PLAY_SESSION_KEY, _identity_family
+
+        _tempo_ids = ("_active_bpm_sync_id", "_backing_trace_sync_id", "_backing_page_bpm_sync_id")
+        _bag = session.get(BACKING_PLAY_SESSION_KEY)
+        _bag_ident = str(_bag.get("source_identity") or "") if isinstance(_bag, dict) else ""
+        _jam_bag = _identity_family(_bag_ident).startswith("creative:")
+        if _jam_bag or any(_identity_family(str(session.get(k) or "")).startswith("creative:") for k in _tempo_ids):
+            released = True
+            for k in _tempo_ids + ("_backing_catalog_default_bpm", "_backing_source_default_bpm"):
+                session.pop(k, None)
+            if _jam_bag:
+                session.pop(BACKING_PLAY_SESSION_KEY, None)
+                # The bag's Current-tempo lock: with no bag, Backing restores "the user's Current" from it.
+                session.pop("_backing_current_bpm_lock", None)
+            from songs.playback_defaults import resolve_active_bpm_sync_id
+
+            _pick = str(session.get("active_catalog_pick_key") or "").strip()
+            if owner == "custom":
+                _cpl = session.get("cpl_active_progression")
+                _cpl = _cpl if isinstance(_cpl, dict) else {}
+                resolve_active_bpm_sync_id(
+                    session,
+                    custom_name=str(_cpl.get("name") or ""),
+                    custom_revision=str(_cpl.get("id") or ""),
+                    is_custom=True,
+                )
+            elif owner in {"catalog", "composition"} and _pick and not _pick.startswith(("custom::", "creative::")):
+                # A Composition's id is its pick's, exactly as the Practice page derives it (pk::composition::<id>).
+                resolve_active_bpm_sync_id(session, pick_key=_pick)
+            # The jam's saved Backing record and its tempo in the shared transport keys go too: the song's Backing
+            # context rebuild stamps the record with the song's owner but keeps the tempo it finds there.
+            from backing_track_state import BACKING_STATE_KEY, BACKING_STATE_OWNER_FIELD
+
+            _canon = session.get(BACKING_STATE_KEY)
+            if isinstance(_canon, dict):
+                _canon_owner = str(_canon.get(BACKING_STATE_OWNER_FIELD) or "").strip()
+                if _canon_owner in {"entry_jam", "mission"} or _identity_family(_canon_owner).startswith("creative:"):
+                    session.pop(BACKING_STATE_KEY, None)
+            try:
+                # The saved Backing page snapshot is the jam's page too.
+                from songs.playback_defaults import invalidate_backing_page_snapshots
+
+                invalidate_backing_page_snapshots(session)
+            except ImportError:
+                pass
+            from song_visit_bpm import active_song_own_bpm
+
+            _own = int(active_song_own_bpm(session) or 0)
+            if _own > 0:
+                session["backing_track_bpm"] = _own
+                session["bpm"] = _own
+                _sid = str(session.get("_active_bpm_sync_id") or "").strip()
+                if _sid:
+                    try:
+                        from songs.playback_defaults import seed_backing_bpm_slider_before_widget
+
+                        seed_backing_bpm_slider_before_widget(session, sync_id=_sid, bpm=_own)
+                    except ImportError:
+                        pass
+    except ImportError:
+        pass
+    return released
+
+
 def _release_specialized_for_practice_loop(session: dict[str, Any], *, owner: str) -> None:
     """Drop Mission / Jam / SBI so an ordinary Practice loop opens regular Backing."""
     try:
@@ -1066,36 +1149,7 @@ def _release_specialized_for_practice_loop(session: dict[str, Any], *, owner: st
             clear_backing_owner_envelope(session)
     except ImportError:
         pass
-    # The released session's tempo identity goes with it. A jam stamps its own id into the cached active-song BPM
-    # sync id; left there, the song's Backing resolved to the jam's play session and reopened at its tempo and Feel
-    # (browser QA 2026-11-30: Blue Bossa at the Style Jam's 82 BPM). Dropped, the song's own id is derived again.
-    try:
-        from backing_play_session import _identity_family
-
-        _tempo_ids = ("_active_bpm_sync_id", "_backing_trace_sync_id", "_backing_page_bpm_sync_id")
-        if any(
-            _identity_family(str(session.get(k) or "")).startswith("creative:") for k in _tempo_ids
-        ):
-            for k in _tempo_ids + ("_backing_catalog_default_bpm", "_backing_source_default_bpm"):
-                session.pop(k, None)
-            # Re-derived now, not on a later render: Backing's pre-widget play-session sync runs first, and an empty
-            # identity let it keep the jam's play session.
-            from songs.playback_defaults import resolve_active_bpm_sync_id
-
-            _pick = str(session.get("active_catalog_pick_key") or "").strip()
-            if owner == "catalog" and _pick and not _pick.startswith(("custom::", "composition::", "creative::")):
-                resolve_active_bpm_sync_id(session, pick_key=_pick)
-            elif owner == "custom":
-                _cpl = session.get("cpl_active_progression")
-                _cpl = _cpl if isinstance(_cpl, dict) else {}
-                resolve_active_bpm_sync_id(
-                    session,
-                    custom_name=str(_cpl.get("name") or ""),
-                    custom_revision=str(_cpl.get("id") or ""),
-                    is_custom=True,
-                )
-    except ImportError:
-        pass
+    release_workflow_tempo_to_active_song(session, owner=owner)
     session["_backing_released_specialized_context"] = True
     session.pop("_backing_explicit_handoff_source", None)
     try:
@@ -2971,6 +3025,8 @@ def release_specialized_backing_for_generic_navigation(session: dict[str, Any], 
             set_backing_source_preference(session, BACKING_PREF_CATALOG)
             # Stale specialized ctx must not survive a restore miss (song change → Catalog).
             clear_backing_context(session)
+            if src != "custom_progression":
+                release_workflow_tempo_to_active_song(session)
     except ImportError:
         src = ""
     session["_backing_released_specialized_context"] = True
@@ -5627,6 +5683,7 @@ __all__ = [
     "BACKING_PROVENANCE_PRACTICE",
     "BACKING_PROVENANCE_SONGS",
     "PRACTICE_LOOP_BACKING_KEY",
+    "release_workflow_tempo_to_active_song",
     "KEY_TRANSITION_INTENT_KEY",
     "CreativeReturnPage",
     "PRACTICE_SOURCE_DISPLAY_KEY",

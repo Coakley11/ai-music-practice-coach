@@ -457,3 +457,111 @@ def test_practice_with_backing_opens_the_song_at_its_own_tempo_and_feel(make):
     assert s["backing_track_bpm"] == song_bpm
     assert s["backing_groove_style"] == song_groove
     assert s["display_key"] == ACTIVE_PK
+
+
+# ---- the same for a Custom and a Composition Active Song (browser QA 2026-11-30, round 3) --------------------------
+#
+# A Composition at 96 BPM opened from "Practice with Backing" after a Style Jam at 82 played at 82 and then Practice
+# showed 82: the release dropped the jam's cached BPM sync id but re-derived only a Catalog / Custom id, so the
+# Composition's Backing had an empty source identity, which matched the jam's play session (its 82 override, and the
+# jam's Current-tempo lock re-created it). The jam's play session and lock now go with the jam, and every owner's own
+# id is derived again.
+
+def _composition_active(bpm: int = 96) -> dict:
+    from composition_document import apply_section_chords, new_composition_document, parse_chord_paste
+    from composition_session_state import save_document_to_library
+    from composition_songs_bridge import composition_pick_key_for
+    from songs.music_source import ACTIVE_MUSIC_SOURCE_KEY, EXPLICIT_MUSIC_SOURCE_CHOICE_KEY, SOURCE_COMPOSITION
+    from songs.state import ACTIVE_CATALOG_PICK_KEY, SELECTED_SONG_STATE_KEY
+
+    doc = new_composition_document(title="A short flute line")
+    doc["id"] = "comp-flute"
+    doc["global"]["original_key_center"] = "C"
+    doc["global"]["bpm"] = bpm
+    order = list((doc.get("form") or {}).get("section_order") or [])
+    apply_section_chords(doc, order[0], parse_chord_paste("D G A D"))
+    s = {"instrument": "Piano", "level": "Intermediate", "studio_page": "practice", "practice_key_by_source": {}}
+    save_document_to_library(s, doc)
+    pick = composition_pick_key_for(doc)
+    s.update({
+        ACTIVE_CATALOG_PICK_KEY: pick,
+        ACTIVE_MUSIC_SOURCE_KEY: SOURCE_COMPOSITION,
+        EXPLICIT_MUSIC_SOURCE_CHOICE_KEY: SOURCE_COMPOSITION,
+        SELECTED_SONG_STATE_KEY: {"pick_key": pick, "title": "A short flute line", "source": SOURCE_COMPOSITION,
+                                  "is_composition": True, "key": "C"},
+        "active_song_state": {"pick_key": pick, "music_source": SOURCE_COMPOSITION},
+        "display_key": "C", "concert_key": "C", "backing_track_bpm": bpm, "bpm": bpm,
+    })
+    return s
+
+
+def _custom_active(bpm: int = 120) -> dict:
+    from types import SimpleNamespace
+
+    from custom_progression_lab import CPL_ACTIVE_KEY, default_active_progression
+    from songs.music_source import commit_custom_active_song
+
+    s: dict = {"instrument": "Piano", "level": "Intermediate", "studio_page": "practice"}
+    active = default_active_progression()
+    active.update({"id": "tune-1", "name": "My Custom Tune", "original_key_center": "Cm", "bpm": bpm,
+                   "user_locked_home_key": True})
+    active["original_sections"]["Verse"] = [{"chord": c, "bars": 1} for c in ("Cm", "Fm", "G7", "Cm")]
+    s[CPL_ACTIVE_KEY] = active
+    commit_custom_active_song(SimpleNamespace(session_state=s), active, invalidate_backing=lambda *a, **k: None)
+    s["studio_page"] = "practice"
+    s["backing_track_bpm"] = s["bpm"] = bpm
+    return s
+
+
+def _jam_round_for(s: dict, make) -> dict:
+    from backing_play_session import (
+        capture_backing_play_session_overrides,
+        expire_backing_play_session_on_page_exit,
+        sync_backing_play_session_on_backing_page,
+    )
+    from backing_track_state import commit_backing_state_from_session
+
+    s = make(s)
+    _pre_widget_rerun(s)
+    sync_backing_play_session_on_backing_page(s)
+    s["backing_track_bpm"] = s["bpm"] = JAM_BPM
+    capture_backing_play_session_overrides(s, bpm=JAM_BPM)
+    commit_backing_state_from_session(s)  # the jam's autosaved Backing record
+    expire_backing_play_session_on_page_exit(s, previous_page="backing", new_page="practice")
+    s["studio_page"] = "practice"
+    _pre_widget_rerun(s)
+    return s
+
+
+@pytest.mark.parametrize("make", [_style_jam_on_backing, _generator_jam_on_backing], ids=["style", "generator"])
+@pytest.mark.parametrize("song,own_bpm,want_source", [(_composition_active, 96, "composition_song"),
+                                                       (_custom_active, 120, "custom_progression")],
+                         ids=["composition", "custom"])
+def test_practice_with_backing_opens_a_custom_or_composition_at_its_own_tempo(make, song, own_bpm, want_source):
+    from backing_play_session import (
+        apply_backing_play_session_to_widgets,
+        get_backing_play_session,
+        sync_backing_play_session_on_backing_page,
+    )
+    from backing_source_navigation import begin_practice_loop_backing_handoff, hydrate_backing_source_for_page
+    from backing_track_state import canonical_backing_filters, prepare_backing_bpm_for_widget
+    from song_visit_bpm import practice_tempo
+
+    s = _jam_round_for(song(own_bpm), make)
+    assert practice_tempo(s, int(s.get("bpm") or 0)) == own_bpm
+    snap = begin_practice_loop_backing_handoff(s, loops=4)
+    assert snap["bpm"] == own_bpm
+    s["studio_page"] = "backing"
+    hydrate_backing_source_for_page(s, st_like=None)
+    assert get_backing_context(s).source == want_source
+    sync_backing_play_session_on_backing_page(s)
+    apply_backing_play_session_to_widgets(s)
+    bag = get_backing_play_session(s) or {}
+    assert not str(bag.get("source_identity") or "").startswith("creative:")
+    assert "bpm" not in (bag.get("overrides") or {})
+    assert s["backing_track_bpm"] == own_bpm
+    assert int((canonical_backing_filters(s) or {}).get("backing_track_bpm") or own_bpm) == own_bpm
+    assert prepare_backing_bpm_for_widget(s, default_bpm=own_bpm) == own_bpm
+    # Back on Practice the song's live Backing tempo is its own.
+    s["studio_page"] = "practice"
+    assert practice_tempo(s, int(s.get("bpm") or 0)) == own_bpm

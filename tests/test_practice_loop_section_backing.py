@@ -300,7 +300,15 @@ class TestCompositionPracticeLoopBacking(TestCase):
         self.assertEqual(ctx.source, "composition_song")
         self.assertTrue(str(session.get("active_catalog_pick_key") or "").startswith("composition::"))
         self.assertEqual(str(session.get("display_key") or ""), "G")
-        self.assertEqual(int(session.get("backing_track_bpm") or 0), 108)
+        # The Composition's own tempo (its document's), never the released Mission's 88. Until 2026-11-30 this read
+        # 108, the value the fixture left in the shared transport key while the stale Mission held Backing; by the
+        # user's design (2026-11-30) that key is the Mission's then, and the song's tempo is its own.
+        from backing_context import _composition_bpm_for_pick
+
+        own = _composition_bpm_for_pick(session, str(session.get("active_catalog_pick_key") or ""))
+        self.assertGreater(own, 0)
+        self.assertEqual(int(session.get("backing_track_bpm") or 0), own)
+        self.assertNotEqual(int(session.get("backing_track_bpm") or 0), 88)
         self.assertEqual(session.get("backing_track_single_section"), VERSE_1)
         self.assertNotEqual(ctx.source, "regular_song")
         self.assertNotEqual(ctx.source, "custom_progression")
