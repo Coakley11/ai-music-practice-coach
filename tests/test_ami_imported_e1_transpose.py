@@ -198,3 +198,16 @@ def test_ordinary_requests_are_not_taken_by_the_imported_melody(q):
     s, exd = accepted()
     r = ask(s, q)
     assert not str(r.diagnostics.get("exercise_revision_kind") or "").startswith("imported")
+
+
+def test_pickup_bars_are_numbered_as_the_musician_reads_them():
+    from music_coach_ami.note_name_display import format_rows
+
+    s, _ = accepted("bb_pickup_ties_3_4.musicxml", {**ALTO, "instrument": "Flute", "selected_transposing_instrument": ""})
+    ask(s, "Explain the notes in this melody")
+    r = ask(s, "What are the notes in bar 1")
+    rows = r.diagnostics.get("note_name_rows") or []
+    assert [x["name"] for x in rows] == ["Bb4", "C5", "D5"]                        # bar 1 is the first FULL bar, after the pickup
+    r = ask(s, "Show me the note names")
+    lines = format_rows(r.diagnostics.get("note_name_rows") or [])
+    assert lines[0].startswith("Pickup: beat 1: F4") and lines[1].startswith("Bar 1: beat 1 (Bb): Bb4")

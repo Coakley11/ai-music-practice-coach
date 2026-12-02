@@ -205,16 +205,26 @@ def _rhythm_events(sc: ImportedScore) -> list[dict[str, Any]]:
 
 def written_events(sc: ImportedScore) -> list[dict[str, Any]]:
     """Every notated note and rest in AMI's written-event shape (note_name_display reads these): bar, beat in quarters, spelling,
-    octave, length name, the chord symbol in force."""
+    octave, length name, the chord symbol in force, and the bar NUMBER the musician reads (a pickup is bar 0, "Pickup"; an adapted
+    passage keeps the song's bar numbers - the measure labels)."""
     chords = sorted(((h["measure"], Fraction(h["beat"])), h["text"]) for h in sc.harmonies)
     out, current = [], ""
+    pickup = bool(sc.measures and sc.measures[0].pickup)
+
+    def number(m: int) -> int:
+        label = sc.measures[m].label if m < len(sc.measures) else ""
+        if label.isdigit() and not pickup:
+            return int(label)
+        return m if pickup else m + 1
+
     for n in sc.notes:
         for (m, b), text in chords:
             if (m, b) <= (n.measure, n.beat):
                 current = text
         name = duration_name(n.duration)
         out.append({"bar_index": n.measure, "beat": float(n.beat), "spelled": "" if n.rest else n.name, "octave": n.octave,
-                    "duration": ("rest_" + name) if n.rest else name, "dur_q": str(n.duration), "chord": current, "role": ""})
+                    "duration": ("rest_" + name) if n.rest else name, "dur_q": str(n.duration), "chord": current, "role": "",
+                    "bar_number": number(n.measure), "bar_label": "Pickup" if pickup and n.measure == 0 else ""})
     return out
 
 

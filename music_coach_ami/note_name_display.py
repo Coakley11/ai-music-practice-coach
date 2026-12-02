@@ -11,9 +11,14 @@ def rows_from_events(events, *, beat_origin=0):
     chord=""
     for e in events:
         if e.chord: chord=e.chord
-        rows.append({"bar":int(e.bar_index)+1,"beat":float(e.beat)+1-beat_origin,
-                     "name":f"{e.spelled}{e.octave}" if e.spelled and not e.duration.startswith("rest") else "rest",
-                     "duration":e.duration,"chord":chord,"voice":e.role})
+        # an event may carry the bar number the musician reads (an imported melody's pickup is bar 0, labelled "Pickup"; an
+        # adapted passage uses the song's bar numbers); otherwise bars count from 1 as before
+        bar=getattr(e,"bar_number",None)
+        row={"bar":int(bar) if bar is not None else int(e.bar_index)+1,"beat":float(e.beat)+1-beat_origin,
+             "name":f"{e.spelled}{e.octave}" if e.spelled and not e.duration.startswith("rest") else "rest",
+             "duration":e.duration,"chord":chord,"voice":e.role}
+        if getattr(e,"bar_label",""):row["bar_label"]=e.bar_label
+        rows.append(row)
     return rows
 
 def rows_for(response, session):
@@ -121,6 +126,7 @@ def format_rows(rows):
     for row in rows:groups.setdefault((row.get("exercise",""),row["bar"]),[]).append(row)
     lines=[]
     for (title,bar),group in groups.items():
+        label=group[0].get("bar_label") or f"Bar {bar}"
         chunks=[]
         for r in group:
             chord=f" ({r['chord']})" if r.get("chord") else ""
@@ -131,7 +137,7 @@ def format_rows(rows):
             else:
                 duration=duration.removeprefix("rest_").replace("_"," ")+(" rest" if r["name"]=="rest" else " note")
             chunks.append(f"beat {r['beat']:g}{chord}{voice}: {r['name']} ({duration})")
-        lines.append((f"**{title}** - " if title else "")+f"Bar {bar}: "+"; ".join(chunks))
+        lines.append((f"**{title}** - " if title else "")+f"{label}: "+"; ".join(chunks))
     return lines
 
 def show_by_default(session):
