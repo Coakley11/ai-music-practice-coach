@@ -218,13 +218,48 @@ def written_events(sc: ImportedScore) -> list[dict[str, Any]]:
     return out
 
 
+def derive(exd: Mapping[str, Any], state: dict[str, Any], session: Mapping[str, Any] | None, *, what: str,
+           kind: str) -> tuple[dict[str, Any], list[tuple[str, ImportedScore]], list[str]]:
+    """A new version realized FROM THE ORIGINAL by ``state`` (imported_ops.realize). Raises imported_transform.Untransposable."""
+    from music_coach_ami import imported_ops as ops
+
+    prov = dict(exd.get("provenance") or {})
+    player = player_context(session)
+    scores, notes = ops.realize(ops.origin_of(exd), state, player)
+    source = {k: prov.get(k) for k in ("document_id", "filename", "sha256", "song_title", "source_type", "source_id")}
+    source["title"] = prov.get("title")
+    new = build_exercise(scores[0][1], source=source, session=session, corrected=bool(prov.get("corrected")),
+                         corrections=prov.get("corrections"), warnings=prov.get("warnings"), bpm=int(exd.get("tempo_bpm") or 96))
+    sections = ops.abc_sections(scores, _clean(prov.get("title")) or "Imported melody")
+    np = new["provenance"]
+    np["origin_score"] = prov.get("origin_score") or prov.get("score")
+    np["origin_id"] = prov.get("origin_id") or exd.get("id")
+    np["state"] = state
+    np["derived"] = what
+    np["set"] = [{"label": label, "score": sc.to_dict()} for label, sc in scores] if len(scores) > 1 else []
+    np["sections"] = sections
+    np["abc"] = sections[0]
+    digest = hashlib.sha256(json.dumps(state, sort_keys=True).encode("utf-8")).hexdigest()[:6]
+    new["id"] = f"{new['id']}-{digest}"
+    new["parent_id"] = str(exd.get("id") or "")
+    new["transform"] = {"kind": kind, "what": what, "from_original": True}
+    return new, scores, notes
+
+
 def score_of(exd: Mapping[str, Any]) -> ImportedScore:
     return ImportedScore.from_dict(dict((exd.get("provenance") or {}).get("score") or {}))
 
 
 def render(exd: Mapping[str, Any]) -> str:
     prov = exd.get("provenance") or {}
+    if prov.get("sections"):
+        return str(prov["sections"][0])
     return to_abc(score_of(exd), title=_clean(prov.get("title")))
+
+
+def render_sections(exd: Mapping[str, Any]) -> list[str]:
+    prov = exd.get("provenance") or {}
+    return list(prov.get("sections") or [render(exd)])
 
 
 # --------------------------------------------------------------------------------------------------------------- explain
@@ -299,7 +334,22 @@ def explain_lines(exd: Mapping[str, Any], *, focus: str = "all") -> tuple[str, l
     return head, lines
 
 
-SUPPORTED_TEXT = "explain its notes, intervals, range, rhythm or key"
+def prose(exd: Mapping[str, Any]) -> dict[str, Any]:
+    """What an Undo / Redo shows for an imported melody version: which version it is, and its notes - from the stored score."""
+    from music_coach_ami.imported_ops import describe
+
+    prov = exd.get("provenance") or {}
+    sc = score_of(exd)
+    derived = _clean(prov.get("derived"))
+    head = (f"**{_clean(prov.get('title')) or 'Imported melody'}** — "
+            + (f"{derived} (worked out from the original you imported)." if derived else "as you imported it."))
+    scores = [(s["label"], ImportedScore.from_dict(s["score"])) for s in prov.get("set") or []] or [("", sc)]
+    return {"direct_answer": head, "practice_steps": describe(scores, player_context({})),
+            "what_to_listen_for": []}
+
+
+SUPPORTED_TEXT = ("explain its notes, intervals, range, rhythm or key; transpose it (to a key, by an interval, through all twelve "
+                  "keys); show it at concert pitch or for another instrument")
 _EXPLAIN_RE = re.compile(r"\b(?:explain|describe|analy[sz]e|tell me about|walk me through|what|which|how|show me|list|name)\b", re.I)
 _FOCUS = (("intervals", re.compile(r"\binterval|leap|skip|step(?:s|wise)?\b", re.I)),
           ("notes", re.compile(r"\bnotes?\b|\bpitch", re.I)),
@@ -308,7 +358,7 @@ _FOCUS = (("intervals", re.compile(r"\binterval|leap|skip|step(?:s|wise)?\b", re
 _REFERS = re.compile(r"\b(?:this|the|my|imported|uploaded)\s+(?:melody|line|lick|exercise|tune|file|music|notes|phrase|piece)\b|\bit\b"
                      r"|\bthese notes\b|\bimported\b", re.I)
 _CHANGE = re.compile(r"\b(?:make|transpose|move|change|turn|put|rewrite|swap|harder|easier|faster|slower|another|add|remove|"
-                     r"simplif|vary|variation|reharmon|adapt|in the key of|up a|down a)\b", re.I)
+                     r"simplif\w*|vary|variation|reharmon\w*|adapt\w*|in the key of|up a|down a)\b", re.I)
 
 
 def handle(question: str, session_ref: Any) -> Any:
@@ -322,10 +372,36 @@ def handle(question: str, session_ref: Any) -> Any:
         return None
     q = _clean(question)
     abc = render(exd)
+    from music_coach_ami import imported_ops as ops
+    from music_coach_ami import imported_transform as tx
+
+    op = ops.parse(q)
+    if op is not None:
+        player = player_context(session_ref if isinstance(session_ref, Mapping) else {})
+        try:
+            state, what, notes = ops.apply(op, exd, player)
+            new, scores, more = derive(exd, state, session_ref, what=what, kind=op["kind"])
+        except tx.Untransposable as exc:
+            return _response(f"I can't do that exactly: {exc}.", ["Your melody is unchanged."], abc=abc, sections=render_sections(exd),
+                             next_action="Try another key or instrument, or ask me to explain the melody.",
+                             diag={"exercise_revision_kind": "imported_transform", "exercise_revision_failed": True,
+                                   "exercise_revision_failure_reason": "untransposable", "utterance": q})
+        sections = render_sections(new)
+        cs.push_version(session_ref, new, tempo_bpm=int(exd.get("tempo_bpm") or 96), abc=sections[0], sections=sections, label=what)
+        from music_coach_ami.imported_ops import describe
+
+        steps = list(dict.fromkeys(notes + more)) + describe(scores, player)
+        return _response(f"**{what}.** Worked out from the melody you imported — durations, rests, ties and bar lines are unchanged.",
+                         steps, abc=sections[0], sections=sections, next_action="Ask me to explain it, or Undo to go back.",
+                         diag={"exercise_revision_kind": "imported_transform", "imported_op": op["kind"],
+                               "generated_exercise_id": str(new.get("id") or "")})
     if _EXPLAIN_RE.search(q) and (_REFERS.search(q) or any(r.search(q) for _k, r in _FOCUS)):
         focus = next((k for k, r in _FOCUS if r.search(q)), "all")
         head, lines = explain_lines(exd, focus=focus)
-        return _response(head, lines, abc=abc, next_action=f"Ask me to {SUPPORTED_TEXT}.",
+        derived = _clean((exd.get("provenance") or {}).get("derived"))
+        if derived:
+            lines.insert(0, f"**This version:** {derived}, worked out from the original you imported (which is unchanged).")
+        return _response(head, lines, abc=abc, sections=render_sections(exd), next_action=f"Ask me to {SUPPORTED_TEXT}.",
                          diag={"exercise_revision_kind": "imported_explain", "imported_focus": focus,
                                "generated_exercise_id": str(exd.get("id") or "")})
     if _CHANGE.search(q) and (_REFERS.search(q) or not re.search(r"\b(?:give|write|show|generate|create)\s+me\b", q, re.I)):

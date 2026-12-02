@@ -348,8 +348,7 @@ def render_review(st: Any, session: Any, row: dict[str, Any], state: dict[str, A
                 from music_coach_ami import conversation_state as cs
 
                 had = cs.current_version(session) is not None
-                cs.push_version(session, exd, tempo_bpm=int(bpm or 96), abc=ei.render(exd), label=f"Imported: {exd['collection_label']}",
-                                action={"kind": "import", "document_id": did})
+                cs.push_version(session, exd, tempo_bpm=int(bpm or 96), abc=ei.render(exd), label=f"Imported: {exd['collection_label']}")
                 state["accepted_id"] = exd["id"]
                 st.session_state[REVIEW_KEY] = state
                 st.session_state[NOTICE_KEY] = (

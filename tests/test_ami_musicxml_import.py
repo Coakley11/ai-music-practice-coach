@@ -278,7 +278,8 @@ def test_selecting_never_replaces_and_accepting_adds_a_version_that_undo_reverse
                  "E#4 → F#4: minor 2nd up", "F#4 → C#5: perfect 5th up (after a rest)"):
         assert line in text, text
     assert "I didn't write them" in text and r.notation_abc == ei.render(exd)
-    r2 = run_coach_submit("Transpose it up a step", s, ami_ctx={**RM, "instrument": "Saxophone"})[1]
+    # Stage E made transposition supported; a change that is still not available is refused in words and leaves it as it is
+    r2 = run_coach_submit("Reharmonize it with tritone substitutions", s, ami_ctx={**RM, "instrument": "Saxophone"})[1]
     assert "isn't available yet" in r2.direct_answer and cs.current_version(s)["exercise"]["id"] == exd["id"]
     run_coach_submit("Undo", s, ami_ctx={**RM, "instrument": "Saxophone"})
     assert cs.current_version(s)["exercise"]["id"] == before

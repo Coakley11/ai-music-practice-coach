@@ -393,7 +393,11 @@ def _restored(ver: dict[str, Any], header: str, rev: Revision, kind: str, sessio
 
     from music_coach_ami.exercise_song_improv import is_song_improv, prose as improv_prose
 
-    if is_song_improv(ex):
+    from music_coach_ami import exercise_imported as _ei
+
+    if _ei.is_imported(ver["exercise"]):
+        prose = _ei.prose(ver["exercise"])
+    elif is_song_improv(ex):
         prose = improv_prose(ex)
     else:
         prose = scale_prose(ex, ex.context.instrument) if is_scale_pattern(ex) else exercise_prose(ex, display_instrument=ex.context.instrument)
