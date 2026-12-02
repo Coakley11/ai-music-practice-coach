@@ -678,6 +678,14 @@ def _imported_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] 
 
 def handle_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | None = None) -> tuple[CoachResponse | None, str]:
     """Answer a revision this module owns. Returns (response, "") or (None, rewrite) / (None, "") to let the pipeline go on."""
+    try:   # Stage F: save / list / open / delete saved exercises - whatever the current exercise is
+        from music_coach_ami import exercise_library as _lib
+
+        saved = _lib.handle(question, session_ref)
+        if saved is not None:
+            return saved, ""
+    except ImportError:
+        pass
     imported = _imported_revision(question, session_ref, ami_ctx)
     if imported is not None:
         return imported, ""

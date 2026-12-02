@@ -101,9 +101,38 @@ def render_analyze_action(st: Any, row: dict[str, Any]) -> None:
         if st.button(label, key=f"{KEY_PREFIX}analyze_{did}", type="primary"):
             _start_review(st, did)
             st.rerun()
+        render_saved_versions(st, row)
         return
     st.caption("AMI can't read the notes in a PDF or a photo, so it doesn't offer to analyze them. "
                "Save the music as MusicXML (most notation apps can export it) to have AMI read it.")
+
+
+def render_saved_versions(st: Any, row: dict[str, Any]) -> None:
+    """Stage F: the AMI versions of THIS upload saved in this workspace (the original first), each reopened exactly as saved through
+    the AMI box's own path. Nothing opens by itself; selecting the upload never changes AMI's exercise."""
+    did = str(row.get("document_id") or "")
+    try:
+        from music_coach_ami import exercise_library as lib
+
+        items = [r for r in lib.list_items(st.session_state) if str(r.get("document_id") or "") == did]
+    except Exception as exc:
+        st.caption(f"Saved AMI versions couldn't be listed ({type(exc).__name__}).")
+        return
+    if not items:
+        return
+    items.sort(key=lambda r: (r.get("kind") != "original", -int(r.get("saved_ns") or 0)))
+    st.markdown("**Saved AMI versions of this melody**")
+    for r in items:
+        where = "in your account" if r.get("status") == lib.STATUS_CLOUD else "on this server only"
+        cols = st.columns([3, 1])
+        cols[0].markdown(f"{'⭐ ' if r.get('kind') == 'original' else ''}{html.escape(str(r.get('title') or ''))}  \n"
+                         f"<span style='opacity:.7;font-size:.85em'>{html.escape(str(r.get('music_key') or ''))} · "
+                         f"{html.escape(str(r.get('instrument') or ''))} · {where}</span>", unsafe_allow_html=True)
+        if cols[1].button("Open in AMI", key=f"{KEY_PREFIX}open_saved_{str(r.get('key'))[-16:]}", use_container_width=True):
+            from music_coach_ami.followup_suggestions import queue_question
+
+            queue_question(st.session_state, f"Open saved exercise {r.get('key')}", f"library::{r.get('key')}")
+            st.rerun()
 
 
 def _owner(session: Any) -> str:

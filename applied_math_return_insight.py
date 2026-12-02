@@ -2240,6 +2240,7 @@ def render_applied_math_insight_panel(
                 notation_staff_rendered = True
         _render_open_in_missions_action(st, data, app=app)
         _render_practice_with_backing_action(st, data, app=app)
+        _render_save_exercise_action(st, data, app=app)
         _render_warmup_nav(st, data, app=app)
         if app == "music" and (abc_text or abc_sections):
             from music_coach_ami.note_name_display import render as render_note_name_display
@@ -2300,6 +2301,38 @@ def _render_practice_with_backing_action(st: Any, data: dict, *, app: str) -> No
             st.rerun()
         else:
             st.warning(message)
+
+
+def _render_save_exercise_action(st: Any, data: dict, *, app: str) -> None:
+    """Stage F: save the EXACT version this card shows (an imported melody or a version of it) - and its original, once."""
+    action = data.get("save_exercise")
+    if app != "music" or not isinstance(action, dict) or not action.get("exercise_id"):
+        return
+    key = f"ami_save_exercise_{str(action['exercise_id'])[-16:]}"
+    note_key = f"{key}_note"
+    text = "Save this version"
+    try:
+        from music_feature_icons import action_label
+
+        text = action_label("save", text)
+    except Exception:
+        pass
+    if st.button(text, key=key, use_container_width=True):
+        try:
+            from music_coach_ami import conversation_state as cs
+            from music_coach_ami import exercise_library as lib
+
+            ver = cs.current_version(st.session_state)
+            if not ver or str((ver.get("exercise") or {}).get("id")) != str(action["exercise_id"]):
+                raise lib.LibraryError("this card is no longer the current version - save from the newest AMI answer")
+            res = lib.save(st.session_state, ver)
+            st.session_state[note_key] = ("ok" if res["status"] == lib.STATUS_CLOUD else "warn",
+                                          f"Saved “{res['title']}”. " + lib.status_text(res["status"]))
+        except Exception as exc:  # the card must never take the page down
+            st.session_state[note_key] = ("error", f"Not saved: {exc}")
+    note = st.session_state.get(note_key)
+    if isinstance(note, tuple) and len(note) == 2:
+        {"ok": st.success, "warn": st.warning}.get(note[0], st.error)(note[1])
 
 
 def _render_open_in_missions_action(st: Any, data: dict, *, app: str) -> None:
