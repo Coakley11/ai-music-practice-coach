@@ -27,6 +27,8 @@ REPORT_KEY = "_mt_project_audio_restore_report"
 #: slot emptied again (page-snapshot reconciliation does that, as it does to a stage-1 draft) refills
 #: it from here instead of downloading again. Session only - never part of a workspace save.
 CACHE_KEY = "_mt_project_audio_cache"
+#: The project whose saved context (backing versions, chart picks) this session has registered.
+CONTEXT_KEY = "_mt_project_context_mid"
 
 
 def _why(session_state: Any, reason: str, **extra: Any) -> None:
@@ -109,6 +111,44 @@ def _active_row(session_state: Any, st: Any) -> dict | None:
     return None
 
 
+def ensure_project_context(session_state: Any, mid: str, *, st: Any = None) -> bool:
+    """MT-2 D3/D4: register the open project's stored backing versions and its "Chart this layer for"
+    picks, whatever filled the layer slots.
+
+    After a restart the layers come back from their drafts and the current backing from the page
+    snapshot, BEFORE the project restore runs - so the restore below finds the slots full and the
+    backing present, and never reached the only two places that did this. The export then reported
+    the backing a layer was recorded with as "no longer available" although the project stores it,
+    and every layer's chart pick reverted to its default. Once per project; returns True when done.
+    """
+    if not mid or str(session_state.get(CONTEXT_KEY) or "") == mid:
+        return False
+    try:
+        row = _active_row(session_state, st)
+    except Exception:
+        return False
+    if not row:
+        return False
+    try:
+        from multitrack_backing_versions import PROJECT_VERSIONS_MID_KEY, register_project_versions
+
+        if str(session_state.get(PROJECT_VERSIONS_MID_KEY) or "") != mid:
+            # No bytes passed: the current backing may be a newer preparation than the row's own, and
+            # must not be filed under the row's single backing path.
+            register_project_versions(session_state, row, loaded_backing=None)
+    except ImportError:
+        pass
+    try:
+        from media_multitrack_catalog import restore_chart_instruments_from_row
+
+        restore_chart_instruments_from_row(session_state, row, only_missing=True)
+    except ImportError:
+        pass
+    session_state[CONTEXT_KEY] = mid
+    _why(session_state, "project_context_registered", project=mid)
+    return True
+
+
 def restore_active_project_audio(session_state: Any, slots: Iterable[str], *, st: Any = None) -> dict:
     """Fill empty slots of the active saved project from its stored audio. Returns the report."""
     from media_multitrack_catalog import active_catalog_multitrack_id
@@ -125,6 +165,7 @@ def restore_active_project_audio(session_state: Any, slots: Iterable[str], *, st
             return {}
     except ImportError:
         pass
+    ensure_project_context(session_state, mid, st=st)
     tracks_map = session_state.get("mt_tracks")
     if not isinstance(tracks_map, dict):
         tracks_map = {s: None for s in slots}

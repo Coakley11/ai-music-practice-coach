@@ -253,6 +253,8 @@ def reset_multitrack_working_session(session_state: dict[str, Any]) -> None:
         pass
     session_state.pop("_mt_backing_playback_status", None)
     session_state.pop("_mt_backing_load_error", None)
+    # MT-2 D3/D4: the next project's saved context is registered afresh.
+    session_state.pop("_mt_project_context_mid", None)
     for key in list(session_state.keys()):
         if key.startswith(("mt_vol_", "mt_delay_", "mt_name_", "mt_mute_", "mt_solo_")):
             session_state.pop(key, None)
@@ -557,9 +559,9 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
     for key in _ACTIVE_PROJECT_LINK_KEYS:
         session_state.pop(key, None)
     try:
-        from multitrack_project_audio_restore import ATTEMPT_KEY, CACHE_KEY, REPORT_KEY
+        from multitrack_project_audio_restore import ATTEMPT_KEY, CACHE_KEY, CONTEXT_KEY, REPORT_KEY
 
-        for key in (CACHE_KEY, ATTEMPT_KEY, REPORT_KEY):
+        for key in (CACHE_KEY, ATTEMPT_KEY, REPORT_KEY, CONTEXT_KEY):
             session_state.pop(key, None)
     except ImportError:
         pass
