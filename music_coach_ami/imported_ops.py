@@ -58,7 +58,7 @@ def parse_rhythm(low: str) -> dict[str, Any] | None:
     if re.search(r"\bkeep\b.*\bnotes\b.*\bchange\b.*\brhythm\b|\bsame\s+notes\b.*\b(?:different|new|other)\s+rhythm\b|\b(?:different|new)\s+rhythm\b", low):
         return {"kind": "rhythm", "rhythm": {"kind": "pattern", "name": "long-short"},
                 "label": "Same notes, new rhythm: long-short pairs (a dotted eighth then a sixteenth)"}
-    if re.search(r"\b(?:more\s+)?advanced\s+rhythm|\brhythmic(?:al)?\s+variation\b|\bsyncopat", low):
+    if re.search(r"\b(?:more\s+)?advanced\s+rhythm|\brhythmic(?:al)?\s+variation\b|\bsyncopat|\bmake\s+(?:the|this|it)\s+(?:pattern\s+|lick\s+|line\s+)?more\s+advanced\b", low):
         return {"kind": "rhythm", "rhythm": {"kind": "pattern", "name": "syncopated"},
                 "label": "Same notes, a more advanced rhythm: syncopated, off the beat (an eighth then a quarter, starting on the and of 1)"}
     if re.search(r"\b(?:make\s+it|make\s+this|a\s+bit|more)?\s*harder\b", low) and not re.search(r"\bpattern\b", low) or re.search(r"\bmake\s+(?:it|this)\s+harder\b", low):
@@ -76,6 +76,9 @@ def parse(question: str) -> dict[str, Any] | None:
     rhythm = parse_rhythm(low)
     if rhythm is not None:
         return rhythm
+    adapt = parse_adapt(q)
+    if adapt is not None:
+        return adapt
     verb = re.search(r"\b(?:transpose|move|shift|take|put|play|run|cycle|sequence|show|give|make|rewrite|write|convert|change)\b", low)
     if re.search(r"\b(?:back to|show|give me)\s+(?:me\s+)?the\s+original\b|\b(?:undo all|reset)\b.*\b(?:changes|original)\b", low):
         return {"kind": "reset"}
@@ -203,6 +206,28 @@ def _shape(origin: ImportedScore, state: Mapping[str, Any], notes: list[str]) ->
 def realize(origin: ImportedScore, state: Mapping[str, Any], player: Mapping[str, Any]) -> tuple[list[tuple[str, ImportedScore]], list[str]]:
     """[(label, score)] for the state (one entry, or twelve for a key set) and notes on what was done. Raises Untransposable."""
     notes: list[str] = []
+    if state.get("adapt"):
+        from music_coach_ami import imported_adapt as ad
+
+        shaped = _shape(origin, state, notes)
+        page = tuple(state["view"]) if state.get("view") else tx.file_offset(origin)
+        # the page instrument's written range, as concert pitch, so every copy of the line is placed where it can be played
+        page_name = state.get("view_name") or (_clean(player.get("notation_instrument")) if tx.file_offset(origin) == _player_offset(player)
+                                               else "")
+        rng = _player_range({"notation_instrument": page_name}) if page_name and page_name != "concert pitch" else None
+        plan = dict(state["adapt"])
+        if rng:
+            plan["range"] = [rng[0] - page[1], rng[1] - page[1]]
+        try:
+            adapted, rep = ad.adapt(tx.for_instrument(shaped, (0, 0)), plan)
+        except ad.NotAdaptable as exc:
+            raise tx.Untransposable(str(exc)) from exc
+        notes += rep["steps"] + rep["notes"]
+        if rep["changes"]:
+            notes.append("Changed: " + "; ".join(rep["changes"]) + ".")
+        sc = tx.for_instrument(adapted, page)
+        sc = _place(sc, state, player, notes=notes)
+        return [("", sc)], notes
     base = _view(_shape(origin, state, notes), state)
     move = tuple(state.get("transpose") or (0, 0))
     if state.get("key_set"):
@@ -260,7 +285,8 @@ def _to_concert_tonic(base: ImportedScore, tonic: str) -> ImportedScore:
 
 
 # ------------------------------------------------------------------------------------------------------------- apply
-def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, Any]) -> tuple[dict[str, Any], str, list[str]]:
+def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, Any],
+          chart: Mapping[str, Any] | None = None) -> tuple[dict[str, Any], str, list[str]]:
     """(new state, what was done, notes) for ``op`` on the current version. Raises Untransposable when it cannot be done exactly."""
     origin = origin_of(exd)
     state = state_of(exd)
@@ -271,6 +297,22 @@ def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, An
     if kind == "unsupported":
         raise tx.Untransposable(f"{op['what']} aren't available yet, so I haven't written them - and I won't write ordinary eighth "
                                 "notes and call them triplets" if "triplet" in op["what"] else f"{op['what']} isn't available yet")
+    if kind == "adapt":
+        plan, what, notes = adapt_plan(op, chart or {}, state.get("adapt"))
+        state["adapt"] = plan
+        state.pop("transpose", None)       # the song's chart decides the key now
+        state.pop("key_set", None)
+        return state, what + option_words(plan), notes
+    if kind == "adapt_option":
+        if not state.get("adapt"):
+            raise tx.Untransposable("adapt it to a passage or section of the song first (for example “adapt this lick to the ii–V–I in "
+                                    "this song”) - then I can start each phrase on the third, add chromatic approaches or use guide tones")
+        plan = dict(state["adapt"])
+        for k in ("start", "approach", "guide"):
+            if op.get(k):
+                plan[k] = op[k]
+        state["adapt"] = plan
+        return state, f"Same adaptation ({plan['label']}){option_words(plan)}", []
     if kind == "rhythm":
         if op["rhythm"] is None:
             state.pop("rhythm", None)
@@ -326,3 +368,139 @@ def describe(scores: list[tuple[str, ImportedScore]], player: Mapping[str, Any])
 
 def abc_sections(scores: list[tuple[str, ImportedScore]], title: str, bpm: int | None = None) -> list[str]:
     return [to_abc(sc, title=f"{title} — {label}" if label else title, bpm=bpm) for label, sc in scores]
+
+
+# ================================================================================================================ E3 adapt
+_SECTION_WORDS = r"(?:verse|chorus|bridge|intro|outro|head|solo(?:\s+form)?|section\s+[a-d]|[a-d]\s+section|pre[\s-]?chorus|interlude|coda|tag)"
+
+
+def song_chart(session: Any, ami_ctx: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The ACTIVE song's verified chart, exactly as AMI's other song answers read it (chart_context_reader)."""
+    try:
+        from music_coach_ami.exercise_adapt import _chart_for
+
+        chart = _chart_for(session, dict(ami_ctx or {}))
+    except Exception:
+        chart = {}
+    raw = chart.get("chart_sections_raw") if isinstance(chart.get("chart_sections_raw"), dict) and chart.get("chart_sections_raw") \
+        else (chart.get("chart_sections") or {})
+    meter = _clean(chart.get("chart_meter")) or "4/4"
+    bpb = int(meter.split("/")[0]) if re.fullmatch(r"\d+/4", meter) else 0
+    from music_coach_ami import scale_pattern_harmony as sph
+
+    title = _clean(((ami_ctx or {}).get("active_song") or {}).get("title")) or _clean(chart.get("chart_title"))
+    return {"title": title, "sections": dict(raw), "order": list(chart.get("section_names") or list(raw)),
+            "active": _clean(chart.get("active_section")), "meter": meter, "bpb": bpb,
+            "key": sph.practice_key_scale(chart.get("practice_key"), chart.get("original_key"))}
+
+
+def parse_adapt(q: str) -> dict[str, Any] | None:
+    low = q.lower()
+    opts: dict[str, Any] = {}
+    if re.search(r"\bstart\w*\b.*\bon\s+the\s+(?:third|3rd)\b", low):
+        opts["start"] = "third"
+    if re.search(r"\bchromatic\s+approach", low):
+        opts["approach"] = True
+    if re.search(r"\bguide[\s-]*tones?\b", low):
+        opts["guide"] = True
+    verb = re.search(r"\b(?:adapt|fit|apply|put|use|play|take|move|set|run|carry)\b", low)
+    from music_coach_ami import song_passages as sp
+
+    if sp.II_V_I.search(q) and verb:
+        return {"kind": "adapt", "mode": "fit", "scope": "passage", "q": q, **opts}
+    if re.search(r"\b(?:every|each)\s+chord\b", low) and verb:
+        return {"kind": "adapt", "mode": "each_chord", "scope": "section", "q": q, **opts}
+    if verb and (re.search(r"\b(?:through|across|over)\s+(?:the\s+)?(?:whole|entire|full|current)\b", low)
+                 or re.search(r"\b(?:through|across)\s+(?:the\s+)?" + _SECTION_WORDS, low)
+                 or re.search(r"\bfit\b.*\b(?:the\s+)?(?:notes?\s+)?to\s+the\s+(?:changing\s+)?(?:harmony|chords|changes)\b", low)
+                 or re.search(r"\b(?:to|over)\s+(?:the\s+)?(?:current|this)\s+(?:song|section|tune)\b", low)
+                 or re.search(r"\b(?i:fit|adapt)\b.*\bto\s+[A-Z]", q)):
+        return {"kind": "adapt", "mode": "through", "scope": "section", "q": q, **opts}
+    if opts and not verb or (opts and re.search(r"\b(?:give|make|use|start)\b", low)):
+        return {"kind": "adapt_option", "q": q, **opts}
+    return None
+
+
+def _named_section(q: str, chart: Mapping[str, Any]) -> tuple[str, str]:
+    """(section name in the chart, the word the musician used) - a word for a section the chart lacks gives ("", word)."""
+    low = q.lower()
+    for name in chart["sections"]:
+        if re.search(r"\b" + re.escape(name.lower()) + r"\b", low):
+            return name, name
+    m = re.search(r"\b" + _SECTION_WORDS + r"\b", low)
+    if m:
+        word = m.group(0)
+        for name in chart["sections"]:
+            if name.lower().startswith(word.split()[0]):
+                return name, word
+        return "", word
+    return "", ""
+
+
+def adapt_plan(op: Mapping[str, Any], chart: Mapping[str, Any], prior: Mapping[str, Any] | None) -> tuple[dict[str, Any], str, list[str]]:
+    """(plan, what, notes) for an adaptation request against the active song's chart. Raises tx.Untransposable when it can't be done."""
+    from music_coach_ami import song_passages as sp
+
+    q = str(op.get("q") or "")
+    if not chart.get("sections"):
+        raise tx.Untransposable("I don't have a verified chart for the active song, so I can't adapt the melody to its harmony")
+    if not chart.get("bpb"):
+        raise tx.Untransposable(f"the song is in {chart.get('meter')}, and adapting is only supported for songs in x/4 time so far")
+    m = re.search(r"\b(?i:fit|adapt|apply|put)\b.*?\bto\s+([A-Z][\w'’]+(?:\s+[A-Z][\w'’]+)*)", q)
+    if m and chart.get("title"):
+        named = m.group(1).strip()
+        known = {n.lower() for n in chart["sections"]}
+        if named.lower() not in known and not named.lower().startswith(("the ", "this ")) and named.lower() not in chart["title"].lower():
+            raise tx.Untransposable(f"the song loaded now is {chart['title']}, not {named} - load {named} first, then ask again (I only use "
+                                    "the chart of the song that's loaded)")
+    notes: list[str] = []
+    key = chart["key"]
+    base = {"song": chart.get("title"), "beats_per_bar": chart["bpb"], "start": op.get("start") or (prior or {}).get("start"),
+            "approach": bool(op.get("approach") or (prior or {}).get("approach")), "guide": bool(op.get("guide") or (prior or {}).get("guide"))}
+    if op.get("scope") == "passage":
+        section, _w = _named_section(q, chart)
+        occ = sp.find_ii_v_i(chart["sections"], chart.get("order") or None, beats_per_bar=chart["bpb"])
+        if not occ:
+            raise tx.Untransposable(f"I can't find a ii–V–I in {chart.get('title') or 'this song'}'s verified chords")
+        chosen, _why = sp.choose(occ, q, section=section)
+        if chosen is None:
+            raise tx.Untransposable("I couldn't tell which ii–V–I you meant")
+        others = [f"{o.section} bars {o.first_bar}–{o.last_bar}" for o in occ if o is not chosen]
+        if others:
+            notes.append("Other ii–V–Is in this chart: " + "; ".join(others) + ". Ask for one by bar - for example “the ii–V–I in bar "
+                         f"{occ[1].first_bar if len(occ) > 1 and occ[0] is chosen else occ[0].first_bar}”.")
+        last = chosen.progression[-1]["chord"]
+        from music_coach_ami.imported_adapt import _root_pc
+
+        plan = {**base, "mode": "fit", "scope": "passage", "section": chosen.section, "first_bar": chosen.first_bar,
+                "last_bar": chosen.last_bar, "tokens": list(chosen.tokens), "key_pc": _root_pc(last),
+                "key_mode": "minor" if chosen.minor else "major", "label": chosen.label, "describe": chosen.describe()}
+        chords = " – ".join(x["chord"] for x in chosen.progression)
+        return plan, f"Adapted to the ii–V–I in {chosen.section}, bars {chosen.first_bar}–{chosen.last_bar} ({chords})", notes
+    section, word = _named_section(q, chart)
+    if word and not section:
+        raise tx.Untransposable(f"{chart.get('title') or 'this song'}'s chart has no {word}; its sections are "
+                                + ", ".join(chart["sections"]))
+    if not section:
+        section = (prior or {}).get("section") or chart.get("active") or next(iter(chart["sections"]))
+    tokens = list(chart["sections"].get(section) or [])
+    if not tokens:
+        raise tx.Untransposable(f"the {section} has no chords in the chart")
+    key_pc = (tx.PC[key.tonic[0]] + {"": 0, "#": 1, "b": -1}.get(key.tonic[1:], 0)) % 12
+    plan = {**base, "mode": op.get("mode") or "through", "scope": "section", "section": section, "first_bar": 1,
+            "last_bar": len(tokens), "tokens": tokens, "key_pc": key_pc, "key_mode": "minor" if "minor" in key.tonality else "major",
+            "label": section}
+    what = {"through": f"Taken through the whole {section} ({len(tokens)} bars), fitted to every chord",
+            "each_chord": f"The motif on every chord of the {section}"}[plan["mode"]]
+    return plan, what, notes
+
+
+def option_words(plan: Mapping[str, Any]) -> str:
+    bits = []
+    if plan.get("start") == "third":
+        bits.append("each phrase starting on the third")
+    if plan.get("approach"):
+        bits.append("chromatic approaches into every chord change")
+    if plan.get("guide"):
+        bits.append("guide tones where the chord changes")
+    return (" — " + ", ".join(bits)) if bits else ""

@@ -662,7 +662,7 @@ def _song_improv_revision(question: str, session_ref: Any) -> CoachResponse | No
     return None
 
 
-def _imported_revision(question: str, session_ref: Any) -> CoachResponse | None:
+def _imported_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | None = None) -> CoachResponse | None:
     """Stage D: the working exercise is an imported, reviewed MusicXML melody. It is explained from its own notes; changes to it are
     refused in words (the next milestone). Undo / redo / tempo keep their shared handling."""
     from music_coach_ami import exercise_imported as ei
@@ -673,12 +673,12 @@ def _imported_revision(question: str, session_ref: Any) -> CoachResponse | None:
     rev = parse_revision(question, has_exercise=True)
     if rev is not None and rev.kind in (KIND_UNDO, KIND_REDO, KIND_TEMPO):
         return None
-    return ei.handle(question, session_ref)
+    return ei.handle(question, session_ref, ami_ctx)
 
 
 def handle_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | None = None) -> tuple[CoachResponse | None, str]:
     """Answer a revision this module owns. Returns (response, "") or (None, rewrite) / (None, "") to let the pipeline go on."""
-    imported = _imported_revision(question, session_ref)
+    imported = _imported_revision(question, session_ref, ami_ctx)
     if imported is not None:
         return imported, ""
     improv = _song_improv_revision(question, session_ref)

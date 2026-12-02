@@ -325,6 +325,8 @@ def explain_lines(exd: Mapping[str, Any], *, focus: str = "all") -> tuple[str, l
             lines.append(f"Largest leap: {L['from']} → {L['to']}, a {L['interval']} {L['direction']}.".replace(" a octave", " an octave"))
     if focus in ("all", "range"):
         lines.append(f"**Range:** {f['low']} to {f['high']} ({f['span']}).")
+    if focus in ("all", "harmony"):
+        lines.extend(harmony_lines(sc, prov))
     if focus in ("all", "rhythm"):
         durs = sorted({n.duration for n in sc.notes if not n.rest})
         art = lambda d: ("an " if duration_name(d)[0] in "aeiou8" else "a ") + duration_name(d)
@@ -350,10 +352,42 @@ def prose(exd: Mapping[str, Any]) -> dict[str, Any]:
             "what_to_listen_for": []}
 
 
+def harmony_lines(sc: ImportedScore, prov: Mapping[str, Any]) -> list[str]:
+    """Read-only: every chord of the (adapted) melody with the notes over it and what each note is to that chord."""
+    from music_coach_ami import scale_pattern_harmony as sph
+
+    if not sc.harmonies:
+        return ["**Harmony:** this version has no chord symbols - adapt it to a song (for example “adapt this lick to the ii–V–I in "
+                "this song”) and I'll show how every note sits on its chord."]
+    plan = ((prov.get("state") or {}).get("adapt") or {})
+    first = int(plan.get("first_bar") or 1) if plan else (0 if sc.measures and sc.measures[0].pickup else 1)
+    shift = sc.sounding_shift
+    out = [f"**Harmony** ({'the song chart, ' + str(plan.get('song')) + '; ' if plan else 'from the file; '}"
+           + ("chords and notes as written for the instrument - the chord symbols move with the notes):" if shift
+              else "concert pitch):")]
+    marks = sorted(((h["measure"], Fraction(h["beat"])), h["text"]) for h in sc.harmonies)
+    for k, ((m, b), chord) in enumerate(marks):
+        end = marks[k + 1][0] if k + 1 < len(marks) else (10 ** 6, Fraction(0))
+        names = []
+        for n in sc.notes:
+            if n.rest or not ((m, b) <= (n.measure, n.beat) < end) or n.tie_stop:
+                continue
+            try:
+                role = sph.chord_tone_roles(chord).get(n.midi % 12, "")    # chord and note on the same page
+            except Exception:
+                role = ""
+            names.append(f"{n.name}{n.octave}" + (f" ({'root' if role == 'R' else role})" if role else " (passing)"))
+        beat = b + 1
+        out.append(f"Bar {m + first}{'' if beat == 1 else ' beat ' + (str(int(beat)) if beat.denominator == 1 else f'{float(beat):g}')}"
+                   f" — {chord}: " + (", ".join(names) or "rest"))
+    return out
+
+
 SUPPORTED_TEXT = ("explain its notes, intervals, range, rhythm or key; transpose it (to a key, by an interval, through all twelve "
                   "keys); show it at concert pitch or for another instrument")
 _EXPLAIN_RE = re.compile(r"\b(?:explain|describe|analy[sz]e|tell me about|walk me through|what|which|how|show me|list|name)\b", re.I)
-_FOCUS = (("intervals", re.compile(r"\binterval|leap|skip|step(?:s|wise)?\b", re.I)),
+_FOCUS = (("harmony", re.compile(r"\bharmon\w*|\bchords?\b|\bchanges\b", re.I)),
+          ("intervals", re.compile(r"\binterval|leap|skip|step(?:s|wise)?\b", re.I)),
           ("notes", re.compile(r"\bnotes?\b|\bpitch", re.I)),
           ("range", re.compile(r"\brange|lowest|highest\b", re.I)),
           ("rhythm", re.compile(r"\brhythm|duration|rests?\b|\bties?\b", re.I)))
@@ -363,7 +397,7 @@ _CHANGE = re.compile(r"\b(?:make|transpose|move|change|turn|put|rewrite|swap|har
                      r"simplif\w*|vary|variation|reharmon\w*|adapt\w*|in the key of|up a|down a)\b", re.I)
 
 
-def handle(question: str, session_ref: Any) -> Any:
+def handle(question: str, session_ref: Any, ami_ctx: Mapping[str, Any] | None = None) -> Any:
     """Answer about the current imported melody, refuse changes to it in words, or None (not about it)."""
     from music_coach_ami import conversation_state as cs
     from music_coach_ami.exercise_revision import _response
@@ -391,7 +425,8 @@ def handle(question: str, session_ref: Any) -> Any:
     if op is not None:
         player = player_context(session_ref if isinstance(session_ref, Mapping) else {})
         try:
-            state, what, notes = ops.apply(op, exd, player)
+            chart = ops.song_chart(session_ref, ami_ctx) if op["kind"] in ("adapt", "adapt_option") else None
+            state, what, notes = ops.apply(op, exd, player, chart)
             if state == ops.state_of(exd) and op["kind"] != "reset":
                 current = [(s["label"], ImportedScore.from_dict(s["score"])) for s in (exd.get("provenance") or {}).get("set") or []]
                 return _response(f"It's already like that ({what[0].lower() + what[1:]}), so nothing changed.",
