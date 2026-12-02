@@ -331,6 +331,7 @@ def _transpose_composition_preserving_degrees(
     profile: Any,
     *,
     concert_key: str = "",
+    notation_instrument: str = "",
 ) -> Any:
     """Transpose event pitches AND chord labels into the written domain once."""
     from music_coach_ami.musical_idea_engine import (
@@ -352,6 +353,18 @@ def _transpose_composition_preserving_degrees(
 
     low = int(getattr(profile, "midi_low", 60) or 60)
     high = int(getattr(profile, "midi_high", 84) or 84)
+    # The profile window is each horn's EMPHASIS; the instrument's physical written range is the floor and ceiling (every
+    # saxophone reads Bb3 and up). Tenor's G3-D5 emphasis let an improvisation write A3, a note no tenor has (2026-12-01).
+    try:
+        from music_coach_ami.scale_pattern_harmony import playable_written_range
+
+        rng = playable_written_range(notation_instrument) if notation_instrument else None
+    except Exception:
+        rng = None
+    if rng:
+        low, high = max(low, int(rng[0])), min(high, int(rng[1]))
+        if high - low < 12:
+            high = min(int(rng[1]), low + 12)
     prefer = (low + high) // 2
     prev_midi: int | None = None
 
@@ -885,6 +898,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
             int(written_ctx.transposition_semitones),
             written_ctx.notation_profile,
             concert_key=str(written_ctx.practice_concert_key or concert_key),
+            notation_instrument=notation_inst,
         )
         written_note = (
             f"**Concert key:** {concert_tonic}"
