@@ -35,6 +35,10 @@ SOURCE_UPLOAD = "upload"
 MIN_MONITOR_VOLUME = 0.05
 
 
+#: The window key the layer chord strips read (``multitrack_layer_chords.layer_chord_strip_html``).
+MT_CLOCK_KEY = "__mtClock"
+
+
 def monitor_fingerprint(data: bytes) -> str:
     """A stable short fingerprint for one monitor asset's bytes."""
     return hashlib.sha1(bytes(data)).hexdigest()[:16]
@@ -447,6 +451,11 @@ def render_layer_recorder(
         "count_in_bpm": float(_f(bpm) or 0.0),
         "count_in_beats_per_bar": int(max(1, int(_f(beats_per_bar) or 4))),
         "acked_instance": "",
+        # MT-2 D1: the recorder publishes its clock while recording, so every layer's chord strip
+        # highlights the chord being played over - the same clock key the transport publishes.
+        "publish_clock": MT_CLOCK_KEY,
+        # A 44 px Record / Stop button: a comfortable target while holding an instrument on a phone.
+        "large_controls": True,
     }
     try:
         from mission_music_capture import MUSIC_CAPTURE_CONSTRAINTS

@@ -143,6 +143,17 @@
       // One asset's fingerprint is the request's fingerprint, so Mission's handshake is untouched.
       function requestFp(assets) { return (assets || requestAssets()).map((a) => a.fp).join("+"); }
 
+      // MT-2 D1: while a take records, publish where the music is - on THIS recorder's audio clock, the
+      // one the count-in and the backing are scheduled on - so the layer chord strips can follow it.
+      // Same shape and scale as the Multitrack transport's clock (seconds from the START of the
+      // count-in), so a strip cannot tell Record from Play. Only when the page asks (Multitrack does,
+      // via args.publish_clock); Mission and Composition do not, and are unchanged.
+      function publishClock(t, playing) {
+        const key = String(args.publish_clock || "");
+        if (!key) return;
+        try { window.parent[key] = { t: Number(t) || 0, playing: !!playing, at: Date.now() }; } catch (e) {}
+      }
+
       function countInSeconds() {
         const beats = Math.max(0, Math.floor(Number(args.count_in_beats) || 0));
         const bpm = Number(args.count_in_bpm) || 0;
@@ -418,6 +429,7 @@
           const countInSec = countInSeconds();
           const musicStart = countInStart + countInSec;
           rec.countInSec = countInSec;
+          rec.countInStartTime = countInStart;
           rec.countInFrame = Math.round(countInStart * c.sampleRate);
           rec.musicFrame = Math.round(musicStart * c.sampleRate);
           if (countInSec > 0) rec.clicks = scheduleCountIn(c, countInStart);
@@ -454,6 +466,7 @@
 
       function tick() {
         if (!rec || !ctx) return;
+        if (typeof rec.countInStartTime === "number") publishClock(ctx.currentTime - rec.countInStartTime, true);
         $("time").textContent = fmt(rec.frames / ctx.sampleRate);
         $("lvl").style.width = Math.min(100, Math.round(rec.peak * 140)) + "%";
         requestAnimationFrame(tick);
@@ -462,6 +475,7 @@
       async function stop() {
         if (!rec) return;
         const r = rec; rec = null;
+        publishClock(0, false);  // stopped: the strips stop and return to the top, as after the transport's Stop
         const tStopClick = performance.now();
         await new Promise((res) => setTimeout(res, 120)); // let the last render quanta arrive
         for (const s of (r.sources && r.sources.length ? r.sources : (r.source ? [r.source] : [])))
