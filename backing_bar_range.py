@@ -73,3 +73,17 @@ def label(rng: Mapping[str, Any] | None) -> str:
         return ""
     f, l = int(rng["first_bar"]), int(rng["last_bar"])
     return f"bar{'s' if l > f else ''} {f}{'–' + str(l) if l > f else ''} of {rng['section']}"
+
+
+def loop_summary(session: Mapping[str, Any], summary: str, *, scope: str, selected_section_names: Sequence[str], loops: int) -> str:
+    """Backing's "Looping: Head ×4" badge, naming the bars when an AMI passage is what actually plays ("Looping: bars 8–9 of
+    Head ×4"). Unchanged whenever the passage does not apply (another song, another scope, the musician's own sections)."""
+    if "selected" not in _clean(scope).lower() or not isinstance(session.get(RANGE_KEY), dict):
+        return summary
+    try:
+        from songs.music_source import resolve_active_song_identity
+
+        rng = active(session, song_identity=resolve_active_song_identity(session), selected_section_names=selected_section_names)
+    except Exception:
+        return summary
+    return f"Looping: {label(rng)} ×{max(1, int(loops or 1))}" if rng else summary

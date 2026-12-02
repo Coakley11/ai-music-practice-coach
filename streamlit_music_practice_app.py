@@ -15988,6 +15988,15 @@ def _render_backing_scope_controls(
                 multi_sections=list(st.session_state.get("backing_track_multi_sections") or []),
                 loops=int(st.session_state.get("backing_track_loops", 2)),
             )
+            try:  # an AMI passage (Stage C2) names its bars instead of the whole section
+                from backing_bar_range import loop_summary as _ami_loop_summary
+
+                _loop_summary = _ami_loop_summary(
+                    st.session_state, _loop_summary, scope=str(st.session_state.get("backing_track_scope", "")),
+                    selected_section_names=list(st.session_state.get("backing_track_multi_sections") or []),
+                    loops=int(st.session_state.get("backing_track_loops", 2)))
+            except Exception:
+                pass
             render_backing_scope_panel_header(
                 st,
                 summary_html=backing_scope_loop_summary_badge_html(_loop_summary),
@@ -16368,6 +16377,15 @@ def _render_backing_step2_playback_action(
             multi_sections=list(st.session_state.get("backing_track_multi_sections") or []),
             loops=int(st.session_state.get("backing_track_loops", 2)),
         )
+        try:  # an AMI passage (Stage C2) names its bars instead of the whole section
+            from backing_bar_range import loop_summary as _ami_loop_summary
+
+            _loop_summary = _ami_loop_summary(
+                st.session_state, _loop_summary, scope=str(st.session_state.get("backing_track_scope", "")),
+                selected_section_names=list(st.session_state.get("backing_track_multi_sections") or []),
+                loops=int(st.session_state.get("backing_track_loops", 2)))
+        except Exception:
+            pass
         render_backing_panel_header(
             st,
             kicker="",

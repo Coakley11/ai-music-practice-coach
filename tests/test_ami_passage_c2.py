@@ -152,3 +152,31 @@ def test_passages_and_the_span_engine_keep_their_own_requests(question, passage)
     r = run_coach_submit(question, s, ami_ctx={**RM_CTX, "instrument": "Saxophone"})[1]
     steps = "\n".join(r.practice_steps)
     assert ("**Passage:**" in steps) is passage, steps[:300]
+
+
+def test_a_piano_lick_is_stored_in_the_clef_it_was_shown_in_and_cycles_keys():
+    # The right-hand lick is shown in treble clef; re-rendering used the piano profile's default clef and refused to store it
+    # (found at 390 px, 2026-12-02). The clef is now part of what is stored.
+    s = {"_suite_auth_user_id": "u", "_suite_active_workspace_id": "w", "instrument": "Piano"}
+    r = run_coach_submit("Give me an advanced sixteenth-note bebop lick over the ii–V–I in this song", s,
+                         ami_ctx={**RM_CTX, "instrument": "Piano"})[1]
+    assert r.diagnostics.get("song_improv_exercise") is True, r.diagnostics.get("song_improv_exercise_failed")
+    ex = cs.current_version(s)["exercise"]
+    assert ex["provenance"]["clef"] == "treble" and "clef=treble" in abe.project(ex, "Am")["abc"]
+    for key in ("Bbm", "Ebm", "F#m"):
+        assert "clef=treble" in abe.project(ex, key)["abc"]
+
+
+def test_the_loop_badge_names_the_bars_only_while_the_passage_plays(monkeypatch):
+    import songs.music_source as ms
+
+    monkeypatch.setattr(ms, "resolve_active_song_identity", lambda session, **kw: session.get("_id", ""))
+    s = {"_id": "catalog|recorda"}
+    bbr.begin(s, song_identity="catalog|recorda", section="Head", first_bar=8, last_bar=9)
+    say = lambda **kw: bbr.loop_summary(s, "Looping: Head ×4", loops=4, **kw)
+    assert say(scope="Selected sections", selected_section_names=["Head"]) == "Looping: bars 8–9 of Head ×4"
+    assert say(scope="Full song", selected_section_names=["Head"]) == "Looping: Head ×4"
+    assert say(scope="Selected sections", selected_section_names=["Head", "Solo Form"]) == "Looping: Head ×4"
+    s["_id"] = "catalog|blue"
+    assert say(scope="Selected sections", selected_section_names=["Head"]) == "Looping: Head ×4"
+    assert bbr.RANGE_KEY not in s                       # another song: the range is gone for good

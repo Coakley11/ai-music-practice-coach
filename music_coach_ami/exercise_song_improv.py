@@ -139,6 +139,8 @@ def _composition(ex: GeneratedExercise, written_rows: list[dict[str, Any]]) -> A
     prov = ex.provenance
     profile = apply_register_override(notation_profile_for_instrument(ex.context.notation_instrument or ex.context.instrument),
                                       _clean(prov.get("register")))
+    if _clean(prov.get("clef")) and _clean(prov.get("clef")) != _clean(profile.clef):
+        profile = replace(profile, clef=_clean(prov.get("clef")))   # the clef the line was shown in (a piano right-hand lick: treble)
     return MusicalIdeaComposition(
         events=events_from(written_rows), reference_key=_clean(prov.get("written_reference_key")), meter=ex.meter, bars=ex.bars,
         object_type=_clean(prov.get("object_type")) or "improvisation", style=_clean(prov.get("style")), notation_profile=profile,
@@ -235,7 +237,7 @@ def build_exercise(*, concert: Any, written: Any, abc_shown: str, ctx: Any, key:
         "concert_events": serialize(c_all), "written_events": serialize(w_all),
         "written_reference_key": written.reference_key, "written_tonic": written.tonic, "written_tonality": written.tonality,
         "written_scale_spelling": list(written.scale_spelling), "style": written.style, "strategy": written.strategy,
-        "register": "", "motif_meta": dict(getattr(written, "motif_meta", None) or {}), "ops": [],
+        "register": "", "clef": _clean(getattr(written.notation_profile, "clef", "")), "motif_meta": dict(getattr(written, "motif_meta", None) or {}), "ops": [],
         "passage": dict(passage) if passage else None,   # Stage C2: exact bars of the chart (section, first/last bar, chord beats)
     }
     n = core["n"]
