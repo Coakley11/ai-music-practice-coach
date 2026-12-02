@@ -73,6 +73,9 @@ KARAOKE_COUNTDOWN_SECONDS_KEY = "karaoke_countdown_seconds"
 KARAOKE_SHOW_CHORDS_KEY = "karaoke_show_chords"
 KARAOKE_LYRIC_COLOR_KEY = "karaoke_lyric_color"
 PENDING_KARAOKE_AUTO_GENERATE_KEY = "_pending_karaoke_auto_generate"
+#: Set when the final song finished (or Next was pressed on it): the set stays open on that song,
+#: playback is stopped, and nothing repeats the set (user contract 2026-12-02).
+KARAOKE_SET_COMPLETE_KEY = "_karaoke_set_complete"
 # One-shot: the next Backing render starts the Now Singing song at its own tempo.
 KARAOKE_TEMPO_RESET_PENDING_KEY = "_karaoke_tempo_reset_pending"
 # Bumped on every singing transition so a late outgoing WAV cannot install.
@@ -224,9 +227,17 @@ def reconcile_karaoke_session_after_restore(session_state: Any) -> None:
     if not session_state.get(KARAOKE_SESSION_ACTIVE_KEY):
         return
     idx = int(session_state.get(KARAOKE_SESSION_INDEX_KEY, 0) or 0)
+    # The saved entry id names the song; the index is only where it was. If the setlist was edited
+    # meanwhile, the id still finds the right song (user contract: a reload keeps the selected song).
+    saved_id = str(session_state.get(KARAOKE_ACTIVE_ENTRY_ID_KEY) or "")
+    if saved_id:
+        for pos, item in enumerate(queue):
+            if str(item.get("entry_id") or "") == saved_id:
+                idx = pos
+                break
     if idx < 0 or idx >= len(queue):
-        session_state[KARAOKE_SESSION_INDEX_KEY] = 0
         idx = 0
+    session_state[KARAOKE_SESSION_INDEX_KEY] = idx
     entry = queue[idx]
     session_state[KARAOKE_ACTIVE_ENTRY_ID_KEY] = str(entry.get("entry_id") or "")
     session_state["_karaoke_active_pick_key"] = str(entry.get("pick_key") or "")
@@ -1462,6 +1473,7 @@ def _activate_entry_at(session_state: Any, index: int) -> str | None:
     if not queue or index < 0 or index >= len(queue):
         return None
     entry = queue[index]
+    session_state.pop(KARAOKE_SET_COMPLETE_KEY, None)  # a song is selected again: the set is not "complete"
     session_state[KARAOKE_SESSION_INDEX_KEY] = index
     session_state["_karaoke_active_pick_key"] = str(entry.get("pick_key") or "")
     session_state[KARAOKE_ACTIVE_ENTRY_ID_KEY] = str(entry.get("entry_id") or "")
@@ -1586,6 +1598,7 @@ def stop_session(session_state: Any) -> None:
     Resets Now Singing to the first queued entry so the setlist panel
     shows where the next performance would start from.
     """
+    session_state.pop(KARAOKE_SET_COMPLETE_KEY, None)
     # Part 3: temporary keys last as long as the performance. The next set starts every entry in
     # the key it is saved in - and the live sidebar/Backing key goes back to the song's own.
     # Before the flag drops: the release asks whether a performance owns the key, and once the
@@ -1749,6 +1762,23 @@ def release_performance_key_display(session_state: Any) -> str:
     return own
 
 
+def stop_set_playback_keep_entry(session_state: Any) -> str | None:
+    """Stop Backing Track during a Karaoke set (user contract 2026-12-02).
+
+    Stops the current song and cancels anything that would start the set again by itself (a pending
+    auto-generate, a pending advance, an ended marker, the transition label) - but Now Singing stays
+    on the SAME song. The next Play restarts that song and the set continues from there; only End
+    Karaoke Set returns to the first song. Returns the current pick key, or None outside a set.
+    """
+    if not is_karaoke_session_active(session_state):
+        return None
+    session_state.pop(PENDING_KARAOKE_AUTO_GENERATE_KEY, None)
+    session_state.pop(KARAOKE_SONG_ENDED_KEY, None)
+    session_state.pop(PENDING_KARAOKE_ADVANCE_KEY, None)
+    session_state.pop(KARAOKE_TRANSITION_LABEL_KEY, None)
+    return current_session_pick_key(session_state)
+
+
 def rewind_session_to_first_entry(session_state: Any) -> str | None:
     """Stop Backing Track in Karaoke: Now Singing returns to the first entry.
 
@@ -1787,8 +1817,13 @@ def advance_session(session_state: Any, *, skip_repeats: bool = False) -> str | 
     idx = int(session_state.get(KARAOKE_SESSION_INDEX_KEY, 0) or 0)
     nxt = idx + 1
     if nxt >= len(queue):
-        session_state[KARAOKE_TRANSITION_LABEL_KEY] = "Setlist complete"
-        stop_session(session_state)
+        # The final song is done: the set is complete. It stays open on that song (only End Karaoke
+        # Set returns to the first song) and nothing is armed, so it never repeats by itself.
+        session_state[KARAOKE_TRANSITION_LABEL_KEY] = "Karaoke set complete"
+        session_state[KARAOKE_SET_COMPLETE_KEY] = True
+        session_state.pop(PENDING_KARAOKE_AUTO_GENERATE_KEY, None)
+        session_state.pop(PENDING_KARAOKE_ADVANCE_KEY, None)
+        session_state.pop(KARAOKE_SONG_ENDED_KEY, None)
         return None
     session_state.pop(KARAOKE_SONG_ENDED_KEY, None)
     session_state.pop(PENDING_KARAOKE_ADVANCE_KEY, None)

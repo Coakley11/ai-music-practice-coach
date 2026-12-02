@@ -11449,21 +11449,12 @@ def _stop_backing_playback(*, karaoke_index_before: int | None = None) -> bool:
         pass
     rewound = False
     if km.is_karaoke_session_active(st.session_state):
-        # Karaoke Stop ends the setlist performance: Now Singing returns to the
-        # first entry and the next Play starts the set again from there.
-        _kr_was = (
-            int(karaoke_index_before)
-            if karaoke_index_before is not None
-            else int(st.session_state.get(km.KARAOKE_SESSION_INDEX_KEY) or 0)
-        )
-        km.rewind_session_to_first_entry(st.session_state)
-        if _kr_was != 0:
-            from karaoke_ui import _invalidate_stale_backing_for_karaoke_transition
-
-            _invalidate_stale_backing_for_karaoke_transition(st.session_state)
-            st.session_state["_backing_transport_user_stopped"] = True
-            st.session_state[BACKING_AUTOPLAY] = False
-            rewound = True
+        # Karaoke Stop (user contract 2026-12-02): the current song stops and STAYS selected; any
+        # pending countdown / auto-advance is cancelled. Play restarts this song and the set continues
+        # from it. Only End Karaoke Set returns to the first song.
+        km.stop_set_playback_keep_entry(st.session_state)
+        st.session_state["_backing_transport_user_stopped"] = True
+        st.session_state[BACKING_AUTOPLAY] = False
     # The open lead sheet stays open through Stop / Play (as during key cycling):
     # the musician reads the chords between takes; only Close lead sheet closes it.
     try:
@@ -23550,9 +23541,22 @@ elif _studio_page == "backing":
             except Exception:
                 _backing_orig_key = ""
         _backing_practice_key = _backing_musical.practice_concert_key
+        # Karaoke stabilization 2026-12-02: a context bound to the Now Singing entry carries THAT song's
+        # own home key, and a song sung in its home key legitimately has Original == Practice. The swap
+        # below reads the GLOBAL active song (during a set, the song being edited), so it showed e.g. a
+        # Composition in C as "F minor" - the Now Editing Custom song's key.
+        _kr_card_is_entry_own = False
+        try:
+            if km.is_karaoke_session_active(st.session_state):
+                _kr_bound = str(getattr(_early_backing_ctx, "bound_pick_key", "") or "").strip()
+                _kr_now = str(km.current_session_pick_key(st.session_state) or "").strip()
+                _kr_card_is_entry_own = bool(_kr_bound) and _kr_bound == _kr_now
+        except Exception:
+            _kr_card_is_entry_own = False
         # If sealed ctx somehow lost home, never substitute Practice for Original.
         if (
-            _backing_practice_key
+            not _kr_card_is_entry_own
+            and _backing_practice_key
             and _backing_orig_key
             and str(_backing_orig_key).strip() == str(_backing_practice_key).strip()
         ):

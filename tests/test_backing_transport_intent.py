@@ -406,17 +406,18 @@ class StopRewindsTests(unittest.TestCase):
         for flag in ("_kc_resume_play", "_kc_restart_play", BACKING_KEY_CYCLE_CONTINUE_PLAY_KEY):
             self.assertFalse(ss.get(flag), flag)
 
-    def test_karaoke_stop_returns_now_singing_to_the_first_entry(self) -> None:
+    def test_karaoke_stop_keeps_the_current_song(self) -> None:
+        # User contract 2026-12-02 (replaces "Stop returns Now Singing to the first entry"): Stop stops
+        # the current song and keeps it selected; only End Karaoke Set returns to the first song.
         ss: dict = {"instrument": "Voice"}
         for title in ("Shallow", "Autumn Leaves", "Blues in F minor"):
             km.add_to_queue(ss, f"Pop\x1f{title}", title=title, artist="A", practice_key="C", bpm=100)
         km.start_session(ss)
         km.advance_session(ss, skip_repeats=True)
         km.advance_session(ss, skip_repeats=True)
-        ss.pop(km.PENDING_KARAOKE_AUTO_GENERATE_KEY, None)
-        km.rewind_session_to_first_entry(ss)
+        km.stop_set_playback_keep_entry(ss)
         self.assertTrue(km.is_karaoke_session_active(ss), "the set stays open")
-        self.assertEqual((km.current_session_entry(ss) or {}).get("title"), "Shallow")
+        self.assertEqual((km.current_session_entry(ss) or {}).get("title"), "Blues in F minor")
         self.assertNotIn(km.PENDING_KARAOKE_AUTO_GENERATE_KEY, ss, "nothing starts by itself")
 
     def test_end_karaoke_set_stops_playback_and_leaves_now_editing(self) -> None:
