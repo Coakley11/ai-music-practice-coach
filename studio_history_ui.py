@@ -484,6 +484,17 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             or ss.get("_last_catalog_multitrack_id")
             or ""
         )
+        # MT-2 D5: an open saved project keeps its own name; only a new project gets an automatic one.
+        if not str(ss.get("mt_history_save_name") or "").strip():
+            own_title = ""
+            if active_catalog_id:
+                try:
+                    from media_multitrack_catalog import active_project_title
+
+                    own_title = active_project_title(ss, st=st_obj)
+                except Exception:
+                    own_title = ""
+            ss["mt_history_save_name"] = own_title or default_project_name(ss, song_title=song_title)
         if active_catalog_id:
             editing_title = str(ss.get("mt_history_save_name") or "Multitrack session").strip()
             st_obj.info(f"Editing project: **{editing_title}**")
@@ -518,9 +529,6 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             "Each saved row is a **project version** in Project Library. Enter a **Project name** and notes, "
             "then save your current layers, mixer settings, and prepared backing."
         )
-        name_default = default_project_name(ss, song_title=song_title)
-        if "mt_history_save_name" not in ss:
-            ss["mt_history_save_name"] = name_default
         project_name = st_obj.text_input(
             "Project name",
             key="mt_history_save_name",

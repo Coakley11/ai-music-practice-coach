@@ -1428,6 +1428,32 @@ def apply_multitrack_catalog_ui_state(session_state: dict[str, Any], row: dict[s
         pass
 
 
+def active_project_title(session_state: dict[str, Any], *, st: Any | None = None) -> str:
+    """The stored title of the saved project open in this session, or "" when none is open.
+
+    MT-2 D5: the Project name field's widget state can be dropped by Streamlit (a run that does not
+    reach the Library panel removes it). It must then come back as the project's OWN name - an
+    automatic "<song> - n layer(s) - <date>" name is for a genuinely new project only, and Save
+    Changes would otherwise rename the user's project to it.
+    """
+    mid = str(
+        session_state.get("multitrack_catalog_active_id")
+        or session_state.get("_last_catalog_multitrack_id")
+        or ""
+    ).strip()
+    if not mid:
+        return ""
+    try:
+        catalog = load_media_catalog(st=st)
+        rows = normalize_multitrack_sessions(
+            catalog.get("multitrack_sessions") if isinstance(catalog.get("multitrack_sessions"), list) else []
+        )
+    except Exception:
+        return ""
+    row = next((r for r in rows if str(r.get("multitrack_id") or "") == mid and not r.get("deleted")), None)
+    return str((row or {}).get("title") or "").strip()
+
+
 def loaded_multitrack_project_banner(session_state: dict[str, Any], *, st: Any | None = None) -> str:
     """Human-readable label for the currently loaded multitrack project."""
     mid = active_catalog_multitrack_id(session_state)
