@@ -222,3 +222,138 @@ def same_rhythm(a: ImportedScore, b: ImportedScore) -> bool:
 def contour(sc: ImportedScore) -> list[int]:
     p = [n.midi for n in sc.notes if not n.rest]
     return [y - x for x, y in zip(p, p[1:])]
+
+
+# ============================================================================================================ E2 rhythm
+#: note values that can be written without tuplets, longest first (quarter notes)
+WRITABLE = (Fraction(4), Fraction(3), Fraction(2), Fraction(3, 2), Fraction(1), Fraction(3, 4), Fraction(1, 2), Fraction(3, 8),
+            Fraction(1, 4), Fraction(1, 8))
+VALUE_NAMES = {"whole": Fraction(4), "half": Fraction(2), "quarter": Fraction(1), "eighth": Fraction(1, 2),
+               "sixteenth": Fraction(1, 4), "16th": Fraction(1, 4), "thirty-second": Fraction(1, 8), "32nd": Fraction(1, 8)}
+
+
+def sounding_events(sc: ImportedScore) -> list[tuple[tuple[str, int, int] | None, Fraction]]:
+    """The line as heard: (pitch | None for a rest, duration), tied notes joined into one."""
+    out: list[tuple[tuple[str, int, int] | None, Fraction]] = []
+    tie_open = False
+    for n in sc.notes:
+        if n.rest:
+            out.append((None, n.duration))
+            tie_open = False
+            continue
+        p = (n.step, n.alter, n.octave)
+        if n.tie_stop and tie_open and out and out[-1][0] == p:
+            out[-1] = (p, out[-1][1] + n.duration)
+        else:
+            out.append((p, n.duration))
+        tie_open = n.tie_start
+    return out
+
+
+def _pieces(length: Fraction) -> list[Fraction]:
+    out, rem = [], Fraction(length)
+    while rem > 0:
+        v = next((w for w in WRITABLE if w <= rem), None)
+        if v is None:
+            raise Untransposable(f"a length of {length} quarter notes cannot be written without tuplets")
+        out.append(v)
+        rem -= v
+    return out
+
+
+def relayout(sc: ImportedScore, events: list[tuple[tuple[str, int, int] | None, Fraction]]) -> ImportedScore:
+    """A new score with ``events`` laid end to end from where the original starts (a pickup keeps its length), split and TIED
+    across bar lines, the last bar completed with rests. Key, meter, clef, transposition and title are kept."""
+    from music_coach_ami.musicxml_import import ImportedMeasure, ImportedNote
+
+    new = copy.deepcopy(sc)
+    bar = Fraction(sc.beats * 4, sc.beat_type)
+    pickup = sc.measures[0].filled if sc.measures and sc.measures[0].pickup else Fraction(0)
+    total = sum((d for _p, d in events), Fraction(0))
+    first_len = pickup or bar
+    length_after_first = max(Fraction(0), total - first_len)
+    n_bars = 1 + int(-(-length_after_first // bar))
+    bounds = [first_len] + [first_len + bar * k for k in range(1, n_bars)]
+    end = bounds[-1]
+    if total < end:
+        events = list(events) + [(None, end - total)]
+    notes: list[Any] = []
+    cursor = Fraction(0)
+    idx = 0
+    for pitch, dur in events:
+        remaining, start = dur, cursor
+        while remaining > 0:
+            m = next(i for i, b in enumerate(bounds) if start < b)
+            bar_start = 0 if m == 0 else bounds[m - 1]
+            room = min(remaining, bounds[m] - start)
+            for k, piece in enumerate(_pieces(room)):
+                last_piece = k == len(_pieces(room)) - 1 and room == remaining
+                n = ImportedNote(idx, m, start - bar_start, piece, pitch is None)
+                if pitch is not None:
+                    n.step, n.alter, n.octave = pitch
+                    n.tie_stop = start > cursor
+                    n.tie_start = not last_piece
+                notes.append(n)
+                idx += 1
+                start += piece
+            remaining -= room
+        cursor += dur
+    new.notes = notes
+    new.measures = [ImportedMeasure(i, str(i if pickup else i + 1), bar,
+                                    sum((x.duration for x in notes if x.measure == i), Fraction(0)), pickup=bool(i == 0 and pickup))
+                    for i in range(len(bounds))]
+    new.harmonies = []          # chord symbols belonged to the old beat positions; a rhythm change does not move harmony silently
+    return new
+
+
+def uniform(sc: ImportedScore, value: Fraction) -> ImportedScore:
+    """Every note becomes ``value`` long, in order (tied notes count once); every rest keeps its own length."""
+    return relayout(sc, [(p, Fraction(value) if p is not None else d) for p, d in sounding_events(sc)])
+
+
+def scaled(sc: ImportedScore, factor: Fraction) -> ImportedScore:
+    """Augmentation (factor 2) / diminution (factor 1/2): every length times ``factor`` - the line takes that much more or less time."""
+    return relayout(sc, [(p, d * Fraction(factor)) for p, d in sounding_events(sc)])
+
+
+PATTERNS = {
+    # long-short: a dotted eighth then a sixteenth, repeating (notes kept in order, rests kept as eighth rests)
+    "long-short": [Fraction(3, 4), Fraction(1, 4)],
+    # syncopated: off the beat - each pair of notes is an eighth and a quarter (eighth, quarter, eighth, quarter ...), starting after
+    # an eighth rest, so the accents land on the "and"s
+    "syncopated": [Fraction(1, 2), Fraction(1)],
+}
+
+
+def patterned(sc: ImportedScore, name: str) -> ImportedScore:
+    cycle = PATTERNS[name]
+    events, k = [], 0
+    if name == "syncopated":
+        events.append((None, Fraction(1, 2)))
+    for p, _d in sounding_events(sc):
+        if p is None:
+            events.append((None, _d))          # a rest keeps its own length
+            continue
+        events.append((p, cycle[k % len(cycle)]))
+        k += 1
+    return relayout(sc, events)
+
+
+def inverted(sc: ImportedScore) -> ImportedScore:
+    """Same rhythm, new notes: the contour mirrored around the first note, step for step IN THE KEY (a step up becomes a step
+    down, a third up a third down), so every new note belongs to the key signature."""
+    from music_coach_ami.musicxml_import import key_signature_alters
+
+    alters = key_signature_alters(sc.key_fifths)
+    new = copy.deepcopy(sc)
+    first = next((n for n in sc.notes if not n.rest), None)
+    if first is None:
+        return new
+    axis = LETTERS.index(first.step) + 7 * first.octave
+    for n, old in zip(new.notes, sc.notes):
+        if old.rest:
+            continue
+        idx = 2 * axis - (LETTERS.index(old.step) + 7 * old.octave)
+        n.step, n.octave = LETTERS[idx % 7], idx // 7
+        n.alter = alters[n.step]
+    return new

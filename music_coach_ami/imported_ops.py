@@ -34,10 +34,48 @@ def _clean(v: object) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------------- parse
+def parse_rhythm(low: str) -> dict[str, Any] | None:
+    """E2: notated-rhythm changes. Tempo ("slower", "faster", "at 80 BPM") is NOT one of them - AMI's shared tempo change handles
+    it and the notation stays the same."""
+    if re.search(r"\b(?:slower|faster|tempo|bpm)\b", low) and not re.search(r"\bnote\s+values?\b|\blengths?\b|\bdurations?\b", low):
+        return {"kind": "tempo"}
+    if re.search(r"\b(?:triplets?|tuplets?|quintuplets?|sextuplets?)\b", low):
+        return {"kind": "unsupported", "what": "triplets and other tuplets"}
+    if re.search(r"\bswing\b", low):
+        return {"kind": "unsupported", "what": "swing feel"}
+    if re.search(r"\b(?:original|back to the)\s+rhythm\b", low):
+        return {"kind": "rhythm", "rhythm": None, "label": "Back to the original rhythm"}
+    m = re.search(r"\b(?:straight\s+)?(eighth|sixteenth|16th|quarter|half|whole|32nd|thirty-second)[\s-]*notes?\b", low)
+    if m and re.search(r"\b(?:make|turn|change|use|into|in|as|all|rewrite|write|convert|play)\b", low):
+        value = "sixteenth" if m.group(1) in ("sixteenth", "16th") else ("32nd" if m.group(1) in ("32nd", "thirty-second") else m.group(1))
+        return {"kind": "rhythm", "rhythm": {"kind": "uniform", "value": value}, "label": f"Every note as {('an ' if value[0] in 'ae' else 'a ')}{value} note"}
+    if re.search(r"\b(?:double|twice)\b.*\b(?:note\s+values|lengths?|durations?|as\s+long)\b|\baugment", low):
+        return {"kind": "rhythm", "rhythm": {"kind": "scale", "factor": "2"}, "label": "Every note value doubled (augmentation)"}
+    if re.search(r"\bhal(?:f|ve)\b.*\b(?:note\s+values|lengths?|durations?)\b|\bdiminution\b", low):
+        return {"kind": "rhythm", "rhythm": {"kind": "scale", "factor": "1/2"}, "label": "Every note value halved (diminution)"}
+    if re.search(r"\bkeep\b.*\brhythm\b.*\bchange\b.*\bnotes\b|\bsame\s+rhythm\b.*\b(?:different|new|other)\s+notes\b|\binvert\b|\binversion\b", low):
+        return {"kind": "notes", "notes": "invert", "label": "Same rhythm, new notes: the contour turned upside down, in the key"}
+    if re.search(r"\bkeep\b.*\bnotes\b.*\bchange\b.*\brhythm\b|\bsame\s+notes\b.*\b(?:different|new|other)\s+rhythm\b|\b(?:different|new)\s+rhythm\b", low):
+        return {"kind": "rhythm", "rhythm": {"kind": "pattern", "name": "long-short"},
+                "label": "Same notes, new rhythm: long-short pairs (a dotted eighth then a sixteenth)"}
+    if re.search(r"\b(?:more\s+)?advanced\s+rhythm|\brhythmic(?:al)?\s+variation\b|\bsyncopat", low):
+        return {"kind": "rhythm", "rhythm": {"kind": "pattern", "name": "syncopated"},
+                "label": "Same notes, a more advanced rhythm: syncopated, off the beat (an eighth then a quarter, starting on the and of 1)"}
+    if re.search(r"\b(?:make\s+it|make\s+this|a\s+bit|more)?\s*harder\b", low) and not re.search(r"\bpattern\b", low) or re.search(r"\bmake\s+(?:it|this)\s+harder\b", low):
+        return {"kind": "rhythm", "rhythm": {"kind": "pattern", "name": "syncopated"},
+                "label": "Harder: the same notes in a syncopated rhythm (an eighth then a quarter, starting on the and of 1)"}
+    if re.search(r"\b(?:make\s+(?:it|this)\s+)?(?:easier|simpler)\b", low):
+        return {"kind": "rhythm", "rhythm": {"kind": "uniform", "value": "quarter"}, "label": "Easier: every note as a quarter note"}
+    return None
+
+
 def parse(question: str) -> dict[str, Any] | None:
     """The transformation asked for, or None. Never claims a request it does not understand."""
     q = _clean(question).replace("♯", "#").replace("♭", "b")
     low = q.lower()
+    rhythm = parse_rhythm(low)
+    if rhythm is not None:
+        return rhythm
     verb = re.search(r"\b(?:transpose|move|shift|take|put|play|run|cycle|sequence|show|give|make|rewrite|write|convert|change)\b", low)
     if re.search(r"\b(?:back to|show|give me)\s+(?:me\s+)?the\s+original\b|\b(?:undo all|reset)\b.*\b(?:changes|original)\b", low):
         return {"kind": "reset"}
@@ -137,10 +175,35 @@ def _name(midi: int) -> str:
     return ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"][midi % 12] + str(midi // 12 - 1)
 
 
+def _shape(origin: ImportedScore, state: Mapping[str, Any], notes: list[str]) -> ImportedScore:
+    """E2: the rhythm and note facets, applied to the original (before instrument view and transposition)."""
+    from fractions import Fraction
+
+    sc = origin
+    rhythm = state.get("rhythm")
+    if rhythm:
+        if rhythm["kind"] == "uniform":
+            sc = tx.uniform(sc, tx.VALUE_NAMES[rhythm["value"]])
+        elif rhythm["kind"] == "scale":
+            sc = tx.scaled(sc, Fraction(rhythm["factor"]))
+        elif rhythm["kind"] == "pattern":
+            sc = tx.patterned(sc, rhythm["name"])
+        before, after = len(origin.measures), len(sc.measures)
+        notes.append(f"Same notes in the same order, every rest its original length; ties now only where a note crosses a bar line. "
+                     f"The line takes {after} bar"
+                     f"{'s' if after != 1 else ''}" + (f" (the original took {before})." if after != before else ", as before."))
+        if origin.harmonies:
+            notes.append("The file's chord symbols are not carried over to the new rhythm (they belonged to the old beat positions).")
+    if state.get("notes") == "invert":
+        sc = tx.inverted(sc)
+        notes.append("Every note now sits in the key signature; chromatic notes of the original become the key's own notes.")
+    return sc
+
+
 def realize(origin: ImportedScore, state: Mapping[str, Any], player: Mapping[str, Any]) -> tuple[list[tuple[str, ImportedScore]], list[str]]:
     """[(label, score)] for the state (one entry, or twelve for a key set) and notes on what was done. Raises Untransposable."""
     notes: list[str] = []
-    base = _view(origin, state)
+    base = _view(_shape(origin, state, notes), state)
     move = tuple(state.get("transpose") or (0, 0))
     if state.get("key_set"):
         out = []
@@ -205,6 +268,18 @@ def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, An
     base = _view(origin, state)
     if kind == "reset":
         return {}, "Back to the melody exactly as you imported it", []
+    if kind == "unsupported":
+        raise tx.Untransposable(f"{op['what']} aren't available yet, so I haven't written them - and I won't write ordinary eighth "
+                                "notes and call them triplets" if "triplet" in op["what"] else f"{op['what']} isn't available yet")
+    if kind == "rhythm":
+        if op["rhythm"] is None:
+            state.pop("rhythm", None)
+        else:
+            state["rhythm"] = op["rhythm"]
+        return state, op["label"], []
+    if kind == "notes":
+        state["notes"] = op["notes"]
+        return state, op["label"], []
     if kind == "view":
         inst = str(op["instrument"])
         offset = tx.instrument_offset(inst)
@@ -249,5 +324,5 @@ def describe(scores: list[tuple[str, ImportedScore]], player: Mapping[str, Any])
     return lines
 
 
-def abc_sections(scores: list[tuple[str, ImportedScore]], title: str) -> list[str]:
-    return [to_abc(sc, title=f"{title} — {label}" if label else title) for label, sc in scores]
+def abc_sections(scores: list[tuple[str, ImportedScore]], title: str, bpm: int | None = None) -> list[str]:
+    return [to_abc(sc, title=f"{title} — {label}" if label else title, bpm=bpm) for label, sc in scores]

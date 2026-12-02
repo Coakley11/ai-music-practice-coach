@@ -155,7 +155,7 @@ def build_exercise(sc: ImportedScore, *, source: Mapping[str, Any], session: Map
     shift = sc.sounding_shift
     concert_midi = [int(n["midi"]) + shift for n in heard]
     title = _clean(source.get("title")) or sc.title or _clean(source.get("filename")) or "Imported melody"
-    abc = to_abc(sc, title=title)
+    abc = to_abc(sc, title=title, bpm=int(bpm or 96))
     score = sc.to_dict()
     digest = hashlib.sha256(json.dumps(score, sort_keys=True).encode("utf-8")).hexdigest()[:12]
     ex_id = f"imp-{_clean(source.get('document_id'))[:12]}-{digest}"
@@ -230,7 +230,7 @@ def derive(exd: Mapping[str, Any], state: dict[str, Any], session: Mapping[str, 
     source["title"] = prov.get("title")
     new = build_exercise(scores[0][1], source=source, session=session, corrected=bool(prov.get("corrected")),
                          corrections=prov.get("corrections"), warnings=prov.get("warnings"), bpm=int(exd.get("tempo_bpm") or 96))
-    sections = ops.abc_sections(scores, _clean(prov.get("title")) or "Imported melody")
+    sections = ops.abc_sections(scores, _clean(prov.get("title")) or "Imported melody", bpm=int(exd.get("tempo_bpm") or 96))
     np = new["provenance"]
     np["origin_score"] = prov.get("origin_score") or prov.get("score")
     np["origin_id"] = prov.get("origin_id") or exd.get("id")
@@ -250,16 +250,18 @@ def score_of(exd: Mapping[str, Any]) -> ImportedScore:
     return ImportedScore.from_dict(dict((exd.get("provenance") or {}).get("score") or {}))
 
 
-def render(exd: Mapping[str, Any]) -> str:
-    prov = exd.get("provenance") or {}
-    if prov.get("sections"):
-        return str(prov["sections"][0])
-    return to_abc(score_of(exd), title=_clean(prov.get("title")))
-
-
 def render_sections(exd: Mapping[str, Any]) -> list[str]:
+    """The staff (or one per key of a key set), always regenerated from the stored score(s) at the exercise's working tempo."""
+    from music_coach_ami.imported_ops import abc_sections
+
     prov = exd.get("provenance") or {}
-    return list(prov.get("sections") or [render(exd)])
+    title = _clean(prov.get("title")) or "Imported melody"
+    scores = [(s["label"], ImportedScore.from_dict(s["score"])) for s in prov.get("set") or []] or [("", score_of(exd))]
+    return abc_sections(scores, title, bpm=int(exd.get("tempo_bpm") or 0) or None)
+
+
+def render(exd: Mapping[str, Any]) -> str:
+    return render_sections(exd)[0]
 
 
 # --------------------------------------------------------------------------------------------------------------- explain
@@ -376,10 +378,25 @@ def handle(question: str, session_ref: Any) -> Any:
     from music_coach_ami import imported_transform as tx
 
     op = ops.parse(q)
+    if op is not None and op["kind"] == "tempo":
+        # Playback speed, not notation: AMI's shared tempo change (the notes and rhythm on the page stay exactly as they are)
+        from music_coach_ami.exercise_revision import _apply_tempo, parse_revision
+
+        rev = parse_revision(q, has_exercise=True)
+        if rev is None or rev.kind != "tempo":
+            rev = parse_revision("slower" if re.search(r"slow", q, re.I) else "faster", has_exercise=True)
+        if rev is not None:
+            return _apply_tempo(rev, session_ref)
+        op = None
     if op is not None:
         player = player_context(session_ref if isinstance(session_ref, Mapping) else {})
         try:
             state, what, notes = ops.apply(op, exd, player)
+            if state == ops.state_of(exd) and op["kind"] != "reset":
+                current = [(s["label"], ImportedScore.from_dict(s["score"])) for s in (exd.get("provenance") or {}).get("set") or []]
+                return _response(f"It's already like that ({what[0].lower() + what[1:]}), so nothing changed.",
+                                 ops.describe(current or [("", score_of(exd))], player), abc=abc, sections=render_sections(exd),
+                                 diag={"exercise_revision_kind": "imported_transform", "imported_op": op["kind"], "unchanged": True})
             new, scores, more = derive(exd, state, session_ref, what=what, kind=op["kind"])
         except tx.Untransposable as exc:
             return _response(f"I can't do that exactly: {exc}.", ["Your melody is unchanged."], abc=abc, sections=render_sections(exd),
@@ -391,7 +408,10 @@ def handle(question: str, session_ref: Any) -> Any:
         from music_coach_ami.imported_ops import describe
 
         steps = list(dict.fromkeys(notes + more)) + describe(scores, player)
-        return _response(f"**{what}.** Worked out from the melody you imported — durations, rests, ties and bar lines are unchanged.",
+        kept = {"rhythm": "the notes are the same, the rhythm is new", "notes": "the rhythm is the same, the notes are new",
+                "reset": "nothing of yours was lost - every version stays in the history"}.get(
+            op["kind"], "durations, rests, ties and bar lines are unchanged")
+        return _response(f"**{what}.** Worked out from the melody you imported — {kept}.",
                          steps, abc=sections[0], sections=sections, next_action="Ask me to explain it, or Undo to go back.",
                          diag={"exercise_revision_kind": "imported_transform", "imported_op": op["kind"],
                                "generated_exercise_id": str(new.get("id") or "")})

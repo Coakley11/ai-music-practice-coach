@@ -604,11 +604,13 @@ def _abc_len(q: Fraction) -> str:
     return f"{units.numerator}/{units.denominator}"
 
 
-def to_abc(sc: ImportedScore, *, title: str = "", bars_per_line: int = 4) -> str:
-    """The melody exactly as read, as ABC (L:1/16): the file's key and time signatures, spellings, rests, ties and chord symbols."""
+def to_abc(sc: ImportedScore, *, title: str = "", bars_per_line: int = 4, bpm: int | None = None) -> str:
+    """The melody exactly as read, as ABC (L:1/16): the file's key and time signatures, spellings, rests, ties and chord symbols.
+    ``bpm``: the working tempo marking (Q:1/4=bpm, as AMI's other notation), when the melody is an AMI exercise."""
     abc_key = sc.key_label
     clef = {"treble": "treble", "bass": "bass", "alto": "alto", "tenor": "tenor"}.get(sc.clef, "treble")
-    header = [f"X:1", f"T:{title or sc.title or 'Imported melody'}", f"M:{sc.meter}", "L:1/16", f"K:{abc_key} clef={clef}"]
+    header = [f"X:1", f"T:{title or sc.title or 'Imported melody'}", f"M:{sc.meter}", "L:1/16"] \
+        + ([f"Q:1/4={int(bpm)}"] if bpm else []) + [f"K:{abc_key} clef={clef}"]
     key_alters = key_signature_alters(sc.key_fifths)
     beat_q = Fraction(3, 2) if sc.beat_type == 8 and sc.beats % 3 == 0 and sc.beats > 3 else Fraction(4, sc.beat_type)
     by_bar: dict[int, list[ImportedNote]] = {}
