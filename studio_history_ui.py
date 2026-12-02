@@ -440,6 +440,11 @@ def _guard_mt_switch(ss: Any, *, kind: str, apply: Callable[[], Any],
     return not asked.get("allowed", True)
 
 
+#: What the musician typed into Project name / Notes, and for which project (a plain session value,
+#: not widget state - MT-2 D5/D7).
+_PROJECT_TEXT_KEY = "_mt_project_text_choices"
+
+
 def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> None:
     ss = st_obj.session_state
     # Issue 64: a held move is asked about outside the expander, so the question cannot
@@ -484,7 +489,16 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             or ss.get("_last_catalog_multitrack_id")
             or ""
         )
-        # MT-2 D5: an open saved project keeps its own name; only a new project gets an automatic one.
+        # MT-2 D5/D7: Streamlit drops these fields' widget state after a run ended by st.rerun() above
+        # this panel (a landed take, Save Layer, Discard). Bring back what the musician typed for THIS
+        # project; otherwise an open saved project keeps its own name; only a new project gets an
+        # automatic one.
+        _typed = ss.get(_PROJECT_TEXT_KEY) if isinstance(ss.get(_PROJECT_TEXT_KEY), dict) else {}
+        if str(_typed.get("project") or "") == active_catalog_id:
+            if "mt_history_save_name" not in ss and str(_typed.get("name") or "").strip():
+                ss["mt_history_save_name"] = str(_typed["name"])
+            if "mt_history_save_notes" not in ss and _typed.get("notes") is not None:
+                ss["mt_history_save_notes"] = str(_typed["notes"])
         if not str(ss.get("mt_history_save_name") or "").strip():
             own_title = ""
             if active_catalog_id:
@@ -539,6 +553,8 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             height=68,
             placeholder="Arrangement idea, mix notes, etc.",
         )
+        ss[_PROJECT_TEXT_KEY] = {"project": active_catalog_id, "name": str(project_name or ""),
+                                 "notes": str(notes or "")}
         if not has_saveable:
             st_obj.caption(
                 "Record or upload at least one layer, or prepare backing, before saving."
