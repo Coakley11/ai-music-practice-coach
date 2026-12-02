@@ -192,7 +192,8 @@ def _core_fields(concert: Any, meter: str) -> dict[str, Any]:
 
 
 def build_exercise(*, concert: Any, written: Any, abc_shown: str, ctx: Any, key: sph.KeyScale, question: str, title: str, bpm: int,
-                   section: str, timeline: list[str], object_type: str, notation_instrument: str, level: str) -> GeneratedExercise:
+                   section: str, timeline: list[str], object_type: str, notation_instrument: str, level: str,
+                   passage: dict[str, Any] | None = None) -> GeneratedExercise:
     """Version 1 from the engine's own result. Raises ``ValueError`` if it cannot be verified (the caller keeps the unstored answer)."""
     from music_coach_ami.exercise_scale_pattern import _verify_pair, projection_offset
 
@@ -235,6 +236,7 @@ def build_exercise(*, concert: Any, written: Any, abc_shown: str, ctx: Any, key:
         "written_reference_key": written.reference_key, "written_tonic": written.tonic, "written_tonality": written.tonality,
         "written_scale_spelling": list(written.scale_spelling), "style": written.style, "strategy": written.strategy,
         "register": "", "motif_meta": dict(getattr(written, "motif_meta", None) or {}), "ops": [],
+        "passage": dict(passage) if passage else None,   # Stage C2: exact bars of the chart (section, first/last bar, chord beats)
     }
     n = core["n"]
     ex = GeneratedExercise(

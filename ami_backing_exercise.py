@@ -120,11 +120,31 @@ def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
         except ValueError:
             return False
 
-    def best_steps(rows: list[Any]) -> int:
-        """The key's interval: letter-correct unless another spelling needs fewer respelled notes (alto reads Ab, not G#)."""
+    _MAJORS = {"C", "G", "D", "A", "E", "B", "F#", "C#", "F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb"}
+    _MINORS = {"A", "E", "B", "F#", "C#", "G#", "D#", "A#", "D", "G", "C", "F", "Bb", "Eb", "Ab"}
+    _SEVEN_MAJORS, _SEVEN_MINORS = {"C#", "Cb"}, {"A#", "Ab"}
+
+    def best_steps(rows: list[Any], key_label: str = "") -> int:
+        """The key's interval: the one whose key signature exists (a written F# moved up a fourth reads Eb, not D#), then the one
+        needing the fewest respelled notes (alto reads Ab, not G#), then the letter-correct one."""
         cands = (steps, steps - 1, steps + 1)
+        tonic, minor = _tonic(key_label), _clean(key_label).endswith("m") and len(_clean(key_label)) > 1
+
+        def key_rank(st: int) -> int:
+            """0: a real key signature of up to six accidentals; 1: a seven-accidental one (A#m, C#, Cb, Abm), legal but harder to
+            read than its enharmonic; 2: no such key signature."""
+            if not tonic:
+                return 0
+            try:
+                name = _shift_note(tonic, st, semis)
+            except ValueError:
+                return 2
+            if name not in (_MINORS if minor else _MAJORS):
+                return 2
+            return 1 if name in (_SEVEN_MINORS if minor else _SEVEN_MAJORS) else 0
+
         bad = {st: sum(1 for e in rows if not _is_rest(e) and not note_ok(e.spelled, st)) for st in cands}
-        return min(cands, key=lambda st: (bad[st], cands.index(st)))
+        return min(cands, key=lambda st: (key_rank(st), bad[st], cands.index(st)))
 
     def shift_one(name: str, st: int) -> str:
         """One note: the key's spelling, or - for a chromatic note that would need a double accidental - its plain enharmonic."""
@@ -133,8 +153,10 @@ def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
                 return _shift_note(name, cand, semis)
         raise ValueError(f"{name} cannot be spelled after moving {semis} semitones")
 
-    def move(rows: list[Any]) -> list[Any]:
-        st = best_steps(rows)
+    def move(rows: list[Any], key_label: str = "") -> list[Any]:
+        if semis == 0:
+            return list(rows)      # the exercise's own key: exactly the stored events, spelling included
+        st = best_steps(rows, key_label)
         out = []
         for e in rows:
             chord = transpose_chord(e.chord, st, semis) if e.chord else e.chord
@@ -146,8 +168,11 @@ def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
             out.append(replace(e, spelled=name, octave=sph.octave_for(name, midi), pitch_class=midi % 12, chord=chord))
         return out
 
-    moved = move(list(events_from(prov["concert_events"])))
-    written = move(list(events_from(prov["written_events"])))
+    w_key_label = _clean(prov.get("written_reference_key") or prov.get("written_tonic"))
+    if "minor" in _clean(prov.get("written_tonality")).lower() and w_key_label and not w_key_label.endswith("m"):
+        w_key_label += "m"          # a minor line is judged against the minor key signatures (D#m exists; D# major does not)
+    moved = move(list(events_from(prov["concert_events"])), base_key)
+    written = move(list(events_from(prov["written_events"])), w_key_label)
     rng = sph.playable_written_range(ex.context.notation_instrument or ex.context.instrument)
     notes = [sph.midi_of(e.spelled, int(e.octave)) for e in written if not _is_rest(e)]
     shift = 0
@@ -163,8 +188,8 @@ def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
             return [e if _is_rest(e) else replace(e, octave=sph.octave_for(e.spelled, sph.midi_of(e.spelled, int(e.octave)) + shift))
                     for e in rows]
         moved, written = octave(moved), octave(written)
-    c_steps = best_steps(list(events_from(prov["concert_events"])))
-    w_steps = best_steps(list(events_from(prov["written_events"])))
+    c_steps = best_steps(list(events_from(prov["concert_events"])), base_key) if semis else 0
+    w_steps = best_steps(list(events_from(prov["written_events"])), w_key_label) if semis else 0
     chord_map = {transpose_chord(c, c_steps, semis): transpose_chord(w, w_steps, semis) for c, w in (prov.get("chord_map") or {}).items()}
 
     def shift_key(k: str) -> str:
@@ -183,7 +208,7 @@ def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------------------------------------------- follow
-def measure_sync_entries(written_rows: list[Mapping[str, Any]], *, section: str, meter: str = "4/4") -> list[dict[str, Any]]:
+def measure_sync_entries(written_rows: list[Mapping[str, Any]], *, section: str, meter: str = "4/4", first_bar: int = 1) -> list[dict[str, Any]]:
     """One entry per bar in ``practice_melody_sync`` schema: notes numbered in the order abcjs draws them (rests excluded)."""
     from music_coach_ami.musical_idea_engine import _beats_per_bar, _dur_beats
 
@@ -197,7 +222,7 @@ def measure_sync_entries(written_rows: list[Mapping[str, Any]], *, section: str,
     out, cursor = [], 0
     for bar in range(0, (max(bars) + 1) if bars else 0):
         notes = bars.get(bar, [])
-        out.append({"section": section, "bar_in_section": bar + 1, "note_start_index": cursor, "note_end_index": cursor + len(notes),
+        out.append({"section": section, "bar_in_section": int(first_bar) + bar, "note_start_index": cursor, "note_end_index": cursor + len(notes),
                     "note_offsets": [[round(a, 4), round(b, 4)] for a, b in notes]})
         cursor += len(notes)
     return out
@@ -207,6 +232,18 @@ def measure_sync_entries(written_rows: list[Mapping[str, Any]], *, section: str,
 def begin_handoff(session: MutableMapping[str, Any], *, exercise: Mapping[str, Any], song_identity: str, tempo_bpm: int) -> None:
     """Stamp the pending hand-off (the exact stored exercise) and ask Backing to open its section, looping."""
     section = _clean((exercise.get("provenance") or {}).get("section"))
+    passage = (exercise.get("provenance") or {}).get("passage") or None
+    try:   # Stage C2: an exact passage loops just its bars; anything else plays whole sections as before
+        import backing_bar_range as _bbr
+
+        if isinstance(passage, dict) and passage.get("first_bar"):
+            section = _clean(passage.get("section")) or section
+            _bbr.begin(session, song_identity=song_identity, section=section, first_bar=int(passage["first_bar"]),
+                       last_bar=int(passage["last_bar"]), exercise_id=_clean(exercise.get("id")))
+        else:
+            _bbr.clear(session)
+    except Exception:
+        passage = None
     session[PENDING_KEY] = {"exercise": copy.deepcopy(dict(exercise)), "song_identity": _clean(song_identity), "section": section,
                             "tempo_bpm": int(tempo_bpm or 0), "exercise_id": _clean(exercise.get("id"))}
     try:
@@ -239,6 +276,12 @@ def consume(session: MutableMapping[str, Any], *, current_song_identity: str) ->
 def clear(session: MutableMapping[str, Any]) -> None:
     for k in _OWNED:
         session.pop(k, None)
+    try:
+        import backing_bar_range as _bbr
+
+        _bbr.clear(session)
+    except Exception:
+        pass
 
 
 # ------------------------------------------------------------------------------------------------------------- Backing UI
@@ -282,7 +325,11 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
         st.info(f"Your AMI exercise can't be shown in {key or 'this key'} ({exc}).")
         return False
     title = _clean((exd.get("provenance") or {}).get("title")) or "AMI exercise"
-    note = f"**AMI exercise — {title}** · over **{active.get('section') or view['section']}**"
+    passage = (exd.get("provenance") or {}).get("passage") or None
+    where = (f"bar{'s' if passage['last_bar'] > passage['first_bar'] else ''} {passage['first_bar']}"
+             f"{'–' + str(passage['last_bar']) if passage['last_bar'] > passage['first_bar'] else ''} of {passage['section']}"
+             if isinstance(passage, dict) and passage.get("first_bar") else (active.get("section") or view["section"]))
+    note = f"**AMI exercise — {title}** · looping **{where}**"
     if view["semitones"]:
         note += f" · moved to **{view['concert_key']}** (concert) with the backing"
     st.markdown(note)
@@ -292,7 +339,8 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
 
         if follow_timeline:
             entries = measure_sync_entries(view["written_events"], section=active.get("section") or view["section"],
-                                           meter=str(exd.get("meter") or "4/4"))
+                                           meter=str(exd.get("meter") or "4/4"),
+                                           first_bar=int(passage["first_bar"]) if isinstance(passage, dict) and passage.get("first_bar") else 1)
             sync = resolve_melody_measure_timing(entries, follow_timeline)
     except Exception:
         sync = None

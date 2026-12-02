@@ -24332,6 +24332,29 @@ elif _studio_page == "backing":
             ] or backing_chords[:_kc_bars]
     except Exception:
         pass
+    # AMI "Practice with Backing" exact passage (Stage C2): whole bars of the one selected section, only for the song it was
+    # handed over for and only while the scope is still that section. Otherwise nothing changes here.
+    _ami_bar_range = None
+    try:
+        from backing_bar_range import active as _ami_range_active, slice_events as _ami_range_slice
+        from songs.music_source import resolve_active_song_identity as _ami_range_identity
+
+        _ami_bar_range = _ami_range_active(
+            st.session_state,
+            song_identity=_ami_range_identity(st.session_state),
+            selected_section_names=list(selected_section_names or []),
+        )
+        if _ami_bar_range and backing_events:
+            _ami_sliced = _ami_range_slice(backing_events, _ami_bar_range)
+            if _ami_sliced:
+                backing_events = _ami_sliced
+                backing_chords = [
+                    str(ev.get("chord") or "") for ev in backing_events if str(ev.get("chord") or "").strip()
+                ] or backing_chords
+            else:
+                _ami_bar_range = None
+    except Exception:
+        _ami_bar_range = None
     if not backing_chords and _creative_backing_ctx is not None:
         try:
             from creative_session_state import resolve_creative_backing_sections
@@ -24433,6 +24456,15 @@ elif _studio_page == "backing":
     except Exception:
         _backing_take_owner_tag = "owner:"
 
+    def _ami_scope_signature(names: Any, rng: Any) -> tuple:
+        # Without an AMI passage this is exactly tuple(selected_section_names), as before.
+        try:
+            from backing_bar_range import scope_signature
+
+            return scope_signature(list(names or ()), rng)
+        except Exception:
+            return tuple(names or ())
+
     def _backing_signature_for_bpm(bpm_val: int) -> tuple:
         # Arrangement identity must include selection, loops, and full event count
         # so a short test WAV cannot be reused for a complete verse/section.
@@ -24459,7 +24491,7 @@ elif _studio_page == "backing":
             int(bpm_val),
             backing_time_signature,
             int(form_loops),
-            tuple(selected_section_names),
+            _ami_scope_signature(selected_section_names, _ami_bar_range),
             _humanize_level,
             _preserve_exact_timing,
             _backing_profile_sig,
@@ -26588,6 +26620,7 @@ elif _studio_page == "backing":
                     "meter": backing_time_signature,
                     "loops": form_loops,
                     "section_names": list(selected_section_names),
+                    "bar_range": dict(_ami_bar_range) if isinstance(locals().get("_ami_bar_range"), dict) else None,
                     "humanize": _humanize_level,
                     "preserve": _preserve_exact_timing,
                     "profile_sig": _backing_profile_sig,
@@ -27016,6 +27049,14 @@ elif _studio_page == "backing":
                                 _ev = list(_ev)[:_kc_bars]
                         except Exception:
                             pass
+                        if snap.get("bar_range") and _ev:   # the AMI passage: the next key plays the same bars (Stage C2)
+                            try:
+                                from backing_bar_range import slice_events as _pf_range_slice
+
+                                _ev = _pf_range_slice(_ev, snap["bar_range"]) or _ev
+                                _ch = [str(e.get("chord") or "") for e in _ev if str(e.get("chord") or "").strip()] or _ch
+                            except Exception:
+                                pass
                     except Exception as _exc:
                         if _log is not None:
                             try:
@@ -27052,7 +27093,7 @@ elif _studio_page == "backing":
                         int(snap["bpm"]),
                         snap["meter"],
                         int(snap["loops"]),
-                        tuple(snap["section_names"]),
+                        _ami_scope_signature(snap["section_names"], snap.get("bar_range")),
                         snap["humanize"],
                         snap["preserve"],
                         snap["profile_sig"],

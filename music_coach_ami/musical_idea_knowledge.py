@@ -365,30 +365,68 @@ def _transpose_composition_preserving_degrees(
         low, high = max(low, int(rng[0])), min(high, int(rng[1]))
         if high - low < 12:
             high = min(int(rng[1]), low + 12)
-    prefer = (low + high) // 2
-    prev_midi: int | None = None
-
-    new_events: list[MusicalEvent] = []
-    for ev in composition.events:
-        written_chord = ""
-        if ev.chord:
-            written_chord = transpose_chord(
-                ev.chord,
-                steps,
-                reference_key=written_key or concert_ref,
+    def _place_all(low: int, high: int) -> list[MusicalEvent]:
+        prefer = (low + high) // 2
+        prev_midi: int | None = None
+        new_events: list[MusicalEvent] = []
+        for ev in composition.events:
+            written_chord = ""
+            if ev.chord:
+                written_chord = transpose_chord(
+                    ev.chord,
+                    steps,
+                    reference_key=written_key or concert_ref,
+                )
+            rest = str(ev.duration or "").lower().startswith("rest") or not str(ev.spelled or "").strip()
+            if rest:
+                new_events.append(
+                    MusicalEvent(
+                        spelled="",
+                        octave=ev.octave,
+                        duration=ev.duration,
+                        bar_index=ev.bar_index,
+                        beat=ev.beat,
+                        articulation=ev.articulation,
+                        scale_degree=ev.scale_degree,
+                        pitch_class=None,
+                        chord=written_chord,
+                        role=ev.role,
+                        cell_index=ev.cell_index,
+                        domain="written",
+                        tone_role=ev.tone_role,
+                        slur_group=int(getattr(ev, "slur_group", 0) or 0),
+                    )
+                )
+                continue
+            if written_scale and ev.scale_degree:
+                idx = (int(ev.scale_degree) - 1) % len(written_scale)
+                spelled = written_scale[idx]
+            else:
+                pc = (pitch_class_from_spelled_note(ev.spelled) + steps) % 12
+                spelled = spell_note_in_key(pc, written_chord or written_key)
+                if written_chord:
+                    tones = chord_tone_names(written_chord) or []
+                    match = next((t for t in tones if pitch_class_from_spelled_note(t) % 12 == pc), None)
+                    if match:
+                        spelled = match
+            spelled2, octv, midi = _place_spelled_note(
+                spelled,
+                prefer_midi=prefer,
+                low=low,
+                high=high,
+                direction="ascending",
+                previous_midi=prev_midi,
             )
-        rest = str(ev.duration or "").lower().startswith("rest") or not str(ev.spelled or "").strip()
-        if rest:
             new_events.append(
                 MusicalEvent(
-                    spelled="",
-                    octave=ev.octave,
+                    spelled=spelled2,
+                    octave=octv,
                     duration=ev.duration,
                     bar_index=ev.bar_index,
                     beat=ev.beat,
                     articulation=ev.articulation,
                     scale_degree=ev.scale_degree,
-                    pitch_class=None,
+                    pitch_class=pitch_class_from_spelled_note(spelled2),
                     chord=written_chord,
                     role=ev.role,
                     cell_index=ev.cell_index,
@@ -397,46 +435,27 @@ def _transpose_composition_preserving_degrees(
                     slur_group=int(getattr(ev, "slur_group", 0) or 0),
                 )
             )
-            continue
-        if written_scale and ev.scale_degree:
-            idx = (int(ev.scale_degree) - 1) % len(written_scale)
-            spelled = written_scale[idx]
-        else:
-            pc = (pitch_class_from_spelled_note(ev.spelled) + steps) % 12
-            spelled = spell_note_in_key(pc, written_chord or written_key)
-            if written_chord:
-                tones = chord_tone_names(written_chord) or []
-                match = next((t for t in tones if pitch_class_from_spelled_note(t) % 12 == pc), None)
-                if match:
-                    spelled = match
-        spelled2, octv, midi = _place_spelled_note(
-            spelled,
-            prefer_midi=prefer,
-            low=low,
-            high=high,
-            direction="ascending",
-            previous_midi=prev_midi,
-        )
-        new_events.append(
-            MusicalEvent(
-                spelled=spelled2,
-                octave=octv,
-                duration=ev.duration,
-                bar_index=ev.bar_index,
-                beat=ev.beat,
-                articulation=ev.articulation,
-                scale_degree=ev.scale_degree,
-                pitch_class=pitch_class_from_spelled_note(spelled2),
-                chord=written_chord,
-                role=ev.role,
-                cell_index=ev.cell_index,
-                domain="written",
-                tone_role=ev.tone_role,
-                slur_group=int(getattr(ev, "slur_group", 0) or 0),
-            )
-        )
-        prev_midi = midi
-        prefer = midi + 1
+            prev_midi = midi
+            prefer = midi + 1
+        return new_events
+
+    def _midi_of_event(e: MusicalEvent) -> int | None:
+        from music_coach_ami.musical_idea_engine import _midi
+
+        return _midi(e.spelled, int(e.octave)) if str(e.spelled or "").strip() else None
+
+    new_events = _place_all(low, high)
+    # Key Cycling on Backing moves a stored line as one block by whole octaves, so a line wider than the playable range less 11
+    # semitones cannot be shown in every key (an alto line of 21 semitones had no playable octave in B minor, 2026-12-01). Only
+    # such a line is placed again in a narrower window; every other line is placed exactly as before.
+    if rng:
+        _limit = int(rng[1]) - int(rng[0]) - 11
+        while high - 1 >= low + 12:
+            _midis = [_m for _m in (_midi_of_event(e) for e in new_events) if _m is not None]
+            if not _midis or max(_midis) - min(_midis) <= _limit:
+                break
+            high -= 1
+            new_events = _place_all(low, high)
     written_tonality = tonality
     return MusicalIdeaComposition(
         events=tuple(new_events),
@@ -533,6 +552,53 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         fallback_chords=list(chart.get("active_section_chords") or []),
     )
 
+    # Stage C2: "a lick over the ii-V-I in this song" is an exact passage of the verified chart - whole measures, found by root
+    # motion and chord quality (song_passages) - not a whole section and not an assumed progression. Span-engine vocabulary
+    # (guide / chord tones, pentatonic, approaches ...) keeps its own route.
+    ami_passage, ami_passage_others = None, []
+    from music_coach_ami import song_passages as _passages
+
+    def _passage_claims(text: str) -> bool:
+        # The span Mission engine keeps what it already answered ("Show me voice leading through this ii-V-I", "a bebop-style
+        # phrase through this ii-V-I"); a passage is claimed only for a lick / solo / improvisation, or when the request points
+        # into the song ("in this song", "in bar 12").
+        try:
+            from music_coach_ami.exercise_intent import is_span_exercise_request, is_technique_exercise_request, mission_vocabulary
+        except ImportError:
+            return True
+        if mission_vocabulary(text):
+            return False
+        if not (is_span_exercise_request(text) or is_technique_exercise_request(text)):
+            return True
+        return bool(re.search(r"\b(?:licks?|solos?|improvis\w*)\b|\bin\s+(?:this|the)\s+(?:song|tune|chart)\b|\bin\s+bar\s*\d+",
+                              text, re.I))
+
+    if (isinstance(chart_sections, dict) and chart_sections and _passages.II_V_I.search(q_text or "")
+            and not re.search(r"guide[\s-]*tones?|chord[\s-]*tones?|pentatonic|blues|approach|enclos|target|resolv|arpeggio|3rds? and 7ths?",
+                              q_text or "", re.I)
+            and _passage_claims(q_text or "")):
+        # The BAR grid as charted (split bars kept: "Cm7|F7"), not the chord stream, or a half-bar change counts as a bar.
+        _raw_bars = chart.get("chart_sections_raw") if isinstance(chart.get("chart_sections_raw"), dict) and chart.get("chart_sections_raw") else chart_sections
+        _occ = _passages.find_ii_v_i(_raw_bars)
+        if not _occ:
+            return {
+                "direct_answer": (f"I can't find a ii–V–I in {req.context.active_song_title or 'this chart'}'s verified chords, so I haven't "
+                                  "built anything over one."),
+                "practice_steps": ["Ask for a lick over a named section or chord instead — for example “over the A section”."],
+                "what_to_listen_for": [], "suggested_next_action": "Ask over a section or chord.",
+                "notation_abc": "", "notation_abc_sections": [],
+                "diagnostics": {"musical_idea_content": True, "passage_not_found": "ii-V-I", "song_relative": True},
+            }
+        ami_passage, _how = _passages.choose(_occ, q_text, section=str(section_resolve.get("section") or "") if requested_section else "")
+        seen_labels = {ami_passage.label}
+        for p in _occ:
+            if p.label not in seen_labels and not any(o.tokens == p.tokens and o.first_bar == p.first_bar for o in ami_passage_others):
+                ami_passage_others.append(p)
+                seen_labels.add(p.label)
+        section_resolve = {**section_resolve, "section": ami_passage.section,
+                           "chords": [_passages.main_chord(t) for t in ami_passage.tokens], "ok": True,
+                           "explicit": True, "passage": ami_passage.to_dict(), "passage_choice": _how}
+
     idea = resolve_musical_idea_request(
         q_text,
         default_object="lick",
@@ -549,8 +615,10 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     if not idea.bars:
         n_ch = len([c for c in concert_chords_preview if str(c).strip()])
         idea = replace(idea, bars=4 if n_ch <= 1 else min(16, n_ch))
-    if requested_section:
+    if requested_section or ami_passage is not None:
         idea = replace(idea, section=str(section_resolve.get("section") or ""), song_relative=True)
+    if ami_passage is not None:
+        idea = replace(idea, bars=len(ami_passage.tokens))   # exactly the passage's bars, never padded to a 4-bar default
 
     if section_resolve.get("explicit") and not section_resolve.get("ok"):
         msg = str(section_resolve.get("message") or "That section is not on this chart.")
@@ -614,6 +682,8 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         exercise_intent = parse_exercise_intent(q_text, idea, requested_section=requested_section)
     except Exception:
         exercise_intent = None
+    if ami_passage is not None:
+        exercise_intent = None   # Stage C2: the passage line is the improvisation engine's (stored, any verified instrument)
     if exercise_intent is not None and exercise_intent.engine_route == "mission_bridge":
         from music_coach_ami.exercise_bridge import compose_exercise_payload
         from music_coach_ami.exercise_context import resolve_active_context
@@ -856,9 +926,37 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         chart_source=str(chart.get("chart_source") or ""),
     )
 
+    if ami_passage is not None:
+        # Stage C2: the generator works a chord per bar; every note is now labelled with the chord sounding at its exact beat (split
+        # bars included) and refitted where that chord differs - rhythm and contour unchanged - so the line matches what Backing plays.
+        try:
+            from music_coach_ami import scale_pattern_harmony as _sph_c2
+
+            _fitted, _refit = _passages.fit_line_to_passage(
+                composition.events, list(ami_passage.tokens),
+                _sph_c2.practice_key_scale(concert_key, str(req.context.song_original_key or "")))
+            composition = replace(composition, events=tuple(_fitted))
+        except Exception:
+            pass
     concert_composition = composition   # M1d: the scale-pattern adapter structures the concert-pitch result
     concert_tonic = composition.tonic or idea.explicit_key or concert_key
     concert_tonality = composition.tonality or idea.tonality or ""
+    # A line built over a song's chords has no scale of its own (tonality ""), so the ABC writer fell back to the parallel MAJOR
+    # signature: every minor song was notated in its parallel major (A minor as K:A, C minor as K:C, alto F# major for A minor) -
+    # pre-existing, found 2026-12-01. Such a line takes the Practice Key's own mode for its signature and key text; pitches and
+    # their spelling are unchanged (the writer marks whatever accidentals the right signature needs).
+    sig_tonality = ""
+    if not composition.tonality and not idea.tonality:
+        try:
+            from music_coach_ami import scale_pattern_harmony as _sph_sig
+
+            _pks = _sph_sig.practice_key_scale(concert_key, str(req.context.song_original_key or ""))
+            if _pks.source != "default" and "minor" in str(_pks.tonality) and _pks.tonic == str(concert_tonic).rstrip("m"):
+                sig_tonality = "natural minor"
+                concert_tonality = sig_tonality
+                concert_tonic = _pks.tonic          # "A natural minor", not "Am natural minor"
+        except Exception:
+            sig_tonality = ""
     concert_event_chords = [e.chord for e in composition.events if e.chord]
     written_note = ""
     if pattern_kind == "chord_following":
@@ -908,6 +1006,8 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
             + f" for **{notation_inst}**"
         ).strip()
 
+    if sig_tonality and not composition.tonality:
+        composition = replace(composition, tonality=sig_tonality)
     bpm_out = int(idea.tempo_bpm or bpm or 96)
     object_words = str(composition.object_type or obj or "idea").replace("_", " ")
     if object_words == "lick" and re.search(r"\bmotif", str(req.raw_question or req.normalized_question or ""), re.I):
@@ -918,7 +1018,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         title = f"{idea.bars}-Bar {object_title} Over {section_display}"
         if written_note:
             title = (
-                f"{title} — Written in {composition.tonic} for {notation_inst}"
+                f"{title} — Written in {composition.tonic}{' minor' if sig_tonality else ''} for {notation_inst}"
             )
     elif written_note and composition.tonic:
         ton_title = (composition.tonality or concert_tonality or label).replace("_", " ").title()
@@ -983,7 +1083,8 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
                             bpm=bpm_out, key=_key, original_key=str(req.context.song_original_key or ""))
             imp_ex = _build_improv(concert=concert_composition, written=composition, abc_shown=abc, ctx=_ctx, key=_key, question=q_text,
                                    title=title, bpm=bpm_out, section=str(section_label or ""), timeline=list(timeline_concert),
-                                   object_type=str(composition.object_type or obj), notation_instrument=notation_inst, level=_lvl)
+                                   object_type=str(composition.object_type or obj), notation_instrument=notation_inst, level=_lvl,
+                                   passage=ami_passage.to_dict() if ami_passage is not None else None)
             scale_pattern_diag = {"generated_exercise_id": imp_ex.id, "generated_exercise": imp_ex.to_dict(), "last_exercise_stored": True,
                                   "song_improv_exercise": True, "exercise_validation": imp_ex.validation}
         except Exception as exc:   # unverifiable: the line is shown unstored, exactly as before
@@ -1069,6 +1170,14 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         steps = [*steps, *describe_harmony(sp_ex)]
     if written_note:
         steps.insert(1, written_note)
+    if ami_passage is not None:
+        # Stage C2: say exactly which bars and beats the line is built over (concert, the song's own chart), and where else it occurs.
+        steps.insert(0, f"**Passage:** {ami_passage.label} — {ami_passage.describe()} (concert).")
+        if ami_passage_others:
+            where = "; ".join(f"{p.section} bar{'s' if p.last_bar > p.first_bar else ''} {p.first_bar}"
+                              f"{'–' + str(p.last_bar) if p.last_bar > p.first_bar else ''}" for p in ami_passage_others[:6])
+            steps.insert(1, f"Other ii–V–Is in this chart: {where}. Ask for one by bar — for example “over the ii–V–I in bar "
+                            f"{ami_passage_others[0].first_bar}”.")
     listen = [
         "Even rhythm across the bar line",
         "Clean direction changes" if idea.direction else "Clear phrase shape",
