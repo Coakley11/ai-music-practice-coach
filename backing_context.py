@@ -4266,6 +4266,10 @@ def sections_dict_from_backing_context(
         elif ctx.progression:
             label = str(ctx.song_title or ctx.progression_label or "Composition").strip() or "Composition"
             sections = {label: list(ctx.progression)}
+        elif str(ctx.bound_pick_key or "").strip():
+            # Bound to one song (a Karaoke entry): a song without chords has nothing to play. Rebuilding from the
+            # globally active Composition charted ANOTHER song for it - "My Composition" C Am F G (QA 2026-11-26).
+            sections = {}
         else:
             try:
                 rebuilt = build_composition_song_context(session)

@@ -370,6 +370,7 @@ from songs.music_source import (
     SOURCE_COMPOSITION,
     active_source_banner,
     build_active_chart_bundle,
+    KaraokeEntrySongMissingError,
     build_active_chart_bundle_for_app,
     composition_song_is_active,
     cpl_session_is_active,
@@ -20184,6 +20185,7 @@ except ImportError:
 _chart_bundle_karaoke_catalog = False
 _chart_bundle_karaoke_custom = None
 _chart_bundle_karaoke_composition = None
+_kr_entry_pick = ""
 if (
     km.is_voice_mode(st.session_state)
     and km.is_karaoke_session_active(st.session_state)
@@ -20369,6 +20371,7 @@ _chart_bundle_effective_pk = km.effective_catalog_pick_key(st.session_state)
 _chart_bundle_sig = (
     _chart_bundle_effective_pk,
     _chart_bundle_karaoke_catalog,
+    _kr_entry_pick,
     json.dumps(
         [_chart_bundle_karaoke_custom, _chart_bundle_karaoke_composition],
         sort_keys=True,
@@ -20424,6 +20427,7 @@ def _factory_chart_bundle() -> dict:
         karaoke_catalog=_chart_bundle_karaoke_catalog,
         karaoke_custom=_chart_bundle_karaoke_custom,
         karaoke_composition=_chart_bundle_karaoke_composition,
+        karaoke_entry_pick=_kr_entry_pick,
     )
 
 
@@ -20435,6 +20439,53 @@ try:
         _factory_chart_bundle,
         copy_result=True,
     )
+except KaraokeEntrySongMissingError:
+    # Issue 84: Now Singing's own song is not in the library. Say so; never chart or play another song for it.
+    _chart_bundle = None
+    invalidate_session_cache(st.session_state, "chart_bundle")
+    if not _chart_bundle_page_exempt:
+        # Straight after a restart the library may still be loading: wait for it before saying it is missing.
+        try:
+            from music_workspace_hydration import (
+                can_finalize_music_restore,
+                render_workspace_hydration_wait_or_stop,
+            )
+
+            if not can_finalize_music_restore(st.session_state):
+                if render_workspace_hydration_wait_or_stop(
+                    st,
+                    song_picker_catalog=SONG_PICKER_CATALOG,
+                    song_library=SONG_LIBRARY,
+                ):
+                    try:
+                        from music_app_rerun import request_app_stop
+
+                        request_app_stop(
+                            st,
+                            st.session_state,
+                            reason="chart_failure_hydration_wait",
+                            expect_interactive=True,
+                        )
+                    except ImportError:
+                        st.stop()
+        except ImportError:
+            pass
+        _kr_missing_title = str((km.current_session_entry(st.session_state) or {}).get("title") or "").strip()
+        st.error(
+            f"{_kr_missing_title or 'This song'} could not be loaded, so nothing is played for it. "
+            "Reload the page, or take it out of the Karaoke Set on the Songs page."
+        )
+        try:
+            from music_app_rerun import request_app_stop
+
+            request_app_stop(
+                st,
+                st.session_state,
+                reason="karaoke_entry_song_missing",
+                expect_interactive=True,
+            )
+        except ImportError:
+            st.stop()
 except (MissingOriginalSongKeyError, ChartSongNotReadyError) as _chart_bundle_exc:
     _chart_bundle = None
     invalidate_session_cache(st.session_state, "chart_bundle")
@@ -23578,6 +23629,12 @@ elif _studio_page == "backing":
         except ImportError:
             _kr_catalog_backing = False
         try:
+            from backing_source_navigation import karaoke_composition_owns_card
+
+            _kr_comp_backing = karaoke_composition_owns_card(st.session_state, _backing_ctx_for_card)
+        except ImportError:
+            _kr_comp_backing = False
+        try:
             from backing_source_navigation import karaoke_blocks_composition_reclaim
 
             _kr_block_comp_reclaim = karaoke_blocks_composition_reclaim(st.session_state)
@@ -23690,6 +23747,8 @@ elif _studio_page == "backing":
                 # A Karaoke set owns this Backing for its Catalog entry; Custom
                 # is only Now Editing (the card below is the entry's).
                 and not (_ctx_src_now == "regular_song" and _kr_catalog_backing)
+                # Issue 84: likewise for its Composition entry.
+                and not _kr_comp_backing
             )
         ):
             if (

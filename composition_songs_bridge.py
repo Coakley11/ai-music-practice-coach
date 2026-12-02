@@ -164,6 +164,22 @@ def find_composition_document(
         doc = lib.get(doc_id)
         if isinstance(doc, dict):
             return deep_copy_document(doc)
+        for doc in lib.values():
+            if isinstance(doc, dict) and str(doc.get("id") or "").strip() == doc_id:
+                return deep_copy_document(doc)
+    # Issue 84: the live library can be loaded and still lack a song the saved workspace has. Read only; a song
+    # deleted here never comes back.
+    ws = session_state.get("composition_workspace_state")
+    ws = ws if isinstance(ws, dict) else {}
+    deleted = {str(d) for d in session_state.get("composer_deleted_document_ids") or []}
+    deleted.update(str(d) for d in ws.get("deleted_document_ids") or [])
+    ws_lib = ws.get("library")
+    if doc_id not in deleted and isinstance(ws_lib, dict):
+        for key, doc in ws_lib.items():
+            if key in deleted or not isinstance(doc, dict):
+                continue
+            if doc_id in (str(key), str(doc.get("id") or "").strip()) and str(doc.get("id") or "") not in deleted:
+                return deep_copy_document(doc)
     return None
 
 
