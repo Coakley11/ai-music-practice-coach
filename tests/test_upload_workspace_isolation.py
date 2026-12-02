@@ -177,6 +177,40 @@ class TheCatalogFileAndTheRowAgree(IsolationCase):
         self.assertEqual(sdc.load_song_document_bytes(did, st=self.ariel), (PDF, ""))
 
 
+class TheSharedPreviewCacheIsKeyedByWorkspace(IsolationCase):
+    """``st.cache_data`` is shared by every session in the process; a cached document must not reach another workspace."""
+
+    class _Cache:
+        store: dict = {}
+
+        def cache_data(self, **_kw):
+            def deco(fn):
+                def wrapped(*args):
+                    key = (fn.__name__,) + args
+                    if key not in self.store:
+                        self.store[key] = fn(*args)
+                    return self.store[key]
+                return wrapped
+            return deco
+
+    def _st(self, session):
+        st = self._Cache()
+        st.session_state = session
+        return st
+
+    def test_bytes_cached_for_one_workspace_are_not_served_to_another(self):
+        import song_document_panel as panel
+
+        did, digest = self.saved["row"]["document_id"], self.saved["row"]["sha256"]
+        self._Cache.store = {}
+        fetch_a = panel._cached_helpers(self._st(self.ariel))[0]
+        self.assertEqual(fetch_a(did, digest), PDF)                       # cached now, for ariel
+        fetch_b = panel._cached_helpers(self._st(self.guest))[0]
+        self.assertIsNone(fetch_b(did, digest))                           # same id and digest, other workspace: nothing
+        with mock.patch.object(suite_workspace, "resolve_workspace_id", lambda **kw: (_ for _ in ()).throw(RuntimeError())):
+            self.assertIsNone(panel._cached_helpers(self._st(self.ariel))[0](did, digest))   # no workspace: nothing, cache or not
+
+
 class LegacyRowsStayWithTheirOwnWorkspace(IsolationCase):
     def test_a_row_without_a_workspace_belongs_to_the_catalog_that_holds_it_and_is_not_rewritten(self):
         rows = self.raw_rows("ariel")
