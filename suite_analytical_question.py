@@ -2178,6 +2178,9 @@ def render_analyze_with_applied_math_sidebar(
                 "Question sent to Command Center. Open Command Center to continue in Applied Intelligence."
             )
 
+    if is_music:
+        _render_music_voice_input(st.sidebar, ss, question_key=question_key, surface="sidebar", page_suffix=page_suffix)
+
     question = st.sidebar.text_area(
         "Question",
         value=str(ss.get(question_key) or default_question or "").strip(),
@@ -2589,6 +2592,17 @@ def build_context_from_session(
     return ctx, summary
 
 
+def _render_music_voice_input(container: Any, ss: Any, *, question_key: str, surface: str, page_suffix: str) -> None:
+    """Speak a question: the transcript lands in THIS keyed box as editable text and is never submitted - the musician
+    presses the normal Ask the Music Coach button. Any failure leaves typing exactly as it was."""
+    try:
+        from ami_voice_input import render_voice_input
+
+        render_voice_input(container, ss, question_key=question_key, surface=surface, page_suffix=page_suffix)
+    except Exception:
+        pass
+
+
 def render_music_coach_page_entry(
     st: Any,
     *,
@@ -2670,6 +2684,8 @@ def render_music_coach_page_entry(
             st.warning(msg)
         else:
             st.info(msg)
+
+    _render_music_voice_input(st, ss, question_key=question_key, surface="page", page_suffix=page_suffix)
 
     question = st.text_area(
         "Question",
