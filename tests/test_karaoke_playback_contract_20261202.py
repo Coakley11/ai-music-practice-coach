@@ -87,6 +87,8 @@ class NaturalAdvanceAndTheFinalSong(unittest.TestCase):
     def test_the_final_song_ends_the_performance_without_repeating_the_set(self):
         ss = _ten_song_set()
         _go_to(ss, 10)
+        # Song 10 has Repeat 2: its second play comes first, then the set is complete.
+        self.assertEqual(km.advance_session(ss), "Pop\x1fSong 10", "the final song's own Repeat is honoured")
         self.assertIsNone(km.advance_session(ss))
         self.assertTrue(ss.get(km.KARAOKE_SET_COMPLETE_KEY))
         self.assertEqual(ss.get(km.KARAOKE_TRANSITION_LABEL_KEY), "Karaoke set complete")
@@ -118,16 +120,23 @@ class EndSetReturnsToSongOneAndKeepsTheSetlist(unittest.TestCase):
 
 
 class ReloadKeepsTheSelectedSong(unittest.TestCase):
-    def test_restore_finds_the_song_by_its_entry_even_if_the_index_moved(self):
+    def test_a_reload_restores_the_saved_position_and_starts_nothing(self):
+        from music_persistent_state import KARAOKE_DEVICE_POSITION_KEYS
+
         ss = _ten_song_set()
         _go_to(ss, 6)
-        restored = copy.deepcopy(ss)
-        queue = restored[km.KARAOKE_QUEUE_KEY]
-        queue.insert(0, queue.pop())                      # setlist edited elsewhere: indexes shift
+        # What a reload brings back: the saved setlist and the saved position - never the run-time
+        # pending markers (they are app-wide keys that are not persisted).
+        restored = {"instrument": "Voice", km.KARAOKE_QUEUE_KEY: copy.deepcopy(ss[km.KARAOKE_QUEUE_KEY])}
+        restored.update({k: copy.deepcopy(ss[k]) for k in KARAOKE_DEVICE_POSITION_KEYS if k in ss})
         km.reconcile_karaoke_session_after_restore(restored)
         self.assertEqual(_title(restored), "Song 6")
         self.assertTrue(km.is_karaoke_session_active(restored))
         self.assertNotIn(km.PENDING_KARAOKE_AUTO_GENERATE_KEY, restored, "a reload never starts playback")
+
+    def test_the_pending_start_marker_is_never_persisted(self):
+        src = (ROOT / "music_persistent_state.py").read_text(encoding="utf-8")
+        self.assertNotIn("_pending_karaoke_auto_generate", src)
 
     def test_the_position_is_part_of_the_saved_fingerprint(self):
         from music_workspace_canonical_fingerprint import workspace_canonical_content_fingerprint

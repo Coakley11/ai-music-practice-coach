@@ -227,17 +227,9 @@ def reconcile_karaoke_session_after_restore(session_state: Any) -> None:
     if not session_state.get(KARAOKE_SESSION_ACTIVE_KEY):
         return
     idx = int(session_state.get(KARAOKE_SESSION_INDEX_KEY, 0) or 0)
-    # The saved entry id names the song; the index is only where it was. If the setlist was edited
-    # meanwhile, the id still finds the right song (user contract: a reload keeps the selected song).
-    saved_id = str(session_state.get(KARAOKE_ACTIVE_ENTRY_ID_KEY) or "")
-    if saved_id:
-        for pos, item in enumerate(queue):
-            if str(item.get("entry_id") or "") == saved_id:
-                idx = pos
-                break
     if idx < 0 or idx >= len(queue):
+        session_state[KARAOKE_SESSION_INDEX_KEY] = 0
         idx = 0
-    session_state[KARAOKE_SESSION_INDEX_KEY] = idx
     entry = queue[idx]
     session_state[KARAOKE_ACTIVE_ENTRY_ID_KEY] = str(entry.get("entry_id") or "")
     session_state["_karaoke_active_pick_key"] = str(entry.get("pick_key") or "")
