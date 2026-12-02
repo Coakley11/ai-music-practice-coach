@@ -584,6 +584,10 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
         snap["mt_tracks"] = {slot: None for slot in MULTITRACK_SLOTS}
         snap.pop("mixed_track_wav", None)
         snap.pop("multitrack_backing_music_wav", None)
+        # MT-2 D6: the session drops the prepared-backing marker above; the snapshot must too, or a
+        # fresh session hydrates it back and an EMPTY workspace counts as unsaved work (a false
+        # "your unsaved recording would be lost" on the next Load).
+        snap.pop("mt_backing_prepared_at", None)
         snap.pop("_mt_tracks_persist_blob", None)
         # MT-2 D: a refresh must not re-link the cleared workspace to the project it showed.
         snap.pop("mt_take_timing", None)
