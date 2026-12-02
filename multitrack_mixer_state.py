@@ -114,16 +114,70 @@ def sync_mixer_widgets_from_canonical(session_state: dict[str, Any], *, slots: l
     prepare_multitrack_mixer_widgets(session_state, slots=slots, force=True)
 
 
+#: Step 3 transport / export settings and their defaults for a fresh workspace.
+TRANSPORT_WIDGET_DEFAULTS: dict[str, Any] = {
+    "mt_loop_backing": True,
+    "mt_metronome_playback": False,
+    "mt_use_backing_monitor": True,
+    "include_backing_mix": False,
+    "mt_backing_volume": 0.75,
+}
+#: The musician's last explicit choice for each of them. A plain session value, NOT widget state.
+TRANSPORT_CHOICES_KEY = "_mt_transport_choices"
+#: What Free Layering forces off (and gives back when the musician leaves it).
+FREE_LAYERING_FORCED = ("include_backing_mix", "mt_use_backing_monitor", "mt_loop_backing")
+_FREE_LAYERING_PREV_KEY = "_mt_free_layering_prev"
+#: Settings with their own first-value rule elsewhere: only an explicit choice is restored here.
+_CHOICE_ONLY = frozenset({"mt_backing_volume"})
+
+
+def _choices(session_state: Any) -> dict[str, Any]:
+    raw = session_state.get(TRANSPORT_CHOICES_KEY)
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
 def prepare_multitrack_transport_widgets(session_state: dict[str, Any]) -> None:
-    """Seed transport toggle defaults without overwriting user/session values."""
-    defaults = {
-        "mt_loop_backing": True,
-        "mt_metronome_playback": False,
-        "mt_use_backing_monitor": True,
-        "include_backing_mix": False,
-    }
-    for key, default in defaults.items():
-        _seed_widget_key(session_state, key, default)
+    """Seed the Step 3 settings without overwriting user/session values.
+
+    MT-2 D7: a missing value is seeded from the musician's last explicit choice, not the default.
+    Streamlit 1.61 treats a run ended by st.rerun() as complete and removes the state of every widget
+    it did not reach - and the take-landing, Save Layer and Discard paths rerun from inside the layer
+    loop, above Step 3. "Include backing in exported mix" then came back OFF and the next export
+    silently left the backing out. A first visit (no choice yet) still gets the defaults.
+    """
+    choices = _choices(session_state)
+    for key, default in TRANSPORT_WIDGET_DEFAULTS.items():
+        if key in _CHOICE_ONLY and key not in choices:
+            continue  # its first value comes from seed_multitrack_backing_volume, as before
+        _seed_widget_key(session_state, key, choices.get(key, default))
+
+
+def remember_transport_choices(session_state: Any, *, free_layering: bool = False) -> None:
+    """After the Step 3 widgets render: keep what they now say as the musician's choice.
+
+    In Free Layering the forced-off settings are not the musician's choice, so they are not kept.
+    """
+    choices = _choices(session_state)
+    for key in TRANSPORT_WIDGET_DEFAULTS:
+        if key not in session_state or (free_layering and key in FREE_LAYERING_FORCED):
+            continue
+        choices[key] = session_state.get(key)
+    session_state[TRANSPORT_CHOICES_KEY] = choices
+
+
+def restore_choices_after_free_layering(session_state: Any, *, free_layering: bool) -> bool:
+    """Leaving Free Layering gives the forced-off settings back as the musician last chose them."""
+    was = bool(session_state.get(_FREE_LAYERING_PREV_KEY))
+    session_state[_FREE_LAYERING_PREV_KEY] = bool(free_layering)
+    if not was or free_layering:
+        return False
+    choices = _choices(session_state)
+    restored = False
+    for key in FREE_LAYERING_FORCED:
+        if key in choices:
+            session_state[key] = choices[key]
+            restored = True
+    return restored
 
 
 def gather_multitrack_transport_fields(session_state: dict[str, Any]) -> dict[str, Any]:
@@ -144,6 +198,8 @@ def apply_multitrack_transport_fields(session_state: dict[str, Any], row: dict[s
         session_state["mt_use_backing_monitor"] = bool(row.get("transport_use_backing_monitor"))
     if "transport_include_backing_in_mix" in row:
         session_state["include_backing_mix"] = bool(row.get("transport_include_backing_in_mix"))
+    # A loaded project's settings ARE the musician's choices from here on (MT-2 D7).
+    remember_transport_choices(session_state)
 
 
 def _widget_volume(session_state: dict[str, Any], slot: str) -> float:

@@ -31723,6 +31723,13 @@ elif _studio_page == "multitrack":
                 _backing_controls_disabled = multitrack_step3_backing_controls_disabled(
                     st.session_state
                 )
+                # MT-2 D7: leaving Free Layering gives back what the musician had chosen.
+                try:
+                    from multitrack_mixer_state import restore_choices_after_free_layering
+
+                    restore_choices_after_free_layering(st.session_state, free_layering=_free_layering)
+                except ImportError:
+                    pass
                 apply_multitrack_free_layering_guard(st.session_state)
             except ImportError:
                 _free_layering = (
@@ -31785,6 +31792,15 @@ elif _studio_page == "multitrack":
                     disabled=_backing_controls_disabled,
                     help="When enabled, Step 4 export mixes the prepared backing with your layers.",
                 )
+            # MT-2 D7: what these settings say now is the musician's choice; a later st.rerun() above
+            # Step 3 (a landed take, Save Layer, Discard) drops their widget state, and the next run
+            # seeds them back from here instead of from the defaults.
+            try:
+                from multitrack_mixer_state import remember_transport_choices
+
+                remember_transport_choices(st.session_state, free_layering=_free_layering)
+            except ImportError:
+                pass
             if _free_layering:
                 st.caption(
                     "Free Layering mode: backing monitor, section repeat, backing level, and "

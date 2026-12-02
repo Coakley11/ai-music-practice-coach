@@ -269,6 +269,14 @@ def apply_multitrack_backing_fields(session_state: dict[str, Any], row: dict[str
         session_state["mt_metronome_playback"] = bool(migrated.get("backing_metronome"))
     if "backing_loop_section" in migrated:
         session_state["mt_loop_backing"] = bool(migrated.get("backing_loop_section"))
+    # MT-2 D7: what a loaded project says is the musician's choice from here on, so a later rerun that
+    # drops the widget state brings THIS back, not the default.
+    try:
+        from multitrack_mixer_state import remember_transport_choices
+
+        remember_transport_choices(session_state)
+    except ImportError:
+        pass
     scope_label = str(migrated.get("backing_scope_label") or "").strip()
     if scope_label:
         session_state["mt_backing_scope"] = scope_label
