@@ -948,7 +948,7 @@ def _persist_referenced_backing_versions(
         from multitrack_backing_versions import (
             PROJECT_VERSIONS_KEY,
             PROJECT_VERSIONS_MID_KEY,
-            clean_fp,
+            recorded_backing_fp,
             version_bytes,
         )
     except ImportError:
@@ -959,7 +959,7 @@ def _persist_referenced_backing_versions(
         if not isinstance(track, dict) or track.get("deleted"):
             continue
         timing = track.get("take_timing") if isinstance(track.get("take_timing"), dict) else {}
-        fp = clean_fp(timing.get("backing_fp"))
+        fp = recorded_backing_fp(timing)
         if fp and fp not in wanted:
             wanted.append(fp)
     missing: list[str] = []
