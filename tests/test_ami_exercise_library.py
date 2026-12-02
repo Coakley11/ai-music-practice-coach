@@ -163,6 +163,7 @@ def test_the_cloud_path_when_the_account_really_holds_it(monkeypatch):
         invalidate_saved_item=lambda app, t, k: rows.pop((app, t, k), None))
     monkeypatch.setitem(sys.modules, "suite_storage", fake)
     monkeypatch.setattr(lib, "cloud_status", lambda: {"durable": True, "state": "durable"})
+    monkeypatch.setenv(lib.ACCOUNT_SWITCH, "1")            # only when explicitly switched on (see the test below)
     s = session("ariel")
     imported(s)
     r = ask(s, "Save this exercise")
@@ -176,6 +177,25 @@ def test_the_cloud_path_when_the_account_really_holds_it(monkeypatch):
     ask(s, "Transpose it to D major")
     r = ask(s, "Save this exercise")
     assert "Saved on this server only" in r.practice_steps[0]
+
+
+def test_account_saving_is_off_unless_switched_on_even_when_the_cloud_is_durable(monkeypatch):
+    """Not verified against a real backend yet: no read or write reaches the account store, and the save says where it is."""
+    touched = []
+    fake = types.SimpleNamespace(upsert_saved_item=lambda *a, **k: touched.append("write"),
+                                 load_saved_items=lambda *a, **k: touched.append("read") or [],
+                                 invalidate_saved_item=lambda *a, **k: touched.append("delete"))
+    monkeypatch.setitem(sys.modules, "suite_storage", fake)
+    monkeypatch.setattr(lib, "cloud_status", lambda: {"durable": True, "state": "durable"})
+    monkeypatch.delenv(lib.ACCOUNT_SWITCH, raising=False)
+    s = session("ariel")
+    imported(s)
+    r = ask(s, "Save this exercise")
+    assert "Saved on this server only" in r.practice_steps[0] and "saving to your account isn't available yet" in r.practice_steps[0]
+    assert "Saved to your account" not in " ".join(r.practice_steps)
+    assert [i["status"] for i in lib.list_items(s)] == ["local_only"]
+    ask(s, "Delete saved exercise 1")
+    assert touched == []
 
 
 def test_only_imported_material_and_ordinary_words_are_not_taken():

@@ -72,6 +72,27 @@ def _local_path(ws: str) -> Path:
     return Path(workspace_dir(ws)) / LOCAL_FILE
 
 
+ACCOUNT_SWITCH = "MUSIC_AMI_LIBRARY_ACCOUNT_SAVE"
+
+
+def account_saving_enabled() -> bool:
+    """Saving exercises to the ACCOUNT is off unless explicitly switched on (env var or a root-level Streamlit secret).
+
+    The account path has only been exercised against a stand-in, never a real authorized backend, and there is no isolated
+    staging project (one shared Supabase project, service-role key). Until it is verified for real it is not used at all - no
+    reads, no writes - and every save says plainly that it is on this server only (owner decision 2026-12-02).
+    """
+    raw = os.environ.get(ACCOUNT_SWITCH)
+    if raw is None:
+        try:
+            import streamlit as st
+
+            raw = st.secrets.get(ACCOUNT_SWITCH)
+        except Exception:
+            raw = None
+    return str(raw or "").strip().lower() in {"1", "true", "on", "yes"}
+
+
 def cloud_status() -> dict[str, Any]:
     try:
         from custom_song_library import cloud_storage_status
@@ -130,6 +151,8 @@ def _cloud_put(ws: str, key: str, title: str, payload: dict[str, Any]) -> str:
 
 
 def _cloud_rows(ws: str) -> list[dict[str, Any]]:
+    if not account_saving_enabled():
+        return []
     try:
         import suite_storage as storage
 
@@ -217,7 +240,7 @@ def _owner(session: Any) -> str:
 def _put(ws: str, rec: dict[str, Any], key: str) -> str:
     """Store one record: the cloud when it really holds it, else this server's workspace file. Returns the status."""
     rec = {**rec, "key": key}
-    status = cloud_status()
+    status = cloud_status() if account_saving_enabled() else {"durable": False}
     if status.get("durable"):
         err = _cloud_put(ws, key, rec["title"], rec)
         if not err:
@@ -333,8 +356,8 @@ def delete(session: Any, key: str) -> str:
 def status_text(status: str) -> str:
     if status == STATUS_CLOUD:
         return "Saved to your account."
-    return ("Saved on this server only - it stays when the app restarts on this server, but it is not in your account yet and won't "
-            "follow you to another device or survive a redeploy.")
+    return ("Saved on this server only - saving to your account isn't available yet, so it won't follow you to another device, "
+            "and a redeploy or reboot of the hosted app can erase it.")
 
 
 # ---------------------------------------------------------------------------------------------------------------- AMI words
