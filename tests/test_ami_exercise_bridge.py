@@ -301,7 +301,11 @@ class TestLegacyPathPreserved(unittest.TestCase):
                "chart_sections_in_practice_key": True, "practice_focus_section": "Chorus"}
         _r, resp, session = submit("Give me a minor pentatonic lick over the chorus", ami=ami)
         self.assertNotIn("exercise_bridge", resp.diagnostics)
-        self.assertNotIn(AMI_LAST_EXERCISE_KEY, session)
+        # AMI phase 2 (Stage B) stores a song-improvisation line as AMI's own exercise; it is never a bridged Mission exercise.
+        stored = session.get(AMI_LAST_EXERCISE_KEY)
+        if stored is not None:
+            self.assertEqual((stored.get("engine_detail"), stored["intent"]["vocabulary"]), ("song_improvisation", "song_improvisation"))
+            self.assertEqual(stored["intent"]["engine_route"], "legacy_ami")
 
 
 class TestLastExerciseIsolation(unittest.TestCase):
