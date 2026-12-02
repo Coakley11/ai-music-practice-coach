@@ -130,6 +130,19 @@ def test_through_a_whole_section_and_on_every_chord():
     assert "each phrase starting on the third" in cs.current_version(s)["exercise"]["provenance"]["derived"]
 
 
+def test_an_adapted_version_is_not_transposed_off_its_harmony():
+    s, _ = accepted()
+    ask(s, "Adapt this lick to the ii–V–I in the current song")
+    before = cs.current_version(s)
+    for q in ("Transpose it to D major", "Move it up a whole step", "Move it through the circle of fourths"):
+        r = ask(s, q)
+        assert r.direct_answer.startswith("I can't do that exactly") and "use Key Cycling on Backing" in r.direct_answer
+        assert cs.current_version(s)["exercise"] == before["exercise"]
+    ask(s, "Show me the original")
+    r = ask(s, "Transpose it to D major")                                       # the melody itself still transposes
+    assert r.direct_answer.startswith("**Moved to D major")
+
+
 def test_what_cannot_be_adapted_is_said_and_nothing_changes():
     s, exd = accepted("Blue Bossa")
     assert "has no verse; its sections are A" in ask(s, "Take this lick through the verse", "Blue Bossa").direct_answer

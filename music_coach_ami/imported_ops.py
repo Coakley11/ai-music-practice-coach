@@ -335,6 +335,14 @@ def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, An
         what = ("Shown at concert pitch (as it sounds)" if offset == (0, 0)
                 else f"Written for {inst.title()} (it reads {offset[1]} semitones above concert pitch)")
         return state, what, []
+    if kind in ("key_set", "interval", "key") and state.get("adapt"):
+        # Found in the Stage F browser run (2026-12-02): an adapted version ignored a transposition yet said "Moved to D major".
+        # It is fitted to the song's chords in the key Backing plays; moving it would take it off that harmony - so it is refused.
+        plan = state["adapt"]
+        raise tx.Untransposable(
+            f"this version is fitted to {plan.get('song')}'s chords in the song's key ({plan.get('song_key')}), so moving it to another "
+            "key would take it off the harmony the backing plays - to practise it in other keys, use Key Cycling on Backing (the line "
+            "and the chords move together); to transpose the melody itself, say “show me the original” first")
     if kind == "key_set":
         state["key_set"] = op["order"]
         label = {"fourths": "through the circle of fourths", "fifths": "through the circle of fifths",
