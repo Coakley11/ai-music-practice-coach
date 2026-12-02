@@ -84,10 +84,23 @@
         // Shared with the Key Cycling player: until the server echoes this
         // click (its commands carry ``transportConsumed``), a player command
         // built before the click must not undo it.
-        try { window.parent.__backingTransportLocal = { intent: intent, token: localToken, until: localUntil }; } catch (e) {}
+        try { window.parent.__backingTransportLocal = { intent: intent, token: localToken, until: localUntil, at: Date.now() }; } catch (e) {}
+      }
+      // Karaoke stabilization 2026-12-02: a Stop clicked in ANOTHER card instance (this one remounted
+      // after it, or the page-wide ended hook belongs to a newer one) still counts until the server has
+      // handled it - otherwise this instance read the old "playing", reported "ended", and that message
+      // replaced the pending Stop in the card's one command slot: the set moved on although the singer
+      // had pressed Stop. Once the server echoes the Stop's token (args.consumed), the server is
+      // authoritative again, so a later Next / natural advance plays normally.
+      function sharedUnhandledStop() {
+        try {
+          const s = window.parent.__backingTransportLocal;
+          return !!(s && s.intent === "stopped" && Date.now() < s.until && args.consumed !== s.token);
+        } catch (e) { return false; }
       }
       function intentNow() {
         if (localIntent && Date.now() < localUntil) return localIntent;
+        if (sharedUnhandledStop()) return "stopped";
         return String(args.transport || "stopped");
       }
       let lastHeight = 0;
