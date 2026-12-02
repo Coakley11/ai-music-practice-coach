@@ -259,6 +259,17 @@ def _on_transcript(ss: Any, component_key: str, question_key: str, surface: str,
     apply_transcript(ss, ss.get(component_key), question_key=question_key, surface=surface, titles=titles)
 
 
+def undo_label() -> str:
+    """The app's own undo arrow (the Composition / progression-lab "↩️ Undo ..." buttons) - not exercise Undo/Redo."""
+    try:
+        from music_feature_icons import FEATURE_ICONS
+
+        icon = FEATURE_ICONS.get("action_undo") or "↩️"
+    except Exception:
+        icon = "↩️"
+    return f"{icon} Undo voice text"
+
+
 def _undo(ss: Any, surface: str) -> None:
     n = ss.get(notice_key(surface))
     if isinstance(n, dict) and ss.get(n.get("question_key")) == n.get("after"):
@@ -284,7 +295,7 @@ def render_voice_input(container: Any, ss: Any, *, question_key: str, surface: s
         holder = container.container()          # ``st`` itself is not a context manager; a container is, on page and sidebar
         with holder:
             # Components take no callback ``args=`` (that name would be sent to the browser as data): bind them here.
-            _component()(context=question_key, key=component_key, default=None,
+            _component()(context=question_key, tone="dark" if surface == "sidebar" else "light", key=component_key, default=None,
                          on_change=functools.partial(_on_transcript, ss, component_key, question_key, surface,
                                                      str(song_title or "")))
     except Exception as exc:
@@ -294,9 +305,7 @@ def render_voice_input(container: Any, ss: Any, *, question_key: str, surface: s
     n = ss.get(notice_key(surface))
     if not (isinstance(n, dict) and n.get("question_key") == question_key and ss.get(question_key) == n.get("after")):
         return
-    if n.get("changes"):
-        shown = ", ".join(f"“{a}” → {b}" for a, b in n["changes"][:6])
-        container.caption(f"🎤 Heard: “{n['heard']}”. Written as music text: {shown}. Edit anything before asking.")
-    else:
-        container.caption(f"🎤 Heard: “{n['heard']}”. Edit anything before asking.")
-    container.button("Undo voice text", key=f"ami_voice_undo_{surface}_{page_suffix}", on_click=_undo, args=(ss, surface))
+    # The question itself is shown ONCE - in the editable box (musician's acceptance test 2026-12-02: a "Heard: ..." copy
+    # above the box was a confusing duplicate). The spelling tidy-ups are already in that text; only Undo is offered here.
+    container.button(undo_label(), key=f"ami_voice_undo_{surface}_{page_suffix}", on_click=_undo, args=(ss, surface),
+                     help="Put the question box back exactly as it was before the last spoken words were added.")

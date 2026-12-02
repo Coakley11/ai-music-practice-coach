@@ -2313,7 +2313,11 @@ _FOLLOWUP_CSS = """<style>
 [class*="st-key-ami_fu_"] button:hover:not(:disabled) { background: #dbeafe !important; border-color: #2563eb !important; }
 [class*="st-key-ami_fu_"] button:disabled { opacity: 0.55 !important; }
 [class*="st-key-ami_fu_"] button p { font-size: 0.92rem !important; font-weight: 600 !important; }
-.ami-followups-label { margin: 0.35rem 0 0.1rem 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #475569; }
+.ami-followups-label { margin: 0.35rem 0 0 0; padding: 0 0 0.45rem 0; font-size: 0.8rem; font-weight: 700; line-height: 1.3; letter-spacing: 0.04em; text-transform: uppercase; color: #475569; }
+/* Streamlit gives a markdown block's last child a negative bottom margin, which pulled the chip row 9 px up over
+   "ASK NEXT" (measured 2026-12-02 at 1440 and 390 px). Zero it for this one label block; the spacing is the padding above. */
+[class*="st-key-ami_followups_"] [data-testid="stElementContainer"]:has(.ami-followups-label),
+[class*="st-key-ami_followups_"] [data-testid="stElementContainer"]:has(.ami-followups-label) * { margin-bottom: 0 !important; }
 </style>"""
 
 

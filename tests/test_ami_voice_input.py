@@ -102,7 +102,10 @@ def test_the_component_sends_text_only_and_never_submits():
     html = (Path(vi.__file__).resolve().parent / "ami_voice_input_component" / "index.html").read_text(encoding="utf-8")
     assert "getUserMedia" not in html and "MediaRecorder" not in html and "fetch(" not in html and "XMLHttpRequest" not in html
     assert html.count("streamlit:setComponentValue") == 1
-    assert "Ask the Music Coach" in html                                 # it tells the musician to press it - never presses it
+    # states the musician asked for (acceptance test 2026-12-02): ready / recording + Finish speaking / processing / added
+    for label in ("Speak a question", "Finish speaking", "Processing speech…", "Speech added — review and send."):
+        assert label in html
+    assert ">Stop<" not in html and '"Stop"' not in html
     for msg in ("not-allowed", "audio-capture", "network", "no-speech", "isn't available in this browser"):
         assert msg in html
 
@@ -129,6 +132,35 @@ def test_tidied_accidentals_reach_the_right_answer(monkeypatch, tmp_path):
 def test_catalog_titles_include_real_songs():
     titles = vi.catalog_titles()
     assert "Recorda Me" in titles and "Blue Bossa" in titles
+
+
+def test_after_speech_the_question_is_shown_once_with_an_undo_arrow():
+    """The transcript lives only in the editable box; above it there is just "↩️ Undo voice text" (no "Heard: ..." copy)."""
+    from streamlit.testing.v1 import AppTest
+
+    def app():
+        import streamlit as st
+
+        import ami_voice_input as vi
+
+        ss = st.session_state
+        if not ss.get("_seeded"):
+            ss["_seeded"] = True
+            ss["qk"] = "In Blue Bossa,"
+            vi.apply_transcript(ss, {"id": "t1", "text": "show me the B flat major seventh arpeggio", "context": "qk"},
+                                question_key="qk", surface="page")
+        vi.render_voice_input(st, ss, question_key="qk", surface="page", page_suffix="p")
+        st.text_area("Question", key="qk")
+
+    at = AppTest.from_function(app).run(timeout=60)
+    assert not at.exception
+    assert at.text_area[0].value == "In Blue Bossa, show me the Bbmaj7 arpeggio"
+    shown = [c.value for c in at.caption] + [m.value for m in at.markdown]
+    assert not any("arpeggio" in v or "Heard" in v for v in shown), shown
+    assert [b.label for b in at.button] == ["↩️ Undo voice text"]
+    at.button[0].click().run(timeout=60)
+    assert at.text_area[0].value == "In Blue Bossa,"
+    assert not at.button                                                 # nothing left to undo
 
 
 def test_the_control_renders_in_a_real_streamlit_run_above_the_box():
