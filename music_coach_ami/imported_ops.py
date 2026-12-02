@@ -341,7 +341,7 @@ def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, An
         plan = state["adapt"]
         raise tx.Untransposable(
             f"this version is fitted to {plan.get('song')}'s chords in the song's key ({plan.get('song_key')}), so moving it to another "
-            "key would take it off the harmony the backing plays - to practise it in other keys, use Key Cycling on Backing (the line "
+            "key would take it off the harmony the backing plays - to practice it in other keys, use Key Cycling on Backing (the line "
             "and the chords move together); to transpose the melody itself, say “show me the original” first")
     if kind == "key_set":
         state["key_set"] = op["order"]
