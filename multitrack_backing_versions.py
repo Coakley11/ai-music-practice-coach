@@ -117,11 +117,26 @@ def _layer_slots(session_state: Mapping[str, Any], slots: Iterable[str] | None) 
     return [s for s in chosen if tracks.get(s)]
 
 
+def recorded_backing_fp(timing: Mapping[str, Any] | None) -> str:
+    """The backing a take was recorded against, from its timing record.
+
+    The recorder now reports the backing asset's own fingerprint. Takes recorded before that (MT-2 D2)
+    carry the whole monitoring request instead - ``"<backing>+<layer>+..."`` - and the recorder only
+    ever reported a non-empty value when the backing itself played, and always lists the backing
+    asset FIRST (``requestAssets`` in mission_recorder_component), so the first segment is the backing.
+    """
+    data = timing if isinstance(timing, Mapping) else {}
+    raw = str(data.get("backing_fp") or "").strip()
+    if not raw:
+        return ""
+    return clean_fp(raw.split("+", 1)[0])
+
+
 def take_backing_fp(session_state: Mapping[str, Any], slot: str) -> str:
     try:
         from multitrack_live_recorder import take_timing
 
-        return clean_fp(take_timing(session_state, slot).get("backing_fp"))
+        return recorded_backing_fp(take_timing(session_state, slot))
     except ImportError:
         return ""
 
@@ -336,6 +351,7 @@ __all__ = [
     "resolution_message",
     "resolve_backing",
     "retain_current_before_replacing",
+    "recorded_backing_fp",
     "take_backing_fp",
     "version_bytes",
 ]

@@ -396,7 +396,7 @@
           const mute = c.createGain(); mute.gain.value = 0;
           const take = { stream, src, node, mute, chunks: [], frames: 0, firstFrame: null, peak: 0, settings, tClick, tGum,
                          label: track ? track.label : "", source: null, sources: [], clicks: [], musicFrame: null,
-                         backingFrame: null, countInFrame: null, countInSec: 0, monitors: 0,
+                         backingFrame: null, backingFp: "", countInFrame: null, countInSec: 0, monitors: 0,
                          monitorsExpected: requestAssets().length, t0Perf: null };
           rec = take;
           // Bound to this take (not the module-level `rec`): stop() clears `rec` and then waits for the
@@ -434,7 +434,7 @@
               }
               s.start(musicStart + entry.asset.startDelay, offset);
               rec.sources.push(s);
-              if (entry.asset.id === "backing") { rec.source = s; rec.backingFrame = rec.musicFrame; }
+              if (entry.asset.id === "backing") { rec.source = s; rec.backingFrame = rec.musicFrame; rec.backingFp = String(entry.asset.fp || ""); }
             }
             rec.monitors = armed.length;
             if (rec.source === null) rec.source = rec.sources[0] || null;
@@ -511,7 +511,10 @@
           monitors_expected: r.monitorsExpected,
           dry_duration_sec: r.frames / sr,
           wall_sec: (tStopClick - r.tClick) / 1000,
-          backing_fp: r.backingFrame !== null ? bk.fp : "",
+          // The backing's OWN identity. ``request_fp`` is the whole monitoring mix (backing + any layers
+          // played along, joined with "+"); reporting that as the backing made an overdub's backing
+          // unrecognisable (MT-2 D2). With no monitors the two are the same, as before.
+          backing_fp: r.backingFrame !== null ? r.backingFp : "",
           request_fp: bk.fp,
           device: r.label,
           settings: { echoCancellation: r.settings.echoCancellation, noiseSuppression: r.settings.noiseSuppression,
