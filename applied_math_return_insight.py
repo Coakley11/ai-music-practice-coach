@@ -2239,6 +2239,7 @@ def render_applied_math_insight_panel(
                 st.code(abc_text, language="abc")
                 notation_staff_rendered = True
         _render_open_in_missions_action(st, data, app=app)
+        _render_practice_with_backing_action(st, data, app=app)
         _render_warmup_nav(st, data, app=app)
         if app == "music" and (abc_text or abc_sections):
             from music_coach_ami.note_name_display import render as render_note_name_display
@@ -2274,6 +2275,31 @@ def render_applied_math_insight_panel(
             st.session_state.pop("_ami_submit_render_insight_this_run", None)
             st.session_state.pop("_ami_force_insight_render", None)
     return markdown_rendered or bool(question)
+
+
+def _render_practice_with_backing_action(st: Any, data: dict, *, app: str) -> None:
+    """Stage C: take the EXACT stored AMI exercise to Backing, on its section of the active song (never another song)."""
+    action = data.get("practice_with_backing")
+    if app != "music" or not isinstance(action, dict) or not action.get("exercise_id"):
+        return
+    text = "Practice with Backing"
+    try:
+        from music_feature_icons import feature_label
+
+        text = feature_label("backing", text)
+    except ImportError:
+        pass
+    if st.button(text, key=f"ami_practice_backing_{str(action['exercise_id'])[:16]}", use_container_width=True):
+        try:
+            from ami_backing_exercise import start_from_card
+
+            ok, message = start_from_card(st.session_state, action)
+        except Exception as exc:  # the card must never take the page down
+            ok, message = False, f"Couldn't open Backing ({type(exc).__name__})."
+        if ok:
+            st.rerun()
+        else:
+            st.warning(message)
 
 
 def _render_open_in_missions_action(st: Any, data: dict, *, app: str) -> None:

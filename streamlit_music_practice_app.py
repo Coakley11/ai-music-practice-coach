@@ -28879,6 +28879,15 @@ elif _studio_page == "backing":
         except Exception:
             st.caption("Uploaded melodies could not be shown right now. The music is unaffected.")
 
+    # AMI "Practice with Backing" (phase 2, Stage C): the exact exercise handed over from the AMI card, for THIS song only,
+    # in the key Backing sounds now (Key Cycling included), measure-following Backing's own clock. Never blocks the page.
+    try:
+        from ami_backing_exercise import render_on_backing as _ami_bk_render
+
+        _ami_bk_render(st, song_identity=_pmb_song_identity, follow_timeline=_follow_timeline, render_abc_fn=render_abc)
+    except Exception:
+        pass
+
     if _developer_mode_enabled():
         with st.expander("📋 Form timeline & section order (dev)", expanded=False):
             _tl_rows = form_timeline_rows(sections)

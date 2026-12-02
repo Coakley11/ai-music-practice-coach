@@ -83,6 +83,11 @@ def stage_routed_music_coach_insight(
     action = (getattr(coach_resp, "diagnostics", None) or {}).get("open_in_missions")
     if isinstance(action, dict) and (isinstance(action.get("example"), dict) or isinstance(action.get("motif"), dict)):
         insight["open_in_missions"] = action  # the card's "Open in Missions" button (exact example, not regenerated)
+    _ex = (getattr(coach_resp, "diagnostics", None) or {}).get("generated_exercise")
+    if isinstance(_ex, dict) and _ex.get("engine_detail") == "song_improvisation" and _ex.get("id"):
+        # Stage C: the card's "Practice with Backing" button (re-checked against the stored version and the active song on click)
+        insight["practice_with_backing"] = {"exercise_id": str(_ex["id"]), "song_title": str((_ex.get("context") or {}).get("song_title") or ""),
+                                            "section": str((_ex.get("provenance") or {}).get("section") or "")}
     try:  # up to three next questions, each an exact phrase AMI executes (deterministic, no model call)
         from music_coach_ami.followup_suggestions import attach_to_insight, song_context_from_request
 
