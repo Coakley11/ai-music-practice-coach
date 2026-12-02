@@ -180,7 +180,9 @@ def song_document_local_path(workspace_id: str, rel_path: str) -> Path | None:
 def build_song_document_object_key(user_id: str, workspace_id: str, document_id: str) -> str:
     """The private object key, scoped by user and workspace exactly like recordings."""
     uid = str(user_id or "local").strip() or "local"
-    ws = str(workspace_id or "daniel").strip() or "daniel"
+    ws = str(workspace_id or "").strip()
+    if not ws:                    # never the shared default workspace as a stand-in (2026-12-02)
+        raise ValueError("a song document needs its workspace")
     did = str(document_id or "").strip()
     return f"{uid}/{ws}/song_documents/{did}.pdf"
 
@@ -197,7 +199,9 @@ def song_document_key_belongs_to(storage_ref: str, user_id: str, workspace_id: s
     if not object_key:
         return False
     uid = str(user_id or "local").strip() or "local"
-    ws = str(workspace_id or "daniel").strip() or "daniel"
+    ws = str(workspace_id or "").strip()
+    if not ws:
+        return False
     return object_key.startswith(f"{uid}/{ws}/song_documents/")
 
 
@@ -561,7 +565,10 @@ def upload_song_document_cloud(
         return "", "cloud_client_unavailable"
     bucket = _media_bucket()
     uid = user_id or _resolve_user_id()
-    object_key = build_song_document_object_key(uid, workspace_id, document_id)
+    try:
+        object_key = build_song_document_object_key(uid, workspace_id, document_id)
+    except ValueError:
+        return "", "workspace_unavailable"
     declared = str(mime_type or "").strip()
     if not declared:
         try:

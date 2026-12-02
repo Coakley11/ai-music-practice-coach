@@ -356,6 +356,7 @@ def _explain(error: Any) -> str:
         "empty_document": "the file was empty.",
         "invalid_document_type": "that file could not be read.",
         "unknown_song": "open a song first, so the reference has somewhere to live.",
+        "workspace_unavailable": "your workspace could not be confirmed, so nothing was changed. Sign in again or reload the app.",
     }.get(str(error or ""), f"could not be saved ({error}).")
 
 
@@ -436,7 +437,8 @@ def _manage(st: Any, row: dict) -> None:
                 st.session_state[SELECTED_KEY] = None
                 st.session_state[NOTICE_KEY] = [
                     ("ok", "Deleted.") if result.get("ok")
-                    else ("error", f"Could not delete: {result.get('error')}")
+                    else ("error", "Could not delete: " + (
+                        _explain(result.get("error")) if result.get("error") == "workspace_unavailable" else str(result.get("error"))))
                 ]
                 st.rerun()
             if no.button("Keep it", key=f"{KEY_PREFIX}del_no_{did}",
