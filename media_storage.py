@@ -156,13 +156,20 @@ def build_mix_export_object_key(
     return f"{uid}/{ws}/multitrack_exports/{eid}{ext}"
 
 
-def song_document_relpath(document_id: str) -> str:
+def _song_document_ext(mime_type: str = "") -> str:
+    """The extension comes from the validated CONTENT, never from the name the browser sent. ``.pdf`` for PDFs and photos (as
+    before); MusicXML keeps a MusicXML extension so the stored original opens as what it is."""
+    return {"application/vnd.recordare.musicxml+xml": ".musicxml",
+            "application/vnd.recordare.musicxml": ".mxl"}.get(str(mime_type or "").strip().lower(), ".pdf")
+
+
+def song_document_relpath(document_id: str, mime_type: str = "") -> str:
     """Where a document's bytes live inside the workspace folder.
 
-    Always ``.pdf``: the extension comes from the validated content, never from the name
-    the browser sent, so an uploaded "lick.pdf.exe" cannot choose its own path.
+    The extension comes from the validated content, never from the name the browser sent, so an uploaded "lick.pdf.exe"
+    cannot choose its own path.
     """
-    return f"media/song_documents/{str(document_id or '').strip()}.pdf"
+    return f"media/song_documents/{str(document_id or '').strip()}{_song_document_ext(mime_type)}"
 
 
 def song_document_local_path(workspace_id: str, rel_path: str) -> Path | None:
@@ -177,14 +184,14 @@ def song_document_local_path(workspace_id: str, rel_path: str) -> Path | None:
     return workspace_contained_path(workspace_id, rel_path)
 
 
-def build_song_document_object_key(user_id: str, workspace_id: str, document_id: str) -> str:
+def build_song_document_object_key(user_id: str, workspace_id: str, document_id: str, mime_type: str = "") -> str:
     """The private object key, scoped by user and workspace exactly like recordings."""
     uid = str(user_id or "local").strip() or "local"
     ws = str(workspace_id or "").strip()
     if not ws:                    # never the shared default workspace as a stand-in (2026-12-02)
         raise ValueError("a song document needs its workspace")
     did = str(document_id or "").strip()
-    return f"{uid}/{ws}/song_documents/{did}.pdf"
+    return f"{uid}/{ws}/song_documents/{did}{_song_document_ext(mime_type)}"
 
 
 def song_document_key_belongs_to(storage_ref: str, user_id: str, workspace_id: str) -> bool:
@@ -369,6 +376,15 @@ def validate_document_bytes(data: Any) -> tuple[bytes | None, str, str]:
     if not isinstance(data, bytes):
         return None, "", "invalid_document_type"
     mime = document_mime_type(data)  # content only: a renamed file is not trusted
+    if mime in ("application/vnd.recordare.musicxml+xml", "application/vnd.recordare.musicxml"):
+        # Structured notation: kept exactly as uploaded, but only if it is safe, size-limited, readable MusicXML. A file that
+        # reads but holds something AMI cannot use yet (chords, a second voice ...) is still kept; the review says why.
+        from music_coach_ami.musicxml_import import parse_musicxml
+
+        result = parse_musicxml(data)
+        if not result.ok:
+            return None, "", f"musicxml_{result.error}"
+        return data, mime, ""
     if mime == "application/pdf":
         raw, err = validate_pdf_bytes(data)
         return raw, (mime if raw is not None else ""), err
@@ -482,9 +498,10 @@ def save_song_document_local(
     workspace_id: str,
     document_id: str,
     data: bytes,
+    mime_type: str = "",
 ) -> tuple[str, str]:
-    """Write the PDF into the workspace folder. ``(relpath, error)``."""
-    rel = song_document_relpath(document_id)
+    """Write the document, exactly as uploaded, into the workspace folder. ``(relpath, error)``."""
+    rel = song_document_relpath(document_id, mime_type)
     path = recording_local_abs_path(workspace_id, rel)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -566,7 +583,7 @@ def upload_song_document_cloud(
     bucket = _media_bucket()
     uid = user_id or _resolve_user_id()
     try:
-        object_key = build_song_document_object_key(uid, workspace_id, document_id)
+        object_key = build_song_document_object_key(uid, workspace_id, document_id, mime_type)
     except ValueError:
         return "", "workspace_unavailable"
     declared = str(mime_type or "").strip()
@@ -669,7 +686,7 @@ def persist_song_document(
             "reused": True,
         }
 
-    rel, local_err = save_song_document_local(workspace_id, document_id, data)
+    rel, local_err = save_song_document_local(workspace_id, document_id, data, mime_type)
     ref, cloud_err = upload_song_document_cloud(
         workspace_id, document_id, data, user_id=user_id, mime_type=mime_type
     )

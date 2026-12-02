@@ -1,0 +1,339 @@
+"""An imported, musician-reviewed MusicXML melody as an AMI exercise (phase 2, Stage D).
+
+The notes are the file's (as reviewed and, if needed, corrected by the musician) - AMI generated none of them. What AMI can do
+with one now: show it, and explain it from its own notes (the notes bar by bar, the intervals between them, the range, the rhythm,
+the key and time signatures, the transposition). Changing it (key, rhythm, harmony) is the next milestone; until then such a
+request is refused in words and the melody is left exactly as it is.
+
+Pitch spaces, stated once: the file's notes are WRITTEN pitch. A part with ``<transpose>`` (an alto sax part) sounds
+``sounding_shift`` semitones away; a part without one is written at concert pitch. AMI states which, and never moves the notes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from fractions import Fraction
+from typing import Any, Mapping
+
+from music_coach_ami.exercise_model import ROUTE_LEGACY, ActiveContext, ExerciseIntent, GeneratedExercise
+from music_coach_ami.musicxml_import import ImportedScore, key_name, sounding_notes, to_abc, transposition_text
+
+ENGINE = "imported_notation"
+ENGINE_DETAIL = "musicxml"
+VOCABULARY = "imported_melody"
+
+_LETTERS = "CDEFGAB"
+_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+_ORD = {1: "unison", 2: "2nd", 3: "3rd", 4: "4th", 5: "5th", 6: "6th", 7: "7th", 8: "octave"}
+_DUR_NAMES = {Fraction(4): "whole", Fraction(3): "dotted half", Fraction(2): "half", Fraction(3, 2): "dotted quarter",
+              Fraction(1): "quarter", Fraction(3, 4): "dotted eighth", Fraction(1, 2): "eighth", Fraction(3, 8): "dotted 16th",
+              Fraction(1, 4): "16th", Fraction(1, 8): "32nd"}
+
+
+def _clean(v: object) -> str:
+    return str(v or "").strip()
+
+
+def is_imported(exd: Any) -> bool:
+    return isinstance(exd, Mapping) and exd.get("engine") == ENGINE
+
+
+def duration_name(q: Fraction) -> str:
+    return _DUR_NAMES.get(Fraction(q), f"{Fraction(q)} beat{'s' if Fraction(q) != 1 else ''}")
+
+
+# ------------------------------------------------------------------------------------------------------------- intervals
+def interval_name(a: Mapping[str, Any], b: Mapping[str, Any]) -> tuple[str, str]:
+    """(name, direction) between two sounding notes as spelled: C->Eb 'minor 3rd', F#->E# 'diminished 2nd'... never guessed."""
+    sa, sb = a["name"][0], b["name"][0]
+    ia, ib = _LETTERS.index(sa) + 7 * int(a["octave"]), _LETTERS.index(sb) + 7 * int(b["octave"])
+    # By sound; between enharmonic spellings of one pitch (E# -> F) by letter.
+    direction = "up" if b["midi"] > a["midi"] else "down" if b["midi"] < a["midi"] else ("" if ib == ia else ("up" if ib > ia else "down"))
+    steps = abs(ib - ia)
+    semis = abs(int(b["midi"]) - int(a["midi"]))
+    generic = steps + 1
+    octaves, simple = divmod(steps, 7)
+    simple += 1
+    rem = semis - 12 * octaves
+    if simple in (1, 4, 5):
+        base = {1: 0, 4: 5, 5: 7}[simple]
+        quality = {0: "perfect", 1: "augmented", -1: "diminished", 2: "doubly augmented", -2: "doubly diminished"}.get(rem - base, "")
+    else:
+        base = {2: 2, 3: 4, 6: 9, 7: 11}[simple]
+        quality = {0: "major", -1: "minor", 1: "augmented", -2: "diminished"}.get(rem - base, "")
+    if generic == 1:
+        num = "unison"
+    elif generic == 8:
+        num = "octave"
+    elif generic in _ORD:
+        num = _ORD[generic]
+    else:
+        num = f"{generic}th"
+    if generic == 8 and quality == "perfect":
+        return "octave", direction
+    if generic == 1 and quality == "perfect":
+        return "repeated note", ""
+    return (f"{quality} {num}".strip() if quality else f"{num} ({semis} semitones)"), direction
+
+
+def _note_label(n: Mapping[str, Any]) -> str:
+    return f"{n['name']}{n['octave']}"
+
+
+# ----------------------------------------------------------------------------------------------------------- key / context
+def concert_key_of(sc: ImportedScore) -> str:
+    """The sounding key of a transposing part: the written tonic moved by the file's own diatonic + chromatic transposition."""
+    written = key_name(sc.key_fifths, sc.key_mode)
+    shift = sc.sounding_shift
+    if not shift:
+        return written
+    minor = written.endswith("m")
+    tonic = written[:-1] if minor else written
+    letter, acc = tonic[0], tonic[1:]
+    alter = {"": 0, "#": 1, "b": -1}.get(acc, 0)
+    pc = (_PC[letter] + alter) % 12
+    target = (pc + shift) % 12
+    if sc.transpose_diatonic:
+        new_letter = _LETTERS[(_LETTERS.index(letter) + sc.transpose_diatonic) % 7]
+    else:
+        new_letter = min(_LETTERS, key=lambda L: min((target - _PC[L]) % 12, (_PC[L] - target) % 12))
+    a = (target - _PC[new_letter]) % 12
+    a = a - 12 if a > 6 else a
+    if abs(a) > 1:
+        return written + " (concert key unclear)"
+    return new_letter + {0: "", 1: "#", -1: "b"}[a] + ("m" if minor else "")
+
+
+def player_context(session: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The musician's instrument and its verified written-minus-sounding offset (None when not verified)."""
+    session = session if isinstance(session, Mapping) else {}
+    instrument = _clean(session.get("instrument")) or "your instrument"
+    notation = instrument
+    try:
+        from music_coach_ami.instrument_realization import notation_instrument_name, realization_diagnostics
+
+        real = realization_diagnostics(instrument, session_state=session)
+        notation = notation_instrument_name(instrument, session_state=session,
+                                            transposing_subtype=str(real.get("selected_transposing_subtype") or "")) or instrument
+    except Exception:
+        pass
+    try:
+        from music_coach_ami.scale_pattern_harmony import _OFFSETS
+
+        offset = _OFFSETS.get(_clean(notation).lower())
+    except Exception:
+        offset = None
+    return {"instrument": instrument, "notation_instrument": notation, "offset": offset}
+
+
+def instrument_note(sc: ImportedScore, player: Mapping[str, Any]) -> str:
+    """One sentence on whether the file's transposition matches the musician's instrument. Nothing is moved either way."""
+    file_offset = -sc.sounding_shift
+    offset = player.get("offset")
+    who = _clean(player.get("notation_instrument")) or "your instrument"
+    if offset is None:
+        return f"I can't verify how {who} reads against concert pitch, so the notes are shown exactly as the file writes them."
+    if offset == file_offset:
+        return f"It is written for an instrument that reads like your {who}: what you see is what you play."
+    if file_offset == 0:
+        return (f"The file is written at concert pitch; your {who} reads {offset} semitones higher. The notes are shown as the file "
+                "writes them - moving them into your instrument's key is the next step, not done here.")
+    return (f"The file is written for an instrument {file_offset} semitones from concert pitch; your {who} reads {offset}. The notes "
+            "are shown as the file writes them - adapting them to your instrument is the next step, not done here.")
+
+
+# ---------------------------------------------------------------------------------------------------------------- build
+def build_exercise(sc: ImportedScore, *, source: Mapping[str, Any], session: Mapping[str, Any] | None, corrected: bool,
+                   corrections: list[str] | None = None, warnings: list[dict[str, str]] | None = None, bpm: int = 96) -> dict[str, Any]:
+    """Version 1 of an imported melody: the reviewed score stored whole, plus AMI's standard exercise fields (as heard)."""
+    player = player_context(session)
+    heard = [n for n in sounding_notes(sc) if not n["rest"]]
+    if not heard:
+        raise ValueError("the melody has no notes")
+    shift = sc.sounding_shift
+    concert_midi = [int(n["midi"]) + shift for n in heard]
+    title = _clean(source.get("title")) or sc.title or _clean(source.get("filename")) or "Imported melody"
+    abc = to_abc(sc, title=title)
+    score = sc.to_dict()
+    digest = hashlib.sha256(json.dumps(score, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+    ex_id = f"imp-{_clean(source.get('document_id'))[:12]}-{digest}"
+    ctx = ActiveContext(
+        concert_key=concert_key_of(sc), key_source="imported_file", written_key=sc.key_label,
+        written_transposition_applied=bool(shift), transposition_semitones=-shift,
+        instrument=_clean(player.get("instrument")), notation_instrument=_clean(player.get("notation_instrument")),
+        song_title=_clean(source.get("song_title")), meter=sc.meter, tempo_bpm=int(bpm or 96),
+    )
+    intent = ExerciseIntent(raw_question=f"Imported {_clean(source.get('filename')) or title}", vocabulary=VOCABULARY, form="melody",
+                            scope="imported", engine_route=ROUTE_LEGACY,
+                            route_reason="imported MusicXML: notes read from the file and reviewed by the musician")
+    ex = GeneratedExercise(
+        id=ex_id, intent=intent, context=ctx, engine=ENGINE, engine_detail=ENGINE_DETAIL, vocabulary=VOCABULARY,
+        collection_label=title, tonic=ctx.concert_key.rstrip("m"), mode="minor" if sc.key_mode == "minor" else "major",
+        notes=[n["name"] for n in heard], midi=concert_midi, meter=sc.meter, bars=len(sc.measures),
+        rhythm_events=_rhythm_events(sc),
+        validation={"ok": True, "checks": [{"name": "read_from_file", "ok": True, "detail": _clean(source.get("filename"))},
+                                          {"name": "reviewed_by_musician", "ok": True, "detail": "corrected" if corrected else "as read"}]},
+        written={"applied": bool(shift), "key": sc.key_label, "notes": [n["name"] for n in heard], "midi": [int(n["midi"]) for n in heard],
+                 "semitones": -shift},
+        provenance={"engine": ENGINE, "kind": ENGINE_DETAIL, "title": title, "score": score, "abc": abc,
+                    "written_events": written_events(sc),
+                    "document_id": _clean(source.get("document_id")), "filename": _clean(source.get("filename")),
+                    "sha256": _clean(source.get("sha256")), "song_title": _clean(source.get("song_title")),
+                    "source_type": _clean(source.get("source_type")), "source_id": _clean(source.get("source_id")),
+                    "corrected": bool(corrected), "corrections": list(corrections or []), "warnings": list(warnings or []),
+                    "player": dict(player)},
+        tempo_bpm=int(bpm or 96),
+    )
+    out = ex.to_dict()
+    if render(out) != abc:
+        raise ValueError("re-rendering the stored melody does not reproduce the notation shown")
+    return out
+
+
+def _rhythm_events(sc: ImportedScore) -> list[dict[str, Any]]:
+    """AMI's standard rhythm schema (on / dur / rest / n), as heard: tied notes once, rests kept, onsets from the piece's start."""
+    out, k = [], 0
+    for n in sounding_notes(sc):
+        out.append({"on": str(n["onset"]), "dur": str(n["duration"]), "w": str(n["duration"]), "rest": bool(n["rest"]), "tup": None,
+                    "ts": False, "n": None if n["rest"] else k})
+        if not n["rest"]:
+            k += 1
+    return out
+
+
+def written_events(sc: ImportedScore) -> list[dict[str, Any]]:
+    """Every notated note and rest in AMI's written-event shape (note_name_display reads these): bar, beat in quarters, spelling,
+    octave, length name, the chord symbol in force."""
+    chords = sorted(((h["measure"], Fraction(h["beat"])), h["text"]) for h in sc.harmonies)
+    out, current = [], ""
+    for n in sc.notes:
+        for (m, b), text in chords:
+            if (m, b) <= (n.measure, n.beat):
+                current = text
+        name = duration_name(n.duration)
+        out.append({"bar_index": n.measure, "beat": float(n.beat), "spelled": "" if n.rest else n.name, "octave": n.octave,
+                    "duration": ("rest_" + name) if n.rest else name, "chord": current, "role": ""})
+    return out
+
+
+def score_of(exd: Mapping[str, Any]) -> ImportedScore:
+    return ImportedScore.from_dict(dict((exd.get("provenance") or {}).get("score") or {}))
+
+
+def render(exd: Mapping[str, Any]) -> str:
+    prov = exd.get("provenance") or {}
+    return to_abc(score_of(exd), title=_clean(prov.get("title")))
+
+
+# --------------------------------------------------------------------------------------------------------------- explain
+def facts(exd: Mapping[str, Any]) -> dict[str, Any]:
+    sc = score_of(exd)
+    heard = sounding_notes(sc)
+    notes = [n for n in heard if not n["rest"]]
+    pairs = []
+    prev, rest_between = None, False
+    for n in heard:
+        if n["rest"]:
+            rest_between = prev is not None
+            continue
+        if prev is not None:
+            name, direction = interval_name(prev, n)
+            pairs.append({"from": _note_label(prev), "to": _note_label(n), "interval": name, "direction": direction,
+                          "semitones": int(n["midi"]) - int(prev["midi"]), "after_rest": rest_between})
+        prev, rest_between = n, False
+    lo = min(notes, key=lambda n: n["midi"])
+    hi = max(notes, key=lambda n: n["midi"])
+    span_name, _ = interval_name(lo, hi) if lo["midi"] != hi["midi"] else ("a single pitch", "")
+    largest = max(pairs, key=lambda p: abs(p["semitones"])) if pairs else None
+    return {"score": sc, "heard": heard, "notes": notes, "pairs": pairs, "low": _note_label(lo), "high": _note_label(hi),
+            "span": span_name, "largest": largest, "ties": sum(1 for n in sc.notes if n.tie_start and not n.rest),
+            "rests": sum(1 for n in sc.notes if n.rest)}
+
+
+def _bars_text(sc: ImportedScore) -> list[str]:
+    out = []
+    for m in sc.measures:
+        cells = []
+        for n in [x for x in sc.notes if x.measure == m.index]:
+            label = "rest" if n.rest else f"{n.name}{n.octave}"
+            tie = " (tied →)" if n.tie_start and not n.rest else ""
+            cells.append(f"{label} {duration_name(n.duration)}{tie}")
+        tag = "Pickup" if m.pickup else f"Bar {m.index + (0 if sc.measures[0].pickup else 1)}"
+        out.append(f"{tag}: " + ", ".join(cells))
+    return out
+
+
+def explain_lines(exd: Mapping[str, Any], *, focus: str = "all") -> tuple[str, list[str]]:
+    f = facts(exd)
+    sc: ImportedScore = f["score"]
+    prov = exd.get("provenance") or {}
+    title = _clean(prov.get("title")) or "Imported melody"
+    head = (f"**{title}** — imported from **{_clean(prov.get('filename')) or 'your file'}**"
+            + (" (with your corrections)" if prov.get("corrected") else "") + ". These are the file's notes; I didn't write them.")
+    lines = [f"**Key signature:** {sc.key_label} · **Time signature:** {sc.meter} · **Bars:** {len(sc.measures)}"
+             + (" (starting with a pickup)" if sc.measures and sc.measures[0].pickup else "") + f" · **Clef:** {sc.clef}",
+             transposition_text(sc) + (f" Concert key: **{concert_key_of(sc)}**." if sc.sounding_shift else "")]
+    if focus in ("all", "notes"):
+        lines.append("**The notes, bar by bar (written pitch):**")
+        lines.extend(_bars_text(sc))
+    if focus in ("all", "intervals"):
+        lines.append("**Intervals from note to note (tied notes count once):**")
+        for p in f["pairs"]:
+            d = f" {p['direction']}" if p["direction"] else ""
+            lines.append(f"{p['from']} → {p['to']}: {p['interval']}{d}" + (" (after a rest)" if p["after_rest"] else ""))
+        if f["largest"]:
+            L = f["largest"]
+            lines.append(f"Largest leap: {L['from']} → {L['to']}, a {L['interval']} {L['direction']}.".replace(" a octave", " an octave"))
+    if focus in ("all", "range"):
+        lines.append(f"**Range:** {f['low']} to {f['high']} ({f['span']}).")
+    if focus in ("all", "rhythm"):
+        durs = sorted({n.duration for n in sc.notes if not n.rest})
+        art = lambda d: ("an " if duration_name(d)[0] in "aeiou8" else "a ") + duration_name(d)
+        lines.append(f"**Rhythm:** shortest note {art(durs[0])}, longest {art(durs[-1])}; "
+                     f"{f['rests']} rest{'s' if f['rests'] != 1 else ''}, {f['ties']} tie{'s' if f['ties'] != 1 else ''}.")
+    warns = [w["message"] for w in (prov.get("warnings") or [])]
+    if warns and focus == "all":
+        lines.append("**From the review of the file:** " + " ".join(warns))
+    return head, lines
+
+
+SUPPORTED_TEXT = "explain its notes, intervals, range, rhythm or key"
+_EXPLAIN_RE = re.compile(r"\b(?:explain|describe|analy[sz]e|tell me about|walk me through|what|which|how|show me|list|name)\b", re.I)
+_FOCUS = (("intervals", re.compile(r"\binterval|leap|skip|step(?:s|wise)?\b", re.I)),
+          ("notes", re.compile(r"\bnotes?\b|\bpitch", re.I)),
+          ("range", re.compile(r"\brange|lowest|highest\b", re.I)),
+          ("rhythm", re.compile(r"\brhythm|duration|rests?\b|\bties?\b", re.I)))
+_REFERS = re.compile(r"\b(?:this|the|my|imported|uploaded)\s+(?:melody|line|lick|exercise|tune|file|music|notes|phrase|piece)\b|\bit\b"
+                     r"|\bthese notes\b|\bimported\b", re.I)
+_CHANGE = re.compile(r"\b(?:make|transpose|move|change|turn|put|rewrite|swap|harder|easier|faster|slower|another|add|remove|"
+                     r"simplif|vary|variation|reharmon|adapt|in the key of|up a|down a)\b", re.I)
+
+
+def handle(question: str, session_ref: Any) -> Any:
+    """Answer about the current imported melody, refuse changes to it in words, or None (not about it)."""
+    from music_coach_ami import conversation_state as cs
+    from music_coach_ami.exercise_revision import _response
+
+    ver = cs.current_version(session_ref)
+    exd = (ver or {}).get("exercise")
+    if not is_imported(exd):
+        return None
+    q = _clean(question)
+    abc = render(exd)
+    if _EXPLAIN_RE.search(q) and (_REFERS.search(q) or any(r.search(q) for _k, r in _FOCUS)):
+        focus = next((k for k, r in _FOCUS if r.search(q)), "all")
+        head, lines = explain_lines(exd, focus=focus)
+        return _response(head, lines, abc=abc, next_action=f"Ask me to {SUPPORTED_TEXT}.",
+                         diag={"exercise_revision_kind": "imported_explain", "imported_focus": focus,
+                               "generated_exercise_id": str(exd.get("id") or "")})
+    if _CHANGE.search(q) and (_REFERS.search(q) or not re.search(r"\b(?:give|write|show|generate|create)\s+me\b", q, re.I)):
+        return _response(
+            "Changing an imported melody isn't available yet, so it is exactly as you imported it.",
+            [f"What I can do with it now: {SUPPORTED_TEXT}.",
+             "Adapting imported melodies to other keys, rhythms and your song's chords is the next step."],
+            abc=abc, next_action="Ask me to explain its intervals.",
+            diag={"exercise_revision_kind": "imported_melody", "exercise_revision_failed": True,
+                  "exercise_revision_failure_reason": "imported_melody_changes_not_supported", "utterance": q})
+    return None

@@ -168,7 +168,10 @@ class ReadingSizeAndWording(unittest.TestCase):
     def test_the_uploader_offers_photos(self) -> None:
         self.assertIn('"Add sheet music for this song (PDF or photo)"', self.SRC)
         self.assertNotIn("Choose at least one PDF first.", self.SRC)
-        self.assertEqual(set(upload_media.UPLOAD_DOCUMENT_FILE_TYPES), {"pdf", "jpg", "jpeg", "png", "heic", "heif"})
+        # AMI phase 2 Stage D (2026-12-02) adds MusicXML - accepted only when the CONTENT is MusicXML (upload_media.document_mime_type).
+        self.assertEqual(set(upload_media.UPLOAD_DOCUMENT_FILE_TYPES),
+                         {"pdf", "jpg", "jpeg", "png", "heic", "heif", "musicxml", "xml", "mxl"})
+        self.assertEqual(upload_media.document_mime_type(b"<?xml version='1.0'?><notes>not a score</notes>", filename="x.xml"), "")
 
     def test_cloud_installs_the_readers(self) -> None:
         req = (ROOT / "requirements.txt").read_text(encoding="utf-8")
