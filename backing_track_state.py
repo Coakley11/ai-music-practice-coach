@@ -107,6 +107,9 @@ BACKING_SINGLE_SECTION_WIDGET_KEY = "backing_track_single_section"
 BACKING_MULTI_SECTIONS_WIDGET_KEY = "backing_track_multi_sections"
 BACKING_LOOPS_WIDGET_KEY = "backing_track_loops"
 BACKING_QUICK_SECTION_WIDGET_KEY = "backing_quick_section"
+# The musician's last Selected sections for one song (user, 2026-11-28): Full Song does not erase them and
+# Selected sections brings them back. Session-only; never part of a take signature or the saved settings.
+BACKING_REMEMBERED_SECTIONS_KEY = "_backing_remembered_sections"
 
 BACKING_DURABLE_WIDGET_KEYS = frozenset(
     {
@@ -194,6 +197,8 @@ BACKING_DEVICE_COMPARE_LABELS: tuple[str, ...] = (
 )
 
 __all__ = (
+    "SIGNATURE_SECTIONS_INDEX",
+    "scope_heard_while_preparing",
     "KARAOKE_PRE_SET_SCOPE_KEY",
     "KARAOKE_SET_LEAD_SHEET_OPEN_KEY",
     "karaoke_set_lead_sheet_choice",
@@ -265,6 +270,8 @@ __all__ = (
     "render_backing_state_debug",
     "strip_durable_backing_snapshot_keys",
     "sync_backing_scope_widgets_after_user_edit",
+    "remember_backing_sections",
+    "remembered_backing_sections",
     "write_canonical_backing_state",
 )
 
@@ -406,6 +413,45 @@ def resolve_selected_section_names(
     return [name for name in section_names_in_order if name in chosen]
 
 
+# The take signature's sections slot (streamlit_music_practice_app._backing_signature_for_bpm: song, key, level,
+# groove, bpm, meter, loops, sections, ...): ``()`` for the full form, else the chosen sections in song order.
+SIGNATURE_SECTIONS_INDEX = 7
+
+
+def _scope_words(sections: Any) -> str:
+    parts = [str(s) for s in (sections or ()) if str(s or "").strip()]
+    if not parts:
+        return "Full song"
+    return " + ".join(parts) if len(parts) <= 3 else f"{parts[0]} + {parts[1]} +{len(parts) - 2}"
+
+
+def scope_heard_while_preparing(
+    session: dict[str, Any], section_names_in_order: list[str], *, playing: bool
+) -> tuple[str, str]:
+    """``(scope playing now, scope being prepared)`` while the playing take's scope is not the one now selected;
+    ``("", "")`` otherwise (user, 2026-11-28: the visible scope must not describe audio that is not playing yet).
+
+    The playing take is the installed one (``_last_backing_signature``), or Key Cycling's audible take while it
+    rebuilds (``_kc_audible_signature``)."""
+    if not playing:
+        return "", ""
+    sig = session.get("_last_backing_signature")
+    if not isinstance(sig, (tuple, list)):
+        sig = session.get("_kc_audible_signature")
+    if not isinstance(sig, (tuple, list)) or len(sig) <= SIGNATURE_SECTIONS_INDEX:
+        return "", ""
+    heard = tuple(str(s) for s in (sig[SIGNATURE_SECTIONS_INDEX] or ()))
+    scope = normalize_backing_scope(session.get(BACKING_SCOPE_WIDGET_KEY) or session.get("backing_track_scope"))
+    chosen = tuple(resolve_selected_section_names(session, list(section_names_in_order or [])))
+    if scope == "Selected sections" and not chosen:
+        return "", ""  # nothing chosen yet: no take to prepare
+    if scope != "Selected sections":
+        chosen = ()
+    if chosen == heard:
+        return "", ""
+    return _scope_words(heard), _scope_words(chosen)
+
+
 def _preferred_playback_sections(section_names: list[str]) -> list[str]:
     """Verse (then Chorus) preference used when Selected scope has an empty multi."""
     names = list(section_names or [])
@@ -457,6 +503,36 @@ def ensure_playback_section_names(
     return list(fallback)
 
 
+def _remembered_sections_song(session: dict[str, Any]) -> str:
+    """The song the section memory belongs to: Backing's source + song identity (+ Custom revision)."""
+    ctx = session.get("backing_context") or {}
+    if not isinstance(ctx, dict):
+        ctx = {}
+    song = str(ctx.get("active_song_id") or ctx.get("bound_pick_key") or session.get("active_catalog_pick_key") or "")
+    if not song.strip():
+        return ""
+    return "".join((str(ctx.get("source") or ""), song.strip(), str(ctx.get("custom_revision_id") or "")))
+
+
+def remember_backing_sections(session: dict[str, Any], sections: Any) -> None:
+    """Remember the musician's Selected sections for the current song (an explicit edit only)."""
+    names = _normalize_multi_sections(sections)
+    song = _remembered_sections_song(session)
+    if names and song:
+        session[BACKING_REMEMBERED_SECTIONS_KEY] = {"song": song, "sections": names}
+
+
+def remembered_backing_sections(session: dict[str, Any]) -> list[str]:
+    """The current song's remembered sections; another song's are never returned."""
+    mem = session.get(BACKING_REMEMBERED_SECTIONS_KEY)
+    if not isinstance(mem, dict):
+        return []
+    song = _remembered_sections_song(session)
+    if not song or mem.get("song") != song:
+        return []
+    return _normalize_multi_sections(mem.get("sections"))
+
+
 def seed_backing_multi_sections_for_widget(
     session: dict[str, Any],
     section_names: list[str],
@@ -471,6 +547,12 @@ def seed_backing_multi_sections_for_widget(
     if not names:
         return []
     existing = _normalize_multi_sections(session.get(BACKING_MULTI_SECTIONS_WIDGET_KEY))
+    if existing and not any(n in set(existing) for n in names):
+        # None of them is a section of this song: the multiselect would refuse the value.
+        session.pop(BACKING_MULTI_SECTIONS_WIDGET_KEY, None)
+        if str(session.get(BACKING_SINGLE_SECTION_WIDGET_KEY) or "").strip() not in names:
+            session.pop(BACKING_SINGLE_SECTION_WIDGET_KEY, None)
+        existing = []
     if not existing:
         try:
             canon = canonical_backing_filters(session) or {}
@@ -564,13 +646,45 @@ def reset_backing_playback_scope_to_full_song(
     session.pop(BACKING_WIDGETS_SEEDED_KEY, None)
 
 
-def sync_backing_scope_widgets_after_user_edit(session: dict[str, Any]) -> None:
-    """Keep section widget keys consistent with the scope radio after a user change."""
+def sync_backing_scope_widgets_after_user_edit(session: dict[str, Any], *, scope_switched: bool = False) -> None:
+    """Keep section widget keys consistent with the scope radio after a user change.
+
+    ``scope_switched``: the Playback scope control itself changed (not the section list). Choosing Full Song keeps
+    the song's last Selected sections in memory; choosing Selected sections again brings them back (user,
+    2026-11-28: B1 -> Full Song -> Selected sections is B1 again, not A1).
+    """
     scope = normalize_backing_scope(session.get(BACKING_SCOPE_WIDGET_KEY))
+    if scope == "Selected sections":
+        multi = _normalize_multi_sections(session.get(BACKING_MULTI_SECTIONS_WIDGET_KEY))
+        if scope_switched:
+            remembered = remembered_backing_sections(session)
+            if remembered:
+                session[BACKING_MULTI_SECTIONS_WIDGET_KEY] = list(remembered)
+                if len(remembered) == 1:
+                    session[BACKING_SINGLE_SECTION_WIDGET_KEY] = remembered[0]
+                else:
+                    session.pop(BACKING_SINGLE_SECTION_WIDGET_KEY, None)
+                session[BACKING_QUICK_SECTION_WIDGET_KEY] = remembered[0] if len(remembered) == 1 else "Full song"
+        elif multi:
+            remember_backing_sections(session, multi)
+        return
     if scope == "Full song":
+        single = str(session.get(BACKING_SINGLE_SECTION_WIDGET_KEY) or "").strip()
+        current = _normalize_multi_sections(session.get(BACKING_MULTI_SECTIONS_WIDGET_KEY)) or ([single] if single else [])
+        if scope_switched and current:
+            remember_backing_sections(session, current)
         session.pop(BACKING_SINGLE_SECTION_WIDGET_KEY, None)
         session.pop(BACKING_MULTI_SECTIONS_WIDGET_KEY, None)
         session[BACKING_QUICK_SECTION_WIDGET_KEY] = "Full song"
+        # The musician chose Full Song (user, 2026-11-27): Backing's temporary settings must not keep the earlier
+        # Selected Sections, or the next sync restores them until the page is left. A capture that merely SEES Full
+        # Song (a remount default) still keeps the selection; only this edit path clears it.
+        try:
+            from backing_play_session import clear_backing_play_session_scope_override
+
+            clear_backing_play_session_scope_override(session)
+        except ImportError:
+            pass
 
 
 def normalize_backing_groove(groove: Any) -> str:
@@ -1078,9 +1192,60 @@ def gather_backing_filters(session: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+# The saved Backing settings belong to ONE source (user, 2026-11-30: a jam / Custom song played another song's saved
+# Feel and tempo). Every write stamps the owner; a reader whose active source is provably another one sees no saved
+# settings. Unknown on either side (a fresh session, an older saved blob) keeps the previous behaviour.
+BACKING_STATE_OWNER_FIELD = "source_owner"
+
+
+def _note_ledger(session: dict[str, Any], component: str, reason: str, filters: dict[str, Any]) -> None:
+    """Developer groove/BPM ledger row for a saved-settings write (only when it changes the saved Feel or tempo)."""
+    try:
+        from backing_groove_ledger import record
+
+        prev = session.get("_dev_ledger_saved_pair")
+        now = (str(filters.get("backing_groove_style") or ""), int(filters.get("backing_track_bpm") or 0))
+        if prev is not None and tuple(prev) == now:
+            return
+        session["_dev_ledger_saved_pair"] = now
+        record(session, component, reason=reason, groove=now[0], bpm=now[1],
+               before=tuple(prev) if prev is not None else ("", 0))
+    except Exception:
+        pass
+
+
+def backing_state_owner(session: dict[str, Any]) -> str:
+    """The active Backing source as an ownership token: the Backing source identity, with every launch of a
+    generated jam folded into one owner (its launch id churns within one visit)."""
+    try:
+        from backing_play_session import _backing_owner_family, resolve_backing_source_identity
+
+        ident = str(resolve_backing_source_identity(session) or "").strip()
+        if not ident:
+            return ""
+        if _backing_owner_family(session, ident) == "entry_jam":
+            return "entry_jam"
+        return ident
+    except Exception:
+        return ""
+
+
+def backing_state_owner_matches(session: dict[str, Any], stored_owner: Any) -> bool:
+    stored = str(stored_owner or "").strip()
+    live = backing_state_owner(session)
+    if not stored or not live:
+        return True
+    if stored == live:
+        return True
+    # A Custom song's pick / revision string flicker is the same song (as sync_backing_play_session_on_backing_page).
+    return stored.startswith("custom:") and live.startswith("custom:") and stored.split(":", 1)[1].split("::")[0] == live.split(":", 1)[1].split("::")[0]
+
+
 def canonical_backing_filters(session: dict[str, Any]) -> dict[str, Any] | None:
     meta = session.get(BACKING_STATE_KEY)
     if not isinstance(meta, dict):
+        return None
+    if not backing_state_owner_matches(session, meta.get(BACKING_STATE_OWNER_FIELD)):
         return None
     filters = _normalize_filters(meta)
     if _filters_have_content(filters):
@@ -1554,12 +1719,15 @@ def write_canonical_backing_state(
     *,
     reason: str = "",
     local_edit: bool = False,
+    owner: str | None = None,
 ) -> dict[str, Any]:
     normalized = _normalize_filters(filters)
     session[BACKING_STATE_KEY] = {
         **normalized,
         "last_write_reason": reason or None,
+        BACKING_STATE_OWNER_FIELD: backing_state_owner(session) if owner is None else str(owner or ""),
     }
+    _note_ledger(session, "saved_settings", reason, normalized)
     if not session.get(BACKING_USER_EDITS_ALLOWED_KEY):
         _apply_filters_to_session_keys(session, normalized)
     if local_edit:
@@ -1626,7 +1794,9 @@ def commit_backing_canonical_blob_only(
     session[BACKING_STATE_KEY] = {
         **normalized,
         "last_write_reason": reason or None,
+        BACKING_STATE_OWNER_FIELD: backing_state_owner(session),
     }
+    _note_ledger(session, "saved_settings", reason, normalized)
     if local_edit:
         mark_backing_local_edit(session)
     session.pop(BACKING_PENDING_SYNC_KEY, None)
@@ -1771,7 +1941,12 @@ def apply_cloud_backing_state_if_allowed(session: dict[str, Any], state: dict[st
         session.pop(BACKING_RESTORED_KEY, None)
         session["_backing_restore_source"] = "skipped_no_blob"
         return False
-    write_canonical_backing_state(session, filters, reason="cloud_restore")
+    # Restored settings keep the owner they were saved for (never re-stamped as the source active right now).
+    stored_owner = ""
+    meta = state.get(BACKING_STATE_KEY) if isinstance(state, dict) else None
+    if isinstance(meta, dict):
+        stored_owner = str(meta.get(BACKING_STATE_OWNER_FIELD) or "")
+    write_canonical_backing_state(session, filters, reason="cloud_restore", owner=stored_owner)
     session[BACKING_RESTORED_KEY] = True
     session.pop(BACKING_WIDGETS_SEEDED_KEY, None)
     session["_backing_restore_skipped_reason"] = None

@@ -158,6 +158,13 @@ def retarget_backing_tempo_ownership(session: dict[str, Any], sync_id: str) -> N
     session["_backing_trace_sync_id"] = sid
     for key in ("_backing_page_bpm_sync_id", "_backing_catalog_default_bpm", "_backing_source_default_bpm"):
         session.pop(key, None)
+    # A song's leftover Quick BPM slider value must not come back as "Current" when the musician returns to it
+    # later: a new visit starts at the song's default (user rule 2026-11-30). Generated jams keep theirs (their
+    # tempo belongs to the jam, not to a song visit). Deleting -- never assigning -- a widget key is safe here.
+    for key in [k for k in list(session.keys()) if str(k).startswith("backing_track_bpm::")]:
+        if "creative_" in str(key):
+            continue
+        session.pop(key, None)
 
 
 def backing_bpm_slider_widget_key(sync_id: str, *, owner: str = "") -> str:
@@ -649,6 +656,21 @@ def _seed_backing_from_canonical_on_cloud_refresh(
     return use_bpm, use_groove
 
 
+def _play_session_belongs_to(session: Any, source_id: str) -> bool:
+    """True when the live Backing play session was made on ``source_id`` (unknown identity counts as yes)."""
+    try:
+        from backing_play_session import get_backing_play_session
+
+        bag = get_backing_play_session(session) or {}
+    except ImportError:
+        return True
+    bag_id = str(bag.get("source_identity") or "").strip()
+    sid = str(source_id or "").strip()
+    if not bag_id or not sid:
+        return True
+    return bag_id == sid
+
+
 def canonicalize_backing_defaults_for_song(
     st: Any,
     *,
@@ -715,6 +737,10 @@ def canonicalize_backing_defaults_for_song(
                         or backing_play_session_has_override(st.session_state, "meter")
                         or is_backing_user_dirty(st.session_state)
                     )
+                    # Only knobs set on THIS source survive its arrival: a play session (or unsaved edit) left over
+                    # from the previous song / jam carried its Feel and tempo onto the new one (user, 2026-11-30).
+                    if keep_play_reset and not _play_session_belongs_to(st.session_state, creative_sync_id):
+                        keep_play_reset = False
                 except ImportError:
                     keep_play_reset = False
                 invalidate_backing_cache(st)
@@ -988,7 +1014,15 @@ def canonicalize_backing_defaults_for_song(
         try:
             from backing_track_state import reset_backing_playback_scope_to_full_song
 
-            if not keep_play:
+            try:
+                from backing_source_navigation import practice_loop_scope_handoff_pending
+
+                _loop_handoff = practice_loop_scope_handoff_pending(st.session_state)
+            except ImportError:
+                _loop_handoff = False
+            # A Practice loop handoff queued this song's sections on the click itself (after its own song-change
+            # start): Full song here would wipe them before the scope controls are built (user, 2026-11-27).
+            if not keep_play and not _loop_handoff:
                 reset_backing_playback_scope_to_full_song(
                     st.session_state,
                     source="catalog_song_change",
@@ -1345,6 +1379,26 @@ def sync_playback_defaults_for_active_song(
             _karaoke_transport = karaoke_owns_backing_transport(st.session_state)
         except ImportError:
             pass
+        if not _karaoke_transport and str(st.session_state.get("studio_page") or "").strip().lower() not in {
+            "backing",
+            "creative",
+        }:
+            # Off Backing / Creative (where the jam itself is shown) the active song is the context. While a jam / SBI / Mission still holds Backing's shared
+            # transport keys they are THAT session's tempo and feel: reading them here gave Practice the Generator
+            # jam's 112 BPM over Blue Bossa (browser QA 2026-11-30). Answer from the song only and leave the shared
+            # keys alone, so the jam finds its own tempo again when Backing returns to it.
+            try:
+                from song_visit_bpm import active_song_own_bpm, backing_tempo_is_a_workflows
+
+                if backing_tempo_is_a_workflows(st.session_state):
+                    own_default = canonical_active_song_bpm(song_data) if song_data else int(default_bpm)
+                    bpm = int(active_song_own_bpm(st.session_state, own_default) or own_default or default_bpm)
+                    groove = normalize_groove_label(default_groove, song_data=song_data, infer_fn=infer_fn)
+                    if PRACTICE_GROOVE_KEY not in st.session_state:
+                        st.session_state[PRACTICE_GROOVE_KEY] = groove
+                    return bpm, groove
+            except ImportError:
+                pass
         if _karaoke_transport or should_skip_regular_song_defaults(st.session_state):
             bpm = int(st.session_state.get("backing_track_bpm") or default_bpm)
             groove = str(

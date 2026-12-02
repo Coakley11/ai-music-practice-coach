@@ -55,6 +55,9 @@ def test_on_the_drums_are_placed_and_the_take_is_its_own(monkeypatch, recorded_k
 def test_the_music_keeps_its_own_balance(monkeypatch, recorded_kit):
     """Piano / bass are levelled against the same rhythm reference as before; only the drums move."""
     monkeypatch.delenv("MUSIC_BAND_BALANCE", raising=False)
+    # Band Balance against the plain kit: the kit's own voicing (backing_drum_voicing, on with the kit when Band Balance
+    # is off since 2026-11-30) trims the cymbals and would move this reference itself.
+    monkeypatch.setenv("MUSIC_DRUM_VOICING", "0")
     _, off = _render("Bossa nova")
     monkeypatch.setenv("MUSIC_BAND_BALANCE", "1")
     _, on = _render("Bossa nova")

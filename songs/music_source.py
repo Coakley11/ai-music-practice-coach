@@ -2937,6 +2937,14 @@ def commit_catalog_active_song(
     # catalog pick via apply_pick_key, so prior appears unchanged. Force a new
     # activation lifetime → Practice = Original/fixed-family (not resurrected sticky).
     _force_new_activation = bool(session.pop("_force_practice_key_new_activation", None))
+    if _prior_pick_for_pk_reset and _prior_pick_for_pk_reset != pick_key:
+        # Before anything reassigns it, the live key is still the previous song's (user, 2026-11-29).
+        try:
+            from songs.practice_key_state import note_song_change_live_key
+
+            note_song_change_live_key(session, _prior_pick_for_pk_reset, pick_key)
+        except ImportError:
+            pass
     _sync_catalog_session_surface_keys(session, pick_key=pick_key, selected_song=selected_song)
     original_key = str(original_key or selected_song.get("key") or "C").strip() or "C"
     display_key = str(display_key or original_key).strip() or original_key
@@ -2954,6 +2962,14 @@ def commit_catalog_active_song(
         or not _prior_pick_for_pk_reset
         or _prior_pick_for_pk_reset != pick_key
     )
+    # Rule A (user, 2026-11-29): the same song picked again in a song-selection screen starts at its Original.
+    _selection_intent = False
+    try:
+        from songs.practice_key_state import song_selection_intent_for as _selection_intent_for
+
+        _selection_intent = _selection_intent_for(session, str(pick_key or ""))
+    except ImportError:
+        pass
     if _pick_identity_changed:
         try:
             from active_song_transition import mark_committed_active_song_change
@@ -2961,7 +2977,7 @@ def commit_catalog_active_song(
             mark_committed_active_song_change(session)
         except ImportError:
             pass
-    if reason in _reset_reasons and _pick_identity_changed:
+    if reason in _reset_reasons and (_pick_identity_changed or _selection_intent):
         # Explicit *different* song/source selection → Practice = Original/Home.
         # Same canonical pick (Backing→Songs remount, duplicate catalog_pick) must
         # NOT clear a live/sticky Practice Key (Shape C#m must survive).
@@ -6049,6 +6065,9 @@ def queue_custom_library_action(
     if explicit:
         begin_explicit_custom_selection(st.session_state)
     payload: dict[str, Any] = {"action": str(action or "activate").strip()}
+    if explicit:
+        # Rule A (user, 2026-11-29): a song picked in the Custom library starts at its Original Key.
+        payload["selection"] = True
     label = str(name or "").strip()
     if label:
         payload["name"] = label
@@ -6104,7 +6123,24 @@ def apply_pending_custom_library_action_before_widgets(
     if action == "activate":
         clear_cpl_intentional_new_song(session)
         song_name = str(pending.get("name") or active.get("name") or "").strip()
-        commit_custom_active_song(st, active, invalidate_backing=invalidate_backing)
+        _selection = bool(pending.get("selection")) and _applied_pick.startswith("custom::")
+        if _selection:
+            try:
+                from songs.practice_key_state import set_song_selection_intent
+
+                set_song_selection_intent(session, _applied_pick, "custom")
+            except ImportError:
+                pass
+        try:
+            commit_custom_active_song(st, active, invalidate_backing=invalidate_backing)
+        finally:
+            if _selection:
+                try:
+                    from songs.practice_key_state import clear_song_selection_intent
+
+                    clear_song_selection_intent(session)
+                except ImportError:
+                    pass
         if song_name:
             session["_cpl_activation_toast"] = song_name
         session["_custom_active_song_applied_this_run"] = True
@@ -6252,10 +6288,21 @@ def commit_custom_active_song(
             explicit_pk_override = catalog_pick_has_user_practice_key_override(session, pick_key)
         except ImportError:
             explicit_pk_override = False
-    if explicit_pk_override:
+    # Rule A (user, 2026-11-29): picked in the Custom library -> its Original Key, over a key saved earlier.
+    _selection_intent = False
+    if pick_key.startswith("custom::"):
+        try:
+            from songs.practice_key_state import song_selection_intent_for
+
+            _selection_intent = song_selection_intent_for(session, pick_key)
+        except ImportError:
+            _selection_intent = False
+    if explicit_pk_override and not _selection_intent:
         fresh_activation = False
         leaving_catalog = False
         reset_practice_to_original = False
+    if _selection_intent:
+        reset_practice_to_original = True
     practice_key = home_key
     if fresh_activation:
         reset_practice_to_original = True
@@ -7606,6 +7653,14 @@ def activate_catalog_song_for_backing(
     except Exception:
         _prior_pick = ""
     _pick_changed = bool(not _prior_pick or _prior_pick != str(pick_key or "").strip())
+    # Rule A (user, 2026-11-29): picking the same song again in a song-selection screen is a selection too.
+    try:
+        from songs.practice_key_state import song_selection_intent_for as _selection_intent_for
+
+        if _selection_intent_for(session, str(pick_key or "")):
+            _pick_changed = True
+    except ImportError:
+        pass
     reset_to_original = _pick_changed and reason in {
         "catalog_source_switch",
         "creative_to_catalog",

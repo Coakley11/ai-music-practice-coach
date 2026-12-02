@@ -67,8 +67,34 @@ def _response(plan, session, lead=""):
     p, r, spec = plan["player"], plan["items"][0], plan["spec"]
     return _reply(
         f"{lead}**{r['title']}** — {p['label']}, {spec['level']}, {spec['register']} register. "
-        f"Concert key {p['concert_key']}; written key {p['written_key']}. "
+        f"Concert key {p['concert_key']}; written key {_staff_key_label(p['written_key'])}. "
         f"♩ = {r['bpm']}; play {r['reps']} time(s).", plan, session)
+
+
+# "Explain the Dorian mode" with a scale on screen is a theory question, not "explain this exercise" (browser 2026-12-01:
+# it was answered with the scale's note list).
+_THEORY_TOPIC = re.compile(r"\b(?:modes?|dorian|ionian|phrygian|lydian|mixolydian|aeolian|locrian|ii[\s-]*v|two[\s-]*five|"
+                           r"chord\s+progressions?|progression|theory|circle\s+of|cadences?|what\s+is|what\s+are)\b")
+
+
+def _staff_key_label(written_key: str) -> str:
+    """The written key as the STAFF spells it. Concert E on alto is written C# major, but the staff uses the practical
+    enharmonic (Db, 5 flats) - the text said "written key C#" under a Db key signature."""
+    try:
+        tonic, mode = we.split_key(written_key)
+        p_tonic, p_mode = we.practical_key(tonic, mode)
+        staff = p_tonic + ("m" if p_mode == "natural minor" else "")
+        return staff if staff == written_key else f"{staff} (enharmonic {written_key})"
+    except Exception:
+        return str(written_key)
+
+
+def _direction_in(q: str) -> str:
+    """'ascending', 'descending' or 'up and down' ("ascending and descending" used to become descending only)."""
+    up, down = "ascending" in q, "descending" in q
+    if (up and down) or re.search(r"\bup\s+and\s+(?:back\s+)?down\b", q):
+        return "up and down"
+    return "descending" if down else "ascending" if up else ""
 
 
 def _window(player, level, register):
@@ -151,6 +177,16 @@ def build(spec: dict) -> dict:
         roots = [i for i, (_, name) in enumerate(candidates) if name == tonic]
         span = len(names)
         valid = [i for i in roots if i + span < len(candidates)]
+        if not valid and spec["register"] == "middle":
+            # The middle slice of the level window is 19 semitones, so an octave fitted only 7 of the 12 tonics (alto
+            # written D4-D5 and flute F4-F5 were refused). Use the level's own window - never wider - and the octave
+            # whose centre sits nearest the middle of it.
+            lo, hi = player.window(spec["level"])
+            candidates = sorted((m, name) for name in names for m in range(lo, hi + 1) if m % 12 == sph.pc_of(name))
+            mid = (lo + hi) / 2
+            roots = [i for i, (_, name) in enumerate(candidates) if name == tonic]
+            valid = sorted((i for i in roots if i + span < len(candidates)),
+                           key=lambda i: abs((candidates[i][0] + candidates[i + span][0]) / 2 - mid))[:1]
         if not valid:
             raise we.WarmupUnavailable("a complete octave does not fit this level and register; choose another key or register")
         base = valid[-1] if spec["register"] == "high" else valid[0]
@@ -174,7 +210,9 @@ def build(spec: dict) -> dict:
         elif spec["direction"] == "up and down":
             chosen += chosen[-2::-1]
     unit = spec.get("rhythm") or unit
-    notes = [we.Note(name, (m - sph.pc_of(name)) // 12 - 1, unit,
+    # The octave number follows the LETTER (Cb6 is MIDI 83, B#4 is MIDI 72); deriving it from the pitch class put a
+    # Cb an octave low (Eb minor: ... Bb4 Cb4 ...).
+    notes = [we.Note(name, sph.octave_for(name, m), unit,
                      spec.get("articulation", "")) for m, name in chosen]
     if family == "long_tones":
         notes = [part for n in notes for part in (n, we.Note("", 0, "whole"))]
@@ -303,7 +341,10 @@ def handle(question: str, session, ami_ctx: dict | None = None) -> CoachResponse
         if re.search(r"\b(?:minutes?|duration|dynamics?|slur|swing|triplet)\b", q):
             return _reply("This standalone slice supports note values, tempo and repetition count, but not that duration, dynamics or slur instruction yet. No exercise was changed.", failed="parameters")
         family = "long_tones" if re.search(r"long[ -]?tones?", q) else "arpeggio" if "arpeggio" in q or re.search(r"maj7|dominant|major seventh", q) else "scale" if re.search(r"\bscale|finger technique|finger[ -]?buster", q) else "register"
-        if re.search(r"harmonic minor|melodic minor|dorian|pentatonic|chromatic|enclosure", q):
+        # Modes and synthetic scales this drill cannot spell. Phrygian / Lydian / Mixolydian / Locrian / blues requests used
+        # to fall through and come back as a C MAJOR scale from C (browser QA 2026-12-01; same on 06142cd1).
+        if re.search(r"harmonic minor|melodic minor|dorian|phrygian|lydian|locrian|aeolian|ionian|\bmodes?\b|pentatonic|blues|"
+                     r"whole[ -]?tone|diminished|octatonic|altered|bebop scale|chromatic|enclosure", q):
             return _reply("That pitch vocabulary isn't supported by this standalone drill yet. Ask for a major or natural-minor scale, or a major/minor arpeggio.", failed="vocabulary")
         unsupported = we.supports(player, family)
         if unsupported:
@@ -314,7 +355,7 @@ def handle(question: str, session, ami_ctx: dict | None = None) -> CoachResponse
         spec = {"single": True, "instrument": player.key, "concert_key": key, "family": family, "quality": quality,
                 "level": req["level"] or str(getattr(page, "level", "") or ctx.get("level") or "Intermediate").capitalize(),
                 "register": "high" if re.search(r"\b(?:high|upper)[ -]", q) else "low" if re.search(r"\blow(?:[ -]|$)", q) else "middle",
-                "direction": "descending" if "descending" in q else "ascending", "buster": buster,
+                "direction": _direction_in(q) or "ascending", "buster": buster,
                 "count": 3, "reps": 1, "bpm": 50 if "slow" in q or family == "long_tones" else 72, "articulation": "", "rhythm": ""}
         count = re.search(r"\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:(?:low|middle|high)[ -]register\s+)?long[ -]?tones?", q)
         if count:
@@ -338,7 +379,7 @@ def handle(question: str, session, ami_ctx: dict | None = None) -> CoachResponse
             st["cursor"] = target
             return _response(wp.current(session), session, "Restored the exact stored version. ")
         return _reply("There is no version to restore.", plan, session)
-    if re.match(r"explain|why", q):
+    if re.match(r"explain|why", q) and not _THEORY_TOPIC.search(q):
         r = plan["items"][0]
         return _reply(f"These are the written notes: {', '.join(r['written_notes'])}. "
                       f"They use the requested {plan['spec']['family']} vocabulary. Sounding pitches are the written MIDI pitches "
@@ -346,8 +387,8 @@ def handle(question: str, session, ami_ctx: dict | None = None) -> CoachResponse
     if not re.match(r"(?:now |please )?(?:make|change|keep|use|add|start|slower|faster)", q):
         return None
     spec = copy.deepcopy(plan["spec"])
-    if "descending" in q or "ascending" in q:
-        spec["direction"] = "descending" if "descending" in q else "ascending"
+    if _direction_in(q):
+        spec["direction"] = _direction_in(q)
     elif "slower" in q or "faster" in q:
         spec["bpm"] = max(36, min(160, spec["bpm"] + (-10 if "slower" in q else 10)))
     elif re.search(r"higher|lower|middle|high|low", q):

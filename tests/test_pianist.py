@@ -143,18 +143,19 @@ def test_figures_resolve_onto_the_next_chord_and_passing_notes_are_only_between(
     assert seen > 5
 
 
-def test_a_pushed_chord_is_already_the_next_chord():
-    pushes = 0
+def test_a_chord_on_the_last_8th_is_still_the_bars_own_chord():
+    """No self-chosen push (user, 2026-11-14): a late off-beat hit plays the chord that is sounding."""
+    late = 0
     for seed in range(20):
         p = player("Jazz swing", f"s{seed}")
         for i, c in enumerate(LOOP[:-1]):
             nxt = LOOP[i + 1]
             for hit in p.bar([(0.0, 4.0, c)], nxt, role="verse", quiet=False, bar_in_section=i, section_end=False, bar_index=i, pulses_per_bar=4):
                 if hit.kind == "chord" and hit.beat >= 3.5:
-                    allowed = set(pn.harmony_of(nxt, ba.chord_notes, ba.bass_note).allowed) | set(pn.harmony_of(c, ba.chord_notes, ba.bass_note).allowed)
-                    assert {n % 12 for n in hit.notes} <= allowed
-                    pushes += 1
-    assert pushes > 5
+                    h = pn.harmony_of(c, ba.chord_notes, ba.bass_note)
+                    assert not hit.push and {n % 12 for n in hit.notes} <= set(h.allowed) | {h.bass}
+                    late += 1
+    assert late > 5
 
 
 def test_jazz_voicings_leave_the_root_to_the_bass():

@@ -80,7 +80,10 @@ def test_the_concert_key_is_not_repeated_and_the_written_key_only_when_charts_us
                      chart_sections={"Head (Jazz Swing)": ["G#m7", "C#7", "F#maj7", "D#7"]}, instrument="Saxophone")
     words = _words(_html(_ctx(entry), written))
     assert words.count("F# major") == 1 and "Tenor sax written key" in words
-    assert "G#m7" in words and "F#m7" not in words  # the chords are in the key the chart says
+    # The chords are in the key the chart says, labelled; the concert chords only once, as the labelled reference
+    # (jam_notation rules, user 2026-11-28).
+    assert "G#m7" in words and "Written chords" in words
+    assert words.count("F#m7") == 1 and "Concert chords: F#m7 · B7 · Emaj7 · C#7" in words
 
 
 def test_the_facts_never_come_from_the_creative_controls_or_another_song():

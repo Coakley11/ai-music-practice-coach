@@ -60,6 +60,19 @@ def read_coach_context(
     ).strip()
 
     chord = str(session_state.get("ii_selected_chord") or ctx.get("current_chord") or "").strip()
+    # The Mission and the Improvisation-Intelligence chord stay in session_state after the musician leaves them, so an
+    # answer on Practice about Autumn Leaves said "Mission: <a Blue Bossa mission>". Use the same authority test the
+    # exercise path uses: the Mission only while it is actively engaged, the chord there or on the Creative page.
+    try:
+        from music_coach_ami.exercise_context import mission_authority
+
+        mission_live = bool(mission_authority(session_state).get("active"))
+    except Exception:
+        mission_live = False
+    if not mission_live:
+        mission = str(ctx.get("active_mission") or "").strip()
+        if str(session_state.get("studio_page") or "").strip().lower() != "creative":
+            chord = str(ctx.get("current_chord") or "").strip()
     section = str(
         snap.get("practice_focus_section")
         or ctx.get("practice_focus_section")

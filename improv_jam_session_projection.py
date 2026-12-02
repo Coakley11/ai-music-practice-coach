@@ -58,10 +58,26 @@ def build_improv_jam_session_from_blob(blob: Any, *, existing: dict[str, Any] | 
     if sid:
         base["id"] = sid
     base["style"] = str(getattr(blob, "style", "") or base.get("style") or "Jazz Swing").strip() or "Jazz Swing"
-    base["ensemble"] = str(base.get("ensemble") or "Jazz trio")
+    # The record's own choices (user, 2026-11-27): a rebuild after a reload used to show "Jazz trio" and "Mellow"
+    # (hard defaults, and the mood word in place of its description) whatever the jam had been.
+    base["ensemble"] = str(getattr(blob, "ensemble", "") or base.get("ensemble") or "Jazz trio")
     base["bpm"] = int(getattr(blob, "tempo_bpm", None) or base.get("bpm") or 110)
-    base["mood"] = str(getattr(blob, "mood", "") or base.get("mood") or "Mellow")
-    base["atmosphere"] = str(base.get("atmosphere") or base.get("mood") or "Mellow")
+    base["mood"] = str(getattr(blob, "mood", "") or base.get("mood") or "")
+    base["intensity"] = str(getattr(blob, "play_intensity", "") or base.get("intensity") or "")
+    _level = str(getattr(blob, "play_level", "") or base.get("difficulty") or "")
+    if _level:
+        base["difficulty"] = _level
+    if base["mood"]:
+        # The title names the record's own mood / style / band, as generate_jam_session does: after a control
+        # change it said "Bright Latin" over a jam the line called Dark.
+        base["title"] = f"{base['mood']} {base['style']} — {base['ensemble']}"
+    if not str(base.get("atmosphere") or "").strip() and base["mood"]:
+        try:
+            from improvisation_intelligence import atmosphere_for_mood
+
+            base["atmosphere"] = atmosphere_for_mood(base["mood"])
+        except ImportError:
+            pass
     try:
         from music_workflow_generated_session import seal_jam_session_musical_context
 

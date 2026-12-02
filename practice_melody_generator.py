@@ -47,7 +47,8 @@ except ImportError:  # pragma: no cover - defensive fallback if practice_studio'
         return _TRAIL.sub("", s).strip() or s
 
 
-GENERATOR_VERSION = "practice-melody-gen-2"
+# gen-3 (2026-11-30): instrument comfortable-register profiles shape the line (practice_melody_register_profiles).
+GENERATOR_VERSION = "practice-melody-gen-3"
 
 # Comfortable register per level (MIDI). Advanced gets a wider window but all
 # three stay in a singable range — this is a *practice* melody, not an
@@ -67,7 +68,12 @@ def register_window(level: str, instrument: str = "", written_offset: int = 0) -
     ``written_offset`` is how far the melody's pitch domain sits BELOW written pitch: 0 when the melody is in the
     written chart (or the instrument does not transpose), the transposition (e.g. 9 for an Eb saxophone, 2 for a Bb
     one) when the chart is in concert pitch - so a concert-pitch range check never compares against written pitch.
-    Only melodic wind families are constrained; piano, guitar and bass keep the level window.
+    Only melodic wind families (and the voice) are constrained; piano, guitar and bass keep the level window.
+
+    Instruments with a comfortable-register profile (``practice_melody_register_profiles``, 2026-11-30) use the
+    profile's own window for the level -- its floor up to its chorus ceiling, kept inside the instrument's
+    comfortable written range -- instead of the generic level window, so the window is never simply the top of
+    what the instrument can play.
     """
     lo, hi = _LEVEL_RANGE.get(level, _LEVEL_RANGE["Intermediate"])
     if not instrument:
@@ -78,6 +84,13 @@ def register_window(level: str, instrument: str = "", written_offset: int = 0) -
         rng = comfortable_written_range(instrument, level)
     except Exception:
         rng = None
+    reg = _composition_register(instrument, level)
+    if reg is not None:
+        plo, phi = reg.window()
+        if rng is not None:
+            plo, phi = max(plo, int(rng[0])), min(phi, int(rng[1]))
+        if phi - plo >= 12:
+            return plo - int(written_offset), phi - int(written_offset)
     if rng is None:
         return lo, hi
     ilo, ihi = int(rng[0]) - int(written_offset), int(rng[1]) - int(written_offset)
@@ -85,13 +98,48 @@ def register_window(level: str, instrument: str = "", written_offset: int = 0) -
     if nhi - nlo >= 12:
         return nlo, nhi
     # The level window and the instrument's comfortable register barely overlap (e.g. a baritone saxophone
-    # is far below a generic C4-D5): follow the instrument, keeping the level's width.
-    width = max(12, hi - lo)
-    nlo = max(ilo, min(lo, ihi - 12))
+    # is far below a generic C4-D5): follow the instrument, keeping the level's width. Centred on the
+    # instrument's window, never anchored at its top (that pinned melodies to the highest notes it has).
+    width = min(max(12, hi - lo), max(12, ihi - ilo))
+    nlo = int(round((ilo + ihi) / 2 - width / 2))
+    nlo = max(ilo, min(nlo, ihi - width))
     return nlo, min(ihi, nlo + width)
 
 
+def _composition_register(instrument: str, level: str):
+    """The written comfortable-register plan the composer shapes to, or None (no profile, or guitar / bass, whose
+    composition keeps the level window)."""
+    try:
+        from practice_melody_register_profiles import profile_for_instrument, written_level_register
+
+        profile = profile_for_instrument(instrument)
+        if profile is None or not profile.shapes_composition:
+            return None
+        return written_level_register(instrument, level)
+    except Exception:
+        return None
+
+
+def composition_shape(level: str, instrument: str = "", written_offset: int = 0):
+    """The register plan (``LevelRegister``) in the melody's pitch domain, clamped into :func:`register_window`;
+    None when the instrument has no composition profile."""
+    if not instrument or _composition_register(instrument, level) is None:
+        return None
+    from practice_melody_register_profiles import level_register
+
+    return level_register(instrument, level, written_offset, window=register_window(level, instrument, written_offset))
+
+
 _START_MIDI: dict[str, int] = {"Beginner": 67, "Intermediate": 65, "Advanced": 64}
+
+
+def _is_climax(section_name: str) -> bool:
+    try:
+        from practice_melody_register_profiles import is_climax_section
+
+        return is_climax_section(practice_section_type(section_name))
+    except Exception:
+        return False
 
 
 def _is_compound(meter: tuple[int, int] | None) -> bool:
@@ -169,7 +217,11 @@ def generate_practice_melody(
     rng = random.Random(resolved_seed)
     beats_per_measure = float(meter[0]) if meter and meter[0] else 4.0
     window = register_window(level, instrument, written_offset)
+    shape = composition_shape(level, instrument, written_offset)
     prev_end_midi = min(max(_START_MIDI[level], window[0]), window[1])
+    if shape is not None:
+        # Start inside the core tessitura, not wherever the generic start note happens to fall in the window.
+        prev_end_midi = int(round((shape.core[0] + shape.core[1]) / 2))
     intent = note_intent(focus)
     compound = _is_compound(meter)
     chord_at = _chord_at_factory(beats_per_measure)
@@ -211,6 +263,7 @@ def generate_practice_melody(
             register=window,
             compound=compound,
             chord_at=chord_at,
+            **({"shape": shape, "climax": _is_climax(name)} if shape is not None else {}),
         )
         if len(playable) != len(chords):
             events = [e for e in events if not _is_silent(chords[e.measure])] + [

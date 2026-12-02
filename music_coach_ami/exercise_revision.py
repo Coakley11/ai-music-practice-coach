@@ -179,8 +179,123 @@ def _response(direct: str, steps: list[str], *, listen: list[str] | None = None,
     )
 
 
-def no_exercise_response(raw: str, *, kind: str) -> CoachResponse:
+def _unstructured_line(session_ref: Any) -> dict[str, Any] | None:
+    """The free improvisation / phrase line that is the latest music shown, or None.
+
+    It is remembered when shown and forgotten as soon as any exercise is stored (both stores clear it on push), so a
+    question in between - a theory question, an unanswered one - no longer hides it (browser + probe 2026-12-01:
+    "Undo." two turns later was told "there's no exercise from this conversation")."""
+    if session_ref is None:
+        return None
+    try:
+        from music_coach_ami.pipeline import UNSTRUCTURED_KEY
+
+        held = session_ref.get(UNSTRUCTURED_KEY)
+        return held if isinstance(held, dict) and held.get("q") else None
+    except Exception:
+        return None
+
+
+def _last_answer_was_unstructured(session_ref: Any) -> bool:
+    return _unstructured_line(session_ref) is not None
+
+
+def _unstructured_reply(raw: str, kind: str, held: dict[str, Any], session_ref: Any) -> CoachResponse:
+    what = "the improvisation line" if held.get("object") == "improvisation" else f"the {held.get('object') or 'line'}"
+    section = str(held.get("section") or "").strip()
+    chords = [str(c) for c in held.get("chords") or [] if c]
+    verb = {"undo": "undo", "redo": "redo", "explanation": "explain"}.get(kind, "change")
+    lead = (f"I can't {verb} {what} I wrote" + (f" over **{section}**" if section else "")
+            + f" (“{str(held.get('q') or '')[:80]}”): it is shown as an example but isn't stored as an editable exercise "
+            "yet, so nothing was changed.")
+    steps = []
+    if chords:
+        steps.append(f"It was built over these chords (concert): **{' – '.join(chords[:16])}**.")
+    shown = _stored_plan_title(session_ref)
+    if shown:
+        steps.append(f"The stored exercise (“{shown}”) is unchanged.")
+    steps.append("For music I can revise, explain, undo and redo, ask for a guide tone line over a chord — for example "
+                 "“Give me a guide tone line over " + (chords[0] if chords else "the first chord") + "” — or “Give me guide "
+                 "tones through the changes”. A brand-new line is always available: “Give me another improvisation"
+                 + (f" over the {section.lower()}" if section and not section.lower().startswith("part") else "") + "”.")
+    return _response(
+        lead, steps, next_action="Ask for a guide tone line, or a new improvisation.",
+        diag={"exercise_revision_kind": kind, "exercise_revision_failed": True,
+              "exercise_revision_failure_reason": "last_answer_not_structured", "utterance": raw},
+    )
+
+
+# A follow-up aimed at the improvisation line just shown ("Make this improvisation harder", "Use more sixteenth notes",
+# "Start each phrase on the third", "Keep the rhythm but change the notes", "Explain the harmony", "Undo"). Four of these
+# reached the Command Center hand-off (no answer on the page) and the rest were told there was no exercise at all.
+_LINE_FOLLOWUP_START = re.compile(
+    r"^\s*(?:(?:ok|okay|now|and|so|please|can\s+you|could\s+you|let'?s|then)[,\s]+)*"
+    r"(?:make|use|start|end|keep|change|add|remove|put|play|try|explain|why|undo|redo|go\s+back|revert|slow|speed|"
+    r"transpose|move|simplify|vary|turn|double|halve|swing|accent|land|begin|finish|repeat|more|less|fewer|what|how)\b",
+    re.I,
+)
+_LINE_TARGET = re.compile(
+    r"\b(?:it|this|that|improvisation|improv|line|solo|phrases?|notes?|rhythm|harmony|harder|easier|simpler|"
+    r"sixteenths?|eighths?|triplets?|faster|slower|higher|lower|undo|redo|thirds?|roots?|fifths?|sevenths?|chromatic)\b",
+    re.I,
+)
+_LINE_QUESTION_TARGET = re.compile(r"\b(?:it|this|that|improvisation|improv|line|solo|harmony)\b", re.I)
+_NOT_ABOUT_THE_LINE = re.compile(
+    r"\b(?:give\s+me|write\s+me|generate|create|show\s+me|make\s+me|new|another|warm[\s-]?ups?|exercise\s+\d|"
+    r"exercise\s+(?:one|two|three|four|five|six)|scales?|arpeggios?|long\s+tones?|practi[cs]e\s+key|what\s+key|"
+    r"guide[\s-]?tones?\s+(?:line|exercise)|fingering)\b",
+    re.I,
+)
+
+
+def unstructured_followup(question: str, session_ref: Any) -> CoachResponse | None:
+    """An honest answer to a revision / explanation of the improvisation line just shown, or None."""
+    held = _unstructured_line(session_ref)
+    q = str(question or "").strip()
+    if held is None or not q or _NOT_ABOUT_THE_LINE.search(q) or not _LINE_FOLLOWUP_START.search(q):
+        return None
+    if re.match(r"^\s*(?:what|how)\b", q, re.I):
+        if not _LINE_QUESTION_TARGET.search(q):
+            return None
+    elif not _LINE_TARGET.search(q):
+        return None
+    low = q.lower()
+    kind = ("undo" if re.search(r"\bundo\b|go\s+back|revert", low) else "redo" if re.search(r"\bredo\b", low)
+            else "explanation" if re.match(r"^\s*(?:explain|why|what|how)\b", low) else "change")
+    return _unstructured_reply(q, kind, held, session_ref)
+
+
+def _stored_plan_title(session_ref: Any) -> str:
+    """Title of the single exercise / warmup the musician is looking at (the other exercise store), or ''."""
+    if session_ref is None:
+        return ""
+    try:
+        from music_coach_ami import warmup_plan as wp
+
+        plan = wp.current(session_ref)
+        if isinstance(plan, dict) and plan.get("items"):
+            if (plan.get("spec") or {}).get("single"):
+                return str(plan["items"][0].get("title") or "").strip()
+            return "your warmup"
+    except Exception:
+        return ""
+    return ""
+
+
+def no_exercise_response(raw: str, *, kind: str, session_ref: Any = None) -> CoachResponse:
     what = {"undo": "undo", "redo": "redo"}.get(kind, "change")
+    held = _unstructured_line(session_ref)
+    if held is not None:
+        return _unstructured_reply(raw, kind, held, session_ref)
+    shown = _stored_plan_title(session_ref)
+    if shown and kind not in ("undo", "redo"):   # a lick, scale or warmup IS on screen - only this change is unavailable for it
+        return _response(
+            f"I can't make that change to the exercise on screen (“{shown}”) — it is unchanged.",
+            ["Ask for a change that exercise supports, or ask for a new exercise that has it built in."],
+            next_action="Try another change, or ask for a new exercise.",
+            diag={"exercise_revision_kind": kind, "exercise_revision_failed": True,
+                  "exercise_revision_failure_reason": "unsupported_for_current_exercise", "utterance": raw},
+        )
     return _response(
         f"There's no exercise from this conversation to {what} yet, so I haven't changed anything.",
         ["Ask for one first — for example “Give me an A minor pentatonic line” or “Give me a guide-tone exercise over Blue Bossa” — "
@@ -524,14 +639,14 @@ def handle_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | N
         from music_coach_ami.exercise_explain import LAST_CHANGE, parse_explanation
 
         if parse_explanation(question) == LAST_CHANGE:          # "what did that change do?" with nothing changed yet
-            return no_exercise_response(question, kind="change"), ""
+            return no_exercise_response(question, kind="change", session_ref=session_ref), ""
         from music_coach_ami.scale_pattern_recipe import parse_pattern_change
 
         change = parse_pattern_change(question)
         if (change is not None and _refers_to_existing(question)
                 and not all(op[0].startswith("approach") for op in change.ops)    # "Make it more chromatic" keeps its established reply
                 and not (len(change.ops) == 1 and change.ops[0][0] in ("harder", "easier") and not change.unsupported)):
-            return no_exercise_response(question, kind="change"), ""
+            return no_exercise_response(question, kind="change", session_ref=session_ref), ""
     rev = parse_revision(question, has_exercise=has)
     if has and (rev is None or (rev.kind == KIND_UNSUPPORTED and rev.category in ("other", "explanation", "instrument", "section"))):
         interpreted = _interpreted_revision(question, session_ref, ami_ctx)      # experimental, developer-only, off by default
@@ -540,11 +655,11 @@ def handle_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | N
     if rev is None:
         return None, ""
     if rev.kind == KIND_UNSUPPORTED and rev.category == "bare_accent":
-        return (None, rev.rewrite) if has else (no_exercise_response(rev.raw, kind="expression"), "")
+        return (None, rev.rewrite) if has else (no_exercise_response(rev.raw, kind="expression", session_ref=session_ref), "")
     if not has:
         if rev.kind == KIND_UNSUPPORTED and rev.category == "other":
             return None, ""
-        return no_exercise_response(rev.raw, kind=rev.kind), ""
+        return no_exercise_response(rev.raw, kind=rev.kind, session_ref=session_ref), ""
     if rev.kind == KIND_TEMPO:
         return _apply_tempo(rev, session_ref), ""
     if rev.kind in (KIND_UNDO, KIND_REDO):

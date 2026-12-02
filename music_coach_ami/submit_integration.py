@@ -83,6 +83,13 @@ def stage_routed_music_coach_insight(
     action = (getattr(coach_resp, "diagnostics", None) or {}).get("open_in_missions")
     if isinstance(action, dict) and (isinstance(action.get("example"), dict) or isinstance(action.get("motif"), dict)):
         insight["open_in_missions"] = action  # the card's "Open in Missions" button (exact example, not regenerated)
+    try:  # up to three next questions, each an exact phrase AMI executes (deterministic, no model call)
+        from music_coach_ami.followup_suggestions import attach_to_insight, song_context_from_request
+
+        attach_to_insight(insight, question=question, response=coach_resp, session=session_state,
+                          ami_ctx=song_context_from_request(coach_req))
+    except Exception:
+        insight.pop("followup_suggestions", None)
 
     iid = store_applied_math_insight(
         insight,

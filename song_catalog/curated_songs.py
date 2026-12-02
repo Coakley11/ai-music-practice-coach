@@ -5216,6 +5216,225 @@ def _wave_chart_pack() -> dict[str, Any]:
     }
 
 
+def _recorda_me_chart_pack() -> dict[str, Any]:
+    """Recorda Me — Joe Henderson (concert A minor, 4/4, Latin / bossa).
+
+    **A 10-bar intro, then a 16-bar head.** Both are taken bar by bar from the
+    Learn Jazz Standards bar-lined chord chart for C instruments, with each
+    chord symbol mapped to a bar and beat from the engraving's own rhythm-slash
+    positions. The Eb-instrument edition was decoded separately and transposed
+    back (Eb written pitch sounds a major sixth lower, so written ``F#m7`` is
+    concert ``Am7``); it agrees slot for slot, which checks the extraction.
+
+    Three further sources agree on the harmony without being bar-lined:
+    Jazzadvice ("Bb major moves to Bb minor... Ab Major moves to Ab minor", a
+    ii-V whose ii sits "a half step above the previous chord", and "an altered
+    E7 sound" at the end), TrueFire's path through Bb, Ab, Gb then Gm, C, F and
+    E7 altered, and Peter Spitzer's note that the tune opens on two extended
+    minor chords a minor third apart, "4 bars of each chord".
+
+    **One list item = one bar.** ``|`` is an in-bar half-bar split (two beats
+    each in 4/4). All three tiers carry the **same bar grid** and differ only in
+    chord colour, so nothing resyncs between levels.
+
+    **OPEN, documented rather than guessed - bar 8 of the head.** The chart
+    holds ``Cm7`` from bar 5 beat 1 and prints ``F7`` at **bar 8 beat 3**: the
+    dominant gets only the last two beats of the A section. Both editions place
+    it identically, and Jazz Video Lessons describes the A section's second half
+    as a "C minor Dorian" area rather than a ii-V, which fits a long modal Cm
+    with a short dominant push. Other published versions instead give Cm7 and F7
+    two bars each. This chart follows the only bar-lined source available and
+    leaves the slot marked unresolved in the accuracy tracker.
+
+    **The tempo is a practice default, not a claim about the recording.** No
+    source read states a BPM for the Page One recording, so ``default_bpm`` is a
+    medium Latin practice tempo and ``chart_confidence['tempo']`` says exactly
+    that. Do not cite it as the original tempo.
+
+    **One feel throughout - no Latin-to-swing change.** No source documents a
+    feel change anywhere in this tune: Jazzadvice calls it a "Latin swing feel"
+    and Learn Jazz Standards says it "is performed as a bossa", both describing
+    the whole tune. Jazzadvice also notes that no section repeats anything, so
+    the A/B labels are a teaching convenience rather than a repeat structure a
+    groove change could align to. A switch would have to be evidenced first.
+
+    The intro is a separate section from the head so that it can be played once
+    while improvisation choruses repeat the head alone. Making playback actually
+    behave that way is the engine's job, not the catalog's.
+    """
+    # ---- 10-bar intro (bars 1-10 of the chart) -------------------------
+    # Am7 | Bm7 | Am7 | Bm7 | Am7 | C7/G | Fmaj7 | Bbmaj7 | Am7(2) G(2) | Am7
+    intro = [
+        "Am7", "Bm7", "Am7", "Bm7",
+        "Am7", "C7/G", "Fmaj7", "Bbmaj7",
+        "Am7|G", "Am7",
+    ]
+    intro_beg = [
+        "Am", "Bm", "Am", "Bm",
+        "Am", "C7/G", "F", "Bb",
+        "Am|G", "Am",
+    ]
+    # Bm7 is deliberately NOT extended at Advanced: the vamp sits in A Dorian
+    # and Bm9 would add C#, which is outside it.  Added colour has to belong to
+    # the mode, or it is a different chord rather than a richer one.
+    intro_adv = [
+        "Am9", "Bm7", "Am9", "Bm7",
+        "Am9", "C13/G", "Fmaj9", "Bbmaj9",
+        "Am9|G", "Am9",
+    ]
+
+    # ---- 16-bar head (bars 11-26, between the chart's repeat signs) ----
+    # Am7 x4 | Cm7 x3 | Cm7(2) F7(2) | then the descending chain, where each
+    # major seventh becomes the ii of the next key via its own parallel minor.
+    head = [
+        "Am7", "Am7", "Am7", "Am7",
+        "Cm7", "Cm7", "Cm7", "Cm7|F7",
+        "Bbmaj7", "Bbm7|Eb7", "Abmaj7", "Abm7|Db7",
+        "Gbmaj7", "Gm7|C7", "Fmaj7", "E7#9",
+    ]
+    head_beg = [
+        "Am", "Am", "Am", "Am",
+        "Cm", "Cm", "Cm", "Cm|F7",
+        "Bb", "Bbm|Eb7", "Ab", "Abm|Db7",
+        "Gb", "Gm|C7", "F", "E7",
+    ]
+    head_adv = [
+        "Am9", "Am9", "Am9", "Am9",
+        "Cm9", "Cm9", "Cm9", "Cm9|F13",
+        "Bbmaj9", "Bbm9|Eb13", "Abmaj9", "Abm9|Db13",
+        "Gbmaj9", "Gm9|C13", "Fmaj9", "E7#9",
+    ]
+
+    order = ["Intro", "Head", "Solo Form", "Head Out"]
+
+    def _form(intro_cells: list[str], head_cells: list[str]) -> dict[str, list[str]]:
+        return {
+            "Intro": list(intro_cells),
+            "Head": list(head_cells),
+            "Solo Form": list(head_cells),
+            "Head Out": list(head_cells),
+        }
+
+    beginner = _form(intro_beg, head_beg)
+    intermediate = _form(intro, head)
+    advanced = _form(intro_adv, head_adv)
+
+    scale_hints = {
+        "Am7": ["A Dorian", "A natural minor"],
+        "Am9": ["A Dorian"],
+        "Bm7": ["B Dorian"],
+        "C7/G": ["C Mixolydian"],
+        "C13/G": ["C Mixolydian"],
+        "Cm7": ["C Dorian"],
+        "Cm9": ["C Dorian"],
+        "F7": ["F Mixolydian"],
+        "F13": ["F Mixolydian"],
+        "Bbmaj7": ["Bb Ionian", "Bb Lydian"],
+        "Bbmaj9": ["Bb Ionian"],
+        "Bbm7": ["Bb Dorian"],
+        "Eb7": ["Eb Mixolydian"],
+        "Abmaj7": ["Ab Ionian"],
+        "Abm7": ["Ab Dorian"],
+        "Db7": ["Db Mixolydian"],
+        "Gbmaj7": ["Gb Ionian"],
+        "Gm7": ["G Dorian"],
+        "C7": ["C Mixolydian"],
+        "Fmaj7": ["F Ionian", "F Lydian"],
+        "E7#9": ["E Altered", "A harmonic minor"],
+        "E7": ["E Altered", "A harmonic minor"],
+    }
+
+    arrangement_notes = (
+        "**Concert A minor, 4/4, Latin / bossa.** A **10-bar intro** then a "
+        "**16-bar head**; the intro is a separate section so improvisation "
+        "choruses can repeat the head without it. Intro: **Am7 | Bm7 | Am7 | "
+        "Bm7 | Am7 | C7/G | Fmaj7 | Bbmaj7 | Am7(2) G(2) | Am7**. Head: "
+        "**Am7 x4**, then **Cm7** as a modal area, then the tune's signature "
+        "descent - **Bbmaj7 | Bbm7(2) Eb7(2) | Abmaj7 | Abm7(2) Db7(2) | "
+        "Gbmaj7 | Gm7(2) C7(2) | Fmaj7 | E7(#9)** - where each major seventh "
+        "turns into the ii of the next key through its own parallel minor, "
+        "resolving by an altered E7 back to the top. **One chart bar = one "
+        "playback bar**; pipe tokens are in-bar half-bar splits, and all three "
+        "levels share the same bar grid. "
+        "**UNRESOLVED:** the bar-lined source gives the A section's dominant "
+        "only the last two beats of bar 8 (**Cm7|F7**); other published "
+        "versions give Cm7 and F7 two bars each. "
+        "**TEMPO IS A PRACTICE DEFAULT:** no source read states the original "
+        "recording's tempo, so 140 is a practice setting and not a claim about "
+        "Page One. "
+        "**NO GROOVE CHANGE:** no source documents a Latin-to-swing move in "
+        "this tune; two describe a single whole-tune feel. Do not add one "
+        "without evidence."
+    )
+
+    return {
+        "key": "Am",
+        "sections": intermediate,
+        "chart_versions": _levels(
+            beginner=beginner,
+            intermediate=intermediate,
+            advanced=advanced,
+        ),
+        "chart_status": "practice_level_verified",
+        "section_order": order,
+        "extensions": _ext(
+            default_bpm=140,
+            default_groove="Bossa nova",
+            time_signature="4/4",
+            # Nothing here is worth trimming: dropping "Head Out" or the solo
+            # chorus would shorten the practice form arbitrarily, and the bar
+            # grids are identical across levels.
+            full_form_levels=["Beginner", "Intermediate"],
+            arrangement_notes=arrangement_notes,
+            chart_confidence={
+                "chords": "high",
+                "timing": "medium",
+                "tempo": "practice-default",
+                "form": "high",
+            },
+            repertoire_tags=[
+                "Jazz Standard",
+                "Bossa Nova",
+                "Joe Henderson",
+                "Improvisation",
+                "Hard Bop",
+            ],
+            harmonic_analysis={
+                "progression_summary": (
+                    "A minor modal opening a minor third apart (Am7 / Cm7), "
+                    "then major sevenths descending by whole step, each becoming "
+                    "the ii of the next key, and an altered E7 back to the top"
+                ),
+                "concert_key": "Am",
+                "scale_suggestions": scale_hints,
+                "key_centers": [
+                    {
+                        "section": "Intro",
+                        "center": "A Dorian (modal vamp)",
+                        "progression": (
+                            "Am7 | Bm7 | Am7 | Bm7 | Am7 | C7/G | Fmaj7 | "
+                            "Bbmaj7 | Am7|G | Am7"
+                        ),
+                    },
+                    {
+                        "section": "Head, bars 1-8",
+                        "center": "A minor then C minor (Dorian areas)",
+                        "progression": "Am7 x4 | Cm7 x3 | Cm7|F7",
+                    },
+                    {
+                        "section": "Head, bars 9-16",
+                        "center": "Bb -> Ab -> Gb -> F, back to A minor",
+                        "progression": (
+                            "Bbmaj7 | Bbm7|Eb7 | Abmaj7 | Abm7|Db7 | Gbmaj7 | "
+                            "Gm7|C7 | Fmaj7 | E7#9"
+                        ),
+                    },
+                ],
+            },
+        ),
+    }
+
+
 def _iris_chart_pack() -> dict[str, Any]:
     """Iris — Goo Goo Dolls (B minor, alt-rock ballad, 4/4).
 
@@ -7812,6 +8031,7 @@ def _core_chart_overrides() -> dict[tuple[str, str], dict[str, Any]]:
             ),
         ),
         ("Wave", "Antonio Carlos Jobim"): _wave_chart_pack(),
+        ("Recorda Me", "Joe Henderson"): _recorda_me_chart_pack(),
         ("Blue Bossa", "Kenny Dorham"): _blue_bossa_chart_pack(),
         ("Fly Me to the Moon", "Bart Howard"): pack("C",
             # 32-bar form A (1-8), B (9-16), A' (17-24), B' (25-32): lead sheet
@@ -10345,6 +10565,21 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "Improvisation",
                   "Essential Repertoire",
               ],
+          ),
+          chart_status="practice_level_verified"),
+        # The full chart, its sources and every caveat live in
+        # _recorda_me_chart_pack(), applied through _core_chart_overrides().
+        # This row only has to exist so the override has something to patch -
+        # and so the hidden bulk_songs placeholder, which carries a generic
+        # ii-V template shared with about twenty other tunes, is superseded.
+        _s("Recorda Me", "Joe Henderson", "Jazz", "Am", {
+            "Intro": ["Am7", "Bm7", "Am7", "Bm7"],
+            "Head": ["Am7", "Am7", "Am7", "Am7"],
+        }, composer="Joe Henderson",
+          extensions=_ext(
+              default_bpm=140,
+              default_groove="Bossa nova",
+              time_signature="4/4",
           ),
           chart_status="practice_level_verified"),
         _s("One Note Samba", "Antonio Carlos Jobim", "Jazz", "Db", {

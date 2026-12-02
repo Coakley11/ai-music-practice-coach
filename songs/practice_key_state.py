@@ -477,6 +477,12 @@ def creative_jam_owns_practice_settings(session: dict[str, Any]) -> bool:
     except ImportError:
         pass
     page = str(session.get("studio_page") or "").strip().lower()
+    if page and page not in {"creative", "backing"}:
+        # A jam is a temporary session inside Creative / Backing, never the Active Song (user design 2026-11-30).
+        # On Practice, Multitrack, Songs ... the Practice Key is the Active Song's: a live jam Creative session
+        # here routed Blue Bossa's sidebar key into the Style Jam's slot and let the Multitrack guard skip Blue
+        # Bossa's unsaved take as "another owner".
+        return False
     if page == "creative" and jam_tool_current:
         return True
     if page == "backing":
@@ -970,6 +976,150 @@ def saved_practice_concert_key(
     return str(default or "").strip()
 
 
+# Rule A (user, 2026-11-29): picking a song in a song-selection screen (the Songs browser's dropdown / search, the
+# quick song selector, the Custom library's Activate / New, a Composition library click) starts its concert Practice
+# Key at the song's Original Key -- also when the same song is picked again. Resuming, a handoff, a page change or a
+# restore is not a selection and keeps the song's last key (rule B). The selection screens write this one-shot intent
+# just before activating the song; reset_practice_key_to_original_on_source_switch consumes it. Never persisted.
+SONG_SELECTION_INTENT_KEY = "_song_selection_intent"
+
+
+def set_song_selection_intent(session: dict[str, Any], pick_key: str, kind: str = "catalog") -> None:
+    pick = str(pick_key or "").strip()
+    if pick:
+        session[SONG_SELECTION_INTENT_KEY] = {"pick": pick, "kind": str(kind or "catalog")}
+
+
+def song_selection_intent_for(session: dict[str, Any], pick_key: str) -> bool:
+    """The musician just picked ``pick_key`` in a song-selection screen (not consumed)."""
+    intent = session.get(SONG_SELECTION_INTENT_KEY)
+    return isinstance(intent, dict) and same_practice_pick(str(intent.get("pick") or ""), pick_key)
+
+
+def consume_song_selection_intent(session: dict[str, Any], pick_key: str) -> bool:
+    if song_selection_intent_for(session, pick_key):
+        session.pop(SONG_SELECTION_INTENT_KEY, None)
+        return True
+    return False
+
+
+def clear_song_selection_intent(session: dict[str, Any]) -> None:
+    """Safety net: an intent never outlives the run that set it."""
+    session.pop(SONG_SELECTION_INTENT_KEY, None)
+
+
+# Which song the live Practice Key (display_key / concert_key) belongs to, when a deliberate action set it:
+# {"pick": <pick>, "key": <key>}. Only valid while the live key still has that value.
+LIVE_KEY_OWNER_KEY = "_live_key_owner"
+_IDENTITY_PICK_PREFIXES = ("custom::", "custom\x1f", "composition::", "composition\x1f", "creative::")
+
+
+def stamp_live_key_owner(session: dict[str, Any], pick_key: str, key: str) -> None:
+    """Record that the live Practice Key ``key`` is ``pick_key``'s own (a deliberate selection or commit)."""
+    pick, tok = str(pick_key or "").strip(), str(key or "").strip()
+    if pick and tok:
+        session[LIVE_KEY_OWNER_KEY] = {"pick": pick, "key": tok}
+
+
+def same_practice_pick(a: str, b: str) -> bool:
+    """The same song under any of its pick spellings."""
+    a, b = str(a or "").strip(), str(b or "").strip()
+    if not a or not b:
+        return False
+    return a == b or bool(set(_practice_pick_aliases(a)) & set(_practice_pick_aliases(b)))
+
+
+def _pick_marked_as_users_choice(session: dict[str, Any], pick_key: str) -> bool:
+    """The "musician chose this song's saved key" mark, under any spelling of the pick."""
+    marked = _user_override_picks(session)
+    return any(alias in marked for alias in _practice_pick_aliases(pick_key) + [str(pick_key or "").strip()])
+
+
+def live_key_owned_by(session: dict[str, Any], pick_key: str, key: str) -> bool:
+    """Evidence that the live Practice Key ``key`` belongs to ``pick_key`` rather than to another song.
+
+    A deliberate act names its song: the live-key owner tag, the musician's commit token for this pick, or the
+    one-shot explicit "back to the Original" commit. Without such evidence the live key is the previous song's
+    as often as this one's (user, 2026-11-29: Just the Two of Us opened in Perfect's A flat).
+    """
+    tok = str(key or "").strip()
+    if not tok:
+        return False
+    tag = session.get(LIVE_KEY_OWNER_KEY)
+    if isinstance(tag, dict) and str(tag.get("key") or "").strip() == tok and same_practice_pick(
+        str(tag.get("pick") or ""), pick_key
+    ):
+        return True
+    commit = str(session.get("_pk_user_commit_token") or "").strip()
+    commit_pick = str(session.get("_pk_user_commit_pick") or "").strip()
+    if commit and commit == tok and commit_pick and same_practice_pick(commit_pick, pick_key):
+        return True
+    return bool(session.get("_pk_explicit_restore_original"))
+
+
+def _live_practice_keys(session: dict[str, Any]) -> set[str]:
+    return {
+        str(session.get(k) or "").strip() for k in ("display_key", "concert_key", "_pending_display_key")
+    } - {""}
+
+
+# The live Practice Key at the moment the active song changed: {"from": <previous pick>, "to": <new pick>, "key": k}.
+# Until something sets the live key for the new song, that value is the PREVIOUS song's, not the new one's.
+PREVIOUS_SONG_LIVE_KEY = "_previous_song_live_key"
+
+
+def note_song_change_live_key(session: dict[str, Any], previous_pick: str, new_pick: str) -> None:
+    """Record the live key the previous song leaves behind as the active song changes (call before it is reassigned)."""
+    prev, new = str(previous_pick or "").strip(), str(new_pick or "").strip()
+    if not prev or not new or same_practice_pick(prev, new):
+        return
+    live = str(session.get("display_key") or session.get("concert_key") or session.get("_pending_display_key") or "")
+    if live.strip():
+        session[PREVIOUS_SONG_LIVE_KEY] = {"from": prev, "to": new, "key": live.strip()}
+
+
+def live_key_is_previous_songs(session: dict[str, Any], pick_key: str, key: str) -> bool:
+    """``key`` is the live key the previous song left behind when ``pick_key`` became active (and nothing deliberate
+    has claimed it for ``pick_key`` since)."""
+    rec = session.get(PREVIOUS_SONG_LIVE_KEY)
+    tok = str(key or "").strip()
+    if not isinstance(rec, dict) or not tok or str(rec.get("key") or "").strip() != tok:
+        return False
+    if not same_practice_pick(str(rec.get("to") or ""), pick_key) or same_practice_pick(str(rec.get("from") or ""), pick_key):
+        return False
+    return not live_key_owned_by(session, pick_key, tok)
+
+
+def automatic_write_copies_foreign_live_key(session: dict[str, Any], pick_key: str, key: str) -> bool:
+    """True when an automatic write would store the previous song's left-over live key into this Catalog song.
+
+    Many render-time readers "heal" the store from the live key. The live key is global, so right after a song change
+    it can still hold the previous song's key: those heals wrote Perfect's A flat into Just the Two of Us, and over a
+    key the musician had just chosen. Only that left-over value is refused (``live_key_is_previous_songs``); the
+    musician's own edits of the live key for the active song keep saving as before. Writes that change nothing, or
+    that store the song's own Original Key into an empty slot, pass.
+    """
+    pk, tok = str(pick_key or "").strip(), str(key or "").strip()
+    if not pk or not tok or pk.startswith(_IDENTITY_PICK_PREFIXES) or tok not in _live_practice_keys(session):
+        return False
+    if not live_key_is_previous_songs(session, pk, tok):
+        return False
+    saved = str(saved_practice_concert_key(session, pk) or "").strip()
+    if saved == tok:
+        return False
+    if not saved:
+        try:
+            from songs.music_source import _catalog_original_key_for_session
+
+            probe = dict(session)
+            probe["active_catalog_pick_key"] = pk
+            if str(_catalog_original_key_for_session(probe) or "").strip() == tok:
+                return False
+        except Exception:
+            pass
+    return True
+
+
 def set_practice_concert_key(
     session: dict[str, Any],
     concert_key: str,
@@ -978,9 +1128,15 @@ def set_practice_concert_key(
     allow_catalog_during_sbi_custom: bool = False,
     allow_restore_original: bool = False,
     commit_catalog_practice_key: bool = False,
+    destination_pick: bool = False,
 ) -> None:
     explicit_pick = str(pick_key or "").strip()
-    if commit_catalog_practice_key and explicit_pick and is_song_source_pick(explicit_pick):
+    # destination_pick: the caller names the song this key BELONGS to (a source switch reconciling the song it is
+    # switching to). Without it, a song pick is redirected to a jam's own slot while the jam still owns the practice
+    # settings -- and a Catalog song's key was saved as the Jam Session Generator's (user, 2026-11-30: Recorda Me's Am
+    # in creative::jam_session_generator after a G minor jam). Unlike commit_catalog_practice_key it marks nothing as
+    # the musician's choice.
+    if (commit_catalog_practice_key or destination_pick) and explicit_pick and is_song_source_pick(explicit_pick):
         pk = explicit_pick
     else:
         pk = resolve_settings_pick_for_write(session, pick_key)
@@ -1010,6 +1166,10 @@ def set_practice_concert_key(
     # starting another set. Erring this way keeps a key the musician saved; erring the other way
     # is what lost it.
     if _karaoke_released_key_blocks(session, pk, key):
+        return
+    # A Catalog song's saved key is never filled or replaced from a live key that belongs to another song (user,
+    # 2026-11-29). Only an automatic write is judged; a deliberate commit passes commit_catalog_practice_key.
+    if not commit_catalog_practice_key and automatic_write_copies_foreign_live_key(session, pk, key):
         return
     # The read guard (see source_session_state.practice_key_fits_custom_song) makes a stored key of the wrong tonal family read as
     # the song's Original Key. Render-time sync routines then try to "store what they read": that would turn a READ-time
@@ -1324,6 +1484,11 @@ def set_practice_concert_key(
             # already consumed earlier in the same call chain.
             if allow_restore_original:
                 explicit_write = True
+            # The musician's deliberate commit (Songs card, sidebar, Backing control, Karaoke, Missions) is explicit by
+            # definition. It used to pass here only through the "leaving the Original" exemption below, which a marked
+            # Original no longer gets (2026-11-29).
+            if commit_catalog_practice_key:
+                explicit_write = True
             try:
                 from practice_setup_globals import DISPLAY_KEY_CHANGE_SOURCE_KEY
 
@@ -1339,7 +1504,11 @@ def set_practice_concert_key(
             # Home/original may be replaced by a new sticky without oneshot (first
             # Practice Key choice). A deliberate sticky (A) must not become C/G
             # from remount/hydrate unless the user explicitly commits.
-            leaving_home = bool(orig and existing == orig and key != orig)
+            # A saved key equal to the Original that the musician CHOSE is a deliberate choice too (user, 2026-11-29:
+            # D flat chosen for Just the Two of Us was replaced by an automatic A flat): only an unmarked one may move.
+            leaving_home = bool(
+                orig and existing == orig and key != orig and not _pick_marked_as_users_choice(session, pk)
+            )
             if not explicit_write and not leaving_home:
                 try:
                     from pathlib import Path
@@ -1598,6 +1767,32 @@ def reset_practice_key_to_original_on_source_switch(
             return target
     except ImportError:
         pass
+    if pk and consume_song_selection_intent(session, pk):
+        # Rule A: picked in a song-selection screen -> the song's Original Key, even over a key saved earlier for it.
+        # The earlier choice is forgotten (its mark, a Composition's recorded choice and the saved key) rather than
+        # the Original being marked as a new choice: a marked Original would refuse the musician's next key change on
+        # paths that save it without the commit flag. Their next deliberate change marks it as before.
+        for alias in {pk, *_practice_pick_aliases(pk)}:
+            clear_practice_key_user_override(session, alias)
+        raw_choices = session.get(COMPOSITION_PRACTICE_KEY_CHOICE_KEY)
+        if isinstance(raw_choices, dict) and pk in raw_choices:
+            choices = dict(raw_choices)
+            choices.pop(pk, None)
+            session[COMPOSITION_PRACTICE_KEY_CHOICE_KEY] = choices
+        clear_practice_concert_key(session, pk, force=True)
+        try:
+            from session_widget_safe import reconcile_practice_key_fields
+
+            reconcile_practice_key_fields(session, authoritative=original)
+        except ImportError:
+            session["concert_key"] = original
+            if not session.get("_streamlit_widgets_locked_this_run"):
+                session["display_key"] = original
+                session.pop("_pending_display_key", None)
+            else:
+                session["_pending_display_key"] = original
+        stamp_live_key_owner(session, pk, original)
+        return original
     if pk:
         # A Practice Key the user explicitly chose for a catalog song or a
         # Composition is durable state, not a leftover to reset. Four separate

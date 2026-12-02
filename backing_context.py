@@ -881,10 +881,49 @@ def _filter_sections_dict(
 def _default_bpm(session: dict[str, Any]) -> int:
     for key in ("backing_track_bpm", "active_song_bpm", "bpm"):
         try:
-            return int(session.get(key) or 0) or 100
+            val = int(session.get(key) or 0)
         except (TypeError, ValueError):
             continue
+        if val > 0:
+            return val
     return 100
+
+
+# A NEW source's own defaults come from the source's own data, never from the live Backing widgets: those still hold
+# the previous song's Feel and tempo (user, 2026-11-30: a Custom "Blues in F minor" opened after Blue Bossa played as
+# Bossa nova; another source's take came out as Ballad at 100 BPM).
+_NEUTRAL_SOURCE_BPM = 100
+
+
+def source_owned_default_groove(*, groove: Any = "", style: Any = "", title: Any = "", fallback: str = "") -> str:
+    """The groove a source names for itself: its stored groove, else one implied by its style or title ("Blues in F
+    minor" -> Blues groove), else ``fallback`` / Pop groove. "Auto" and "Custom" name nothing."""
+    from songs.playback_defaults import normalize_groove_label
+
+    nothing = {"auto", "custom", "light", "medium", "heavy"}  # a jam's groove field can hold its INTENSITY
+    g = str(groove or "").strip()
+    if g and g.lower() not in nothing:
+        return normalize_groove_label(g)
+    for hint in (style, title):
+        h = str(hint or "").strip()
+        if not h or h.lower() in nothing:
+            continue
+        label = normalize_groove_label(h)
+        if label != "Pop groove" or "pop" in h.lower():
+            return label
+    return str(fallback or "").strip() or "Pop groove"
+
+
+def source_owned_default_bpm(*values: Any) -> int:
+    """The first positive tempo the source itself names, else a neutral default (never the live widget)."""
+    for v in values:
+        try:
+            n = int(v or 0)
+        except (TypeError, ValueError):
+            continue
+        if n > 0:
+            return n
+    return _NEUTRAL_SOURCE_BPM
 
 
 def _canonical_active_song_bpm(session: dict[str, Any]) -> int:
@@ -1009,6 +1048,22 @@ def _composition_style_groove_for_pick(session: dict[str, Any], pick: str) -> tu
         return "", ""
 
 
+def _composition_bpm_for_pick(session: dict[str, Any], pick: str) -> int:
+    """Saved tempo of a Composition pick, or 0 for other sources."""
+    if not str(pick or "").startswith("composition::"):
+        return 0
+    try:
+        from composition_document import playback_globals
+        from composition_songs_bridge import find_composition_document
+
+        doc = find_composition_document(session, pick)
+        if not isinstance(doc, dict):
+            return 0
+        return int(playback_globals(doc).get("bpm") or 0)
+    except Exception:
+        return 0
+
+
 def backing_page_transport_defaults(session: dict[str, Any]) -> tuple[int, str, str]:
     """BPM/groove/meter for Backing page widgets from backing_context when present.
 
@@ -1057,7 +1112,7 @@ def backing_page_transport_defaults(session: dict[str, Any]) -> tuple[int, str, 
         except ImportError:
             pass
     if ctx is None:
-        return canonical_bpm, _default_groove(session), "4/4"
+        return canonical_bpm, _canonical_active_song_groove(session) or _default_groove(session), "4/4"
     try:
         from backing_play_session import effective_backing_play_overrides, play_session_blocks_canonical_seed
 
@@ -1299,8 +1354,9 @@ def build_regular_song_context(
         # Source/default BPM only — Current play-session BPM lives in play session / widgets.
         bpm = int(catalog_bpm or 100)
     else:
-        bpm = _default_bpm(session)
-        groove = _default_groove(session)
+        # The active song's own record, never the Backing widgets (they may still hold another song's values).
+        bpm = source_owned_default_bpm(_canonical_active_song_bpm(session))
+        groove = _canonical_active_song_groove(session) or source_owned_default_groove()
     scope, section, sections = _default_scope(session)
     return BackingContext(
         source="regular_song",
@@ -1496,9 +1552,9 @@ def build_song_improv_context(session: dict[str, Any]) -> BackingContext:
             key=comp_original,
             display_key=comp_practice,
             concert_key=comp_practice,
-            bpm=_default_bpm(session) or 100,
+            bpm=source_owned_default_bpm(_composition_bpm_for_pick(session, comp_pick)),
             style=comp_style,
-            groove=comp_groove,
+            groove=source_owned_default_groove(groove=comp_groove, style=comp_style, title=title),
             section=None,
             sections=list(comp_sections.keys()),
             scope="Full song",
@@ -1608,9 +1664,11 @@ def build_song_improv_context(session: dict[str, Any]) -> BackingContext:
                 display_key=display_key,
                 concert_key=concert_key,
                 chart_display_key=_resolve_chart_display_key(session, concert_key),
-                bpm=int(active.get("bpm") or _default_bpm(session)),
+                bpm=source_owned_default_bpm(active.get("bpm")),
                 style=str(active.get("progression_style") or "").strip(),
-                groove=str(active.get("groove_style") or _default_groove(session)).strip(),
+                groove=source_owned_default_groove(
+                    groove=active.get("groove_style"), style=active.get("progression_style"), title=name
+                ),
                 section=section,
                 sections=selected_sections or list(sections_dict.keys()),
                 scope=scope,
@@ -1663,9 +1721,12 @@ def build_song_improv_context(session: dict[str, Any]) -> BackingContext:
         display_key=display_key,
         concert_key=concert_key,
         chart_display_key=chart_display_key,
-        bpm=_default_bpm(session),
+        # SBI over the active song: that song's own tempo and Feel (Catalog record / Composition document).
+        bpm=source_owned_default_bpm(_composition_bpm_for_pick(session, pick_key), _canonical_active_song_bpm(session)),
         style=comp_style,
-        groove=comp_groove or _default_groove(session),
+        groove=source_owned_default_groove(
+            groove=comp_groove, style=comp_style, fallback=_canonical_active_song_groove(session)
+        ),
         section=section,
         sections=selected_sections or section_labels,
         scope=scope,
@@ -2175,15 +2236,20 @@ def build_entry_jam_context(session: dict[str, Any]) -> BackingContext:
                     from creative_key_sync import retranspose_generated_sections
                     from music_theory import normalize_root, semitone_distance, split_chord
 
+                    from music_workflow_generated_session import declared_major_frame
+
                     inferred = infer_major_tonic_from_progression(progression)
-                    if inferred and concert_key:
+                    # A MAJOR tonic is inferred: compare it with the declared key's major frame (a minor key's
+                    # relative major), or a G minor jam is moved to E minor (see declared_major_frame).
+                    dest_major = declared_major_frame(str(concert_key or ""))
+                    if inferred and dest_major:
                         inf_root = normalize_root(split_chord(inferred)[0])
-                        dest_root = normalize_root(split_chord(str(concert_key))[0])
+                        dest_root = normalize_root(split_chord(dest_major)[0])
                         if inf_root and dest_root and semitone_distance(inf_root, dest_root) != 0:
                             sections_dict = retranspose_generated_sections(
                                 sections_dict,
                                 from_key=inferred,
-                                to_key=str(concert_key),
+                                to_key=dest_major,
                             )
                             try:
                                 from improvisation_intelligence import flatten_sections
@@ -2421,8 +2487,14 @@ def build_mission_context(session: dict[str, Any]) -> BackingContext:
                 except ImportError:
                     pass
 
-    bpm = int(style_meta.get("bpm") or session.get("improv_style_bpm") or _default_bpm(session))
-    groove = str(style_meta.get("groove") or session.get("improv_groove") or _default_groove(session)).strip()
+    bpm = source_owned_default_bpm(
+        style_meta.get("bpm"), session.get("improv_style_bpm"), _canonical_active_song_bpm(session)
+    )
+    groove = source_owned_default_groove(
+        groove=style_meta.get("groove") or session.get("improv_groove"),
+        style=style_meta.get("style") or session.get("improv_style"),
+        fallback=_canonical_active_song_groove(session),
+    )
     style = str(style_meta.get("style") or session.get("improv_style") or "").strip()
     meter = str(
         style_meta.get("meter") or session.get("improv_style_meter") or session.get("backing_time_signature") or "4/4"
@@ -2659,7 +2731,7 @@ def build_custom_progression_context(session: dict[str, Any]) -> BackingContext:
     if progression:
         label = f"{name} · {'–'.join(progression[:4])}"
 
-    default_bpm = int(active.get("bpm") or _default_bpm(session))
+    default_bpm = source_owned_default_bpm(active.get("bpm"))
     try:
         from songs.practice_key_state import resolve_source_bpm_for_pick
 
@@ -2685,7 +2757,9 @@ def build_custom_progression_context(session: dict[str, Any]) -> BackingContext:
         concert_key=concert_key,
         bpm=bpm,
         style=str(active.get("progression_style") or "").strip(),
-        groove=str(active.get("groove_style") or _default_groove(session)).strip(),
+        groove=source_owned_default_groove(
+            groove=active.get("groove_style"), style=active.get("progression_style"), title=name
+        ),
         scope=str(session.get("backing_track_scope") or "Full song"),
         loops=int(active.get("loops") or session.get("backing_track_loops") or 2),
         meter=str(active.get("time_signature") or "4/4").strip() or "4/4",
@@ -2745,9 +2819,9 @@ def build_composition_song_context(
             key="C",
             display_key="C",
             concert_key="C",
-            bpm=_default_bpm(session),
+            bpm=source_owned_default_bpm(),
             style="",
-            groove=_default_groove(session),
+            groove=source_owned_default_groove(),
             scope=str(session.get("backing_track_scope") or "Full song"),
             loops=int(session.get("backing_track_loops") or 2),
             progression=["C", "Am", "F", "G"],
@@ -2823,7 +2897,7 @@ def build_composition_song_context(
     if progression:
         label = f"{name} · {'–'.join(progression[:4])}"
 
-    default_bpm = int(projected.get("bpm") or _default_bpm(session))
+    default_bpm = source_owned_default_bpm(projected.get("bpm"))
     try:
         from songs.practice_key_state import resolve_source_bpm_for_pick
 

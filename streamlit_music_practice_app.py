@@ -4834,20 +4834,61 @@ def _render_backing_wav_building_poller(st: Any) -> None:
     background executor synthesizes.
     """
     st.caption("🎧 Building backing audio in the background — the rest of the page stays usable.")
+    # The take request was captured by a full run, which resolved the Key Cycling owner from the Songs source
+    # state. A fragment tick can read that state differently: a Catalog song after a Composition resolved
+    # "composition" in the tick, the finished take failed its identity check on that field alone and was dropped
+    # without a rerun, so the old scope played to its end (browser trace 2026-11-28, Fly Me A1 -> Full song while
+    # playing, Key Cycling off: request owner "catalog", tick owner "composition", every other field equal).
+    # The tick judges the take as its full run did; the source / key / transport fields are still compared.
+    try:
+        from backing_key_cycle import resolve_cycle_owner as _poll_owner_of
+
+        _poll_owner = str(_poll_owner_of(st.session_state) or "")
+    except Exception:
+        _poll_owner = ""
 
     @st.fragment(run_every=0.5)
     def _await_backing_wav() -> None:
-        if backing_wav_is_building(st.session_state):
-            return
-        if backing_wav_build_ready(st.session_state):
-            # Keep the marker until the full app run consumes the completed
-            # future. Clearing it here loses the only durable completion signal.
-            st.rerun(scope="app")
+        from backing_key_cycle import pinned_cycle_owner
+
+        with pinned_cycle_owner(_poll_owner):
+            if backing_wav_is_building(st.session_state):
+                return
+            if backing_wav_build_ready(st.session_state):
+                # Keep the marker until the full app run consumes the completed
+                # future. Clearing it here loses the only durable completion signal.
+                st.rerun(scope="app")
+            if st.session_state.get(BACKING_REBUILD_WHILE_PLAYING_KEY):
+                # A superseded take was refused; the full run builds the current selection's take.
+                st.rerun(scope="app")
 
     _await_backing_wav()
 
 
 BACKING_WAV_BUILDING_KEY = "_backing_wav_building_signature"
+BACKING_REBUILD_WHILE_PLAYING_KEY = "_backing_rebuild_while_playing"
+# The signature whose refused take already asked for one rebuild (cleared when a take installs).
+BACKING_TAKE_REARMED_KEY = "_backing_take_rearmed_signature"
+
+
+def _rearm_refused_take(session: dict, sig: Any) -> bool:
+    """A finished take was refused (its request no longer matches the session). It never overwrites anything,
+    but while the music plays with Key Cycling off nothing else would build the current selection's take: the
+    old scope played on and the card said "being prepared" until the take ended. Ask the next full run for one
+    rebuild of the CURRENT selection (a fresh request), once per signature, so a request that keeps failing
+    cannot loop. Key Cycling keeps its own rebuild path; a stopped or paused transport builds on Play / Resume."""
+    try:
+        from backing_key_cycle import is_cycle_active
+
+        if transport_intent(session) != "playing" or is_cycle_active(session):
+            return False
+        if session.get(BACKING_TAKE_REARMED_KEY) == sig:
+            return False
+        session[BACKING_TAKE_REARMED_KEY] = sig
+        session[BACKING_REBUILD_WHILE_PLAYING_KEY] = True
+        return True
+    except Exception:
+        return False
 
 
 def _backing_mark_wav_building(session: dict, signature: Any) -> None:
@@ -4895,6 +4936,7 @@ def backing_wav_build_ready(session: dict) -> bool:
         if not take_install_allowed(session, request):
             session.pop(BACKING_WAV_BUILDING_KEY, None)
             _BACKING_WAV_FUTURES.pop(sig, None)
+            _rearm_refused_take(session, sig)
             return False
     try:
         produced = bool(fut.result())
@@ -7529,77 +7571,28 @@ def live_follow_along_component_html(
       }});
     }}
 
-    // What is heard lags the media clock by the output device's latency (a few ms wired, often 100-300 ms over
-    // Bluetooth): a highlight driven by currentTime alone lit each chord before it was heard (user, 2026-11-26: the
-    // highlighted chord change and the heard chord change must line up).
-    //  - The amount is the browser's own estimate (AudioContext.outputLatency), taken only when at least three
-    //    plausible readings agree (3-500 ms; under 10 ms counts as none) and capped at 0.35 s. It is an estimate, not
-    //    a measurement of the speaker: without one, nothing shifts (the stable timing of before).
-    //  - A new value is adopted only where the jump cannot be seen: paused, in the first 1.5 s of a take, or when it
-    //    differs by under 20 ms. It persists on window.top across reruns and is re-estimated at most every 30 s.
-    //  - window.top.__bkHeardLatencyOverride (seconds) replaces it, for diagnosis on a known device.
+    // The highlight follows the audio element's own clock (user, 2026-11-27). Chrome and Firefox already report
+    // currentTime as the position coming out of the output device (their media clocks count the device delay), so
+    // the 2026-11-26 subtraction of AudioContext.outputLatency counted that delay twice and lit each chord late
+    // by the device's latency (a few tens of ms wired, 100-300 ms over Bluetooth). Nothing is estimated or
+    // subtracted now. For diagnosis on a known device, window.top.__bkHeardLatencyOverride (seconds) still shifts
+    // the highlight; it is never set by the app.
     function heardLatency() {{
       try {{
         const top = window.top;
         const o = Number(top.__bkHeardLatencyOverride);
         if (top.__bkHeardLatencyOverride != null && isFinite(o) && o >= 0) return Math.min(o, 0.5);
-        const v = Number(top.__bkHeardLatency);
-        if (isFinite(v) && v > 0) return Math.min(v, 0.35);
       }} catch (e) {{}}
       return 0;
-    }}
-    function adoptHeardLatency(clock) {{
-      try {{
-        const top = window.top;
-        const next = top.__bkHeardLatencyNext;
-        if (next == null || !isFinite(Number(next))) return;
-        const cur = Number(top.__bkHeardLatency) || 0;
-        if (!clock || clock.paused || (clock.currentTime || 0) < 1.5 || Math.abs(Number(next) - cur) < 0.02) {{
-          top.__bkHeardLatency = Number(next);
-          top.__bkHeardLatencyNext = null;
-        }}
-      }} catch (e) {{}}
-    }}
-    function measureHeardLatency() {{
-      let top;
-      try {{ top = window.top; }} catch (e) {{ return; }}
-      try {{
-        const now = Date.now();
-        if (top.__bkLatencyAt && now - top.__bkLatencyAt < 30000) return;
-        top.__bkLatencyAt = now;
-        const AC = top.AudioContext || top.webkitAudioContext;
-        if (!AC) return;
-        const ctx = new AC();
-        if (!("outputLatency" in ctx)) {{ try {{ ctx.close(); }} catch (eC) {{}} return; }}
-        const samples = [];
-        Promise.resolve(ctx.state === "suspended" ? ctx.resume() : null).catch(() => {{}}).then(() => {{
-          let n = 0;
-          const iv = setInterval(() => {{
-            const v = Number(ctx.outputLatency);
-            if (ctx.state === "running" && isFinite(v) && v >= 0.003 && v <= 0.5) samples.push(v);
-            if (++n >= 8) {{
-              clearInterval(iv);
-              if (samples.length >= 3) {{
-                samples.sort((x, y) => x - y);
-                const med = samples[Math.floor(samples.length / 2)];
-                top.__bkHeardLatencyNext = med < 0.01 ? 0 : Math.min(0.35, med);
-              }}
-              try {{ ctx.close(); }} catch (eC) {{}}
-            }}
-          }}, 150);
-        }});
-      }} catch (e) {{}}
     }}
     // After Play, Resume or a seek the music is heard from that point one latency later: hold the highlight there
     // until then, never back on the chord before it.
     let heardFloor = null;
     function updateHighlight(force = false) {{
       const clock = followClockAudio();
-      adoptHeardLatency(clock);
       let audioTime = (clock && clock.currentTime) || 0;
       if (clock && !clock.paused) {{
         // Playing: what is heard now. Paused: the playhead itself (where Resume starts, and where a seek put it).
-        measureHeardLatency();
         let heard = Math.max(0, audioTime - heardLatency());
         if (heardFloor != null && clock === audio) {{
           if (heard < heardFloor) heard = heardFloor;
@@ -10034,7 +10027,17 @@ def _render_multitrack_session_setup_panel(
 ]:
     """Step 1 — session setup card. Returns session control values for downstream steps."""
     setup_header_fn(st)
-    _mt_bpm_default = int(st.session_state.get("multitrack_bpm") or st.session_state.get("bpm", 100))
+    # A project's own tempo once it has one (never re-timed); a new project starts at the active song's tempo for
+    # this visit (user rule 2026-11-30), never a jam's tempo left on Backing.
+    try:
+        from song_visit_bpm import practice_tempo as _mt_visit_tempo
+
+        _mt_bpm_default = int(
+            st.session_state.get("multitrack_bpm")
+            or _mt_visit_tempo(st.session_state, int(st.session_state.get("bpm", 100) or 100))
+        )
+    except Exception:
+        _mt_bpm_default = int(st.session_state.get("multitrack_bpm") or st.session_state.get("bpm", 100))
     _mt_groove_default = str(st.session_state.get("mt_groove_style", "Auto") or "Auto")
     _scope_default = st.session_state.get("mt_playback_scope", "Full song")
     _mt_single = str(st.session_state.get("mt_single_section", "") or "")
@@ -10193,6 +10196,16 @@ def _render_multitrack_session_setup_panel(
                 key="mt_groove_style",
                 disabled=_free_layering,
             )
+    # An older project that never saved its tempo: say which stand-in is in use, once, until
+    # the musician sets the tempo (moving the slider ends it). Never the current song's tempo.
+    try:
+        from multitrack_project_tempo import project_tempo_notice
+
+        _mt_tempo_note = project_tempo_notice(st.session_state)
+        if _mt_tempo_note:
+            st.info(_mt_tempo_note)
+    except Exception:
+        pass
     section_close_fn(st)
 
     section_open_fn(st, "Count-in", icon="🎙")
@@ -11093,12 +11106,27 @@ def _on_global_genre_change() -> None:
 def _on_global_song_change() -> None:
     from songs.state import apply_explicit_catalog_dropdown_pick
 
-    apply_explicit_catalog_dropdown_pick(
-        st,
-        st.session_state["global_quick_song"],
-        SONG_PICKER_CATALOG,
-        song_library=SONG_LIBRARY,
-    )
+    # Rule A (user, 2026-11-29): a song picked in the quick song selector starts at its Original Key.
+    try:
+        from songs.music_source import normalize_catalog_pick_key
+        from songs.practice_key_state import clear_song_selection_intent, set_song_selection_intent
+
+        _picked = str(st.session_state.get("global_quick_song") or "")
+        set_song_selection_intent(
+            st.session_state, normalize_catalog_pick_key(_picked, session_state=st.session_state) or _picked, "catalog"
+        )
+    except Exception:
+        clear_song_selection_intent = None  # type: ignore[assignment]
+    try:
+        apply_explicit_catalog_dropdown_pick(
+            st,
+            st.session_state["global_quick_song"],
+            SONG_PICKER_CATALOG,
+            song_library=SONG_LIBRARY,
+        )
+    finally:
+        if clear_song_selection_intent is not None:
+            clear_song_selection_intent(st.session_state)
     note_active_source_change(st, invalidate_backing=invalidate_backing_cache)
 
 
@@ -13681,7 +13709,14 @@ def _render_active_song_recent_switch(
             if st.button(label, key=f"recent_pick_{pk}", use_container_width=True):
                 st.session_state[PENDING_MATCHING_SONG_DROPDOWN] = pk
                 set_catalog_source(st.session_state)
-                apply_pick_key(st, pk, SONG_PICKER_CATALOG, song_library=SONG_LIBRARY)
+                # A chip in the Songs browser is an explicit song selection (user, 2026-11-29): Original Key.
+                from songs.practice_key_state import clear_song_selection_intent, set_song_selection_intent
+
+                set_song_selection_intent(st.session_state, pk, "catalog")
+                try:
+                    apply_pick_key(st, pk, SONG_PICKER_CATALOG, song_library=SONG_LIBRARY)
+                finally:
+                    clear_song_selection_intent(st.session_state)
                 _push_recent_pick_key(st.session_state, pk)
                 note_active_source_change(st, invalidate_backing=invalidate_backing_cache)
                 st.rerun()
@@ -14789,6 +14824,13 @@ def _render_catalog_song_picker_block(
         except Exception:
             pass
         st.session_state[PENDING_MATCHING_SONG_DROPDOWN] = resolved_pick
+        # Rule A (user, 2026-11-29): a song picked here starts at its Original Key, also when it is picked again.
+        try:
+            from songs.practice_key_state import set_song_selection_intent
+
+            set_song_selection_intent(st.session_state, resolved_pick, "catalog")
+        except ImportError:
+            pass
         from songs.music_source import (
             SOURCE_CATALOG,
             activate_catalog_song_for_backing,
@@ -14837,6 +14879,12 @@ def _render_catalog_song_picker_block(
                 SONG_PICKER_CATALOG,
                 song_library=SONG_LIBRARY,
             )
+        try:
+            from songs.practice_key_state import clear_song_selection_intent
+
+            clear_song_selection_intent(st.session_state)  # never outlives this click
+        except ImportError:
+            pass
         _push_recent_pick_key(
             st.session_state,
             st.session_state.get(ACTIVE_CATALOG_PICK_KEY) or resolved_pick,
@@ -15513,9 +15561,8 @@ def _render_practice_setup_panel(
             _render_section_jump_bar(
                 section_choices,
                 st.session_state,
-                state_key="practice_focus_section",
+                state_key="practice_focus_section", on_change=_on_practice_focus_change,
                 rerun_fn=st.rerun,
-                on_change=_on_practice_filter_change,
             )
             if section_focus_after_jump:
                 section_focus_after_jump()
@@ -15956,7 +16003,7 @@ def _render_backing_scope_controls(
             label="Playback scope",
             options=_scope_choices,
             key="backing_track_scope",
-            on_change=_on_backing_filter_change,
+            on_change=_on_backing_playback_scope_switch,
         )
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -15973,9 +16020,21 @@ def _render_backing_scope_controls(
                 section_names,
                 key="backing_track_multi_sections",
                 label_visibility="collapsed",
-                on_change=_on_backing_filter_change,
+                on_change=_on_backing_scope_change,
             )
             st.markdown("</div>", unsafe_allow_html=True)
+
+        # A scope chosen while the music plays: the take playing is still the old scope until the new one is built.
+        try:
+            from backing_track_state import scope_heard_while_preparing
+
+            _scope_now, _scope_next = scope_heard_while_preparing(
+                st.session_state, list(section_names or []), playing=transport_intent(st.session_state) == "playing"
+            )
+            if _scope_next:
+                st.caption(f"{_scope_next} is being prepared; {_scope_now} plays until it is ready.")
+        except Exception:
+            pass
 
         if include_loops:
             st.markdown('<div class="ui-backing-scope-loops-row">', unsafe_allow_html=True)
@@ -16364,7 +16423,10 @@ def _render_backing_step2_playback_action(
         if st.session_state.pop("_home_open_key_cycle", False):
             st.session_state[BACKING_ADVANCED_SETTINGS_KEY] = True
         render_scroll_anchor_marker(st, ANCHOR_BACKING_PLAYBACK_SETTINGS)
-        with st.expander("Advanced playback settings", key=BACKING_ADVANCED_SETTINGS_KEY, on_change=_note_backing_advanced_toggle):
+        # The same settings icon as the card's "Advanced settings" button (user, 2026-11-27), through the
+        # expander's own icon slot: the label, the key and open/close are unchanged.
+        with st.expander("Advanced playback settings", key=BACKING_ADVANCED_SETTINGS_KEY, on_change=_note_backing_advanced_toggle,
+                         icon=FEATURE_ICONS.get("action_settings", "⚙️")):
             st.markdown('<div class="ui-backing-feel-inline">', unsafe_allow_html=True)
             st.markdown("<div>", unsafe_allow_html=True)
             # The groove is a playback choice (how it sounds); it is not the song's style (what kind of song
@@ -16390,7 +16452,7 @@ def _render_backing_step2_playback_action(
                     list(GROOVE_STYLE_CHOICES),
                     key="backing_groove_style",
                     label_visibility="collapsed",
-                    on_change=_on_backing_filter_change,
+                    on_change=_on_backing_feel_change,
                 )
                 st.caption("How the backing sounds. The song keeps its own style.")
             st.markdown("</div>", unsafe_allow_html=True)
@@ -16460,6 +16522,22 @@ def _render_backing_step2_playback_action(
                     st.caption(f"Developer · Backing sound: {sound_engine_line()}")
                 except Exception as _sound_status_err:
                     st.caption(f"Developer · Backing sound: unavailable ({type(_sound_status_err).__name__})")
+                # Who last changed the Feel / tempo, for which source (user, 2026-11-30). No personal data.
+                try:
+                    from backing_groove_ledger import last_change as _ledger_last, ledger_lines as _ledger_lines
+
+                    _lg, _lb = _ledger_last(st.session_state, "groove"), _ledger_last(st.session_state, "bpm")
+                    if _lg or _lb:
+                        _bits = []
+                        if _lg:
+                            _bits.append(f"groove {_lg['groove'][0] or '—'} → {_lg['groove'][1]} by {_lg['component']}")
+                        if _lb:
+                            _bits.append(f"BPM {_lb['bpm'][0] or '—'} → {_lb['bpm'][1]} by {_lb['component']}")
+                        st.caption("Developer · Last change: " + " · ".join(_bits))
+                    with st.expander("Developer · Groove/BPM ledger", expanded=False):
+                        st.code(chr(10).join(_ledger_lines(st.session_state)) or "(no changes yet)", language=None)
+                except Exception:
+                    pass
 
             try:
                 from backing_key_cycle import render_backing_key_cycle_controls
@@ -18367,6 +18445,43 @@ else:
             tok = str(
                 st.session_state.get(CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET) or ""
             ).strip()
+            # Multitrack protection for a Custom song (browser QA 2026-11-30: this control had no guard, so changing
+            # the Practice Key of a Custom song with an unsaved take on it never asked). Same rule as the Catalog
+            # control: only a recording owned by THIS Custom song (or one whose song cannot be named) holds the change.
+            _cpk_prior = str(st.session_state.get("_pk_custom_widget_rendered_prior") or "").strip()
+            if tok and _cpk_prior and tok != _cpk_prior:
+                try:
+                    from custom_progression_lab import cpl_active_from_session as _cpk_active
+                    from multitrack_switch_intent import KIND_PRACTICE_KEY, request_switch, switch_is_pending
+                    from multitrack_work_state import (
+                        owner_key as _cpk_owner_key,
+                        recording_owned_by as _cpk_owned_by,
+                        work_is_at_risk as _cpk_at_risk,
+                    )
+                    from songs.music_source import custom_pick_key_for as _cpk_pick_for
+
+                    if _cpk_at_risk(st.session_state):
+                        _cpk_pick = str(_cpk_pick_for(_cpk_active(st.session_state)) or "").strip()
+                        _cpk_owner = (_cpk_owner_key("custom", _cpk_pick),) if _cpk_pick else None
+                        if _cpk_owner is None or _cpk_owned_by(st.session_state, _cpk_owner):
+                            if switch_is_pending(st.session_state):
+                                st.session_state[CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET] = _cpk_prior
+                                return
+                            _cpk_asked = request_switch(
+                                st.session_state,
+                                kind=KIND_PRACTICE_KEY,
+                                target=tok,
+                                reason="practice_key_change",
+                                revert={CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET: _cpk_prior},
+                                owner=_cpk_owner,
+                            )
+                            if not _cpk_asked.get("allowed", True):
+                                # Held: the control goes back until the musician answers; after Save / Discard
+                                # they choose the key again (nothing is applied behind their back).
+                                st.session_state[CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET] = _cpk_prior
+                                return
+                except ImportError:
+                    pass
             # Issue 69C: the third explicit control. A Custom progression can be
             # the song being sung, and it has its own Practice Key widget.
             _karaoke_retune_after_explicit_key_change(tok)
@@ -18517,6 +18632,11 @@ else:
             except Exception:
                 on_sidebar_practice_concert_key_change()
 
+        # The key the Custom control shows as it is drawn: the Multitrack guard's "previous key" (as for the Catalog
+        # control; on_change sees the widget already moved).
+        st.session_state["_pk_custom_widget_rendered_prior"] = str(
+            st.session_state.get(CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET) or ""
+        ).strip()
         if str(st.session_state.get("studio_page") or "").strip().lower() == "backing":
             # On Backing this widget renders on the card (see
             # _render_backing_card_practice_key); the sidebar keeps a slot for
@@ -18724,13 +18844,49 @@ else:
                             request_switch,
                             switch_is_pending,
                         )
+                        _pk_snap = st.session_state.get("_pk_widget_rendered_prior")
+                        _pk_snap_val = (
+                            str(_pk_snap.get("value") or "").strip()
+                            if isinstance(_pk_snap, dict) and _pk_snap.get("key") == _pk_widget_key
+                            else ""
+                        )
                         _pk_prior = str(
                             st.session_state.get("improv_mission_concert_key")
-                            or st.session_state.get("display_key")
+                            or _pk_snap_val
+                            or (
+                                st.session_state.get("display_key")
+                                if _pk_widget_key != "display_key"
+                                else st.session_state.get("concert_key")
+                            )
                             or st.session_state.get("concert_key")
                             or ""
                         ).strip()
+                        # Only a key change for the song the take was recorded for can
+                        # touch it. A Style Jam, a Custom SBI preview or another song
+                        # owns its own key; announcing that as a change to (say) an
+                        # unsaved Blue Bossa take was the bug. An owner that cannot be
+                        # named on either side keeps asking (fail closed).
+                        _pk_owner: Any = None
+                        _pk_owned = True
                         if _pk_held_tok and _pk_prior and _pk_held_tok != _pk_prior:
+                            try:
+                                from multitrack_work_state import (
+                                    practice_key_owner as _mt_pk_owner,
+                                    recording_owned_by as _mt_owned_by,
+                                    work_is_at_risk as _mt_at_risk,
+                                )
+
+                                if _mt_at_risk(st.session_state):
+                                    _pk_owner = _mt_pk_owner(st.session_state, _pk_widget_key)
+                                    _pk_owned = _mt_owned_by(st.session_state, _pk_owner)
+                            except ImportError:
+                                _pk_owner, _pk_owned = None, True
+                        if (
+                            _pk_owned
+                            and _pk_held_tok
+                            and _pk_prior
+                            and _pk_held_tok != _pk_prior
+                        ):
                             if switch_is_pending(st.session_state):
                                 st.session_state[_pk_widget_key] = _pk_prior
                                 return
@@ -18740,6 +18896,7 @@ else:
                                 target=_pk_held_tok,
                                 reason="practice_key_change",
                                 revert={_pk_widget_key: _pk_prior},
+                                owner=_pk_owner,
                             )
                             if not _pk_asked.get("allowed", True):
                                 # The key to apply if the answer succeeds. The applier
@@ -18960,6 +19117,13 @@ else:
             )
         except ImportError:
             pass
+        # The key the control shows as it is drawn: the Multitrack guard's "previous key" (user QA 2026-11-30). By
+        # the time the on_change callback runs Streamlit has already moved the widget, so for the plain sidebar
+        # control (widget key "display_key") the old code read the NEW key as the previous one and never asked.
+        st.session_state["_pk_widget_rendered_prior"] = {
+            "key": _pk_widget_key,
+            "value": str(st.session_state.get(_pk_widget_key) or "").strip(),
+        }
         if str(st.session_state.get("studio_page") or "").strip().lower() == "backing":
             # On Backing this widget renders on the card (see
             # _render_backing_card_practice_key); the sidebar keeps a slot for
@@ -19094,10 +19258,30 @@ def _on_backing_filter_change() -> None:
             # A prior Play's remount marker cannot suppress a stopped/paused edit.
             st.session_state.pop("_kc_settings_applied_this_play", None)
         _kc_noise = False
+        # Set only by the scope controls' own callback: a click there is always the musician's.
+        _scope_click = bool(st.session_state.pop("_backing_scope_control_edit", False))
+        _scope_switch = bool(st.session_state.pop("_backing_scope_switch_edit", False))
+        # Set only by the Feel control's own callback. The remount noise is that control's redraw, so only its own
+        # change is ever judged noise: a tempo, loops or scope change never puts the saved groove back over the
+        # musician's Feel (user, 2026-11-29: Fly Me to the Moon, Pop reverted to Jazz swing).
+        _feel_click = bool(st.session_state.pop("_backing_feel_control_edit", False))
+        if not _feel_click:
+            # Tempo, loops, meter, scope or a quick section: the Feel is not this control's to change. A Feel the
+            # musician chose already reached the saved settings through the Feel control's own callback, so the
+            # saved groove stands and a redrawn Feel control is put back on it before this edit is saved -- otherwise
+            # the redraw (Pop) was saved over the chosen groove (Blues) by the unrelated click.
+            try:
+                _saved_feel = normalize_backing_groove(
+                    (canonical_backing_filters(st.session_state) or {}).get("backing_groove_style")
+                )
+                if _saved_feel and normalize_backing_groove(st.session_state.get("backing_groove_style")) != _saved_feel:
+                    st.session_state["backing_groove_style"] = _saved_feel
+            except Exception:
+                pass
         if st.session_state.get("_kc_settings_applied_this_play"):
             from backing_key_cycle import settings_change_is_remount_noise
 
-            _kc_noise = settings_change_is_remount_noise(st.session_state)
+            _kc_noise = _feel_click and settings_change_is_remount_noise(st.session_state)
             if not _kc_noise:
                 # The musician's own edit. Undoing it put the previous groove / tempo back moments later.
                 st.session_state.pop("_kc_settings_applied_this_play", None)
@@ -19113,6 +19297,14 @@ def _on_backing_filter_change() -> None:
                     st.session_state["bpm"] = int(_cb)
             except Exception:
                 pass
+        if _kc_noise and _scope_click:
+            # The redrawn Feel control is put back above, but the guard judged the whole callback by that control:
+            # a Full Song / Selected sections click moments after Play was flushed to the saved settings only, so the
+            # next run put the old selection back and nothing built its take (user, 2026-11-28, Fly Me A1 -> Full
+            # Song). The click goes through the musician's path below; the playing take stays until the new one is in.
+            st.session_state.pop("_kc_settings_applied_this_play", None)
+            _kc_noise = False
+        if _kc_noise:
             try:
                 from backing_key_cycle import note_key_cycle_arrangement_settings_changed
 
@@ -19137,7 +19329,7 @@ def _on_backing_filter_change() -> None:
             # guard is for comes after Play, while playing.
             note_playback_settings_changed(st.session_state, reason="backing_filter")
             return
-        sync_backing_scope_widgets_after_user_edit(st.session_state)
+        sync_backing_scope_widgets_after_user_edit(st.session_state, scope_switched=_scope_switch)
         mark_backing_user_edit(st.session_state)
         try:
             from backing_source_navigation import capture_live_backing_scope_override
@@ -19202,6 +19394,24 @@ def _on_backing_filter_change() -> None:
     # slider to source/default. Card/banner are filled after the slider in this run.
 
 
+def _on_backing_scope_change() -> None:
+    """Playback scope / Selected sections: Streamlit runs this only for the musician's change to these controls."""
+    st.session_state["_backing_scope_control_edit"] = True
+    _on_backing_filter_change()
+
+
+def _on_backing_feel_change() -> None:
+    """The Backing Feel (groove) control's own change: only this one can be that control's redraw noise."""
+    st.session_state["_backing_feel_control_edit"] = True
+    _on_backing_filter_change()
+
+
+def _on_backing_playback_scope_switch() -> None:
+    """The Playback scope control itself (Full song / Selected sections), as opposed to the section list."""
+    st.session_state["_backing_scope_switch_edit"] = True
+    _on_backing_scope_change()
+
+
 def _sync_canonical_practice_after_edit() -> None:
     """Phase C: flush canonical practice_state and force cloud save."""
     try:
@@ -19210,6 +19420,17 @@ def _sync_canonical_practice_after_edit() -> None:
         flush_practice_edits_and_save(st, reason="practice_edit")
     except Exception:
         pass
+
+
+def _on_practice_focus_change() -> None:
+    """The Practice section bar's own click: it wins over any fallback queued for the bar on an earlier run."""
+    try:
+        from session_widget_safe import drop_pending_widget_write
+
+        drop_pending_widget_write(st.session_state, "practice_focus_section")
+    except Exception:
+        pass
+    _on_practice_filter_change()
 
 
 def _on_practice_filter_change() -> None:
@@ -20622,7 +20843,14 @@ try:
 except Exception:
     _musician_chart_key = chart_key
 
-_practice_bpm = int(st.session_state.get("backing_track_bpm", _default_song_bpm))
+# The active song's tempo for this visit (user rule 2026-11-30): the BPM chosen on Backing for this song, else
+# Backing's live tempo while it plays this song, else the song's default -- never a jam's / Mission's tempo.
+try:
+    from song_visit_bpm import practice_tempo as _practice_visit_tempo
+
+    _practice_bpm = int(_practice_visit_tempo(st.session_state, int(_default_song_bpm or 0)) or _default_song_bpm)
+except Exception:
+    _practice_bpm = int(st.session_state.get("backing_track_bpm", _default_song_bpm))
 if __import__("os").environ.get("PM_GROOVE_DIAG"):
     _ss_d = st.session_state
     print(
@@ -21980,7 +22208,14 @@ elif _studio_page == "practice":
                             _composition_doc.get("global"), dict
                         ) else {}
                         _comp_meter = str(_comp_pg.get("time_signature") or _time_sig or "4/4")
-                        _comp_bpm = int(_comp_pg.get("bpm") or _practice_bpm or 96)
+                        # A tempo chosen for this song visit outranks the document's saved one (never written to it).
+                        try:
+                            from song_visit_bpm import song_visit_bpm as _comp_visit_bpm
+
+                            _comp_visit = int(_comp_visit_bpm(st.session_state) or 0)
+                        except Exception:
+                            _comp_visit = 0
+                        _comp_bpm = int(_comp_visit or _comp_pg.get("bpm") or _practice_bpm or 96)
 
                         for _cm_sec_name, _cm_events in _comp_melody_by_sec.items():
                             _cm_render_events = _cm_project(
@@ -23884,6 +24119,32 @@ elif _studio_page == "backing":
             groove_style = _cg
     except Exception:
         pass
+    _auto_src_ctx = _creative_backing_ctx
+    if _auto_src_ctx is None:
+        try:
+            from backing_context import get_backing_context as _auto_get_ctx
+
+            _auto_src_ctx = _auto_get_ctx(st.session_state)
+        except Exception:
+            _auto_src_ctx = None
+    if (
+        _auto_src_ctx is not None
+        and str(getattr(_auto_src_ctx, "source", "") or "") not in ("", "regular_song")
+        and str(groove_style or "").strip() in ("", "Auto")
+    ):
+        # Every non-Catalog source's "Auto" groove is its OWN Feel. "Auto" would infer one from the active CATALOG
+        # song (song_data is its chart bundle): a ballad song made a Rock jam play as Ballad (user, 2026-11-27) and a
+        # Custom "Blues in F minor" opened after Blue Bossa played as Bossa nova (user, 2026-11-30).
+        try:
+            from backing_context import source_owned_default_groove
+
+            groove_style = source_owned_default_groove(
+                groove=getattr(_auto_src_ctx, "style", "") or getattr(_auto_src_ctx, "groove", ""),
+                style=getattr(_auto_src_ctx, "groove", ""),
+                title=getattr(_auto_src_ctx, "song_title", ""),
+            ) or groove_style
+        except Exception:
+            pass
     resolved_groove = infer_groove_style(song_data, groove_style)
     try:
         from backing_musical_profile import (
@@ -23974,6 +24235,22 @@ elif _studio_page == "backing":
         and sections
     ):
         sections_for_backing = sections
+    # A Creative source's Practice Melody (Song-Based Improvisation, Mission) is written over exactly this dict -- the
+    # one Backing's chord events, and so its follow timeline, are built from -- so its measures join that timeline
+    # bar for bar. Kept with the key it sounds in (the Key Cycling sounding key while cycling).
+    _pmb_backing_sections = dict(sections_for_backing or {}) if isinstance(sections_for_backing, dict) else {}
+    _pmb_backing_sections_key = str(
+        (_backing_musical.progression_key_audio or _backing_musical.practice_concert_key)
+        if _backing_musical is not None
+        else ""
+    ).strip()
+    try:
+        from backing_key_cycle import is_cycle_active as _pmb_kc_on, temporary_playback_key as _pmb_kc_key
+
+        if _pmb_kc_on(st.session_state) and str(_pmb_kc_key(st.session_state) or "").strip():
+            _pmb_backing_sections_key = str(_pmb_kc_key(st.session_state)).strip()  # retransposed above
+    except Exception:
+        pass
     performed_sections, _hri_annotations = _humanized_backing_sections(
         sections_for_backing,
         song_data=_humanize_song_data,
@@ -24043,6 +24320,11 @@ elif _studio_page == "backing":
                     _fb_performed, selected_section_names, song_data=song_data
                 )
                 _backing_digest_sections = _fallback_sections
+                # The events came from this dict (Practice Key pitch), so a Practice Melody follows it too.
+                _pmb_backing_sections = dict(_fallback_sections)
+                _pmb_backing_sections_key = str(
+                    getattr(_backing_musical, "practice_concert_key", "") or ""
+                ).strip()
         except Exception:
             pass
     if not backing_chords and str(_backing_card_kind or "") == "composition":
@@ -24287,12 +24569,20 @@ elif _studio_page == "backing":
                         applied_groove=str(default_groove_style or ""),
                         applied_meter=str(_applied_meter_pre or ""),
                     )
+                    from backing_jam_card import groove_heard_on_card as _jam_heard_groove
+
+                    # The groove the audio is made from (playing: the installed take's own), not the Feel widget.
+                    _jam_groove_shown, _jam_groove_next = _jam_heard_groove(
+                        st.session_state,
+                        resolved_groove=str(resolved_groove or ""),
+                        playing=transport_intent(st.session_state) == "playing",
+                    )
                     render_backing_jam_card(
                         st,
                         _creative_backing_ctx,
                         st.session_state,
                         state=_jam_musical,
-                        groove=str(_jam_now.get("live_groove") or default_groove_style or ""),
+                        groove=str(_jam_groove_shown or _jam_now.get("live_groove") or default_groove_style or ""),
                         meter=str(_jam_now.get("live_meter") or _applied_meter_pre or ""),
                         bpm=int(
                             _jam_bpm(
@@ -24305,6 +24595,9 @@ elif _studio_page == "backing":
                         # The facts under the key row, as on the song cards.
                         facts_slot=_backing_card_cols[3],
                     )
+                    if _jam_groove_next:
+                        with _backing_card_cols[3]:
+                            st.caption(f"{_jam_groove_next} is being prepared; {_jam_groove_shown} plays until it is ready.")
                 except Exception as _jam_card_err:
                     if _developer_mode_enabled():
                         st.caption(f"Developer · jam card: {_jam_card_err}")
@@ -24534,6 +24827,13 @@ elif _studio_page == "backing":
                         _current_backing_signature,
                     )
                 st.session_state["_last_backing_signature"] = _current_backing_signature
+                try:
+                    from backing_groove_ledger import record as _ledger_record
+
+                    _ledger_record(st.session_state, "take_rendered", reason="key_cycle",
+                                   groove=str(resolved_groove or ""), bpm=int(bpm or 0))
+                except Exception:
+                    pass
                 st.session_state.pop("_last_backing_wav_b64", None)
                 _kc_store_prep(
                     st.session_state,
@@ -25027,45 +25327,86 @@ elif _studio_page == "backing":
     except Exception:
         pass
 
-    coach_section = (
-        selected_section_names[0]
-        if selected_section_names
-        else next(
-            (
+    # Beginner "How to Play Along" tips (user, 2026-11-30; backing_play_along_tips.py). This replaced the
+    # Backing page's "Quick coaching" expander: Beginners get one or two plain-English things to try now, built
+    # from the chords of every section in the playback scope; Intermediate and Advanced get no coaching block on
+    # Backing at all. The Practice page's coaching (_section_overlay) is unchanged.
+    if str(level or "").strip().lower().startswith("beg"):
+        try:
+            from backing_play_along_tips import (
+                beginner_play_along_tips,
+                chords_in_scope,
+                play_along_title,
+                project_chords,
+            )
+            from backing_track_state import _scope_words as _pa_scope_words
+
+            _pa_order = [
                 name
-                for name, chs in section_order(
+                for name, _chs in section_order(
                     chart_sections,
                     section_names=section_names_from_song(song_data),
                 )
-                if chs
-            ),
-            "",
-        )
-    )
-    coach_chords = chart_sections.get(coach_section, []) if coach_section else []
-
-    if coach_chords:
-        with st.expander(
-            f"💡 Quick coaching — {coach_section}",
-            expanded=False,
-        ):
-            st.markdown(
-                _section_overlay(
-                    instrument,
-                    focus,
-                    coach_chords,
-                    section_name=coach_section,
-                    groove_style=resolved_groove,
-                    time_signature=default_time_signature(song, chart_sections),
-                    bpm=bpm,
-                    level=level,
-                    song_title=song,
-                    song_artist=str(song_data.get("artist") or ""),
-                    catalog_key=str(original_key or song_data.get("key") or ""),
-                    practice_key=_audio_signature_key or chart_key,
-                ),
-                unsafe_allow_html=True,
+            ]
+            # chart_sections are spelled in chart_display_key (concert, written or guitar shapes).
+            _pa_chart_chords = chords_in_scope(chart_sections, selected_section_names, _pa_order)
+            _pa_concert_key = str(_audio_signature_key or chart_key or "").strip()
+            _pa_display_key = str(chart_display_key or _pa_concert_key or "").strip()
+            _pa_t_type = (
+                selected_transposing_type(st.session_state, instrument)
+                if is_transposing_instrument(instrument)
+                else ""
             )
+            if _pa_t_type:
+                # B♭ / E♭ instruments are told the notes they finger: the written key, whether or not the
+                # chart itself is shown in it.
+                from instrument_transposition import written_key_for_type as _pa_written_for
+
+                _pa_written_key = str(_pa_written_for(_pa_concert_key, _pa_t_type) or _pa_concert_key)
+                _pa_chords = project_chords(
+                    _pa_chart_chords, from_key=_pa_display_key, to_key=_pa_written_key
+                )
+            else:
+                _pa_written_key = _pa_display_key
+                _pa_chords = _pa_chart_chords
+            _pa_voice = bool(km.is_voice_mode(st.session_state)) or str(instrument or "") == "Voice"
+            _pa_has_pm = False
+            try:
+                # Same rule as the Practice Melody section below: no melodies during a Karaoke Set.
+                if not (km.is_voice_mode(st.session_state) and km.is_karaoke_session_active(st.session_state)):
+                    from practice_melody_library import shown_on_backing as _pa_pm_shown
+                    from practice_melody_source import jam_melody_source as _pa_jam_source
+                    from songs.music_source import resolve_active_song_identity as _pa_identity
+
+                    _pa_jam = _pa_jam_source(_creative_backing_ctx, _backing_musical)
+                    _pa_has_pm = bool(
+                        _pa_pm_shown(
+                            st.session_state,
+                            _pa_jam.identity if _pa_jam is not None else _pa_identity(st.session_state),
+                        )
+                    )
+            except Exception:
+                _pa_has_pm = False
+            _pa_scope = _pa_scope_words(selected_section_names)
+            _pa_tips = beginner_play_along_tips(
+                instrument=str(instrument or ""),
+                transposing_type=_pa_t_type,
+                focus=str(focus or ""),
+                groove=str(resolved_groove or ""),
+                concert_key=_pa_concert_key,
+                written_key=_pa_written_key,
+                bpm=bpm,
+                meter=str(backing_time_signature or "4/4"),
+                scope_label=_pa_scope,
+                chords_written=_pa_chords,
+                voice_mode=_pa_voice,
+                has_practice_melody=_pa_has_pm,
+            )
+        except Exception:
+            _pa_tips, _pa_scope, _pa_voice = [], "", False
+        if _pa_tips:
+            with st.expander(play_along_title(_pa_scope, voice_mode=_pa_voice), expanded=False):
+                st.markdown("\n".join(f"- {tip}" for tip in _pa_tips))
 
     _follow_key_prefix = (
         f"backing::{song}::{tuple(selected_section_names)}::"
@@ -25652,6 +25993,13 @@ elif _studio_page == "backing":
                     },
                 )
                 st.session_state["_last_backing_signature"] = _current_backing_signature
+                try:
+                    from backing_groove_ledger import record as _ledger_record
+
+                    _ledger_record(st.session_state, "take_rendered", reason="generate",
+                                   groove=str(resolved_groove or ""), bpm=int(bpm or 0))
+                except Exception:
+                    pass
                 # Spill large WAV to disk — keeping 50–80MB in session_state stalls the
                 # post-Play rerun before the audio player can mount.
                 spill_backing_wav_to_disk(st.session_state, wav, _current_backing_signature)
@@ -26002,6 +26350,7 @@ elif _studio_page == "backing":
                 st.rerun()
             else:
                 st.session_state[BACKING_TRANSPORT_STATUS] = "ready"
+                st.session_state.pop(BACKING_TAKE_REARMED_KEY, None)
                 set_pending_anchor(st.session_state, ANCHOR_BACKING_FOLLOW_ALONG)
                 if _karaoke_auto_gen:
                     st.session_state[BACKING_PLAY_FEEDBACK_KEY] = (
@@ -26043,6 +26392,14 @@ elif _studio_page == "backing":
                         # The installed take and autoplay carry the Play now.
                         commit_handled_card_command(st.session_state)
                         st.rerun()
+
+    # A take still building in the background (a scope / Feel / BPM change while the music plays) is installed only
+    # by a run that sees it finished, and the poller that asks for that run was drawn only in the run that started
+    # the build. Any rerun in between (a control, the sheet) dropped it: the old take played to its end and the new
+    # one never came (browser 2026-11-28, Fly Me A1 -> Full song while playing, Key Cycling off). Keep it on every
+    # run until the take lands.
+    if not (_play_needs_generate or _karaoke_auto_gen) and backing_wav_is_building(st.session_state):
+        _render_backing_wav_building_poller(st)
 
     if _play_clicked:
         _karaoke_voice_play = bool(
@@ -28162,14 +28519,36 @@ elif _studio_page == "backing":
         from practice_melody_notation import practice_melody_sections_abc
         from songs.music_source import resolve_active_song_identity
 
-        # A jam on Backing is its own melody source: its chords, key and identity, never the active song's.
-        from practice_melody_source import jam_melody_source
+        # A Creative source on Backing (a jam, Song-Based Improvisation over a Catalog / Custom / Composition song, a
+        # Mission) is its own melody source: the chords Backing plays, its keys and its own identity -- never the
+        # globally active song's (Custom SBI leaves the previous Catalog song active on purpose).
+        from practice_melody_source import creative_melody_source
 
-        _pmb_jam = jam_melody_source(_creative_backing_ctx, _backing_musical)
-        _pmb_song_identity = (
-            _pmb_jam.identity if _pmb_jam is not None else resolve_active_song_identity(st.session_state)
+        try:
+            _pmb_played, _pmb_played_key = _pmb_backing_sections, _pmb_backing_sections_key
+        except NameError:
+            _pmb_played, _pmb_played_key = {}, ""
+        try:
+            from songs.form import section_names_from_song as _pmb_names_from_song
+
+            _pmb_song_names = _pmb_names_from_song(song_data)
+        except Exception:
+            _pmb_song_names = None
+        _pmb_src = creative_melody_source(
+            _creative_backing_ctx,
+            _backing_musical,
+            session=st.session_state,
+            backing_sections=_pmb_played,
+            backing_sections_key=_pmb_played_key,
+            section_names=_pmb_song_names,
         )
-        _pmb_target_key = str((_pmb_jam.display_key if _pmb_jam is not None else chart_key) or "").strip()
+        if _pmb_src is not None:
+            _pmb_song_identity = _pmb_src.identity
+        elif _creative_backing_ctx is not None:
+            _pmb_song_identity = ""  # a Creative source that could not be read shows no melody, not the song's
+        else:
+            _pmb_song_identity = resolve_active_song_identity(st.session_state)
+        _pmb_target_key = str((_pmb_src.display_key if _pmb_src is not None else chart_key) or "").strip()
         try:
             from backing_key_cycle import is_cycle_active, project_cycle_display_key, temporary_playback_key
 
@@ -28188,7 +28567,7 @@ elif _studio_page == "backing":
             current_key_center=_pmb_target_key,
         )
     except Exception:
-        _pmb_melody, _pmb_jam, _pmb_song_identity, _pmb_target_key = None, None, "", str(chart_key or "")
+        _pmb_melody, _pmb_src, _pmb_song_identity, _pmb_target_key = None, None, "", str(chart_key or "")
     if _pmb_melody is not None:
         # The Backing BPM the musician chose (the same key Practice reads): re-timed, never regenerated.
         try:
@@ -28197,6 +28576,16 @@ elif _studio_page == "backing":
             _pmb_melody = retime_practice_melody(_pmb_melody, bpm=st.session_state.get("backing_track_bpm"))
         except Exception:
             pass
+
+    # Which melody controls this Backing source offers (user, 2026-11-27; Missions 2026-11-30): a Mission with a chord
+    # loop and a jam only the Practice Melody, a song's own backing both. Decided by the source itself; nothing is
+    # written or deleted here.
+    try:
+        from backing_melody_modes import melody_controls_eligibility as _bk_melody_eligibility
+
+        _bk_pm_ok, _bk_um_ok, _bk_mel_reason = _bk_melody_eligibility(st.session_state, _creative_backing_ctx)
+    except Exception:
+        _bk_pm_ok, _bk_um_ok, _bk_mel_reason = True, True, ""
 
     # What is shown comes from the song's / jam's own melodies (practice_melody_library): the one chosen, for the
     # groove, level and focus selected now, in the key that sounds, for this instrument. A groove or focus change
@@ -28208,10 +28597,12 @@ elif _studio_page == "backing":
         from practice_melody_session import instrument_register_args as _pmb_register_args
         from songs.playback_defaults import normalize_groove_label as _pmb_groove
 
-        if _pmb_jam is not None:
-            _pmb_chords, _pmb_chords_key = _pmb_jam.sections, _pmb_jam.concert_key
-            _pmb_order, _pmb_title = list(_pmb_chords), _pmb_jam.title
-            _pmb_level = _pmb_jam.level or level
+        if _pmb_src is not None:
+            _pmb_chords, _pmb_chords_key = _pmb_src.sections, _pmb_src.concert_key
+            _pmb_order, _pmb_title = list(_pmb_src.section_order or _pmb_chords), _pmb_src.title
+            _pmb_level = _pmb_src.level or level
+        elif _creative_backing_ctx is not None:
+            _pmb_chords, _pmb_chords_key, _pmb_order, _pmb_title, _pmb_level = {}, "", [], "", level
         else:
             # In Guitar Shape Mode the song's chords here are the concert ones.
             _pmb_chords = sections if isinstance(sections, dict) else {}
@@ -28221,8 +28612,8 @@ elif _studio_page == "backing":
             _pmb_order = list((song_data or {}).get("section_order") or _pmb_chords)
             _pmb_title, _pmb_level = song, level
         _pmb_style = str(resolved_groove or "")
-        if _pmb_jam is not None and _pmb_jam.style and _pmb_groove(_pmb_jam.style) == _pmb_groove(_pmb_style):
-            _pmb_style = _pmb_jam.style  # the jam's own style name (Neo Soul, Modal Vamp ...), not only its groove
+        if _pmb_src is not None and _pmb_src.style and _pmb_groove(_pmb_src.style) == _pmb_groove(_pmb_style):
+            _pmb_style = _pmb_src.style  # the source's own style name (Neo Soul, Modal Vamp ...), not only its groove
         _pmb_meter = _pmb_parse_meter(str(backing_time_signature or "4/4"))
         _pmb_recipe = _pml.recipe_for(_pmb_level, _pmb_style, focus, _pmb_meter)
         _pmb_reg = _pmb_register_args(st.session_state, str(instrument or ""))
@@ -28248,11 +28639,13 @@ elif _studio_page == "backing":
 
         if _bk_melodies_on and (
             _pmb_melody is not None or _pml.shown_on_backing(st.session_state, _pmb_song_identity)
-        ):
+        ) and _bk_pm_ok:
             _pmb_melody = _pmb_choose() or _pmb_melody
             _pml.show_on_backing(st.session_state, _pmb_song_identity)
     except Exception:
         _pmb_choose = None
+    if not _bk_pm_ok:
+        _pmb_melody = None  # not drawn for a Mission; the song's own melodies stay in its library, unchanged
 
     if _bk_melodies_on:
         # Practice Melody shows the melody that exists for these settings, or makes the first one, at once (no second
@@ -28263,6 +28656,7 @@ elif _studio_page == "backing":
             _bk_melody_buttons(
                 st, st.session_state, identity=_pmb_song_identity, choose=_pmb_choose,
                 practice_open=_pmb_melody is not None,
+                pm_enabled=_bk_pm_ok, um_enabled=_bk_um_ok, reason=_bk_mel_reason,
             )
         except Exception:
             pass
@@ -28293,8 +28687,17 @@ elif _studio_page == "backing":
                 if _pmb_scope_sections
                 else "Full song"
             )
+            try:
+                from practice_melody_source import KIND_LABELS as _PMB_KIND_LABELS
+            except ImportError:
+                _PMB_KIND_LABELS = {}
+            _pmb_kind_label = (
+                _PMB_KIND_LABELS.get(_pmb_src.kind, "Jam") if _pmb_src is not None else "Song"
+            )
+            if _pmb_src is not None and _pmb_src.note:
+                st.caption(_pmb_src.note)  # e.g. a Mission loops only its own chords
             st.caption(
-                f"{'Jam' if _pmb_jam is not None else 'Song'} **{_pmb_melody.song_title or song}** · "
+                f"{_pmb_kind_label} **{_pmb_melody.song_title or song}** · "
                 f"section **{_pmb_scope_label}** · "
                 f"level **{level_label(_pmb_melody.level)}** · "
                 f"key **{_pmb_melody.key_center}** · "
@@ -28444,7 +28847,13 @@ elif _studio_page == "backing":
                 (_bk_comp_doc or {}).get("global"), dict
             ) else {}
             _bk_meter = str(_bk_comp_pg.get("time_signature") or backing_time_signature or "4/4")
-            _bk_bpm = int(_bk_comp_pg.get("bpm") or bpm or 96)
+            try:
+                from song_visit_bpm import song_visit_bpm as _bk_visit_bpm
+
+                _bk_visit = int(_bk_visit_bpm(st.session_state) or 0)
+            except Exception:
+                _bk_visit = 0
+            _bk_bpm = int(_bk_visit or _bk_comp_pg.get("bpm") or bpm or 96)
 
             _bk_projected: dict[str, list] = {}
             for _bk_sec_name, _bk_events in _bk_melody_by_sec.items():

@@ -185,17 +185,92 @@ def generator_summary(jam: Mapping[str, Any] | None, *, key_label: Callable[[str
     ensemble = str(jam.get("ensemble") or "").strip()
     style = str(jam.get("style") or "").strip()
     key = str(jam.get("key") or "").strip()
-    parts = [p for p in (ensemble, f"in {key_label(key)}" if key else "", style) if p]
+    # The key it was generated in; a Backing Practice Key change transposes the jam and is named apart.
+    original = str(jam.get("original_key") or "").strip() or key
+    parts = [p for p in (ensemble, f"in {key_label(original)}" if original else "", style) if p]
     line = " · ".join(parts)
     try:
         line += f" · ~{int(jam.get('bpm'))} BPM"
     except (TypeError, ValueError):
         pass
-    atmosphere = str(jam.get("atmosphere") or "").strip()
-    if atmosphere:
-        line += f" · {atmosphere}"
+    mood = str(jam.get("mood") or "").strip()
+    intensity = str(jam.get("intensity") or "").strip()
+    if mood:
+        line += f" · {mood} atmosphere"
+    else:
+        atmosphere = str(jam.get("atmosphere") or "").strip()  # an older record: its description only
+        if atmosphere:
+            line += f" · {atmosphere}"
+    if intensity:
+        line += f" · {intensity} groove intensity"
+    if key and original and _key_centre(key) != _key_centre(original):
+        line += f" · practised in {key_label(key)}"
     line += f" — {_count(len(form), 'section')}, {_count(chords, 'chord')}."
     return {"title": str(jam.get("title") or "Jam session"), "line": line}
+
+
+# record field -> the form setting it is compared with (jam_generation_form.FORM_KEYS: the form's own controls)
+_FORM_FIELDS = {
+    "jam_session_generator": (("ensemble", "ensemble"), ("style", "style"), ("key", "key"), ("bpm", "bpm"),
+                              ("mood", "mood"), ("intensity", "intensity"), ("difficulty", "level")),
+    "style_jam": (("style", "style"), ("key", "key"), ("bpm", "bpm"), ("mood", "mood"), ("intensity", "intensity"),
+                  ("level", "level")),
+}
+
+
+def _key_centre(token: Any) -> str:
+    raw = str(token or "").strip()
+    try:
+        from music_theory import key_center_token, split_key_center
+
+        tonic, mode = split_key_center(raw)
+        return key_center_token(tonic, mode) if tonic else raw
+    except Exception:
+        return raw
+
+
+def key_words(token: Any) -> str:
+    """A key token in words ("D" -> "D major"); '' for none."""
+    raw = str(token or "").strip()
+    if not raw:
+        return ""
+    try:
+        from music_theory import display_key_label
+
+        return str(display_key_label(raw) or raw)
+    except Exception:
+        return raw
+
+
+def same_key(a: Any, b: Any) -> bool:
+    """One key, however it is spelled ("C" and "C major")."""
+    return _key_centre(a) == _key_centre(b)
+
+
+def settings_changed_note(record: Mapping[str, Any] | None, session: Mapping[str, Any], owner: str) -> str:
+    """A short note when the form no longer matches what was generated (user, 2026-11-27: a later change must not
+    silently relabel an older jam). Only fields the record names are compared; '' when nothing differs."""
+    if not isinstance(record, Mapping) or not record:
+        return ""
+    from jam_generation_form import FORM_KEYS
+
+    form_keys = FORM_KEYS.get(owner, {})
+    changed = []
+    for field, setting in _FORM_FIELDS.get(owner, ()):
+        # The key the jam was GENERATED in: a Backing Practice Key change transposes the jam, not its generation.
+        have = (record.get("original_key") or record.get(field)) if field == "key" else record.get(field)
+        now = session.get(form_keys.get(setting, "")) if hasattr(session, "get") else None
+        if have in (None, "") or now in (None, ""):
+            continue
+        if field == "key":
+            if _key_centre(have) != _key_centre(now):
+                changed.append(field)
+        elif str(have).strip().lower() != str(now).strip().lower():
+            changed.append(field)
+    if not changed:
+        return ""
+    what = "Generate Jam Session" if owner == "jam_session_generator" else "Generate"
+    return f"Settings changed since this was generated — press {what} to use them."
 
 
 # --- HTML fragments ---------------------------------------------------------------------------------
@@ -283,15 +358,19 @@ def result_head_html(*, kicker: str, title: str, line: str, sections: Mapping[st
     )
 
 
-def section_head_html(name: str, chords: Iterable[str], index: int) -> str:
-    """One generated section: its name, bar/chord count, and its chords as chips (exactly as generated)."""
+def section_head_html(name: str, chords: Iterable[str], index: int, *, label: str = "", reference_html: str = "") -> str:
+    """One generated section: its name, chord count, and its chords as chips -- the chords the musician plays
+    (jam_notation: concert, written or guitar shapes; ``label`` names which when they are not concert). The only
+    second line is ``reference_html``: a compact concert reference, given only where it differs."""
     chs = [str(c).strip() for c in (chords or []) if str(c or "").strip()]
     chips = "".join(f'<span class="jc-chord">{_E(c)}</span>' for c in chs)
+    tag = f'<span class="jc-sec-notation">{_E(label)}</span>' if label else ""
     return (
         f'<div class="jc-sec-head jc-tone-{int(index) % SECTION_TONES}">'
         f'<span class="jc-sec-badge">{_E(name)}</span>'
-        f'<span class="jc-sec-count">{_E(_count(len(chs), "chord"))}</span></div>'
-        f'<div class="jc-chords" aria-label="{_E(name)} chords">{chips}</div>'
+        f'<span class="jc-sec-count">{_E(_count(len(chs), "chord"))}</span>{tag}</div>'
+        f'<div class="jc-chords" aria-label="{_E(name)} {_E(label.lower() if label else "chords")}">{chips}</div>'
+        f"{reference_html}"
     )
 
 
@@ -413,6 +492,13 @@ def _shared_css() -> str:
  text-shadow:0 1px 1px rgba(0,0,0,.25)}}
 {each('.jc-sec-count')}{{font-size:.74rem;font-weight:700;color:var(--jc-muted)}}
 {each('.jc-chords')}{{display:flex;flex-wrap:wrap;gap:.35rem;margin-bottom:.6rem}}
+{each('.jc-sec-head')}{{flex-wrap:wrap}}
+{each('.jc-sec-notation')}{{font-size:.7rem;font-weight:800;letter-spacing:.02em;padding:.08rem .45rem;border-radius:999px;
+ color:var(--jc-ink);border:1px solid var(--jc-chip-line);background:var(--jc-chip)}}
+{each('.jc-concert-ref')}{{margin:-.25rem 0 .35rem;font-size:.78rem;line-height:1.35;color:var(--jc-muted);overflow-wrap:anywhere}}
+{each('.jc-key-summary')}{{margin:.15rem 0 .55rem;display:grid;gap:.1rem}}
+{each('.jc-key-line')}{{margin:0;font-size:.84rem;line-height:1.4;color:var(--jc-ink);overflow-wrap:anywhere}}
+{each('.jc-key-line svg')}{{width:1em;height:1em;vertical-align:-.12em}}
 {each('.jc-chord')}{{min-width:3rem;text-align:center;padding:.32rem .6rem;border-radius:10px;font-weight:850;font-size:.95rem;
  background:var(--jc-chord-bg);color:var(--jc-chord-ink);border:1px solid var(--jc-chip-line);border-left:4px solid var(--jc-tone)}}
 {bands}{{gap:.35rem}}

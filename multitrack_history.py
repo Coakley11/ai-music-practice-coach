@@ -189,12 +189,22 @@ def build_multitrack_history_payload(
             "embedded_tracks": embedded_tracks,
             "mixed_preview_b64": mixed_b64,
             "mixed_skip_reason": mixed_skip,
-            "session_bpm": session_state.get("multitrack_bpm") or session_state.get("backing_track_bpm"),
+            "session_bpm": _session_bpm_for_save(session_state),
             "session_groove": str(session_state.get("backing_groove_style") or ""),
             "analysis_summary": _analysis_summary(session_state),
         }
     )
     return payload, ""
+
+
+def _session_bpm_for_save(session_state: dict[str, Any]) -> Any:
+    """The working tempo a save may record - none while a loaded project's tempo is unknown."""
+    try:
+        from multitrack_project_tempo import project_tempo_for_save
+
+        return project_tempo_for_save(session_state)
+    except ImportError:
+        return session_state.get("multitrack_bpm") or session_state.get("backing_track_bpm")
 
 
 def save_multitrack_to_history(
@@ -333,6 +343,41 @@ def apply_multitrack_history(session_state: dict[str, Any], payload: dict[str, A
             vol = backing_settings.get("backing_volume")
             if vol is not None:
                 session_state["mt_backing_volume"] = float(vol)
+
+    # The project's tempo comes from the project. One saved before the tempo was stored
+    # must not silently take the current song's tempo (and regenerate its backing at it
+    # under the old layers): its own stored tempo, else a marked stand-in. The recorded
+    # layers' audio is never touched here.
+    try:
+        from multitrack_project_tempo import apply_loaded_project_tempo
+
+        apply_loaded_project_tempo(session_state, payload)
+    except ImportError:
+        pass
+
+    # Likewise its owner: a project that stored none has an unknown owner, never the
+    # previous take's (and never the current song).
+    ctx = payload.get("activity_source_context")
+    session_state["mt_activity_source_context"] = dict(ctx) if isinstance(ctx, dict) else {}
+    session_state.pop("mt_activity_mix_snapshot", None)
+
+    # The take's recording-time identity is the loaded project's own - never the one the
+    # previous working session froze, which would otherwise label this project's next
+    # save (and its next take) with another song.
+    try:
+        from multitrack_recording_identity import restore_recording_identity
+
+        restore_recording_identity(
+            session_state,
+            payload.get("recording_identity"),
+            song=str(payload.get("song_title") or ""),
+            bpm=payload.get("session_bpm"),
+            has_layers=any(
+                isinstance(t, dict) and t.get("has_audio") for t in (payload.get("tracks") or [])
+            ),
+        )
+    except ImportError:
+        pass
 
     analysis = payload.get("analysis_summary")
     if isinstance(analysis, dict) and analysis.get("coach_summary"):

@@ -44,9 +44,11 @@ def build_melody_measure_sync_data(sections: Sequence[MelodySection]) -> list[di
         events_by_measure: dict[int, list] = {}
         for event in section.events:
             events_by_measure.setdefault(event.measure, []).append(event)
+        beats = float(section.beats_per_measure or 0.0) or 4.0
         for measure_index in range(section.measures):
             measure_events = events_by_measure.get(measure_index, [])
-            note_count = sum(1 for e in measure_events if not e.is_rest)
+            sounding = [e for e in measure_events if not e.is_rest]
+            note_count = len(sounding)
             out.append(
                 {
                     "section": section.section_id,
@@ -54,6 +56,17 @@ def build_melody_measure_sync_data(sections: Sequence[MelodySection]) -> list[di
                     "bar_in_section": measure_index + 1,
                     "note_start_index": note_cursor,
                     "note_end_index": note_cursor + note_count,
+                    # [offset, length] of each sounding note as a fraction of its measure, in the order abcjs numbers
+                    # them -- the schema composition_playback_sync.build_composition_measure_sync_data writes.
+                    # render_abc follows the note inside the measure window Backing's timeline reports and lights the
+                    # chord symbol sounding over it, so two chords in one bar each light from their own beat.
+                    "note_offsets": [
+                        [
+                            round(max(0.0, min(1.0, float(e.beat) / beats)), 4),
+                            round(max(0.0, float(e.duration_beats)) / beats, 4),
+                        ]
+                        for e in sounding
+                    ],
                 }
             )
             note_cursor += note_count

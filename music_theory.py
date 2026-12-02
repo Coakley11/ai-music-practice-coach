@@ -408,23 +408,28 @@ def abc_key_signature_for_reference(reference_key: str, *, scale_type: str = "ma
     return str(spelled or "C")
 
 
+# (letters below the parent's tonic, semitones above it) for each mode's tonic. The parent is spelled by LETTER: the
+# old pitch-class version spelled it from the mode root's sharp/flat family, so G Phrygian got "D#" (no such key
+# signature) instead of Eb, and Mixolydian used the mode's own root as the parent (G Mixolydian -> G major signature).
+_MODE_PARENT_OFFSET = {
+    "ionian": (0, 0), "major": (0, 0), "dorian": (1, 2), "phrygian": (2, 4), "lydian": (3, 5),
+    "mixolydian": (4, 7), "aeolian": (5, 9), "natural minor": (5, 9), "locrian": (6, 11),
+}
+
+
 def parent_major_root_for_mode(tonic: str, scale_type: str) -> str:
-    """Major key whose signature matches the mode's pitch collection."""
-    st = str(scale_type or "major").lower()
+    """Major key whose signature matches the mode's pitch collection, spelled by letter (E Phrygian -> C, G Phrygian
+    -> Eb). A theoretical parent comes back as written (Ab Phrygian -> "Fb"); callers decide whether to use it."""
+    st = str(scale_type or "major").lower().strip()
     root = str(tonic or "C").strip() or "C"
-    midi = midi_from_spelled_note(root, octave=4)
-    if st == "dorian":
-        parent_midi = midi - 2
-    elif st == "mixolydian":
-        parent_midi = midi
-    elif st == "lydian":
-        parent_midi = midi - 5
-    elif st == "locrian":
-        parent_midi = midi + 1
-    else:
-        parent_midi = midi
-    mode = reference_spelling_mode(root)
-    return spell_pitch_class(parent_midi % 12, mode=mode)
+    letters_off, semis = _MODE_PARENT_OFFSET.get(st, (0, 0))
+    letter = root[0].upper() if root[0].upper() in _NATURAL_LETTER_PC else "C"
+    acc = root[1:]
+    root_pc = (_NATURAL_LETTER_PC[letter] + acc.count("#") - acc.count("b")) % 12
+    parent_letter = _DIATONIC_LETTERS[(_DIATONIC_LETTERS.index(letter) - letters_off) % 7]
+    diff = ((root_pc - semis) - _NATURAL_LETTER_PC[parent_letter]) % 12
+    diff = diff - 12 if diff > 6 else diff
+    return parent_letter + ("#" * diff if diff > 0 else "b" * (-diff))
 
 
 def abc_key_signature_for_mode(tonic: str, scale_type: str) -> str:
@@ -470,6 +475,8 @@ def _parse_abc_k_field(k_field: str) -> tuple[str, bool]:
     low = text.lower()
     minor = low.endswith("m") and "maj" not in low
     root = text[:-1] if minor else text
+    if not minor and root in _MAJOR_KEY_ACCIDENTALS:
+        return root, False   # "Cb" is C-flat major (7 flats); respelling it as B gave 5 sharps
     root = respell_note_for_key(root, text if minor else root)
     return root, minor
 
@@ -575,22 +582,13 @@ def abc_accidental_prefix_for_key(note: str, k_field: str) -> str:
     """ABC accidental prefix (_, ^, =, etc.) only when the note differs from ``K:`` defaults."""
     letter, alter = spelled_note_letter_alteration(note)
     key_alter = abc_key_signature_letter_alterations(k_field).get(letter, 0)
-    if alter == 0 and key_alter != 0:
-        return "="
-    delta = alter - key_alter
-    if delta == 0:
+    if alter == key_alter:
         return ""
-    if delta == 1:
-        return "^"
-    if delta == 2:
-        return "^^"
-    if delta == -1:
-        return "_"
-    if delta == -2:
-        return "__"
-    if delta > 0:
-        return "^" * delta
-    return "_" * (-delta)
+    # ABC accidentals are absolute ("_D" is D-flat in any key). The old relative delta wrote "__D" for Db against a
+    # sharp key signature. Where the key signature leaves the letter natural the two agree, so only wrong cases change.
+    if alter == 0:
+        return "="
+    return "^" * alter if alter > 0 else "_" * (-alter)
 
 
 def abc_pitch_for_spelled_note(note: str, *, octave: int = 4, k_field: str = "C") -> str:

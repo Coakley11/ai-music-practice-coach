@@ -112,7 +112,13 @@ def _shape(x: np.ndarray, voice: str, style: str, sr: int) -> np.ndarray:
 
 
 def _load(folder: str, voice: str, name: str, sr: int, style: str = "") -> np.ndarray:
-    key = (folder, name, sr, style)
+    try:
+        import backing_drum_voicing as _dv
+
+        voiced = _dv.enabled()
+    except ImportError:
+        _dv, voiced = None, False
+    key = (folder, name, sr, style, voiced)
     hit = HITS.get(key)
     if hit is not None:
         return hit
@@ -126,6 +132,10 @@ def _load(folder: str, voice: str, name: str, sr: int, style: str = "") -> np.nd
     window = x[: max(1, int(_MATCH_SECONDS.get(voice, 10.0) * sr))]
     energy = float(np.sum(window.astype(np.float64) ** 2)) / sr
     hit = (x / np.sqrt(energy)).astype(np.float32) if energy > 0 else x
+    if voiced:
+        # The style's high shelf on the hit itself, after the level match (backing_drum_voicing): calmer cymbals and
+        # hats without a full-length drum-bus filter. Cached with the hit.
+        hit = _dv.voice_sample(hit, style, sr)
     HITS.put(key, hit)
     return hit
 

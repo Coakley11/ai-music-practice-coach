@@ -22,6 +22,14 @@ from __future__ import annotations
 from composition_melody_notation import build_abc_from_melody_events
 from practice_melody_model import MelodySection, PracticeMelody
 
+# The stored MIDI is written pitch with scientific octaves (MIDI 60 = C4). ``build_abc_from_melody_events`` writes
+# C4 as ABC "c", which abcjs draws as C5, so without a shift every Practice Melody note was DRAWN an octave above
+# the pitch the generator chose (user, 2026-11-29: tenor saxophone melodies looked like altissimo -- a stored F5 at the
+# top of the staff was drawn as F6). The Practice notation tool (PRACTICE_ABC_OCTAVE_SHIFT) and Composition
+# (COMPOSITION_ABC_OCTAVE_SHIFT) already correct the same thing. Practice Melody has no audio of its own (its score
+# follows the backing's playback), so only the drawing was wrong.
+PRACTICE_MELODY_ABC_OCTAVE_SHIFT = -1
+
 
 def _octave_qualified_pitch(pitch: str | None, midi: int | None) -> str:
     if pitch is None or midi is None:
@@ -85,6 +93,7 @@ def practice_melody_section_abc(
         title=title or f"{melody.song_title} - {section.section_id}",
         chords=list(section.chords),
         clef=clef,
+        octave_shift=PRACTICE_MELODY_ABC_OCTAVE_SHIFT,
     )
     return _wrap_abc_music_line(abc)
 
@@ -115,6 +124,7 @@ def practice_melody_sections_abc(
         title=title or f"{melody.song_title} - {section_label}" if sections != list(melody.sections) else (title or melody.song_title),
         chords=chords,
         clef=clef,
+        octave_shift=PRACTICE_MELODY_ABC_OCTAVE_SHIFT,
     )
     return _wrap_abc_music_line(abc)
 

@@ -15,6 +15,9 @@ _PLAIN = (0,1,2,4,5,6,7,9,10,11,12,14)
 _BLUES = (0,3,5,6,7,10)
 _SONG = re.compile(r"\b(?:song|verse|chorus|bridge|chord changes|every chord|over\s+\w+)\b")
 _UNSUPPORTED = re.compile(r"\b(?:ties?|tied|triplets?|tuplets?|dotted|offbeat|swing|custom rests?|syncopation|harmonic minor|melodic minor|dorian|pentatonic|left hand|both hands)\b")
+# Requests this cell engine has no transform for. Left unchanged, they must not be answered "already stored".
+_NOT_A_CELL_CHANGE = re.compile(r"\b(?:chromatic\w*|easier|simpler|less\s+(?:difficult|complex|busy)|more\s+basic|(?:change|vary|alter|new|different)\s+(?:the\s+)?rhythm|"
+                                r"bebop|enclosures?|approach(?:es|\s+notes?)?)\b")
 
 
 def _player_reason(why):
@@ -269,12 +272,14 @@ def handle(question,session,ami_ctx=None,*,bare_only=False):
             return response(wp.current(session),session,'Restored the exact stored version. ')
         if re.search(r'\bshow.*(?:first|original).*lick',q):
             wp._state(session)['view']={'mode':'original','index':0};return response(plan,session,'Read-only first-lick snapshot. ')
-        if re.fullmatch(r'(?:explain|why)(?: the)?(?: pattern| exercise| lick| sequence| these notes)?',q):
+        if re.fullmatch(r'(?:explain|why)(?: the)?(?: pattern| exercise| lick| sequence| these notes| notes| harmony| chords)?',q):
             return response(plan,session,'Read-only explanation: '+ ' '.join((plan.get('original',plan) if wp._state(session)['view'].get('mode')=='original' else plan)['items'][0]['how'])+' ')
-        if not re.match(r'(?:now |please )?(?:make|change|use|add|move|transpose|take|do|play|slower|faster)',q):return None
+        if not re.match(r'(?:now |please )?(?:make|change|use|add|move|transpose|take|do|play|slower|faster|adapt|apply|fit)',q):return None
     try:
         if re.search(r'\d+[./]\d+[ -]note|(?<!\w)-\d+[ -]note',q):raise we.WarmupUnavailable('the attack count must be an integer')
-        if _SONG.search(q):raise we.WarmupUnavailable('I cannot adapt this exact cell to song harmony yet; choose a standalone key or scale traversal')
+        # "Adapt it to Blue Bossa" names a song without the words _SONG looks for; it used to fall off the page entirely.
+        if _SONG.search(q) or (not fresh and not bare and re.match(r'(?:now |please )?(?:adapt|apply|fit)\b.*\bto\b',q)):
+            raise we.WarmupUnavailable('I cannot adapt this exact cell to song harmony yet; choose a standalone key or scale traversal')
         if fresh or bare:
             req=wp.parse_request(question.replace('-sharp','#').replace('-flat','b'))
             page,_=wp._page_values(question,session,ami_ctx)
@@ -301,7 +306,11 @@ def handle(question,session,ami_ctx=None,*,bare_only=False):
                 if player is None or facts.get('sax_assumed'):raise we.WarmupUnavailable(_player_reason(why))
                 spec['instrument']=player.key;spec['selection_anchor']=_selection(session)
         _apply(q,spec)
-        if not fresh and not bare and spec==plan['spec']:return response(plan,session,'Those musical settings are already stored; no new version was needed. ')
+        if not fresh and not bare and spec==plan['spec']:
+            if _NOT_A_CELL_CHANGE.search(q):   # not understood here: never claim it is already applied
+                return response(plan,session,"I can't make that change to this exact lick cell: it changes the note count, key, direction, rhythm value, slurs, "
+                                             "“harder”, thirds and movement through keys or scale degrees. The lick is unchanged. ")
+            return response(plan,session,'Those musical settings are already stored; no new version was needed. ')
         if fresh or bare:
             spec['seed_degrees']=list(spec['degrees']);spec['seed_offsets']=list(spec['offsets'])
         new=build(spec)

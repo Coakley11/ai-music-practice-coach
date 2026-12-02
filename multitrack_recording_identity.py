@@ -216,6 +216,106 @@ def _resolve_song_source(session_state: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def _tempo_for_identity(session_state: Mapping[str, Any]) -> Any:
+    """The working tempo, or ``None`` while a loaded legacy project's tempo is unknown.
+
+    A stand-in tempo shown for a project that never stored one is not a fact about the take.
+    """
+    try:
+        from multitrack_project_tempo import project_tempo_for_save
+
+        return project_tempo_for_save(session_state)
+    except Exception:
+        return session_state.get("multitrack_bpm") or session_state.get("backing_track_bpm")
+
+
+#: Every session key that belongs to *one* recording session's identity. A fresh working
+#: session (New Project, Discard, Clear all layers, loading another project) must drop all
+#: of them together: ``freeze_recording_identity`` is idempotent, so an identity left
+#: behind would label the next take - recorded for a different song - with the old song,
+#: source, key and level.
+RECORDING_IDENTITY_SESSION_KEYS = (MT_RECORDING_IDENTITY_KEY, MT_LAYER_RECORDING_KEYS_KEY)
+
+# The facts frozen at the first layer. A stored identity also carries per-save derived
+# fields (instruments, per-layer keys); those are recomputed by the next save.
+_FROZEN_IDENTITY_FIELDS = (
+    "identity_source",
+    "recording_concert_key",
+    "level",
+    "recording_focuses",
+    "primary_instrument",
+    "bpm",
+    "time_signature",
+    "song_source_type",
+    "song_source_id",
+    "song_source_name",
+    "song_artist",
+)
+# Kept from a stored identity only as the fallback for layers this session has not re-recorded.
+STORED_LAYER_KEYS_FIELD = "stored_layer_recording_keys"
+
+
+def clear_recording_identity(session_state: Any) -> None:
+    """Forget the working take's frozen identity and per-layer key stamps. Saved rows untouched."""
+    for key in RECORDING_IDENTITY_SESSION_KEYS:
+        try:
+            session_state.pop(key, None)
+        except Exception:
+            pass
+
+
+def restore_recording_identity(
+    session_state: Any,
+    stored: Any,
+    *,
+    song: str = "",
+    bpm: Any = None,
+    has_layers: bool = False,
+) -> dict[str, Any]:
+    """Make a loaded project's own identity the working one. Returns what was restored.
+
+    Whatever the previous working session froze is dropped first. A project that stored an
+    identity gets exactly that back (its frozen facts; its per-layer keys only as a fallback
+    for layers nobody re-records). A legacy project that stored none, but does hold layers,
+    gets a ``legacy_row`` identity naming only its own song: its layers predate the contract,
+    so the next take must not adopt today's song for them - and nothing is guessed for the
+    key or level. A project with no layers and no identity is left empty, so its first take
+    freezes from the song it is actually recorded for.
+
+    Per-layer stamps are deliberately not restored: a stamp tells the save path "this slot
+    was recorded in this session", and the stored per-track identity is already kept for
+    slots that were not (``media_multitrack_catalog._merge_track_ids``).
+    """
+    clear_recording_identity(session_state)
+    stored = stored if isinstance(stored, Mapping) else {}
+    identity: dict[str, Any] = {k: stored[k] for k in _FROZEN_IDENTITY_FIELDS if k in stored}
+    if not identity and has_layers:
+        identity = {
+            "identity_source": IDENTITY_SOURCE_LEGACY,
+            "recording_concert_key": "",
+            "level": "",
+            "recording_focuses": [],
+            "primary_instrument": "",
+            "bpm": bpm or None,
+            "time_signature": "",
+            "song_source_type": "",
+            "song_source_id": "",
+            "song_source_name": _text(song),
+            "song_artist": "",
+        }
+    per_layer = stored.get("layer_recording_keys")
+    if identity and isinstance(per_layer, Mapping):
+        known = {_text(s): _text(k) for s, k in per_layer.items() if _text(s) and _text(k)}
+        if known:
+            identity[STORED_LAYER_KEYS_FIELD] = known
+    if identity:
+        try:
+            session_state[MT_RECORDING_IDENTITY_KEY] = dict(identity)
+        except Exception:
+            pass
+    return dict(identity)
+
+
 def freeze_recording_identity(
     session_state: dict[str, Any],
     *,
@@ -238,7 +338,7 @@ def freeze_recording_identity(
         "level": _resolve_player_level(session_state),
         "recording_focuses": _resolve_recording_focus(session_state),
         "primary_instrument": _text(session_state.get("instrument")),
-        "bpm": session_state.get("multitrack_bpm") or session_state.get("backing_track_bpm"),
+        "bpm": _tempo_for_identity(session_state),
         "time_signature": _text(session_state.get("mt_time_signature")),
     }
     identity.update(_resolve_song_source(session_state))
@@ -374,7 +474,7 @@ def recording_identity_for_export(session_state: Mapping[str, Any] | None) -> di
             "level": _resolve_player_level(ss),
             "recording_focuses": _resolve_recording_focus(ss),
             "primary_instrument": _text(ss.get("instrument")),
-            "bpm": ss.get("multitrack_bpm") or ss.get("backing_track_bpm"),
+            "bpm": _tempo_for_identity(ss),
             "time_signature": _text(ss.get("mt_time_signature")),
         }
         identity.update(_resolve_song_source(ss))
@@ -387,6 +487,13 @@ def recording_identity_for_export(session_state: Mapping[str, Any] | None) -> di
     # Practice Key between layers, the mixed WAV genuinely contains two keys and must not
     # be presented as being in either one of them.
     per_layer = layer_recording_keys(ss, list(slot_instruments.keys()))
+    # A reopened project's layers that were not re-recorded keep the key they were saved
+    # with, rather than turning "unknown" on the next save.
+    stored_keys = identity.pop(STORED_LAYER_KEYS_FIELD, None)
+    if isinstance(stored_keys, Mapping):
+        for slot, key in list(per_layer.items()):
+            if not _text(key) and _text(stored_keys.get(slot)):
+                per_layer[slot] = _text(stored_keys.get(slot))
     distinct, mixed = _key_agreement(per_layer)
     identity["layer_recording_keys"] = per_layer
     identity["recording_keys"] = distinct
@@ -780,6 +887,9 @@ __all__ = [
     "IDENTITY_SOURCE_SAVE",
     "MT_LAYER_RECORDING_KEYS_KEY",
     "MT_RECORDING_IDENTITY_KEY",
+    "RECORDING_IDENTITY_SESSION_KEYS",
+    "clear_recording_identity",
+    "restore_recording_identity",
     "apply_identity_to_upload_analysis",
     "export_stem_info",
     "freeze_recording_identity",

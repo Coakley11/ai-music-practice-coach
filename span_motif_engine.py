@@ -676,25 +676,31 @@ def extension_ending(
     return min(options, key=lambda m: (abs(m - prev), m))
 
 
-def _spell_color_notes(seg: list[_Note], ctx: Any, color: str, chord_symbol: str) -> None:
-    """Outside notes take the colour scale's own spelling (C♯ in E half-whole, F♯ in C Lydian)."""
+def _color_name_map(color: str, chord_symbol: str) -> dict[int, str]:
+    """{pitch class: name} in the colour scale's own spelling (C♯ in E half-whole, F♯ in C Lydian)."""
     try:
         from music_theory import pitch_class_from_spelled_note as note_to_pc, split_chord
         from span_motif_explain import _COLOR_SPELLING, spell_from_root
     except ImportError:
-        return
+        return {}
     pattern = _COLOR_SPELLING.get(color)
     if not pattern:
-        return
+        return {}
     root = str(split_chord(str(chord_symbol).split("/", 1)[0])[0] or "")
     if not root:
-        return
+        return {}
     names = {}
     for name in spell_from_root(root, pattern):
         try:
             names[note_to_pc(name) % 12] = name
         except Exception:
             continue
+    return names
+
+
+def _spell_color_notes(seg: list[_Note], ctx: Any, color: str, chord_symbol: str) -> None:
+    """Outside notes take the colour scale's own spelling (C♯ in E half-whole, F♯ in C Lydian)."""
+    names = _color_name_map(color, chord_symbol)
     for n in seg:
         pc = n.midi % 12
         if pc not in ctx.scale_pcs and pc in names:
@@ -1478,8 +1484,10 @@ def _generate_once(
                 body = body[:-3] + ring
                 vocab.add("first_chord_enclosure")
         orientations.append(orientation)
-        for midi, kind in body:
-            seg.append(_note(ctx, midi, si, kind))
+        for j, (midi, kind) in enumerate(body):
+            # A chromatic cell / enclosure note rising a half step to the next note is spelled from below.
+            rises = j + 1 < len(body) and body[j + 1][0] - midi == 1
+            seg.append(_note(ctx, midi, si, kind, below_target=True if rises else None))
         if inner and "first_chord_enclosure" in vocab:
             ring_len = 3
             for n_ in seg[-ring_len:]:
@@ -1790,14 +1798,15 @@ def _approaches_from_below(
     midi = int(midis[index])
     kind = kinds[index] if index < len(kinds) else ""
     detail = details[index] if index < len(details) else ""
+    # Any chromatic note rising a half step into the next note is spelled from below (C–C♯–D).
+    if index + 1 < len(midis) and int(midis[index + 1]) - midi == 1:
+        return True
     if kind not in ("connector", "tension", "ornament") and detail not in (
         "chromatic_passing",
         "enclosure",
         "chromatic approach",
     ):
         return False
-    if index + 1 < len(midis) and int(midis[index + 1]) - midi == 1:
-        return True
     arrivals = set()
     for slot in timeline:
         if isinstance(slot, dict) and "first_note" in slot:
@@ -2108,7 +2117,9 @@ def _try_ornament(
     out = list(items)
     if mode == "after":
         target_pitch = nxt.note.midi if nxt is not None else None
-        if target_pitch is not None and before_change and target_pitch - m == 1:
+        # A chromatic note rising a half step into the next note is spelled from below
+        # (C–C♯–D, not C–D♭–D), inside a chord as well as at a change; falling keeps the flat.
+        if target_pitch is not None and target_pitch - m == 1:
             below = True
         added = _Item(_note(ctx, m, ci, "ornament", below_target=below), second, None, detail)
         out[i] = _Item(it.note, first, it.origin, it.detail)
@@ -2383,6 +2394,11 @@ def develop_span_motif(span: Any, seed_motif: dict[str, Any], *, length: str = "
         items = pass1 + pass2
         slots = chord_timeline(span, meter=meter, passes=2)
         contexts = contexts1 * 2
+    color_names = {
+        int(c["chord_index"]): _color_name_map(str(c.get("color")), str(c.get("chord") or slots1[int(c["chord_index"])].chord))
+        for c in seed_motif.get("advanced_colors") or [] if int(c["chord_index"]) in colors
+    }
+    items = _respell_added_chromatics(items, contexts, colors, n_slots, color_names)
     notes = [x.note for x in items]
     motif = _assemble_dev(span, items, slots, meter=meter, level=lvl, style=style, focus=focus, seed_motif=seed_motif)
     vocab = set(seed_motif.get("vocabulary_used") or ["chord_tone"])
@@ -2437,6 +2453,47 @@ def _assemble_dev(
     )
     motif["rhythm_coherence"] = rhythm_coherence(realization.events, meter, style=style)
     return motif
+
+
+def _respell_added_chromatics(
+    items: Sequence[_Item], contexts: Sequence[Any], colors: dict[int, tuple[int, ...]], n_slots: int,
+    color_names: dict[int, dict[int, str]] | None = None,
+) -> list[_Item]:
+    """Spell each chromatic note by where it goes in the *finished* line.
+
+    Added notes can change a note's neighbour, so this runs once the line is complete:
+    - a note of the chord's colour scale (Advanced) takes that scale's spelling;
+    - otherwise a note a half step below the next note is a sharp (C–C♯–D), a half step above it a
+      flat (D–D♭–C); the first note of an enclosure is spelled the same way from the note the pair
+      surrounds (F♯–A♭–G, not G♭–G♯–G).
+    Scale notes keep the chord-scale spelling; anything else keeps its name.
+    """
+    out = list(items)
+    for j, x in enumerate(out):
+        ci = x.note.chord_index
+        ctx = contexts[ci]
+        pc = x.note.midi % 12
+        if ctx.name_for_pc(pc):
+            continue
+        slot_colors = colors.get(ci % max(1, n_slots)) or ()
+        name = None
+        if pc in slot_colors:
+            name = ((color_names or {}).get(ci % max(1, n_slots)) or {}).get(pc)
+        elif j + 1 < len(out):
+            m, b = x.note.midi, out[j + 1].note.midi
+            goal = None
+            if abs(b - m) == 1:
+                goal = b
+            elif j + 2 < len(out):
+                t = out[j + 2].note.midi
+                if abs(m - t) == 1 and 1 <= abs(b - t) <= 2 and (m - t) * (b - t) < 0:
+                    goal = t
+            if goal is not None:
+                name = _spell(ctx, pc, below_target=True if goal > m else None)
+        if name and name != x.note.name:
+            n = x.note
+            out[j] = _Item(_Note(n.midi, name, n.role, n.chord_index, n.kind, n.locked), x.event, x.origin, x.detail)
+    return out
 
 
 def _shift_items(items: Sequence[_Item], offset: Fraction, slot_offset: int) -> list[_Item]:

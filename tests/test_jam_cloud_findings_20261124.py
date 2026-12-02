@@ -196,6 +196,13 @@ class HiddenJamControlsPersistTests(unittest.TestCase):
     JAM_KEYS = {"improv_style", "improv_style_key", "improv_difficulty", "improv_mood", "improv_style_bpm",
                 "improv_groove", "improv_ensemble", "improv_jam_style", "improv_jam_difficulty", "improv_jam_key",
                 "improv_jam_bpm", "improv_jam_mood", "improv_jam_intensity"}
+    FORM_KEY_OF = {
+        "improv_style": "_sjf['style']", "improv_style_key": "_sjf['key']", "improv_difficulty": "_sjf['level']",
+        "improv_mood": "_sjf['mood']", "improv_style_bpm": "_sjf['bpm']", "improv_groove": "_sjf['intensity']",
+        "improv_ensemble": "_jgf['ensemble']", "improv_jam_style": "_jgf['style']", "improv_jam_difficulty": "_jgf['level']",
+        "improv_jam_key": "_jgf['key']", "improv_jam_bpm": "_jgf['bpm']", "improv_jam_mood": "_jgf['mood']",
+        "improv_jam_intensity": "_jgf['intensity']",
+    }
 
     def test_every_jam_control_keeps_its_value_while_the_other_mode_is_on_screen(self) -> None:
         tree = ast.parse((ROOT / "improvisation_intelligence_ui.py").read_text(encoding="utf-8"))
@@ -205,10 +212,13 @@ class HiddenJamControlsPersistTests(unittest.TestCase):
                 continue
             kw = {k.arg: k.value for k in node.keywords}
             key = kw.get("key")
-            if isinstance(key, ast.Constant) and key.value in self.JAM_KEYS:
+            # The form controls have their own keys since 2026-11-28 ("Freeze all"; jam_generation_form.FORM_KEYS,
+            # read through _sjf / _jgf): each one is the next jam's setting and is kept the same way.
+            name = ast.unparse(key) if isinstance(key, ast.Subscript) else ""
+            if name in self.FORM_KEY_OF.values():
                 ps = kw.get("persist_state")
-                found[key.value] = ps.value if isinstance(ps, ast.Constant) else ""
-        self.assertEqual(set(found), self.JAM_KEYS)
+                found[name] = ps.value if isinstance(ps, ast.Constant) else ""
+        self.assertEqual(set(found), set(self.FORM_KEY_OF.values()))
         self.assertEqual({k for k, v in found.items() if v != "session"}, set())
 
     def test_style_jams_record_id_is_saved_with_the_workspace(self) -> None:
@@ -582,7 +592,10 @@ class NeverKeyedStyleJamShowsItsKeyTests(unittest.TestCase):
 
     def test_the_seed_runs_before_the_control_mounts(self):
         src = (ROOT / "improvisation_intelligence_ui.py").read_text(encoding="utf-8")
-        self.assertLess(src.index("seed_style_concert_widget_before_mount(session_state)"), src.index('key="improv_style_key"'))
+        # The form's Concert Key control (its own key since 2026-11-28) starts from the jam's seeded key.
+        seed = src.index("seed_style_concert_widget_before_mount(session_state)")
+        self.assertLess(seed, src.index('key=_sjf["key"]'))
+        self.assertLess(seed, src.index('seed_generation_form(session_state, "style_jam")', seed))
 
 
 class SongReconcilerLeavesTheJamsKeyTests(unittest.TestCase):

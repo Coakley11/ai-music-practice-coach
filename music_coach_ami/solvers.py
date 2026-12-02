@@ -70,6 +70,56 @@ def solve_practice_plan(req: CoachRequest) -> CoachResponse:
     )
 
 
+def _practice_key_when_no_tonic(spec, req: CoachRequest):
+    """A scale / interval request that names no tonic uses the Practice Key, not C.
+
+    Browser QA 2026-12-01: on "Say" (Practice Key B-flat), "Give me an interval exercise in the song's key" was written in
+    C major - the parser's fallback - although the coach context held B-flat. A minor Practice Key gives the natural minor
+    unless the question named its own scale type.
+    """
+    if getattr(spec, "tonic_provenance", "") != "default":
+        return spec
+    key = str(getattr(req.context, "current_practice_key", "") or "").strip()
+    if not key:
+        return spec
+    try:
+        import dataclasses
+
+        from music_coach_ami import warmup_engine as we
+
+        tonic, mode = we.split_key(key)
+        named_type = re.search(r"\b(?:major|minor|dorian|mixolydian|lydian|locrian|phrygian|pentatonic|blues)\b",
+                               str(req.raw_question or req.normalized_question or ""), re.I)
+        scale_type = "natural minor" if (mode == "natural minor" and not named_type and spec.scale_type == "major") else spec.scale_type
+        return dataclasses.replace(spec, tonic=tonic, preferred_spelling=tonic, scale_type=scale_type, tonic_provenance="practice_key")
+    except Exception:
+        return spec
+
+
+def _concert_pitch_note(req: CoachRequest, spec: object) -> str:
+    """The "Show me ... scale" notation is written at CONCERT pitch. A transposing player must be told so: a tenor read
+    K:D for "Show me the D major scale" and would have sounded C major (the "Give me ..." drill writes the part)."""
+    try:
+        from instrument_transposition import is_transposing_instrument, written_key_for_instrument
+        from practice_setup_globals import get_active_instrument_display_name
+
+        extra = req.context.extra if isinstance(req.context.extra, dict) else {}
+        session = extra.get("session_ref")
+        instrument = str(req.entities.instrument or req.context.instrument or "").strip()
+        if not instrument or not is_transposing_instrument(instrument):
+            return ""
+        tonic = str(spec.tonic or "").strip()
+        written = str(written_key_for_instrument(tonic, instrument, session if session is not None else {}) or "").strip()
+        if not written or written == tonic:
+            return ""
+        display = str(get_active_instrument_display_name(session) or instrument) if session is not None else instrument
+        ask = (f" Ask “Give me a {tonic} {spec.scale_type} scale” for your written part."
+               if spec.scale_type in ("major", "natural minor") else "")
+        return (f"\n\n_Shown at **concert pitch**. On your **{display}** this scale is written from **{written}**.{ask}_")
+    except Exception:
+        return ""
+
+
 def solve_scale_practice(req: CoachRequest) -> CoachResponse:
     from music_coach_ami.musical_idea_knowledge import (
         compose_musical_idea_suggestion,
@@ -120,6 +170,7 @@ def solve_scale_practice(req: CoachRequest) -> CoachResponse:
         req.raw_question or req.normalized_question,
         instrument=req.entities.instrument,
     )
+    spec = _practice_key_when_no_tonic(spec, req)
     from music_coach_ami.exercise_patterns import apply_exercise_profile, exercise_profile_to_dev_dict
     from music_coach_ami.request_resolution import (
         display_coach_instrument,
@@ -150,7 +201,26 @@ def solve_scale_practice(req: CoachRequest) -> CoachResponse:
         focus_provenance=focus_prov,
         instrument_provenance="question_entity" if instrument else "empty",
     )
-    result = generate_scale_practice(spec)
+    from music_coach_ami.scale_engine import ScaleNotationUnverified
+
+    try:
+        result = generate_scale_practice(spec)
+    except ScaleNotationUnverified:
+        # Never show notation that does not decode to the scale asked for (or needs a theoretical key signature).
+        from music_coach_ami.scale_engine import _scale_type_label
+
+        name = f"{spec.preferred_spelling or spec.tonic} {_scale_type_label(spec.scale_type)}"
+        enh = {"C#": "Db", "Db": "C#", "D#": "Eb", "Eb": "D#", "F#": "Gb", "Gb": "F#", "G#": "Ab", "Ab": "G#",
+               "A#": "Bb", "Bb": "A#", "Cb": "B", "B": "Cb", "Fb": "E", "E#": "F"}.get(spec.tonic)
+        hint = (f" Ask for **{enh} {_scale_type_label(spec.scale_type)}** instead — the same pitches spelled without a "
+                f"theoretical key signature.") if enh else ""
+        return CoachResponse(
+            intent=CoachIntent.SCALE_PRACTICE,
+            direct_answer=f"I can't notate **{name}** reliably, so I haven't shown it.{hint}",
+            source_solver="ScalePracticeSolver",
+            confidence=0.9,
+            diagnostics={"scale_notation_unverified": True, "exercise_followup_failed": True},
+        )
 
     straight = len(spec.interval_patterns) == 1 and spec.interval_patterns[0] in (
         "straight",
@@ -163,6 +233,7 @@ def solve_scale_practice(req: CoachRequest) -> CoachResponse:
     else:
         interval_title = _interval_pattern_title(pattern) if pattern else "Diatonic intervals"
         heading = f"## {result.display_label} — {interval_title.lower()}"
+    heading += _concert_pitch_note(req, spec)
 
     steps: list[str] = list(format_scale_request_summary(spec))
     if straight:
@@ -927,24 +998,12 @@ def solve_repertoire_recommendation(req: CoachRequest) -> CoachResponse | None:
 
 
 def solve_theory_explanation(req: CoachRequest) -> CoachResponse | None:
-    try:
-        from music_ami_instant_solver import _music_theory_answer
+    # Every theory question used to get the same generic paragraph ("I = home, IV = lift ..."), whatever was asked.
+    # Answer the concepts with a verified explanation, and say plainly when there is none instead of guessing.
+    from music_coach_ami.theory_concepts import explain, unknown_topic_response
 
-        legacy_ctx = {
-            "display_key": req.context.current_practice_key,
-            "practice_focus_section": req.context.active_section,
-            "instrument": req.entities.instrument or req.context.instrument,
-        }
-        result = _music_theory_answer(req.raw_question, legacy_ctx)
-        return CoachResponse(
-            intent=CoachIntent.THEORY_EXPLANATION,
-            direct_answer=result.short_answer,
-            explanation="Connect this concept to the key and section you are practicing.",
-            source_solver="TheorySolver",
-            confidence=0.78,
-        )
-    except ImportError:
-        return None
+    answered = explain(req.raw_question or req.normalized_question)
+    return answered if answered is not None else unknown_topic_response()
 
 
 def solve_song_coaching(req: CoachRequest) -> CoachResponse:

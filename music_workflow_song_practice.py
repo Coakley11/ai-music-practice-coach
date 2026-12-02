@@ -580,7 +580,8 @@ def reconcile_practice_key_after_active_source_change(
         else:
             chosen = original
         if pick and chosen and not pending:
-            set_practice_concert_key(session, chosen, pick_key=pick)
+            # The song being switched TO owns this key: never a jam's slot, even while the jam still owns settings.
+            set_practice_concert_key(session, chosen, pick_key=pick, destination_pick=True)
             if source_changed or shared_leak:
                 # Record that this pick's Practice Key was just established by a
                 # source change. The live display_key still belongs to the
@@ -613,6 +614,7 @@ def reconcile_practice_key_after_active_source_change(
                         chosen,
                         pick_key=pick,
                         allow_restore_original=True,
+                        destination_pick=True,
                     )
     except ImportError:
         pass
@@ -872,13 +874,24 @@ def reconcile_catalog_practice_key_owner(session: dict[str, Any], *, source: str
         except ImportError:
             pass
 
-    if live and original and live != original and not _is_jam_key(live):
+    # The live key is global: right after a song change it can still be the previous song's (user, 2026-11-29: Just
+    # the Two of Us opened in Perfect's A flat, and a D flat chosen for it was replaced the same way). That left-over
+    # value never outranks this song's own key; the musician's edits of the live key for this song still do.
+    live_is_this_songs = True
+    if live and pick and not (pending and live == pending):
+        try:
+            from songs.practice_key_state import live_key_is_previous_songs
+
+            live_is_this_songs = not live_key_is_previous_songs(session, pick, live)
+        except ImportError:
+            live_is_this_songs = True
+    if live and original and live != original and not _is_jam_key(live) and live_is_this_songs:
         chosen = live
     elif store and original and store != original:
         chosen = store
     elif store:
         chosen = store
-    elif live and not _is_jam_key(live) and live_is_corroborated:
+    elif live and not _is_jam_key(live) and live_is_corroborated and live_is_this_songs:
         chosen = live
     elif song_tok:
         chosen = song_tok

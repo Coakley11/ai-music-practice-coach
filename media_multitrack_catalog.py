@@ -378,6 +378,14 @@ def catalog_row_to_history_payload(session: dict[str, Any]) -> dict[str, Any]:
         "embedded_tracks": {},
         "mixed_preview_b64": None,
         "session_bpm": row.get("bpm"),
+        # The project's own identity travels with the load, so the working session takes
+        # this project's song / key / tempo facts rather than keeping the previous ones.
+        "recording_identity": dict(row.get("recording_identity") or {})
+        if isinstance(row.get("recording_identity"), dict)
+        else {},
+        "activity_source_context": dict(row.get("activity_source_context") or {})
+        if isinstance(row.get("activity_source_context"), dict)
+        else {},
         "analysis_summary": row.get("analysis_summary"),
         "backing_settings": {
             k: row.get(k)
@@ -541,7 +549,17 @@ def build_multitrack_catalog_fields(
     except ImportError:
         workspace_id = "daniel"
 
-    bpm = payload.get("session_bpm") or session_state.get("multitrack_bpm") or session_state.get("backing_track_bpm")
+    try:
+        from multitrack_project_tempo import project_tempo_unknown
+
+        _tempo_unknown = project_tempo_unknown(session_state)
+    except ImportError:
+        _tempo_unknown = False
+    # A loaded project that never stored a tempo keeps "unknown" until the musician sets one:
+    # the stand-in the control shows is not written into the project as if it were true.
+    bpm = None if _tempo_unknown else (
+        payload.get("session_bpm") or session_state.get("multitrack_bpm") or session_state.get("backing_track_bpm")
+    )
     backing_fields = gather_multitrack_backing_fields(session_state)
     try:
         from multitrack_mixer_state import gather_multitrack_transport_fields
@@ -1465,6 +1483,15 @@ def apply_catalog_multitrack_to_session(
     except ImportError:
         pass
     apply_multitrack_history(session_state, payload)
+    # Once more with the full row (and the row as it was passed in), so every tempo the
+    # project itself stored is considered before a stand-in is used. Never the current
+    # song's tempo; recorded layers are not touched.
+    try:
+        from multitrack_project_tempo import apply_loaded_project_tempo
+
+        apply_loaded_project_tempo(session_state, row, session)
+    except ImportError:
+        pass
     row_controls = row.get("track_controls")
     if isinstance(row_controls, dict) and row_controls:
         session_state["mt_track_controls"] = copy.deepcopy(row_controls)

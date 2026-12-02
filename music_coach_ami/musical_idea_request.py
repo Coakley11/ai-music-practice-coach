@@ -233,10 +233,10 @@ def parse_musical_idea_request(
         object_type = "melody"
     elif "sequence" in low:
         object_type = "sequence"
-    elif re.search(r"\b(lick|riff|phrase|pattern)\b", low):
+    elif re.search(r"\b(lick|riff|phrase|pattern|motif)\b", low):
         if "riff" in low:
             object_type = "riff"
-        elif "lick" in low:
+        elif "lick" in low or re.search(r"\bmotif\b", low):   # a motif = the lick engine's core idea + its development
             object_type = "lick"
         elif "pattern" in low:
             object_type = "pattern"

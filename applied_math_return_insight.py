@@ -2243,6 +2243,7 @@ def render_applied_math_insight_panel(
         if app == "music" and (abc_text or abc_sections):
             from music_coach_ami.note_name_display import render as render_note_name_display
             render_note_name_display(st, data, "")
+        _render_followup_suggestions(st, data, app=app)
         assumptions = data.get("assumptions") or []
         if show_details and assumptions:
             st.markdown("**Assumptions:**")
@@ -2299,6 +2300,60 @@ def _render_open_in_missions_action(st: Any, data: dict, *, app: str) -> None:
             st.rerun()
         else:
             st.warning(str(result.get("message") or "Couldn't open it in Missions."))
+
+
+_FOLLOWUP_ICONS = {"modify": "🔧", "explore": "💡", "continue": "🪜"}  # existing studio glyphs: keep refining, vision, steps
+_FOLLOWUP_CSS = """<style>
+[class*="st-key-ami_followups_"] { gap: 0.35rem !important; margin: 0.15rem 0 0.35rem 0; }
+[class*="st-key-ami_followups_"] [data-testid="stHorizontalBlock"] { gap: 0.4rem !important; flex-wrap: wrap !important; }
+[class*="st-key-ami_followups_"] [data-testid="stColumn"], [class*="st-key-ami_followups_"] [data-testid="column"] { min-width: min(100%, 11rem) !important; }
+[class*="st-key-ami_fu_"] button { border-radius: 999px !important; min-height: 2.75rem !important; padding: 0.35rem 0.85rem !important;
+  border: 1px solid rgba(37, 99, 235, 0.45) !important; background: rgba(239, 246, 255, 0.9) !important; color: #1e3a8a !important;
+  text-align: left !important; justify-content: flex-start !important; white-space: normal !important; line-height: 1.25 !important; }
+[class*="st-key-ami_fu_"] button:hover:not(:disabled) { background: #dbeafe !important; border-color: #2563eb !important; }
+[class*="st-key-ami_fu_"] button:disabled { opacity: 0.55 !important; }
+[class*="st-key-ami_fu_"] button p { font-size: 0.92rem !important; font-weight: 600 !important; }
+.ami-followups-label { margin: 0.35rem 0 0.1rem 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: #475569; }
+</style>"""
+
+
+def _render_followup_suggestions(st: Any, data: dict, *, app: str) -> None:
+    """Up to three next questions under a Music Coach answer. A click submits that exact question as the next turn.
+
+    The click only queues the text (``followup_suggestions.queue_question``); the Music Coach entry that renders next
+    sends it through the ordinary submit path, exactly as if it had been typed. A second click on the same card is
+    ignored, and the chips grey out once one has been chosen.
+    """
+    if app != "music":
+        return
+    try:
+        from music_coach_ami.followup_suggestions import CLICKED_KEY, queue_question, usable_suggestions
+    except ImportError:
+        return
+    ss = st.session_state
+    suggestions = usable_suggestions(data, ss)
+    if not suggestions:
+        return
+    iid = str(data.get("insight_id") or "pending")[:12]
+    chosen = ss.get(CLICKED_KEY) == iid
+    try:
+        box = st.container(key=f"ami_followups_{iid}")
+    except TypeError:
+        box = st.container()
+    with box:
+        st.markdown(_FOLLOWUP_CSS + '<div class="ami-followups-label">Ask next</div>', unsafe_allow_html=True)
+        cols = st.columns(len(suggestions))
+        for idx, (col, sug) in enumerate(zip(cols, suggestions)):
+            with col:
+                st.button(
+                    str(sug["text"]),
+                    key=f"ami_fu_{iid}_{idx}",
+                    icon=_FOLLOWUP_ICONS.get(str(sug.get("kind") or ""), "💬"),
+                    on_click=queue_question,
+                    args=(ss, str(sug["text"]), iid),
+                    disabled=chosen,
+                    use_container_width=True,
+                )
 
 
 def _render_warmup_nav(st: Any, data: dict, *, app: str) -> None:

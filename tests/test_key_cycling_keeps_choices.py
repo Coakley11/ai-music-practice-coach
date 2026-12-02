@@ -73,8 +73,22 @@ def test_a_finished_background_build_keeps_the_current_key_and_play_starts_over(
 # --- settings ---------------------------------------------------------------------------------------
 
 
-def _filter_callback(ss: dict, canonical: dict, default_groove: str = "Pop groove") -> None:
-    source = ast.parse(APP.read_text(encoding="utf-8"))
+_TREE: list = [ast.parse(APP.read_text(encoding="utf-8"))]  # at import, before any test stamps a time
+
+
+def _app_tree():
+    """Parsed once: under load the parse alone can outlast the 8 s remount window the redraw tests stamp before it."""
+    if not _TREE:
+        _TREE.append(ast.parse(APP.read_text(encoding="utf-8")))
+    return _TREE[0]
+
+
+def _filter_callback(ss: dict, canonical: dict, default_groove: str = "Pop groove", *, feel: bool = False) -> None:
+    """``feel``: the Feel control's own callback fired (2026-11-29: only its change can be its redraw noise).
+    ``default_groove`` is the song's OWN default groove the guard compares against."""
+    if feel:
+        ss["_backing_feel_control_edit"] = True
+    source = _app_tree()
     node = next(n for n in source.body if isinstance(n, ast.FunctionDef) and n.name == "_on_backing_filter_change")
 
     def _sync():
@@ -91,6 +105,7 @@ def _filter_callback(ss: dict, canonical: dict, default_groove: str = "Pop groov
     with (
         patch("backing_track_state.canonical_backing_filters", side_effect=lambda *_a, **_k: dict(canonical)),
         patch("backing_context.backing_page_transport_defaults", return_value=(100, default_groove, "4/4")),
+        patch("backing_key_cycle._song_own_default_groove", return_value=default_groove),
     ):
         scope["_on_backing_filter_change"]()
 
@@ -103,7 +118,7 @@ def _after_play(**kw) -> dict:
 def test_a_groove_chosen_while_cycling_is_kept(chosen):
     ss = _after_play(backing_groove_style=chosen)
     canonical = {"backing_groove_style": "Jazz swing", "backing_track_bpm": 100}
-    _filter_callback(ss, canonical)
+    _filter_callback(ss, canonical, feel=True)
     assert ss["backing_groove_style"] == chosen and canonical["backing_groove_style"] == chosen
     assert temporary_playback_key(ss) == "E"
 
@@ -118,14 +133,14 @@ def test_a_tempo_chosen_while_cycling_is_kept():
 def test_the_default_groove_can_be_chosen_back_later():
     ss = _after_play(backing_groove_style="Pop groove", _kc_settings_applied_at=time.time() - 60)
     canonical = {"backing_groove_style": "Blues groove", "backing_track_bpm": 100}
-    _filter_callback(ss, canonical)
+    _filter_callback(ss, canonical, feel=True)
     assert ss["backing_groove_style"] == "Pop groove"
 
 
 def test_the_redrawn_controls_default_right_after_play_is_still_ignored():
     ss = _after_play(backing_groove_style="Pop groove")
     canonical = {"backing_groove_style": "Blues groove", "backing_track_bpm": 100}
-    _filter_callback(ss, canonical)
+    _filter_callback(ss, canonical, feel=True)
     assert ss["backing_groove_style"] == "Blues groove"
 
 

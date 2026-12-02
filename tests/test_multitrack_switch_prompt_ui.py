@@ -29,6 +29,8 @@ from multitrack_switch_prompt_ui import (
 )
 
 SLOT = MULTITRACK_SLOTS[4]
+ALL_CHOICES = ("Save Changes", CHOICE_SAVE_AS_NEW, CHOICE_CONTINUE_EDITING,
+               CHOICE_DISCARD, CHOICE_CANCEL)
 WAV = b"RIFF" + bytes(2048)
 
 
@@ -46,6 +48,9 @@ class FakeSt:
         self.errors: list[str] = []
         self.captions: list[str] = []
         self.buttons: list[str] = []
+        # The choice each button stands for, read from its widget key. Labels carry an
+        # icon and may name the recording, so the answer is identified by its value.
+        self.choices: list[str] = []
         self.reran = False
 
     # -- containers ---------------------------------------------------------
@@ -68,9 +73,13 @@ class FakeSt:
     def caption(self, text):
         self.captions.append(str(text))
 
-    def button(self, label, **_k):
+    def button(self, label, **k):
         self.buttons.append(str(label))
-        return str(label) == self.press
+        key = str(k.get("key") or "")
+        choice = next((c for c in ALL_CHOICES
+                       if key.endswith("_" + c.replace(" ", "_").lower())), str(label))
+        self.choices.append(choice)
+        return self.press is not None and choice == self.press
 
     def rerun(self):
         self.reran = True
@@ -114,12 +123,12 @@ class TheHeldQuestionRenders(unittest.TestCase):
 
     def test_every_offered_choice_gets_a_button(self):
         st, _ = _render(self.state)
-        self.assertEqual(st.buttons, [CHOICE_SAVE_AS_NEW, CHOICE_CONTINUE_EDITING,
+        self.assertEqual(st.choices, [CHOICE_SAVE_AS_NEW, CHOICE_CONTINUE_EDITING,
                                       CHOICE_DISCARD, CHOICE_CANCEL])
 
     def test_an_unsaved_take_is_not_offered_save_changes(self):
         st, _ = _render(self.state)
-        self.assertNotIn("Save Changes", st.buttons)
+        self.assertNotIn("Save Changes", st.choices)
 
     def test_the_question_survives_a_rerender(self):
         """A refresh must ask again, not drop the question and lose the take."""
@@ -238,7 +247,7 @@ class WithoutAWayToGoThereNothingIsOffered(unittest.TestCase):
         state = unsaved_take()
         request_switch(state, kind=KIND_LOAD_PROJECT, target="Some project")
         st, _ = _render(state)
-        self.assertEqual(st.buttons, [CHOICE_CONTINUE_EDITING, CHOICE_CANCEL])
+        self.assertEqual(st.choices, [CHOICE_CONTINUE_EDITING, CHOICE_CANCEL])
         self.assertTrue(any("unchanged" in c for c in st.captions))
 
     def test_the_applier_key_is_per_kind(self):

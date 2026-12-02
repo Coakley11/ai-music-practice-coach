@@ -1219,11 +1219,64 @@ _CUSTOM_PENDING_HYDRATE_SOURCES = frozenset(
 )
 
 
+_TEMPORARY_JAM_ENTRY_MODES = frozenset({"Style Jam Mode", "Jam Session Generator"})
+
+
+def temporary_jam_owns_key_surface(session: dict[str, Any]) -> bool:
+    """True while a temporary Style Jam / Jam Session Generator is the surface the key controls belong to.
+
+    That is Backing playing the jam (the Backing Practice Key control is the jam's own widget) or Creative showing
+    the jam on Entry & Jam. A jam is never the global Active Song (user design 2026-11-30): its key lives in its own
+    slot and widget, and the Active Song's key lives in the song's own store. Restores of the Active Song's key must
+    not run on this surface -- the SBI "Active song" restore wrote Blue Bossa's Cm into ``display_key`` /
+    ``concert_key`` before widgets on every rerun, the Backing owner bind wrote the jam's C back, and the two
+    alternated rerun after rerun (browser QA 2026-11-30).
+    """
+    page = str(session.get("studio_page") or "").strip().lower()
+    if page == "backing":
+        try:
+            from backing_practice_key_control import (
+                OWNER_JAM_GENERATOR,
+                OWNER_STYLE_JAM,
+                resolve_backing_pk_control_owner,
+            )
+
+            return resolve_backing_pk_control_owner(session) in {OWNER_STYLE_JAM, OWNER_JAM_GENERATOR}
+        except Exception:
+            return False
+    if page == "creative":
+        tab = str(
+            session.get("improv_intelligence_tab")
+            or session.get("creative_improv_intelligence_tab")
+            or ""
+        ).strip()
+        entry = str(session.get("improv_entry_mode") or "").strip()
+        return tab == "Entry & Jam" and entry in _TEMPORARY_JAM_ENTRY_MODES
+    return False
+
+
+def _sbi_active_restore_blocked_by_jam(session: dict[str, Any]) -> bool:
+    """The SBI Active-song restore stays off a temporary jam's surface.
+
+    On Creative a genuine "Active song" Song Source click still restores (the musician left the jam for SBI);
+    Backing has no Song Source control, so a leftover leave intent never lets it write over the jam there.
+    """
+    if not temporary_jam_owns_key_surface(session):
+        return False
+    page = str(session.get("studio_page") or "").strip().lower()
+    if page == "creative" and genuine_sbi_active_leave(session):
+        return False
+    return True
+
+
 def sbi_should_install_active_catalog_identity(session: dict[str, Any]) -> bool:
     """True when Active Perfect must own sidebar identity before widgets mount."""
     if genuine_sbi_custom_click(session):
         return False
     if session.get(RESTORE_SBI_CUSTOM_SOURCE_KEY):
+        return False
+    if _sbi_active_restore_blocked_by_jam(session):
+        # A temporary jam owns this surface; the Active Song keeps its key in its own store.
         return False
     if genuine_sbi_active_leave(session):
         return True
@@ -1466,6 +1519,10 @@ def restore_sbi_active_catalog_identity_before_widgets(session: dict[str, Any]) 
             return ""
     except Exception:
         pass
+    if _sbi_active_restore_blocked_by_jam(session):
+        # install_sbi_custom_identity_before_widgets calls this directly, past the pre-widget gate.
+        _sbi_gc(session, "restore_sbi_active_catalog_identity:skipped_temporary_jam_surface")
+        return ""
     _sbi_gc(session, "restore_sbi_active_catalog_identity:before")
     try:
         from sbi_active_catalog_practice_key import (

@@ -9,6 +9,7 @@ from music_coach_ami.solvers import SOLVER_REGISTRY
 from music_coach_ami.types import CoachIntent, CoachRequest, CoachResponse
 
 _PIPELINE_INTENTS = frozenset(SOLVER_REGISTRY.keys())
+UNSTRUCTURED_KEY = "_ami_conv_last_unstructured"   # conversation state: purged with the rest on an account / workspace change
 
 
 def run_coach_submit(question, session_state=None, *, ami_ctx=None):
@@ -20,7 +21,34 @@ def run_coach_submit(question, session_state=None, *, ami_ctx=None):
         return route_question(question, session_state, ami_ctx=ami_ctx), display
     req, response = _run_coach_submit(question, session_state, ami_ctx=ami_ctx)
     note_name_display.remember(response, session_state)
+    _remember_last_result(session_state, question, response)
     return req, response
+
+
+LAST_RESULT_KEY = "_ami_conv_last_result"   # conversation state: purged with the rest on an account / workspace change
+
+
+def _remember_last_result(session_state: Any, question: str, response: CoachResponse | None) -> None:
+    """The last answer, as plain data, so an interrupted run can SHOW it again without applying the change twice."""
+    if response is None or session_state is None:
+        return
+    try:
+        from dataclasses import asdict
+
+        session_state[LAST_RESULT_KEY] = {"q": str(question), "resp": asdict(response)}
+    except Exception:
+        pass
+
+
+def cached_result(session_state: Any, question: str) -> CoachResponse | None:
+    """The cached answer to exactly ``question`` (the last one AMI computed), or None."""
+    try:
+        held = session_state.get(LAST_RESULT_KEY) if session_state is not None else None
+        if isinstance(held, dict) and held.get("q") == str(question) and isinstance(held.get("resp"), dict):
+            return CoachResponse(**held["resp"])
+    except Exception:
+        return None
+    return None
 
 
 def _run_coach_submit(
@@ -37,6 +65,55 @@ def _run_coach_submit(
     ensure_owner(session_state)   # state remembered for another account / workspace is dropped before anything reads it
     from music_coach_ami import warmup_plan as _warmup
     from music_coach_ami.exercise_revision import stale_song_response
+
+    from music_coach_ami.practice_key_answer import handle as practice_key_request
+    key_facts = practice_key_request(question, session_state, ami_ctx)   # "what key am I practicing in?" - read-only facts
+    if key_facts is not None:
+        req = route_question(question, session_state, ami_ctx=ami_ctx)
+        _conv.record_turn(session_state, question, key_facts.direct_answer)
+        return req, key_facts
+
+    # "What is a ii-V-I?" / "Explain the Dorian mode": a concept question is answered from verified theory, never by the
+    # generic theory paragraph or the Command Center, and never changes the exercise on screen.
+    from music_coach_ami.theory_concepts import explain as explain_concept
+
+    concept = explain_concept(question, session_state, ami_ctx)
+    if concept is not None:
+        req = route_question(question, session_state, ami_ctx=ami_ctx)
+        _conv.record_turn(session_state, question, concept.direct_answer)
+        return req, concept
+
+    # "Make this improvisation harder" / "Use more sixteenth notes" / "Explain the harmony" / "Undo" right after a song
+    # improvisation line: that line is not stored, so say so - instead of no answer, "no exercise", or a change applied
+    # to an OLDER stored exercise the musician is no longer looking at.
+    from music_coach_ami.exercise_revision import unstructured_followup
+
+    line_reply = unstructured_followup(question, session_state)
+    if line_reply is not None:
+        req = route_question(question, session_state, ami_ctx=ami_ctx)
+        _conv.record_turn(session_state, question, line_reply.direct_answer)
+        return req, line_reply
+
+    # "Give me an exercise using my uploaded melody / over this recording": AMI cannot read either, so say so FIRST - the
+    # melody generator otherwise wrote a new melody and silently ignored the upload (browser 2026-12-01).
+    from music_coach_ami.song_exercise_menu import handle as _song_menu, names_mission, names_unreadable_source
+
+    # ... and "a motif for the current Mission" with no Mission open (the lick engine would otherwise build one anyway).
+    if names_unreadable_source(question) or names_mission(question):
+        req = route_question(question, session_state, ami_ctx=ami_ctx)
+        honest = _song_menu(question, req)
+        if honest is not None:
+            _conv.record_turn(session_state, question, honest.direct_answer)
+            return req, honest
+
+    # A warmup / song exercise built for another song must not capture this request (jazz, sax and scale revisions are
+    # answered by handlers that run before warmup_plan.handle, so the guard sits here, ahead of all of them).
+    if _warmup.is_active(session_state):
+        stale = _warmup.stale_song_plan(question, session_state, ami_ctx)
+        if isinstance(stale, CoachResponse):
+            req = route_question(question, session_state, ami_ctx=ami_ctx)
+            _conv.record_turn(session_state, question, stale.direct_answer)
+            return req, stale
 
     from music_coach_ami.flute_fingering_instructor import handle as flute_fingering_request
     flute_fingering = flute_fingering_request(question, session_state, ami_ctx)
@@ -97,6 +174,13 @@ def _run_coach_submit(
         question = rewrite   # bare "add accents" → "accent the downbeats", disclosed in the answer below
     ami_ctx = _with_working_tempo(question, session_state, ami_ctx)
     req, response = _run_coach_submit_routed(question, session_state, ami_ctx, rewritten=bool(rewrite))
+    if response is None:   # nothing answered "Give me an exercise for this song": offer the song exercises AMI can build
+        try:
+            from music_coach_ami.song_exercise_menu import handle as song_menu
+
+            response = song_menu(question, req)
+        except Exception:
+            response = None
     if rewrite and response is not None and response.diagnostics.get("generated_exercise_id"):
         response.direct_answer = (
             "_You didn't say which notes to accent, so I accented the downbeats — say “accent the guide tones” (or another group) to change that._"
@@ -142,6 +226,17 @@ def _remember(question: str, session_state: Any, response: CoachResponse | None)
                 session_state, ex, tempo_bpm=tempo, abc=response.notation_abc, sections=list(response.notation_abc_sections or []),
                 label=question, action=diag.get("open_in_missions") if isinstance(diag.get("open_in_missions"), dict) else None,
             )
+        # A free improvisation / phrase line is shown but not stored as an editable exercise. Remember that it was the last
+        # answer, so a follow-up is told the truth instead of "there's no exercise from this conversation".
+        if diag.get("musical_object") and not ex_id and (response.notation_abc or response.notation_abc_sections):
+            chords = diag.get("harmonic_timeline_concert") if diag.get("harmony_source") == "song" else None
+            session_state[UNSTRUCTURED_KEY] = {
+                "q": str(question)[:240], "object": str(diag.get("musical_object")),
+                "section": str(diag.get("display_song_section") or "")[:60],
+                "chords": [str(c)[:12] for c in chords][:16] if isinstance(chords, list) else [],
+            }
+        else:
+            session_state.pop(UNSTRUCTURED_KEY, None)
         _conv.record_turn(session_state, question, response.direct_answer, exercise_id=ex_id)
     except Exception:
         pass

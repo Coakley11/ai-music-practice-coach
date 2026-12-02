@@ -181,7 +181,9 @@ def test_actual_keyed_clarinet_scale_and_arpeggio_keep_existing_engines():
  s=ready();ask(s,'Give me a slow exercise from E3 to B4.');old=current(s)
  ask(s,'Give me a beginner clarinet scale exercise in C.');scale=current(s)
  assert scale['player']['key']=='clarinet' and not scale['spec'].get('clarinet_fingering') and scale['player']['concert_key']=='C'
- r=ask(s,'Give me a beginner clarinet arpeggio exercise in F.');assert current(s)==scale and 'complete octave does not fit' in r.direct_answer
+ # A range refusal leaves the working scale current. Beginner E (written F#) still has no complete octave inside
+ # the Beginner window; F (written G3-G4) now builds since the default middle register may use the level window.
+ r=ask(s,'Give me a beginner clarinet arpeggio exercise in E.');assert current(s)==scale and 'complete octave does not fit' in r.direct_answer
  ask(s,'Give me an Advanced clarinet arpeggio exercise in F.');arpeggio=current(s)
  assert arpeggio['player']['key']=='clarinet' and not arpeggio['spec'].get('clarinet_fingering') and arpeggio['player']['concert_key']=='F'
  ask(s,'Make it slower.');slow=current(s);assert slow['spec']['bpm']<arpeggio['spec']['bpm'] and slow['player']['concert_key']=='F'

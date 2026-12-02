@@ -1610,6 +1610,7 @@ def _execute_coach_question_submit(
     context_summary: str = "",
     developer_mode: bool = False,
     on_after_send: Callable[[], None] | None = None,
+    replay: bool = False,
 ) -> dict[str, Any] | None:
     """Music Coach send: routed AMI pipeline first, else legacy Command Center handoff."""
     q = str(question_raw or "").strip()
@@ -1762,7 +1763,17 @@ def _execute_coach_question_submit(
     else:
         try:
             session_state["_ami_claude_dev_mode"] = bool(developer_mode)
-            coach_req, coach_resp = run_coach_submit(q, session_state, ami_ctx=submit_ctx)
+            cached = None
+            if replay:   # AMI already answered this in an interrupted run: show that answer, never apply the change twice
+                from music_coach_ami.pipeline import cached_result
+
+                cached = cached_result(session_state, q)
+            if cached is not None:
+                from music_coach_ami.router import route_question as _route
+
+                coach_req, coach_resp = _route(q, session_state, ami_ctx=submit_ctx), cached
+            else:
+                coach_req, coach_resp = run_coach_submit(q, session_state, ami_ctx=submit_ctx)
         except Exception as exc:
             # Never treat a structured-solver crash as a silent "unsupported question".
             log.exception("Structured Music Coach pipeline failed for %s", source_page)
@@ -1976,6 +1987,58 @@ def _execute_coach_question_submit(
     return {**result, "routed": False}
 
 
+def _submit_queued_music_followup(
+    st: Any,
+    ui: Any,
+    session_state: dict[str, Any],
+    *,
+    source_page: str,
+    page_suffix: str,
+    send_gen: int,
+    surface_tag: str,
+    context_extra_builder: Callable[[], dict[str, Any] | None] | None = None,
+    source_state_builder: Callable[[], dict[str, Any] | None] | None = None,
+    developer_mode: bool = False,
+    on_after_send: Callable[[], None] | None = None,
+) -> bool:
+    """Send a clicked follow-up suggestion as the next question, through the same path as a typed one.
+
+    The suggestion was queued by the answer card's click callback and is handed to ``_execute_coach_question_submit``
+    with this entry's own context builders - the same song, Practice Key, instrument and workspace context a typed
+    question gets. The queue is kept until the answer card shows that question (at most two sends), so a run that
+    Streamlit interrupts mid-submit - a second tap on a phone - no longer loses the question. Returns True when sent.
+    """
+    try:
+        from applied_math_return_insight import SESSION_PENDING_KEY
+        from music_coach_ami.followup_suggestions import next_queued_send
+    except ImportError:
+        return False
+    q, replay = next_queued_send(session_state, session_state.get(SESSION_PENDING_KEY))
+    if not q:
+        return False
+    try:
+        st.toast(f"Asking the Music Coach: {q}", icon="💬")
+    except Exception:
+        pass
+    _execute_coach_question_submit(
+        st,
+        ui,
+        session_state,
+        question_raw=q,
+        source_app="music",
+        source_page=source_page,
+        page_suffix=page_suffix,
+        send_gen=send_gen,
+        surface_tag=f"{surface_tag}_followup",
+        context_extra_builder=context_extra_builder,
+        source_state_builder=source_state_builder,
+        developer_mode=developer_mode,
+        on_after_send=on_after_send,
+        replay=replay,
+    )
+    return True
+
+
 def _stage_music_instant_insight(
     st: Any,
     session_state: dict[str, Any],
@@ -2052,8 +2115,31 @@ def render_analyze_with_applied_math_sidebar(
 
     is_music = str(source_app or "").strip().lower() == "music"
     is_nba = str(source_app or "").strip().lower() == "nba"
+    if is_music and _submit_queued_music_followup(
+        st,
+        st.sidebar,
+        ss,
+        source_page=source_page,
+        page_suffix=page_suffix,
+        send_gen=send_gen,
+        surface_tag="sidebar",
+        context_extra_builder=context_extra_builder,
+        source_state_builder=source_state_builder,
+        developer_mode=developer_mode,
+        on_after_send=on_after_send,
+    ):
+        return
     if is_music:
-        st.sidebar.markdown(f"### {feature_label('music_coach', 'Ask the Music Coach')}")
+        try:
+            from suite_ami_brand import ami_heading_html
+
+            _ami_head = ami_heading_html("Ask the Music Coach")
+        except Exception:
+            _ami_head = ""
+        if _ami_head:
+            st.sidebar.markdown(_ami_head, unsafe_allow_html=True)
+        else:
+            st.sidebar.markdown(f"### {feature_label('music_coach', 'Ask the Music Coach')}")
         st.sidebar.caption(
             "Get help with practice, theory, navigation, backing tracks, karaoke, or this app."
         )
@@ -2523,10 +2609,36 @@ def render_music_coach_page_entry(
     send_gen = int(ss.get(f"_ami_send_gen_music_{page_suffix}") or 0)
     question_key = f"ami_question_music_{page_suffix}_{send_gen}_page"
     submit_key = f"ami_submit_music_{page_suffix}_page"
+    if _submit_queued_music_followup(
+        st,
+        st,
+        ss,
+        source_page=source_page,
+        page_suffix=page_suffix,
+        send_gen=send_gen,
+        surface_tag="practice_page",
+        context_extra_builder=context_extra_builder,
+        source_state_builder=source_state_builder,
+        developer_mode=developer_mode,
+        on_after_send=on_after_send,
+    ):
+        return
 
+    try:
+        from suite_ami_brand import ami_logo_img_html
+
+        _ami_logo = ami_logo_img_html(size=26)
+    except Exception:
+        _ami_logo = ""
+    _coach_title = (
+        f"{_ami_logo}<span>Ask the Music Coach</span>"
+        if _ami_logo
+        else html.escape(feature_label("music_coach", "Ask the Music Coach"))
+    )
     st.markdown(
         '<div class="ui-card soft" style="margin:0 0 0.85rem 0;">'
-        f"<p style=\"margin:0 0 0.2rem 0;font-weight:800;\">{html.escape(feature_label('music_coach', 'Ask the Music Coach'))}</p>"
+        "<p style=\"margin:0 0 0.2rem 0;font-weight:800;display:flex;align-items:center;gap:0.45rem;\">"
+        f"{_coach_title}</p>"
         "<p style=\"margin:0;color:#475569;font-size:0.9rem;\">"
         "Ask about this song, this practice session, theory, or how to use the app. "
         "Your current song and Practice context stay attached to the question."
