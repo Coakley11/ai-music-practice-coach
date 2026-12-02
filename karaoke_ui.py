@@ -90,6 +90,23 @@ def persist_karaoke_setlist(st: Any, *, deliberate: bool = True) -> bool:
 
 
 CLEAR_CONFIRM_KEY = "_karaoke_clear_setlist_confirm_pending"
+KARAOKE_POSITION_SAVE_REASON = "karaoke_set_position"
+
+
+def persist_karaoke_set_position(st: Any) -> bool:
+    """Save where the set is (Now Singing, index, active, plays left) right after it changes.
+
+    User contract 2026-12-02: a reload without End Set keeps the selected song. Start / Next /
+    Previous / natural advance / Stop / End Set wrote the position only through the passive autosave,
+    which strict egress skips and the duplicate planner skipped (the position was not fingerprinted),
+    so a reload restored song 1. Best effort: never raises, returns whether the save went through.
+    """
+    try:
+        from music_persistent_state import force_save_music_state
+
+        return bool(force_save_music_state(st, reason=KARAOKE_POSITION_SAVE_REASON))
+    except Exception:
+        return False
 
 
 def render_setlist_save_status(st: Any) -> None:
@@ -637,6 +654,7 @@ def render_karaoke_setlist_panel(
                         # Starting the set is the performance's Play: the first
                         # song starts by itself and the card offers Stop.
                         begin_playback(st.session_state, reason="karaoke_start")
+                        persist_karaoke_set_position(st)
                         if navigate_to_backing is not None:
                             navigate_to_backing()
                     st.rerun()
@@ -648,6 +666,7 @@ def render_karaoke_setlist_panel(
                     use_container_width=True,
                 ):
                     end_karaoke_set(st.session_state)
+                    persist_karaoke_set_position(st)
                     st.rerun()
             with c_clear:
                 # Two steps: Clear Setlist only asks. It sits beside End Karaoke Set, and one
@@ -1105,13 +1124,16 @@ def transition_karaoke_performance(
     )
     if not new_pk:
         st.session_state[km.KARAOKE_TRANSITION_LABEL_KEY] = "Karaoke set complete"
-        # The final entry finished (or Next past it): the performance is over.
+        # The final entry finished (or Next past it): playback stops, the set stays on that song and
+        # nothing repeats it (user contract 2026-12-02; only End Karaoke Set returns to song 1).
         stop_playback(st.session_state, reason=f"karaoke_{which}_set_complete")
+        persist_karaoke_set_position(st)
         return None
     # Next / Previous / natural advance continue the set: the destination plays
     # by itself, also when the outgoing song was paused.
     continue_playback(st.session_state, reason=f"karaoke_{which}")
     _invalidate_stale_backing_for_karaoke_transition(st.session_state)
+    persist_karaoke_set_position(st)
     title = ""
     if record_for_pick_key is not None and all_records is not None:
         title, _artist = lookup_pick_key_label(
@@ -1388,6 +1410,15 @@ def build_karaoke_countdown_script(
         document.body.appendChild(overlay);
         let remaining = KARAOKE_COUNTDOWN_SECONDS;
         let cancelled = false;
+        const countdownStartedAt = Date.now();
+        // Karaoke stabilization 2026-12-02: Stop pressed during the countdown cancels it - no
+        // playback starts and nothing advances. The card records each click page-wide with its time.
+        const stoppedSinceStart = () => {{
+          try {{
+            const s = window.parent.__backingTransportLocal;
+            return !!(s && s.intent === 'stopped' && Number(s.at || 0) >= countdownStartedAt);
+          }} catch (e) {{ return false; }}
+        }};
         const numEl = overlay.querySelector('#karaokeCountNum');
         const skipEl = overlay.querySelector('#karaokeCountSkip');
         const cleanup = () => {{
@@ -1396,6 +1427,7 @@ def build_karaoke_countdown_script(
         const startPlayback = () => {{
           cancelled = true;
           cleanup();
+          if (stoppedSinceStart()) return;  // Stop won: no playback, no advance
           if (audio) {{
             try {{ audio.play(); }} catch (e) {{
               console.warn('karaoke countdown play failed', e);
@@ -1407,6 +1439,7 @@ def build_karaoke_countdown_script(
         }}
         const tick = () => {{
           if (cancelled) return;
+          if (stoppedSinceStart()) {{ cancelled = true; cleanup(); return; }}
           remaining -= 1;
           if (remaining <= 0) {{
             startPlayback();

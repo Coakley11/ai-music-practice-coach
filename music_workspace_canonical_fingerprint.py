@@ -238,6 +238,17 @@ def canonical_workspace_state_for_fingerprint(state: dict[str, Any] | None) -> d
         base["composition_workspace_state"] = content
     if isinstance(session, dict) and isinstance(session.get("karaoke_queue"), list):
         base["karaoke_setlist"] = copy.deepcopy(session["karaoke_queue"])
+    # Where the set is (user contract 2026-12-02: a reload keeps the selected song). Without it a
+    # Next / Previous / natural advance fingerprinted as "unchanged", the cloud write was skipped as a
+    # duplicate, and a reload restored the position from Start (song 1).
+    if isinstance(session, dict):
+        try:
+            from music_persistent_state import KARAOKE_DEVICE_POSITION_KEYS as _pos_keys
+        except ImportError:
+            _pos_keys = ("karaoke_session_active", "karaoke_session_index", "_karaoke_active_entry_id")
+        position = {k: session.get(k) for k in _pos_keys if k in session}
+        if position:
+            base["karaoke_position"] = copy.deepcopy(position)
     # Catalog Favorites are durable user content in the same session slice.
     if isinstance(session, dict) and isinstance(session.get("catalog_favorite_pick_keys"), list):
         base["catalog_favorites"] = sorted(str(k) for k in session["catalog_favorite_pick_keys"])

@@ -303,6 +303,7 @@ def _comparison_user_explicitly_cleared(st: Any) -> bool:
 
 _FORCE_SAVE_CLOUD_REASONS = frozenset({
     "karaoke_setlist_edit",
+    "karaoke_set_position",
     "catalog_favorite_edit",
     "comparison_edit",
     "trend_edit",
