@@ -279,8 +279,12 @@ def project_for_backing(exd: Mapping[str, Any], concert_key: str) -> dict[str, A
     sc = scores[0][1]
     title = _clean(prov.get("title")) or "Imported melody"
     abc = to_abc(sc, title=title, bpm=int(exd.get("tempo_bpm") or 96))
+    # the page's chord symbols are written for its instrument; the concert chords are those moved back by the page's own offset
+    letters, semis_page = tx.file_offset(sc)
+    concert_chords = [tx._harmony_shift(str(h["text"]), -letters, -semis_page) for h in sc.harmonies]
     return {"abc": abc, "concert_key": target, "semitones": semis, "octave_shift": 0, "written_events": written_events(sc),
-            "concert_events": [], "chords_concert": [h["text"] for h in sc.harmonies], "section": _clean(plan.get("section"))}
+            "concert_events": [], "chords_concert": concert_chords, "chords_written": [h["text"] for h in sc.harmonies],
+            "section": _clean(plan.get("section"))}
 
 
 def score_of(exd: Mapping[str, Any]) -> ImportedScore:

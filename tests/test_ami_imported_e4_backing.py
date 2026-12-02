@@ -122,5 +122,6 @@ def test_for_the_alto_the_backing_view_is_written_for_the_horn():
     view = abe.project(ex, "Bbm")                                                 # concert Bb minor: the passage a half step up
     # Recorda Me up a half step: the ii-V-I is C#m7|F#7 -> Bmaj7 concert; the alto reads it a major 6th up - G# major would need
     # eight sharps, so the page is its twin, Ab major (Bbm7 Eb7 Abmaj7 as the alto reads them)
-    assert "K:Ab" in view["abc"] and view["chords_concert"] == ["Bbm7", "Eb7", "Abmaj7"]
+    assert "K:Ab" in view["abc"] and view["chords_written"] == ["Bbm7", "Eb7", "Abmaj7"]
+    assert view["chords_concert"] == ["C#m7", "F#7", "Bmaj7"]                         # what the backing plays
     assert all(58 <= sph.midi_of(r["spelled"], int(r["octave"])) <= 89 for r in view["written_events"] if r["spelled"])
