@@ -321,5 +321,70 @@ class D6_AnEmptyWorkspaceIsNotUnsavedWork(_ProjectCase):
         self.assertTrue(describe_work(ss)["at_risk"])
 
 
+# ============================================================================ D1 + phone layout
+class D1_ChordsFollowTheRecordingClock(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.html = (ROOT / "mission_recorder_component" / "index.html").read_text(encoding="utf-8")
+        cls.app = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+
+    def test_the_recorder_publishes_its_own_audio_clock_while_recording(self):
+        tick = self.html[self.html.index("function tick()"):self.html.index("async function stop()")]
+        self.assertIn("publishClock(ctx.currentTime - rec.countInStartTime, true)", tick,
+                      "seconds from the count-in start, on the AudioContext the backing is scheduled on")
+        self.assertIn("rec.countInStartTime = countInStart;", self.html)
+        self.assertNotIn("Date.now() -", tick, "no separate wall-clock timer drives the strips")
+
+    def test_stop_stops_the_strips(self):
+        stop = self.html[self.html.index("async function stop()"):]
+        first = stop[:stop.index("const tStopClick")]
+        self.assertIn("publishClock(0, false)", first)
+
+    def test_only_a_page_that_asks_gets_the_clock(self):
+        fn = self.html[self.html.index("function publishClock("):self.html.index("function countInSeconds()")]
+        self.assertIn('const key = String(args.publish_clock || "");', fn)
+        self.assertIn("if (!key) return;", fn)
+        for other in ("mission_recorder.py", "composition_shared_recorder.py"):
+            self.assertNotIn("publish_clock", (ROOT / other).read_text(encoding="utf-8"), other)
+
+    def test_multitrack_asks_with_the_key_the_strips_read(self):
+        import inspect
+
+        from multitrack_layer_chords import layer_chord_strip_html
+        from multitrack_live_recorder import MT_CLOCK_KEY
+
+        self.assertEqual(MT_CLOCK_KEY, inspect.signature(layer_chord_strip_html).parameters["clock_key"].default)
+        src = (ROOT / "multitrack_live_recorder.py").read_text(encoding="utf-8")
+        self.assertIn('"publish_clock": MT_CLOCK_KEY,', src)
+
+    def test_the_strip_reads_the_same_scale_as_the_transport(self):
+        self.assertIn("mtPublishClock(audioCtx.currentTime - countInStartedAt, true);", self.app)
+
+
+class Mobile_RecordingLayout(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.html = (ROOT / "mission_recorder_component" / "index.html").read_text(encoding="utf-8")
+        cls.app = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+
+    def test_a_44px_record_and_stop_button_on_multitrack_only(self):
+        self.assertIn("body.lg button { min-height: 44px; }", self.html)
+        self.assertIn('document.body.classList.toggle("lg", !!args.large_controls)', self.html)
+        self.assertIn('"large_controls": True,', (ROOT / "multitrack_live_recorder.py").read_text(encoding="utf-8"))
+        for other in ("mission_recorder.py", "composition_shared_recorder.py"):
+            self.assertNotIn("large_controls", (ROOT / other).read_text(encoding="utf-8"), other)
+
+    def test_each_layers_chords_sit_directly_above_its_record_control(self):
+        self.assertEqual(self.app.count("layer_chord_strip_html("), 1, "one strip per layer")
+        i_up = self.app.index('action_label("upload", f"Upload — {slot}")')
+        i_strip = self.app.index("layer_chord_strip_html(")
+        i_rec = self.app.index('st.caption(f"Record — {slot}")')
+        self.assertLess(i_up, i_strip)
+        self.assertLess(i_strip, i_rec)
+        between = self.app[i_strip:i_rec]
+        for widget in ("st.slider(", "st.checkbox(", "st.columns(", "st.expander("):
+            self.assertNotIn(widget, between, "nothing pushes Record away from the chords")
+
+
 if __name__ == "__main__":
     unittest.main()

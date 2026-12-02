@@ -12,6 +12,9 @@
         font-size: 15px; cursor: pointer; background: #ff4b4b; color: #fff; font-weight: 600; min-width: 9.5rem;
       }
       button.stop { background: #262730; }
+      /* MT-2 phone usability: a 44 px touch target (Apple HIG / Material guidance) where the page asks
+         for it (Multitrack, args.large_controls). Mission and Composition keep their size. */
+      body.lg button { min-height: 44px; }
       button:disabled { opacity: 0.45; cursor: not-allowed; }
       .status { opacity: 0.85; overflow-wrap: anywhere; }
       .time { font-variant-numeric: tabular-nums; font-weight: 600; }
@@ -594,6 +597,7 @@
       window.addEventListener("message", (event) => {
         if (!event.data || event.data.type !== "streamlit:render") return;
         args = event.data.args || {};
+        try { document.body.classList.toggle("lg", !!args.large_controls); } catch (e) {}
         if (!rec) render();
         syncBacking();
         // A layer can be collapsed and reopened at any time, and the reopening sends no render of

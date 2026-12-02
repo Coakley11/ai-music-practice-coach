@@ -31081,6 +31081,33 @@ elif _studio_page == "multitrack":
                         # st.audio_input, which runs in the Streamlit document and cannot know
                         # anything about the transport: its pre-roll was whatever gap there happened
                         # to be between pressing Play and pressing Record, and nothing measured it.
+                        if _mt_layer_chords_ok:
+                            # Chord progression for THIS player, in its own (written) key, highlighted
+                            # from the clock of whatever is sounding: the transport while playing, the
+                            # recorder while recording (MT-2 D1). Directly above Record / Stop, so the
+                            # chords and the control stay on screen together on a phone (MT-2 mobile).
+                            _layer_inst = layer_instrument(st.session_state, slot)
+                            _layer_cells = layer_chord_timeline(
+                                project_chords_for_layer(
+                                    _mt_concert_bars,
+                                    concert_key=concert_key,
+                                    instrument=_layer_inst,
+                                    session_state=st.session_state,
+                                ),
+                                bar_duration=_mt_bar_sec,
+                                loops=mt_loops,
+                                count_in_sec=_mt_count_in_sec,
+                            )
+                            components.html(
+                                layer_chord_strip_html(
+                                    _layer_cells,
+                                    layer_id=slot,
+                                    key_label=layer_key_label(concert_key, _layer_inst, st.session_state),
+                                    instrument=_layer_inst,
+                                ),
+                                height=108,
+                                scrolling=False,
+                            )
                         _mt_live_take = None
                         _mt_live_ok = False
                         try:
@@ -31601,31 +31628,6 @@ elif _studio_page == "multitrack":
                             ctrl["delay"] = float(st.session_state.get(f"mt_delay_{slot}", 0.0))
                             ctrl["mute"] = bool(st.session_state.get(f"mt_mute_{slot}", False))
                             ctrl["solo"] = bool(st.session_state.get(f"mt_solo_{slot}", False))
-
-                    if _mt_layer_chords_ok:
-                        # Chord progression for THIS player, highlighted from the real transport clock.
-                        _layer_inst = layer_instrument(st.session_state, slot)
-                        _layer_cells = layer_chord_timeline(
-                            project_chords_for_layer(
-                                _mt_concert_bars,
-                                concert_key=concert_key,
-                                instrument=_layer_inst,
-                                session_state=st.session_state,
-                            ),
-                            bar_duration=_mt_bar_sec,
-                            loops=mt_loops,
-                            count_in_sec=_mt_count_in_sec,
-                        )
-                        components.html(
-                            layer_chord_strip_html(
-                                _layer_cells,
-                                layer_id=slot,
-                                key_label=layer_key_label(concert_key, _layer_inst, st.session_state),
-                                instrument=_layer_inst,
-                            ),
-                            height=108,
-                            scrolling=False,
-                        )
 
                     saved_audio = st.session_state.mt_tracks.get(slot)
                     if saved_audio:
