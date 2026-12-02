@@ -214,7 +214,7 @@ def written_events(sc: ImportedScore) -> list[dict[str, Any]]:
                 current = text
         name = duration_name(n.duration)
         out.append({"bar_index": n.measure, "beat": float(n.beat), "spelled": "" if n.rest else n.name, "octave": n.octave,
-                    "duration": ("rest_" + name) if n.rest else name, "chord": current, "role": ""})
+                    "duration": ("rest_" + name) if n.rest else name, "dur_q": str(n.duration), "chord": current, "role": ""})
     return out
 
 
@@ -243,7 +243,44 @@ def derive(exd: Mapping[str, Any], state: dict[str, Any], session: Mapping[str, 
     new["id"] = f"{new['id']}-{digest}"
     new["parent_id"] = str(exd.get("id") or "")
     new["transform"] = {"kind": kind, "what": what, "from_original": True}
+    plan = state.get("adapt") or {}
+    if plan:
+        # Stage E4: adapted to a song - it belongs to THAT song (stale-song protection, Practice with Backing), its section, and for
+        # a passage its exact bars (Backing loops just those)
+        new["context"]["song_title"] = _clean(plan.get("song")) or new["context"]["song_title"]
+        np["section"] = _clean(plan.get("section"))
+        if plan.get("scope") == "passage":
+            np["passage"] = {"section": plan["section"], "first_bar": int(plan["first_bar"]), "last_bar": int(plan["last_bar"]),
+                             "tokens": list(plan["tokens"]), "label": _clean(plan.get("label"))}
     return new, scores, notes
+
+
+def project_for_backing(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
+    """Stage E4 / Key Cycling: the adapted melody in Backing's sounding key. Realized from the ORIGINAL every time - adapted in the
+    song's key, then moved (chords with it, readable spelling) to ``concert_key``, then written for the page instrument and placed in
+    range - so the exercise and the backing move from the same source. Same shape as ``ami_backing_exercise.project``."""
+    from music_coach_ami import imported_ops as ops
+    from music_coach_ami import imported_transform as tx
+
+    prov = dict(exd.get("provenance") or {})
+    state = dict(prov.get("state") or {})
+    plan = state.get("adapt") or {}
+    base_key = _clean(plan.get("song_key")) or _clean((exd.get("context") or {}).get("concert_key"))
+    target = _clean(concert_key) or base_key
+
+    def pc(token: str) -> int:
+        t = token.rstrip("m") if token.endswith("m") and not token.endswith("maj") else token
+        return (tx.PC[t[0].upper()] + {"": 0, "#": 1, "b": -1}.get(t[1:2], 0)) % 12
+
+    semis = (pc(target) - pc(base_key)) % 12 if base_key and target else 0
+    semis = semis - 12 if semis > 5 else semis
+    player = dict(prov.get("player") or {})
+    scores, _notes = ops.realize(ops.origin_of(exd), {**state, "kc_semis": semis}, player)
+    sc = scores[0][1]
+    title = _clean(prov.get("title")) or "Imported melody"
+    abc = to_abc(sc, title=title, bpm=int(exd.get("tempo_bpm") or 96))
+    return {"abc": abc, "concert_key": target, "semitones": semis, "octave_shift": 0, "written_events": written_events(sc),
+            "concert_events": [], "chords_concert": [h["text"] for h in sc.harmonies], "section": _clean(plan.get("section"))}
 
 
 def score_of(exd: Mapping[str, Any]) -> ImportedScore:
@@ -446,10 +483,11 @@ def handle(question: str, session_ref: Any, ami_ctx: Mapping[str, Any] | None = 
         kept = {"rhythm": "the notes are the same, the rhythm is new", "notes": "the rhythm is the same, the notes are new",
                 "reset": "nothing of yours was lost - every version stays in the history"}.get(
             op["kind"], "durations, rests, ties and bar lines are unchanged")
+        diag_extra = {"generated_exercise": new} if (new.get("provenance") or {}).get("state", {}).get("adapt") else {}
         return _response(f"**{what}.** Worked out from the melody you imported — {kept}.",
                          steps, abc=sections[0], sections=sections, next_action="Ask me to explain it, or Undo to go back.",
                          diag={"exercise_revision_kind": "imported_transform", "imported_op": op["kind"],
-                               "generated_exercise_id": str(new.get("id") or "")})
+                               "generated_exercise_id": str(new.get("id") or ""), **diag_extra})
     if _EXPLAIN_RE.search(q) and (_REFERS.search(q) or any(r.search(q) for _k, r in _FOCUS)):
         focus = next((k for k, r in _FOCUS if r.search(q)), "all")
         head, lines = explain_lines(exd, focus=focus)

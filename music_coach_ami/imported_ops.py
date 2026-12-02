@@ -225,6 +225,9 @@ def realize(origin: ImportedScore, state: Mapping[str, Any], player: Mapping[str
         notes += rep["steps"] + rep["notes"]
         if rep["changes"]:
             notes.append("Changed: " + "; ".join(rep["changes"]) + ".")
+        kc = int(state.get("kc_semis") or 0)
+        if kc:                       # Key Cycling on Backing: the adapted line and its chords move with the backing, from the original
+            adapted = tx.transpose_score(adapted, *_readable_move(adapted, round(kc * 7 / 12), kc))
         sc = tx.for_instrument(adapted, page)
         sc = _place(sc, state, player, notes=notes)
         return [("", sc)], notes
@@ -455,7 +458,8 @@ def adapt_plan(op: Mapping[str, Any], chart: Mapping[str, Any], prior: Mapping[s
                                     "the chart of the song that's loaded)")
     notes: list[str] = []
     key = chart["key"]
-    base = {"song": chart.get("title"), "beats_per_bar": chart["bpb"], "start": op.get("start") or (prior or {}).get("start"),
+    base = {"song": chart.get("title"), "song_key": key.token, "beats_per_bar": chart["bpb"],
+            "start": op.get("start") or (prior or {}).get("start"),
             "approach": bool(op.get("approach") or (prior or {}).get("approach")), "guide": bool(op.get("guide") or (prior or {}).get("guide"))}
     if op.get("scope") == "passage":
         section, _w = _named_section(q, chart)

@@ -17,6 +17,7 @@ Nothing here writes song, key, instrument, level or source state.
 from __future__ import annotations
 
 import copy
+from fractions import Fraction
 from typing import Any, Mapping, MutableMapping
 
 PENDING_KEY = "pending_backing_ami_exercise"
@@ -30,14 +31,32 @@ def _clean(v: object) -> str:
 
 
 # ----------------------------------------------------------------------------------------------------------- eligibility
+def is_adapted_import(exd: Any) -> bool:
+    """An imported (MusicXML) melody adapted to the chords of a song section or passage (Stage E3) - the only imported versions
+    that belong with a song's backing."""
+    try:
+        from music_coach_ami.exercise_imported import is_imported
+    except ImportError:
+        return False
+    return is_imported(exd) and bool(((exd.get("provenance") or {}).get("state") or {}).get("adapt"))
+
+
+def practice_target(exd: Any) -> bool:
+    """Does the AMI card offer "Practice with Backing" for this exercise (re-checked against the active song on click)?"""
+    from music_coach_ami.exercise_song_improv import is_song_improv
+
+    return isinstance(exd, Mapping) and bool(exd.get("id")) and (is_song_improv(exd) or is_adapted_import(exd))
+
+
 def eligibility(exd: Mapping[str, Any] | None, *, active_song_title: str) -> tuple[bool, str]:
     """(ok, reason). Only an exercise built for the ACTIVE song, over a verified section, of a supported type."""
     from music_coach_ami.exercise_song_improv import is_song_improv
 
     if not isinstance(exd, Mapping):
         return False, "There's no stored exercise to practice."
-    if not is_song_improv(exd):
-        return False, "Practice with Backing currently supports song improvisation lines only."
+    if not (is_song_improv(exd) or is_adapted_import(exd)):
+        return False, ("Practice with Backing supports song improvisation lines, and imported melodies once they are adapted to the "
+                       "song (for example “adapt this lick to the ii–V–I in this song”).")
     built_for = _clean((exd.get("context") or {}).get("song_title"))
     section = _clean((exd.get("provenance") or {}).get("section"))
     if not built_for or not section:
@@ -101,6 +120,10 @@ def _tonic(key: str) -> str:
 def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
     """The stored exercise in ``concert_key`` (the Backing's current sounding key): written events, chords, ABC. Always from the
     stored concert base; the written part is base + the instrument's verified offset, octave-shifted as a whole to stay playable."""
+    if is_adapted_import(exd):        # Stage E4: realized from the imported ORIGINAL, adapted in the song's key, then moved
+        from music_coach_ami.exercise_imported import project_for_backing
+
+        return project_for_backing(exd, concert_key)
     from dataclasses import replace
 
     from music_coach_ami import scale_pattern_harmony as sph
@@ -218,7 +241,9 @@ def measure_sync_entries(written_rows: list[Mapping[str, Any]], *, section: str,
         rest = str(r.get("duration") or "").lower().startswith("rest") or not _clean(r.get("spelled"))
         bars.setdefault(int(r.get("bar_index") or 0), [])
         if not rest:
-            bars[int(r.get("bar_index") or 0)].append((float(r.get("beat") or 0.0) / per_bar, _dur_beats(r.get("duration"), meter) / per_bar))
+            # an exact length when the row carries one (imported melodies: dotted values, 16ths, tied pieces), else the named value
+            dur = float(Fraction(str(r["dur_q"]))) if r.get("dur_q") not in (None, "") else _dur_beats(r.get("duration"), meter)
+            bars[int(r.get("bar_index") or 0)].append((float(r.get("beat") or 0.0) / per_bar, dur / per_bar))
     out, cursor = [], 0
     for bar in range(0, (max(bars) + 1) if bars else 0):
         notes = bars.get(bar, [])

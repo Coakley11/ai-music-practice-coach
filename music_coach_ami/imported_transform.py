@@ -187,11 +187,26 @@ def file_offset(sc: ImportedScore) -> tuple[int, int]:
 def for_instrument(sc: ImportedScore, offset: tuple[int, int]) -> ImportedScore:
     """Re-express the score for an instrument that reads ``offset`` = (letters, semitones) above concert: same sound, new page."""
     cur = file_offset(sc)
-    moved = transpose_score(sc, offset[0] - cur[0], offset[1] - cur[1])
+    semis = offset[1] - cur[1]
+    letters = offset[0] - cur[0]
+    # the instrument's letter distance, unless that page key would need eight accidentals (an alto reading concert B major in G#
+    # major) or seven where a five-accidental twin exists: then the enharmonic page (Ab major)
+    best = None
+    for d in dict.fromkeys([letters, letters - 1, letters + 1]):
+        try:
+            cand = transpose_score(sc, d, semis)
+        except Untransposable:
+            continue
+        rank = (abs(cand.key_fifths) >= 7, 0 if d == letters else 1, abs(cand.key_fifths))
+        if best is None or rank < best[0]:
+            best = (rank, d, cand)
+    if best is None:
+        raise Untransposable("that instrument's page would need a key signature with more than seven accidentals")
+    _rank, used, moved = best
     # store the written -> sounding shift the way MusicXML does: chromatic within an octave + octave-change (+ diatonic letters)
     total = -int(offset[1])
     moved.transpose_octave, moved.transpose_chromatic = int(total / 12), total - 12 * int(total / 12)
-    moved.transpose_diatonic = -int(offset[0]) + 7 * (-int(moved.transpose_octave))
+    moved.transpose_diatonic = -(cur[0] + used) + 7 * (-int(moved.transpose_octave))
     return moved
 
 
