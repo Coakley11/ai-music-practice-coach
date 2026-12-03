@@ -366,3 +366,88 @@ class TestEverySymbolActuallyVoices:
         assert notes
         ivals = sorted({(n - 8) % 12 for n in notes})
         assert ivals == [0, 3, 6, 9], "G#dim7 should be a symmetrical diminished seventh"
+
+
+# --------------------------------------------------------------------------
+# What the engine actually does with this metadata
+# --------------------------------------------------------------------------
+
+class TestTheGrooveResolvesToSwingAndNotBallad:
+    """A catalog string is not a groove until ``resolve_groove_style`` says so."""
+
+    @pytest.mark.parametrize("fixture_name", ["tenor", "sunny"])
+    def test_the_engine_picks_jazz_swing(self, request, fixture_name):
+        from groove_feel import GROOVE_BALLAD, GROOVE_JAZZ, resolve_groove_style
+
+        rec = request.getfixturevalue(fixture_name)
+        declared = (rec.get("extensions") or {}).get("default_groove")
+        resolved = resolve_groove_style(declared, rec)
+        assert resolved == GROOVE_JAZZ, (
+            "%s declares %r which resolves to %r, not jazz"
+            % (rec.get("title"), declared, resolved)
+        )
+        assert resolved != GROOVE_BALLAD, "must not fall back to the ballad feel"
+
+    def test_an_unknown_groove_would_not_silently_pass(self):
+        """Pins why the check above is worth making."""
+        from groove_feel import GROOVE_POP, resolve_groove_style
+
+        assert resolve_groove_style("Nonsense groove", {}) == GROOVE_POP, (
+            "unknown labels fall back silently, which is why the declared "
+            "string must be checked through the resolver"
+        )
+
+
+class TestWrittenKeyTransposition:
+    """Every instrument the owner listed, for both concert keys."""
+
+    # concert -> written, per transposing family
+    BB_STEP_SONGS = {"Bb": "C", "C": "D"}   # Bb instruments read a tone up
+    EB_STEP_SONGS = {"Bb": "G", "C": "A"}   # Eb instruments read a minor 3rd down
+
+    BB_TYPES = (
+        "Tenor saxophone (Bb)",
+        "Soprano saxophone (Bb)",
+        "Bb Trumpet",
+        "Bb Clarinet",
+    )
+    EB_TYPES = (
+        "Alto saxophone (Eb)",
+        "Baritone saxophone (Eb)",
+    )
+
+    @pytest.mark.parametrize("concert", ["Bb", "C"])
+    def test_bb_instruments_read_a_tone_higher(self, concert):
+        from instrument_transposition import written_key_for_type
+
+        want = self.BB_STEP_SONGS[concert]
+        for t_type in self.BB_TYPES:
+            assert written_key_for_type(concert, t_type) == want, (
+                "%s on a concert-%s tune should read in %s" % (t_type, concert, want)
+            )
+
+    @pytest.mark.parametrize("concert", ["Bb", "C"])
+    def test_eb_instruments_read_a_minor_third_lower(self, concert):
+        from instrument_transposition import written_key_for_type
+
+        want = self.EB_STEP_SONGS[concert]
+        for t_type in self.EB_TYPES:
+            assert written_key_for_type(concert, t_type) == want, (
+                "%s on a concert-%s tune should read in %s" % (t_type, concert, want)
+            )
+
+    def test_concert_pitch_instruments_are_left_alone(self, tenor, sunny):
+        from instrument_transposition import is_transposing_instrument, transpose_key_for_instrument
+
+        for name in ("Piano", "Flute"):
+            assert not is_transposing_instrument(name)
+            assert transpose_key_for_instrument(tenor["key"], name) == "Bb"
+            assert transpose_key_for_instrument(sunny["key"], name) == "C"
+
+    def test_the_songs_own_keys_reach_the_players(self, tenor, sunny):
+        from instrument_transposition import written_key_for_type
+
+        assert written_key_for_type(tenor["key"], "Tenor saxophone (Bb)") == "C"
+        assert written_key_for_type(tenor["key"], "Alto saxophone (Eb)") == "G"
+        assert written_key_for_type(sunny["key"], "Tenor saxophone (Bb)") == "D"
+        assert written_key_for_type(sunny["key"], "Alto saxophone (Eb)") == "A"
