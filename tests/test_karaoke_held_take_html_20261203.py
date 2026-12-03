@@ -137,7 +137,7 @@ class AppWiring(unittest.TestCase):
         k = src.index("components.html(\n                    _kr_component_html", j)
         self.assertLess(i, j)
         self.assertLess(j, k)
-        block = src[j - 400:j + 1400]
+        block = src[j - 1500:j + 1400]
         self.assertIn("if _karaoke_engaged:", block)
         self.assertIn("static_audio=bool(_ls_url)", block)
         self.assertIn("take=str(_ls_take or \"\")", block)

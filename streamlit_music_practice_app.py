@@ -28526,27 +28526,48 @@ elif _studio_page == "backing":
         # played by itself after Pause. Containment for Backing's loop-count fallback on those reruns; anything
         # that changes what the panel shows is part of the key and still re-renders.
         if _karaoke_engaged:
+            _kr_hold_shown: tuple = ()
+            _kr_hold_error = ""
+            _kr_html_drawn = _kr_component_html
             try:
+                _kr_hold_shown = (
+                    str(st.session_state.get("instrument") or ""),
+                    str(st.session_state.get("display_key") or ""),
+                    str(concert_key or ""),
+                    int(_fa_display_semis),
+                    str(_fa_reading_key),
+                    bool(_kc_cycle_sheet),
+                    _karaoke_song_title,
+                    bool(_karaoke_hide_chart),
+                    repr(sorted((_karaoke_display_labels or {}).items())),
+                    repr(_karaoke_lyric_panel),
+                    str(km.lyric_color(st.session_state)),
+                    bool(km.auto_advance_enabled(st.session_state)),
+                    int(km.countdown_seconds(st.session_state) or 0),
+                )
                 _kr_component_html = km.hold_performed_take_html(
                     st.session_state,
                     _kr_component_html,
                     take=str(_ls_take or ""),
                     static_audio=bool(_ls_url),
-                    shown=(
-                        str(st.session_state.get("instrument") or ""),
-                        str(st.session_state.get("display_key") or ""),
-                        str(concert_key or ""),
-                        int(_fa_display_semis),
-                        str(_fa_reading_key),
-                        bool(_kc_cycle_sheet),
-                        _karaoke_song_title,
-                        bool(_karaoke_hide_chart),
-                        repr(sorted((_karaoke_display_labels or {}).items())),
-                        repr(_karaoke_lyric_panel),
-                        str(km.lyric_color(st.session_state)),
-                        bool(km.auto_advance_enabled(st.session_state)),
-                        int(km.countdown_seconds(st.session_state) or 0),
-                    ),
+                    shown=_kr_hold_shown,
+                )
+            except Exception as _kr_hold_exc:  # noqa: BLE001
+                _kr_hold_error = f"{type(_kr_hold_exc).__name__}: {_kr_hold_exc}"[:200]
+            # Which part of the key moved when a take's player was redrawn (hashes only, no content).
+            try:
+                import hashlib as _kr_hl
+
+                _karaoke_identity_trace(
+                    st.session_state,
+                    "held_take",
+                    held=_kr_component_html is not _kr_html_drawn,
+                    take=str(_ls_take or "")[-48:],
+                    static_audio=bool(_ls_url),
+                    ident=km.performed_take_identity(st.session_state)[-48:],
+                    parts=[_kr_hl.sha1(repr(_p).encode("utf-8", "replace")).hexdigest()[:8] for _p in _kr_hold_shown],
+                    drawn_len=len(str(_kr_html_drawn or "")),
+                    error=_kr_hold_error,
                 )
             except Exception:
                 pass
