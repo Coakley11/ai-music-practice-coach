@@ -168,8 +168,10 @@ class StopAlwaysWins(unittest.TestCase):
         self.assertIn("at: Date.now()", html, "clicks carry their time for the countdown")
         # Backing review: only a real click+send counts; the End Set hook's local Stop is not 'sent'.
         self.assertIn('send("stop");\n          setLocal("stopped", { sent: true });', html)
-        end_set = html[html.index("End Karaoke Set ends playback like Stop"):]
-        self.assertIn('setLocal("stopped");', end_set[:400])
+        start = html.index("End Karaoke Set ends playback like Stop")
+        end_set = html[start:html.index("render();", start)]  # the End Set hook's own block
+        self.assertIn('setLocal("stopped");', end_set)
+        self.assertNotIn("sent: true", end_set, "the hook's local Stop is not a sent click")
 
     def test_stop_during_the_countdown_cancels_it(self):
         src = (ROOT / "karaoke_ui.py").read_text(encoding="utf-8")
