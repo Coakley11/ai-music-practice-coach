@@ -162,11 +162,14 @@ class StopAlwaysWins(unittest.TestCase):
     def test_an_unhandled_stop_from_any_card_instance_counts_as_stopped(self):
         html = (ROOT / "backing_transport_component" / "index.html").read_text(encoding="utf-8")
         self.assertIn("function sharedUnhandledStop()", html)
-        self.assertIn('s.intent === "stopped" && Date.now() < s.until && args.consumed !== s.token', html)
-        intent = html[html.index("function intentNow()"):]
-        intent = intent[:intent.index("}") + 1]
+        self.assertIn('if (!s || s.intent !== "stopped" || !s.sent || s.handled || Date.now() >= s.until) return false;', html)
+        self.assertIn("if (args.consumed === s.token) { s.handled = true; return false; }", html, "latched once handled")
         self.assertIn('if (sharedUnhandledStop()) return "stopped";', html)
         self.assertIn("at: Date.now()", html, "clicks carry their time for the countdown")
+        # Backing review: only a real click+send counts; the End Set hook's local Stop is not 'sent'.
+        self.assertIn('send("stop");\n          setLocal("stopped", { sent: true });', html)
+        end_set = html[html.index("End Karaoke Set ends playback like Stop"):]
+        self.assertIn('setLocal("stopped");', end_set[:400])
 
     def test_stop_during_the_countdown_cancels_it(self):
         src = (ROOT / "karaoke_ui.py").read_text(encoding="utf-8")

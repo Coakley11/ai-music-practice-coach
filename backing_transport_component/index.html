@@ -77,14 +77,18 @@
       let localIntent = "";
       let localToken = "";
       let localUntil = 0;
-      function setLocal(intent) {
+      function setLocal(intent, opts) {
         localIntent = intent;
         localToken = SESSION + ":" + nonce;
         localUntil = Date.now() + 20000;
         // Shared with the Key Cycling player: until the server echoes this
         // click (its commands carry ``transportConsumed``), a player command
-        // built before the click must not undo it.
-        try { window.parent.__backingTransportLocal = { intent: intent, token: localToken, until: localUntil, at: Date.now() }; } catch (e) {}
+        // built before the click must not undo it. ``sent``: this record is a click whose command was
+        // sent (the End Set hook records a local Stop without a send, so its token is not new).
+        try {
+          window.parent.__backingTransportLocal = { intent: intent, token: localToken, until: localUntil, at: Date.now(),
+                                                    sent: !!(opts && opts.sent), handled: false };
+        } catch (e) {}
       }
       // Karaoke stabilization 2026-12-02: a Stop clicked in ANOTHER card instance (this one remounted
       // after it, or the page-wide ended hook belongs to a newer one) still counts until the server has
@@ -95,7 +99,9 @@
       function sharedUnhandledStop() {
         try {
           const s = window.parent.__backingTransportLocal;
-          return !!(s && s.intent === "stopped" && Date.now() < s.until && args.consumed !== s.token);
+          if (!s || s.intent !== "stopped" || !s.sent || s.handled || Date.now() >= s.until) return false;
+          if (args.consumed === s.token) { s.handled = true; return false; }  // latched: a later echo cannot revive it
+          return true;
         } catch (e) { return false; }
       }
       function intentNow() {
@@ -281,7 +287,7 @@
         const kc = cycleSoundingAtPause();
         if (!handled) pauseBackingAudio();
         send("pause", kc ? { kc: kc } : null);
-        setLocal("paused");
+        setLocal("paused", { sent: true });
         render();
       }
       function doResume(handled) {
@@ -290,7 +296,7 @@
         if (restart) armCountIn();
         if (!restart && !handled) resumeBackingAudio();
         send("resume");
-        setLocal("playing");
+        setLocal("playing", { sent: true });
         if (restart) { pendingUntil = Date.now() + 120000; pendingToken = localToken; savePending(); }
         render();
       }
@@ -919,14 +925,14 @@
           try { window.parent.__backingPausedTake = null; } catch (e) {}
           clearSheetPosition();
           send("stop");
-          setLocal("stopped");
+          setLocal("stopped", { sent: true });
         } else if (args.enabled) {
           // A fresh start: count in (never on Resume).
           armCountIn();
           pendingUntil = Date.now() + 120000;
           send("play");
           pendingToken = SESSION + ":" + nonce;
-          setLocal("playing");
+          setLocal("playing", { sent: true });
           savePending();
         }
         render();
@@ -945,6 +951,10 @@
         if (pendingUntil && args.consumed === pendingToken && !args.server_playing && args.transport !== "playing") { pendingUntil = 0; savePending(); }
         // The server has handled the latest click: its intent is authoritative again.
         if (localIntent && args.consumed === localToken) { localIntent = ""; localUntil = 0; }
+        try {
+          const s = window.parent.__backingTransportLocal;
+          if (s && s.sent && args.consumed === s.token) s.handled = true;
+        } catch (e) {}
         render();
       });
       post("streamlit:componentReady", { apiVersion: 1 });
