@@ -210,15 +210,44 @@
 
       function describe(e) { return String((e && e.message) || e || "unknown error").slice(0, 160); }
 
+      // Where an asset URL really lives. Streamlit registers media as "/media/<id>.<ext>" - ROOT-relative -
+      // and adds its server's base path only for its own elements. On Community Cloud the app is served under
+      // /~/+/, so "/media/..." resolved against the site root reached Cloud's own page instead (HTML, "Unable to
+      // decode audio data"; user report 2026-12-03, reproduced under --server.baseUrlPath as an HTTP 404).
+      // This component is served at <server base>/component/<name>/index.html, beside <server base>/media/,
+      // so a root-relative path is resolved against that server base. Anything else resolves as before.
+      function resolveAssetUrl(url, here, parentHref) {
+        const raw = String(url || "");
+        if (/^(data:|blob:|https?:)/i.test(raw)) return raw;
+        if (raw.startsWith("/") && !raw.startsWith("//")) {
+          let serverBase = "";
+          try {
+            const loc = new URL(here);
+            const i = loc.pathname.indexOf("/component/");
+            if (i >= 0) serverBase = loc.origin + loc.pathname.slice(0, i + 1);
+            if (!serverBase) {
+              const s = loc.searchParams.get("streamlitUrl");
+              if (s) serverBase = s.endsWith("/") ? s : s + "/";
+            }
+          } catch (e) {}
+          if (serverBase) return new URL(raw.slice(1), serverBase).href;
+        }
+        return new URL(raw, parentHref || here).href;
+      }
+
       async function fetchAsset(url) {
         const ctl = new AbortController();
         const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
         try {
           let base = window.location.href;
           try { base = window.parent.location.href; } catch (e) {}
-          const res = await fetch(new URL(url, base).href, { signal: ctl.signal, cache: "no-store" });
-          note("fetch_response", { status: res.status, type: res.headers.get("content-type") || "" });
+          const href = resolveAssetUrl(url, window.location.href, base);
+          const res = await fetch(href, { signal: ctl.signal, cache: "no-store" });
+          const type = res.headers.get("content-type") || "";
+          note("fetch_response", { status: res.status, type: type, url: String(href).slice(-60) });
           if (!res.ok) throw Object.assign(new Error("HTTP " + res.status), { retryable: true });
+          // A web page is never a playable part: say where it came from rather than "Unable to decode".
+          if (/^text\/html/i.test(type)) throw new Error("fetch returned a web page (" + type + "), not audio");
           const bytes = await res.arrayBuffer();
           note("fetch_done", { bytes: bytes.byteLength });
           return { bytes, mime: res.headers.get("content-type") || "" };
