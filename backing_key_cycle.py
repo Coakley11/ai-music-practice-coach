@@ -9946,7 +9946,21 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           }}
           // Lead-sheet iframe must not double the audible mix while cycling owns audio.
           // Muted preload elements are left alone; only unmuted playing audio is stopped.
+          // Only while cycling REALLY owns audio (2026-12-02, Karaoke report): this tick is
+          // installed once per tab by any bridge render -- also the Off / teardown disable
+          // command -- and never cleared, so it kept pausing every other iframe player (the
+          // Karaoke countdown's #live-audio after 0.23 s) with Key Cycling Off. Now it needs
+          // Key Cycling enabled AND one of its own kc-* elements sounding (or a Key Cycling
+          // Pause being held: "keep every surface silent while held", above).
+          let kcOwnsAudio = false;
           try {{
+            if (state.enabled) {{
+              kcOwnsAudio = !!state.userPaused
+                || [...parentDoc.querySelectorAll('audio[id^="kc-"]')].some((k) => k
+                  && !k.paused && !k.ended && !k.muted && Number(k.volume || 0) > 0.01);
+            }}
+          }} catch (eOwn) {{ kcOwnsAudio = false; }}
+          if (kcOwnsAudio) try {{
             parentDoc.querySelectorAll('iframe').forEach((frame) => {{
               try {{
                 const doc = frame.contentDocument;
