@@ -28540,7 +28540,11 @@ elif _studio_page == "backing":
                     _karaoke_song_title,
                     bool(_karaoke_hide_chart),
                     repr(sorted((_karaoke_display_labels or {}).items())),
-                    repr(_karaoke_lyric_panel),
+                    # The lyric TEXT and the Show Chords choice - the inputs - never the panel object built per
+                    # run: its chord lists follow the loop count, which drifted on the Pause rerun (measured
+                    # 2026-12-03, held_take trace: only this part moved). Chords follow the key, already keyed.
+                    km.held_take_lyric_text(_karaoke_lyric_panel),
+                    bool(_karaoke_show_chords),
                     str(km.lyric_color(st.session_state)),
                     bool(km.auto_advance_enabled(st.session_state)),
                     int(km.countdown_seconds(st.session_state) or 0),

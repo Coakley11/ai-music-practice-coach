@@ -129,7 +129,40 @@ class NeverHeld(unittest.TestCase):
         self.assertNotIn(km.KARAOKE_HELD_TAKE_HTML_KEY, ss)
 
 
+class LyricTextIsTheInput(unittest.TestCase):
+    """held_take trace 2026-12-03: the panel object moved on the Pause rerun (its chord lists follow the loop
+    count); the take, entry and every other part were unchanged. The key uses the words, not the panel."""
+
+    PANEL = {"Verse": {"lyrics": ["one", "two"], "chords": ["F", "Dm"]}, "Bridge": {"lyrics": [], "chords": ["Bb"]}}
+
+    def test_chord_lists_do_not_move_the_key(self):
+        drifted = {"Verse": {"lyrics": ["one", "two"], "chords": ["F", "Dm", "F", "Dm"]},
+                   "Bridge": {"lyrics": [], "chords": ["Bb", "Bb"]}}
+        self.assertEqual(km.held_take_lyric_text(self.PANEL), km.held_take_lyric_text(drifted))
+
+    def test_a_changed_word_does(self):
+        edited = {"Verse": {"lyrics": ["one", "TWO"], "chords": ["F", "Dm"]}}
+        self.assertNotEqual(km.held_take_lyric_text(self.PANEL), km.held_take_lyric_text(edited))
+
+    def test_cycle_lyrics_count(self):
+        a = {"Verse": {"lyrics": ["x"], "lyrics_by_key": {"F": ["x F"]}}}
+        b = {"Verse": {"lyrics": ["x"], "lyrics_by_key": {"F": ["x G"]}}}
+        self.assertNotEqual(km.held_take_lyric_text(a), km.held_take_lyric_text(b))
+
+    def test_no_panel(self):
+        self.assertEqual(km.held_take_lyric_text(None), ())
+        self.assertEqual(km.held_take_lyric_text({"Performance": {"lyrics": [], "chords": ["C"]}}), ())
+
+
 class AppWiring(unittest.TestCase):
+    def test_the_key_uses_the_lyric_text_and_show_chords_not_the_panel(self):
+        src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+        j = src.index("km.hold_performed_take_html(")
+        block = src[j - 1600:j]
+        self.assertIn("km.held_take_lyric_text(_karaoke_lyric_panel)", block)
+        self.assertIn("bool(_karaoke_show_chords)", block)
+        self.assertNotIn("repr(_karaoke_lyric_panel)", block)
+
     def test_the_performance_mount_uses_the_hold(self):
         src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
         i = src.index("_kr_component_html = live_follow_along_component_html(")

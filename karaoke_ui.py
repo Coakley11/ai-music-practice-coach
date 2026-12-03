@@ -1396,8 +1396,23 @@ def build_karaoke_countdown_script(
         return ""
     safe_seconds = max(1, min(10, int(seconds)))
     return f"""
-      try {{
+      try {{ karaokeCountdown: {{
         const KARAOKE_COUNTDOWN_SECONDS = {safe_seconds};
+        // Pause (user contract 2026-12-03): a paused song stays paused until the singer resumes, stops or
+        // changes songs. The card publishes its intent every tick with ``at``; a record older than that is
+        // a card that is gone, never a Pause.
+        const transportPaused = () => {{
+          try {{
+            const ts = window.parent.__backingTransportState;
+            return !!(ts && ts.transport === 'paused' && Date.now() - Number(ts.at || 0) < 2500);
+          }} catch (e) {{ return false; }}
+        }};
+        if (transportPaused()) {{
+          // Created while paused (a rerun re-created this frame): no count-in, no return to 0:00, no play.
+          // Resume continues the paused take from its place (the card transport).
+          if (audio) {{ audio.autoplay = false; try {{ audio.pause(); }} catch (e) {{}} }}
+          break karaokeCountdown;
+        }}
         if (audio) {{
           try {{ audio.pause(); audio.currentTime = 0; }} catch (e) {{}}
           audio.autoplay = false;
@@ -1442,6 +1457,8 @@ def build_karaoke_countdown_script(
         const tick = () => {{
           if (cancelled) return;
           if (stoppedSinceStart()) {{ cancelled = true; cleanup(); return; }}
+          // Pause during the count-in holds it; Resume continues it.
+          if (transportPaused()) {{ window.setTimeout(tick, 250); return; }}
           remaining -= 1;
           if (remaining <= 0) {{
             startPlayback();
@@ -1456,7 +1473,7 @@ def build_karaoke_countdown_script(
         }};
         numEl && numEl.classList.add('pulse');
         window.setTimeout(tick, 1000);
-      }} catch (err) {{
+      }} }} catch (err) {{
         console.warn('karaoke countdown failed', err);
         if (audio) {{ try {{ audio.play(); }} catch (e) {{}} }}
       }}

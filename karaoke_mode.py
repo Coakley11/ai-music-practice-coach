@@ -2423,6 +2423,27 @@ def paused_take_is_current(session_state: Any) -> bool:
     return bool(held) and held == performed_take_identity(session_state)
 
 
+def held_take_lyric_text(panel: Any) -> tuple:
+    """The lyric text a performance panel shows, section by section (no chords, no per-run fields).
+
+    Part of the held-take key: the panel's chord lists are rebuilt from the loop count on every run, so the
+    panel object itself is not a stable input; the words are.
+    """
+    if not isinstance(panel, Mapping):
+        return ()
+    out = []
+    for name, sec in panel.items():
+        if not isinstance(sec, Mapping):
+            continue
+        lines = tuple(str(x) for x in (sec.get("lyrics") or []))
+        by_key = sec.get("lyrics_by_key")
+        keyed = tuple(sorted((str(k), tuple(str(x) for x in (v or []))) for k, v in by_key.items())) \
+            if isinstance(by_key, Mapping) else ()
+        if lines or keyed:
+            out.append((str(name), lines, keyed))
+    return tuple(out)
+
+
 #: The performance player's HTML for the take being performed (one slot: the latest take only).
 KARAOKE_HELD_TAKE_HTML_KEY = "_karaoke_held_take_html"
 #: Only a page that carries its audio by URL is held (never an inline data: URL of the whole WAV).
