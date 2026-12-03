@@ -226,6 +226,7 @@ def render_backing_meter_selector(
         horizontal=True,
         key=BACKING_METER_KEY,
         on_change=_on_meter_change,
+        persist_state="session",  # see backing_widget_write_guard: a re-mounted control keeps its value
         label_visibility="collapsed",
         help="Defaults from the active song. Change to override — regenerate backing audio after.",
     )

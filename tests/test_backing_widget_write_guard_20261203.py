@@ -8,6 +8,8 @@ These tests run the real Streamlit runtime (AppTest) and read the widget message
 """
 from __future__ import annotations
 
+import pathlib
+
 import pytest
 
 pytest.importorskip("streamlit.testing.v1")
@@ -104,3 +106,52 @@ def test_backing_state_module_installs_the_guard():
     from streamlit.runtime.state.session_state_proxy import SessionStateProxy
 
     assert getattr(SessionStateProxy, "_backing_noop_write_guard", False) is True
+
+
+REMOUNT = '''
+import streamlit as st
+import backing_widget_write_guard as guard
+guard.install()
+K = "backing_track_bpm::pk__JazzTenor"
+if K not in st.session_state:
+    st.session_state[K] = 140
+# the Backing projection re-writes the same value every run (now skipped by the guard)
+st.session_state[K] = st.session_state[K]
+if not st.session_state.get("hide_controls"):
+    st.slider("Quick BPM", 20, 180, key=K{persist})
+'''
+
+
+def _remount_app(persist: bool) -> AppTest:
+    return AppTest.from_string(REMOUNT.format(persist=', persist_state="session"' if persist else ""), default_timeout=30)
+
+
+def test_a_remounted_backing_control_keeps_its_value_with_persist_state():
+    """Key Cycling on re-mounted the controls: without persist_state they came back at 20 BPM / Feel Auto."""
+    at = _remount_app(persist=True).run()
+    at.slider[0].set_value(126).run()
+    at.session_state["hide_controls"] = True
+    at.run()  # the control is not drawn in this run
+    at.session_state["hide_controls"] = False
+    at.run()  # and comes back
+    assert at.slider[0].value == 126
+
+
+def test_without_persist_state_a_remounted_control_would_fall_back_to_its_default():
+    at = _remount_app(persist=False).run()
+    at.slider[0].set_value(126).run()
+    at.session_state["hide_controls"] = True
+    at.run()
+    at.session_state["hide_controls"] = False
+    at.run()
+    assert at.slider[0].value != 126  # the regression the Backing controls now avoid
+
+
+def test_every_backing_control_declares_persist_state():
+    src = (pathlib.Path(__file__).resolve().parents[1] / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+    for key in ('key="backing_track_scope"', 'key="backing_track_loops"', "key=slider_key", 'key="backing_groove_style"'):
+        i = src.index(key)
+        assert 'persist_state="session"' in src[i:i + 600], key
+    disp = (pathlib.Path(__file__).resolve().parents[1] / "backing_display.py").read_text(encoding="utf-8")
+    i = disp.index("key=BACKING_METER_KEY,")
+    assert 'persist_state="session"' in disp[i:i + 200]

@@ -16015,6 +16015,7 @@ def _render_backing_scope_controls(
             options=_scope_choices,
             key="backing_track_scope",
             on_change=_on_backing_playback_scope_switch,
+            persist_state="session",  # see backing_widget_write_guard: a re-mounted control keeps its value
         )
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -16076,6 +16077,7 @@ def _render_backing_scope_controls(
                     _loops_slider_val,
                     1,
                     key="backing_track_loops",
+                    persist_state="session",  # see backing_widget_write_guard
                     label_visibility="collapsed",
                     on_change=_on_backing_loops_slider_change,
                 )
@@ -16407,6 +16409,9 @@ def _render_backing_step2_playback_action(
             label_visibility="collapsed",
             help="Your tempo is kept until you change songs (20–180 BPM).",
             on_change=_on_bpm_slider_change,
+            # A re-mounted slider (Key Cycling on, a layout change) adopts the saved tempo instead of its
+            # default 20, without forcing a slider that is already live in the browser (2026-12-03).
+            persist_state="session",
         )
         try:
             live = int(st.session_state.get(slider_key) or 0)
@@ -16466,6 +16471,7 @@ def _render_backing_step2_playback_action(
                     "Backing groove",
                     list(GROOVE_STYLE_CHOICES),
                     key="backing_groove_style",
+                    persist_state="session",  # see backing_widget_write_guard
                     label_visibility="collapsed",
                     on_change=_on_backing_feel_change,
                 )

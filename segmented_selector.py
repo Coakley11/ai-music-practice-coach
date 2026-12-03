@@ -92,6 +92,7 @@ def render_segmented_selector(
     key: str,
     format_func: Callable[[str], str] = str,
     on_change: Callable[..., Any] | None = None,
+    persist_state: str | None = None,
 ) -> str:
     """Draw ``options`` as selectable buttons under ``key`` and return the active one (never None).
 
@@ -107,8 +108,9 @@ def render_segmented_selector(
 
     control = getattr(st, "segmented_control", None)
     if control is None:
+        radio_kwargs = {"persist_state": persist_state} if persist_state else {}
         return str(st.radio(label, choices, horizontal=True, key=key, format_func=format_func,
-                            label_visibility="collapsed", on_change=on_change) or previous)
+                            label_visibility="collapsed", on_change=on_change, **radio_kwargs) or previous)
     try:
         st.markdown(selector_css(key), unsafe_allow_html=True)
     except Exception:
@@ -118,6 +120,9 @@ def render_segmented_selector(
     if _get(session_state, key) not in choices:
         _set(session_state, key, previous)
     kwargs = {"key": key, "format_func": format_func, "label_visibility": "collapsed", "on_change": on_change}
+    if persist_state:
+        # Optional (Backing Scope, 2026-12-03): a re-mounted control adopts its saved choice.
+        kwargs["persist_state"] = persist_state
     try:
         selected = control(label, choices, required=True, **kwargs)
     except TypeError:
