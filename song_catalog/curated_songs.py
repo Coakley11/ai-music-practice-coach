@@ -5838,6 +5838,278 @@ def _sunny_side_chart_pack() -> dict[str, Any]:
     }
 
 
+def _shadow_of_your_smile_chart_pack() -> dict[str, Any]:
+    """The Shadow of Your Smile — Johnny Mandel (concert G, 32-bar ABAC, 4/4).
+
+    Also known as the **Love Theme from *The Sandpiper*** (1965); music Johnny
+    Mandel, lyric Paul Francis Webster.
+
+    Bar by bar from the Learn Jazz Standards bar-lined chord chart for C
+    instruments, every symbol mapped to a bar and beat from the engraving's own
+    rhythm-slash positions. **The Bb-instrument edition was decoded separately
+    and transposed back** (Bb written pitch sounds a major second lower, so
+    written ``G#m7`` is concert ``F#m7``) and it agrees on **every chord**,
+    including the two stacked pairs described below.
+
+    **Concert G major**, confirmed three ways: the chart prints a one-sharp key
+    signature on all eight systems; it ends on ``Gmaj7``; and G major is the
+    key of the **original published editions** (the *Sandpiper* sheet and a
+    1965 Alfred piano solo are both in G). Jazz sites variously list this tune
+    in F# minor, C, E minor and D minor - those are performance and
+    transcription choices, so one coherent published version is followed here
+    rather than a blend.
+
+    **One list item = one bar.** ``|`` splits a bar into equal parts.
+
+    Form, 32 bars, **A B A C** in eight-bar sections (not AABA - the second A
+    keeps the first four bars and changes its last two):
+
+        A1   1-4   F#m7 | B7 | Em7 | A7
+             5-8   Am7 | D7 | Gmaj7 | Cmaj7
+        B    9-12  F#m7b5 | B7 | Em7 | Em7/D
+             13-16 C#m7b5 | F#7b9 | F#m7b5 B7 | B7
+        A2  17-20  (as bars 1-4)
+            21-24  Am7 | D7 | Bm7b5 | E7b9
+        C   25-28  Am7 | Cm7 F7 | Gmaj7 Bm7 | E7
+            29-32  A7 | D7 | Gmaj7 | Gmaj7
+
+    Features the owner asked to be verified:
+
+    * **Chains of ii-V.** Bars 1-7 are a descending sequence - ``F#m7 B7`` into
+      ``Em7``, ``Em7 A7`` into ``Am7``, ``Am7 D7`` into ``Gmaj7``. Bars 28-31
+      run the other way, ``E7 A7 D7`` to ``Gmaj7``: a chain of dominants, not
+      ii-Vs, which is why the ending lands so firmly.
+    * **The A sections are NOT identical to the B section's opening.** Bars 1
+      and 17 are ``F#m7``; bar 9 is ``F#m7b5``. That half-diminished is the
+      chart's, and the difference is preserved.
+    * **An inversion** - ``Em7/D`` in bar 12, the chart's own slash chord,
+      walking the bass down from ``Em7``.
+    * **Altered dominants** printed in the source, not added here: ``F#7b9``
+      (bar 14) and ``E7b9`` (bar 24).
+    * **Half-bar changes** in bars 15, 26 and 27. Bar 26 is unambiguous: the
+      engraving places ``F7`` on the third rhythm slash.
+
+    **Bars 15 and 27 carry two stacked symbols, and the beat split is
+    inferred.** At those two places the engraver prints the second chord about
+    ten points ABOVE the first rather than spacing them across the bar
+    (``F#m7b5`` over ``B7`` in bar 15; ``Gmaj7`` over ``Bm7`` in bar 27), and
+    the Bb edition stacks the same pairs identically, so the pairing is
+    certainly real. What the engraving does **not** state is how the bar
+    divides, so an even half-bar split is used, left symbol first. Both read
+    musically: bar 15 prolongs the ``B7`` that bar 16 holds, and bar 27's
+    ``Gmaj7 Bm7`` begins the descending-dominant run home. **Marked as
+    inferred rather than sourced** - if a spaced edition turns up, this is the
+    detail to check.
+
+    **No introduction, ending or repeat marking exists in this source.** Eight
+    systems carry exactly 32 bars, numbered 1, 5, 9 ... 29, with nothing before
+    or after and no repeat signs. None is invented: the arrangement is the four
+    form sections plus one repeatable solo chorus. A chart's silence is not
+    proof that no recording has an intro, so this is a scope decision rather
+    than a claim about the tune.
+
+    **Jazz ballad feel, and an honest note about how that is delivered.** The
+    groove is set to ``Jazz swing`` at a slow **80 BPM**, which is what a jazz
+    ballad is: swung eighths, a walking bass and rootless piano comping, taken
+    slowly. The engine's ``Ballad`` profile is a *straight*-eighth, half-time
+    pop ballad with whole-note roots and arpeggiated piano, so selecting it
+    would lose both the swing and the walking bass. **There is no separate
+    jazz-ballad groove profile**, and brushes are not a selectable drum sound
+    anywhere in the engine - so the brush character lives in the arrangement
+    notes for the player to read, not in the rendered audio. Changing that
+    would be an engine change and is not attempted here.
+
+    **Tempo: published markings are known, an original-recording tempo is
+    not.** The 1965 Alfred piano solo is marked to be played freely at about
+    quarter = 100, and a *Sandpiper* easy-piano edition is marked moderately
+    slow near 116 - but that edition is in **2/2**, so its number is a
+    half-note rate and is not comparable with a quarter-note marking. No
+    verified tempo for a specific original recording was found. ``default_bpm``
+    is therefore a **practice** tempo chosen for expressive melody work, and
+    ``chart_confidence['tempo']`` says so.
+
+    **Latin and bossa readings are alternates, not the default.** Astrud
+    Gilberto's 1965 Verve album of this title is a bossa-nova record, and the
+    tune is widely played that way. The owner asked for jazz ballad as the
+    default; bossa is recorded here as a documented alternative so nobody
+    mistakes it for an error.
+    """
+    a_front = ["F#m7", "B7", "Em7", "A7"]
+    a1 = a_front + ["Am7", "D7", "Gmaj7", "Cmaj7"]
+    b = [
+        "F#m7b5", "B7", "Em7", "Em7/D",
+        "C#m7b5", "F#7b9", "F#m7b5|B7", "B7",
+    ]
+    a2 = a_front + ["Am7", "D7", "Bm7b5", "E7b9"]
+    c = [
+        "Am7", "Cm7|F7", "Gmaj7|Bm7", "E7",
+        "A7", "D7", "Gmaj7", "Gmaj7",
+    ]
+    chorus = a1 + b + a2 + c  # 32 bars
+
+    # Beginner: triads where a triad carries the chord; dominants keep their
+    # sevenths because they carry the function. A half-diminished becomes a
+    # DIMINISHED TRIAD, not a minor one - dropping to F#m would raise the fifth
+    # and change the harmony, which is the defect class this catalog audits for.
+    BEG = {
+        "F#m7": "F#m", "Em7": "Em", "Am7": "Am", "Gmaj7": "G", "Cmaj7": "C",
+        "F#m7b5": "F#dim", "C#m7b5": "C#dim", "Bm7b5": "Bdim",
+        "Em7/D": "Em/D", "F#7b9": "F#7", "E7b9": "E7", "Cm7": "Cm", "Bm7": "Bm",
+    }
+    # Advanced: extensions that stay inside G major, plus one altered dominant.
+    # B7 -> B7b9 because every B7 here resolves to Em7. Left alone on purpose:
+    # F#m7 and Bm7 (their ninths, G# and C#, are outside G major), the three
+    # m7b5 chords, and F#7b9 / E7b9, which the source already alters.
+    ADV = {
+        "Gmaj7": "Gmaj9", "Cmaj7": "Cmaj9", "Em7": "Em9", "Am7": "Am9",
+        "D7": "D13", "A7": "A13", "Cm7": "Cm9", "F7": "F13", "B7": "B7b9",
+    }
+
+    def _map(cells, table):
+        out = []
+        for cell in cells:
+            out.append("|".join(table.get(p, p) for p in cell.split("|")))
+        return out
+
+    def _sections(table):
+        return {
+            "A1": _map(a1, table),
+            "B": _map(b, table),
+            "A2": _map(a2, table),
+            "C": _map(c, table),
+            "Solo": _map(chorus, table),
+        }
+
+    intermediate = _sections({})
+    beginner = _sections(BEG)
+    advanced = _sections(ADV)
+    order = ["A1", "B", "A2", "C", "Solo"]
+
+    arrangement_notes = (
+        "**Concert G major, 4/4, jazz ballad — a 32-bar ABAC.** Also known as "
+        "the *Love Theme from The Sandpiper* (1965), music Johnny Mandel, "
+        "lyric Paul Francis Webster. Bar by bar from a bar-lined chord chart "
+        "and cross-checked against the B♭-instrument edition, which agrees on "
+        "every chord. G major is confirmed by the chart's one-sharp key "
+        "signature, its final ``Gmaj7``, and the original published editions. "
+        "**Chains of ii–V:** bars 1–7 descend — ``F#m7 B7`` to ``Em7``, "
+        "``Em7 A7`` to ``Am7``, ``Am7 D7`` to ``Gmaj7`` — while bars 28–31 run "
+        "a chain of *dominants* (``E7 A7 D7``) home to ``Gmaj7``. Bars 1 and 17 "
+        "are ``F#m7`` where bar 9 is ``F#m7b5``; that difference is the "
+        "chart's. ``Em7/D`` in bar 12 is the source's own inversion, and "
+        "``F#7b9`` and ``E7b9`` are its own altered dominants. **Half-bar "
+        "changes in bars 15, 26 and 27.** "
+        "**Play it as a jazz ballad:** slow swung eighths, upright bass walking "
+        "in quarters but leaving space, rootless piano shells, and drums with "
+        "brushes on the ride and a soft 2-and-4 — brushes are a player "
+        "instruction here, not a rendered sound. Let the melody breathe across "
+        "the bar lines; this is a tune for long, expressive phrasing on "
+        "saxophone or flute rather than for fast lines. **Bossa nova and other "
+        "Latin readings are common alternatives** (Astrud Gilberto's 1965 "
+        "album of this title is a bossa record) — switch the groove to Bossa "
+        "nova to practise it that way. Published editions mark about "
+        "quarter = 100; the default here is slower for melody practice and is "
+        "**not** a claim about any recording."
+    )
+
+    scale_hints = {
+        "F#m7": ["F# Aeolian", "F# Dorian"],
+        "F#m7b5": ["F# Locrian", "F# Locrian natural 2"],
+        "B7": ["B Altered", "B Half-Whole Diminished", "B Mixolydian"],
+        "B7b9": ["B Half-Whole Diminished", "B Altered"],
+        "Em7": ["E Dorian", "E Aeolian", "E Minor Pentatonic"],
+        "Em9": ["E Dorian", "E Aeolian"],
+        "Em7/D": ["E Dorian"],
+        "A7": ["A Mixolydian", "A Lydian Dominant"],
+        "A13": ["A Mixolydian"],
+        "Am7": ["A Dorian", "A Aeolian"],
+        "Am9": ["A Dorian"],
+        "D7": ["D Mixolydian"],
+        "D13": ["D Mixolydian"],
+        "Gmaj7": ["G Ionian", "G Major Pentatonic"],
+        "Gmaj9": ["G Ionian", "G Major Pentatonic"],
+        "Cmaj7": ["C Ionian", "C Lydian"],
+        "Cmaj9": ["C Ionian", "C Lydian"],
+        "C#m7b5": ["C# Locrian"],
+        "F#7b9": ["F# Half-Whole Diminished", "F# Altered"],
+        "Bm7b5": ["B Locrian"],
+        "E7b9": ["E Half-Whole Diminished", "E Altered"],
+        "Cm7": ["C Dorian"],
+        "Cm9": ["C Dorian"],
+        "F7": ["F Mixolydian", "F Lydian Dominant"],
+        "F13": ["F Mixolydian"],
+        "Bm7": ["B Aeolian", "B Dorian"],
+    }
+
+    return {
+        "key": "G",
+        "sections": intermediate,
+        "chart_versions": _levels(
+            beginner=beginner,
+            intermediate=intermediate,
+            advanced=advanced,
+        ),
+        "chart_status": "practice_level_verified",
+        "section_order": order,
+        "composer": "Johnny Mandel",
+        "lyric_cues": {
+            "A1": ["First A — 'The shadow of your smile…' long, sustained phrases"],
+            "B": ["B — the half-diminished opening darkens it; Em7/D walks the bass down"],
+            "A2": ["Second A — same first four bars, then turns to Bm7b5 E7b9"],
+            "C": ["Final section — E7 A7 D7 walk home to Gmaj7"],
+            "Solo": ["One 32-bar chorus — loop it for further choruses"],
+        },
+        "scale_hints": scale_hints,
+        "extensions": _ext(
+            arrangement_notes=arrangement_notes,
+            default_bpm=80,
+            # A jazz ballad IS a slow swing: swung eighths, walking bass,
+            # rootless comping. The engine's "Ballad" profile is a
+            # straight-eighth pop ballad and would lose both.
+            default_groove="Jazz swing",
+            time_signature="4/4",
+            form="32-bar ABAC (8 + 8 + 8 + 8)",
+            jazz_standard_flagship=True,
+            full_form_levels=["Beginner", "Intermediate"],
+            chart_confidence={
+                "chords": "high",
+                "timing": "medium",
+                "tempo": "practice-default",
+                "form": "high",
+            },
+            repertoire_tags=[
+                "Jazz Standard",
+                "Jazz Ballad",
+                "Ballad",
+                "Saxophone Friendly",
+                "Flute Friendly",
+                "Improvisation",
+                "Love Theme from The Sandpiper",
+                "Great American Songbook",
+            ],
+            harmonic_analysis={
+                "concert_key": "G",
+                "form": "32-bar ABAC",
+                "alternate_title": "Love Theme from The Sandpiper",
+                "descending_ii_vs": "bars 1-7: F#m7 B7 -> Em7, Em7 A7 -> Am7, Am7 D7 -> Gmaj7",
+                "dominant_chain": "bars 28-31: E7 A7 D7 -> Gmaj7",
+                "inversion": "Em7/D in bar 12",
+                "altered_dominants": "F#7b9 bar 14, E7b9 bar 24 (both printed in the source)",
+                "half_bar_changes": "bars 15, 26 and 27",
+                "inferred_split": (
+                    "bars 15 and 27 print two stacked symbols; the even "
+                    "half-bar split is INFERRED, not stated by the engraving"
+                ),
+                "recording_tempo_bpm": (
+                    "not claimed; published editions mark about quarter = 100, "
+                    "and a 2/2 edition's 116 is a half-note rate"
+                ),
+                "alternate_feel": "bossa nova / Latin is a common reading; jazz ballad is our default",
+            },
+        ),
+    }
+
+
 def _iris_chart_pack() -> dict[str, Any]:
     """Iris — Goo Goo Dolls (B minor, alt-rock ballad, 4/4).
 
@@ -8436,6 +8708,7 @@ def _core_chart_overrides() -> dict[tuple[str, str], dict[str, Any]]:
         ("Wave", "Antonio Carlos Jobim"): _wave_chart_pack(),
         ("Recorda Me", "Joe Henderson"): _recorda_me_chart_pack(),
         ("Blue Bossa", "Kenny Dorham"): _blue_bossa_chart_pack(),
+        ("The Shadow of Your Smile", "Jazz Standard"): _shadow_of_your_smile_chart_pack(),
         ("Tenor Madness", "Sonny Rollins"): _tenor_madness_chart_pack(),
         ("On the Sunny Side of the Street", "Jazz Standard"): _sunny_side_chart_pack(),
         ("Fly Me to the Moon", "Bart Howard"): pack("C",
@@ -11009,6 +11282,19 @@ def curated_song_records() -> list[dict[str, Any]]:
         }, composer="Jimmy McHugh",
           extensions=_ext(
               default_bpm=132,
+              default_groove="Jazz swing",
+              time_signature="4/4",
+          ),
+          chart_status="practice_level_verified"),
+        # The Shadow of Your Smile: the real chart lives in
+        # _core_chart_overrides(); this row exists so the song reaches the
+        # catalog. Also known as the Love Theme from The Sandpiper.
+        _s("The Shadow of Your Smile", "Jazz Standard", "Jazz", "G", {
+            "A1": ["F#m7", "B7", "Em7", "A7"],
+            "Solo": ["F#m7", "B7", "Em7", "A7"],
+        }, composer="Johnny Mandel",
+          extensions=_ext(
+              default_bpm=80,
               default_groove="Jazz swing",
               time_signature="4/4",
           ),
