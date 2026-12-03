@@ -98,6 +98,25 @@ class NaturalAdvanceAndTheFinalSong(unittest.TestCase):
         self.assertIsNone(km.advance_session(ss), "and it never wraps to song 1")
         self.assertEqual(_title(ss), "Song 10")
 
+    def test_a_repeats_next_play_is_a_new_take_that_remounts_the_player(self):
+        # Browser runs 2026-12-02 (also on Dev): song 6 (Repeat 2) played once, then its second play kept the
+        # same render generation, the player was not remounted, sat paused at the first take's end and never
+        # reported "ended" - the set stalled on song 6.
+        from karaoke_ui import _invalidate_stale_backing_for_karaoke_transition
+
+        ss = _ten_song_set()
+        _go_to(ss, 6)                                   # Song 6: play_count 2
+        _invalidate_stale_backing_for_karaoke_transition(ss)
+        first = km.render_generation(ss)
+        self.assertEqual(km.advance_session(ss), "Pop\x1fSong 6", "the Repeat plays the same entry again")
+        _invalidate_stale_backing_for_karaoke_transition(ss)
+        second = km.render_generation(ss)
+        self.assertNotEqual(first, second, "the second play is a new take")
+        slug = lambda g: "".join(c if c.isalnum() else "_" for c in g)[:60]  # noqa: E731 - the container key
+        self.assertNotEqual(slug(first), slug(second), "the performance container key changes too")
+        km.advance_session(ss)                          # -> Song 7
+        self.assertEqual(_title(ss), "Song 7")
+
     def test_selecting_a_song_again_clears_complete(self):
         ss = _ten_song_set()
         _go_to(ss, 10)

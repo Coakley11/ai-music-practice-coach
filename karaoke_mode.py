@@ -2347,6 +2347,20 @@ def audit_explicit_global_reverted(session_state: Any) -> dict[str, Any] | None:
 KARAOKE_RENDER_GENERATION_KEY = "_karaoke_render_generation"
 
 
+def entry_play_marker(session_state: Any) -> str:
+    """Which play of the entry's Repeat this is ("p2" = two plays left, ...).
+
+    Part of the render generation: a Repeat's next play is a new take. Without it the second play of
+    a Repeat 2 song had the SAME generation as the first, nothing keyed by it remounted, and the
+    performance player stayed on the finished first take - paused at its end, never reporting "ended" -
+    so the set stalled on that song (browser runs 2026-12-02, ten-song set, song 6 Repeat 2; also on Dev).
+    """
+    try:
+        return "p{}".format(max(1, int(session_state.get(KARAOKE_ENTRY_PLAYS_LEFT_KEY) or 1)))
+    except (TypeError, ValueError):
+        return "p1"
+
+
 def render_generation(session_state: Any) -> str:
     """Identity of the current performance render: entry id + saved key + index.
 
@@ -2360,11 +2374,12 @@ def render_generation(session_state: Any) -> str:
     if stored:
         return stored
     entry = current_session_entry(session_state) or {}
-    return "{}::{}::{}".format(
+    return "{}::{}::{}::{}".format(
         str(entry.get("entry_id") or ""),
         # The key it is SOUNDING in. With the saved key here, a temporary re-key left every
         # component keyed by this generation mounted - the old key's chart and player surviving
         # under the new key's label.
         effective_entry_practice_key(session_state, entry),
         int(session_state.get(KARAOKE_SESSION_INDEX_KEY) or 0),
+        entry_play_marker(session_state),
     )

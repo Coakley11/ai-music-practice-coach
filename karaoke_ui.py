@@ -897,10 +897,12 @@ def _invalidate_stale_backing_for_karaoke_transition(session_state: dict) -> Non
     # mounted state. Never derived from the global Active Song.
     try:
         _gen_entry = km.current_session_entry(session_state) or {}
-        session_state[km.KARAOKE_RENDER_GENERATION_KEY] = "{}::{}::{}".format(
+        session_state[km.KARAOKE_RENDER_GENERATION_KEY] = "{}::{}::{}::{}".format(
             str(_gen_entry.get("entry_id") or ""),
             str(_gen_entry.get("practice_key") or ""),
             int(session_state.get(km.KARAOKE_SESSION_INDEX_KEY) or 0),
+            # A Repeat's next play is a new take (see km.entry_play_marker).
+            km.entry_play_marker(session_state),
         )
     except Exception:
         pass
