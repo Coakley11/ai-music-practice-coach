@@ -43,8 +43,14 @@ def record(
     groove: Any = None,
     bpm: Any = None,
     before: tuple[str, int] | None = None,
+    meter: Any = None,
+    take: str = "",
 ) -> None:
-    """Add one row. ``groove`` / ``bpm`` are the values this component set or used (None = untouched)."""
+    """Add one row. ``groove`` / ``bpm`` are the values this component set or used (None = untouched).
+
+    A rendered take also names its ``meter`` and a short ``take`` id (a hash of its signature, never a path), so the
+    Developer "Now sounding" line can tell whether the player is sounding that take or an older file (2026-12-03).
+    """
     try:
         prev_g, prev_b = before if before is not None else _live(session)
         row = {
@@ -55,6 +61,10 @@ def record(
             "groove": (prev_g, str(groove)) if groove is not None else None,
             "bpm": (int(prev_b or 0), int(bpm or 0)) if bpm is not None else None,
         }
+        if meter is not None:
+            row["meter"] = str(meter)[:8]
+        if take:
+            row["take"] = str(take)[:12]
         rows = list(session.get(LEDGER_KEY) or [])
         if rows:
             last = dict(rows[-1])
@@ -90,6 +100,10 @@ def ledger_lines(session: Mapping[str, Any], limit: int = 12) -> list[str]:
         if row.get("bpm"):
             b0, b1 = row["bpm"]
             parts.append(f"BPM {b0 or '—'} → {b1 or '—'}")
+        if row.get("meter"):
+            parts.append(f"meter {row['meter']}")
+        if row.get("take"):
+            parts.append(f"take {row['take']}")
         parts.append(f"· source {row.get('source') or 'unknown'}")
         out.append(" ".join(parts))
     return out
