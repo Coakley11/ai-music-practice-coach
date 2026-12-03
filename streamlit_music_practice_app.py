@@ -16538,6 +16538,19 @@ def _render_backing_step2_playback_action(
                         st.code(chr(10).join(_ledger_lines(st.session_state)) or "(no changes yet)", language=None)
                 except Exception:
                     pass
+                # Build + last rendered take + what is SOUNDING right now (user phone re-test, 2026-12-03).
+                try:
+                    import streamlit.components.v1 as _dev_components
+                    from backing_dev_sounding import build_sha as _dev_sha, last_take_line as _dev_take_line
+                    from backing_dev_sounding import now_sounding_html as _dev_sounding_html
+                    from backing_dev_sounding import requested_line as _dev_requested_line
+
+                    st.caption(f"Developer · Build {_dev_sha()}")
+                    st.caption(_dev_requested_line(st.session_state))
+                    st.caption(_dev_take_line(st.session_state))
+                    _dev_components.html(_dev_sounding_html(st.session_state), height=80)
+                except Exception:
+                    pass
 
             try:
                 from backing_key_cycle import render_backing_key_cycle_controls
@@ -24830,8 +24843,14 @@ elif _studio_page == "backing":
                 try:
                     from backing_groove_ledger import record as _ledger_record
 
+                    from backing_dev_sounding import note_last_take as _dev_note_take, take_id as _dev_take_id
+
                     _ledger_record(st.session_state, "take_rendered", reason="key_cycle",
-                                   groove=str(resolved_groove or ""), bpm=int(bpm or 0))
+                                   groove=str(resolved_groove or ""), bpm=int(bpm or 0),
+                                   meter=str(backing_time_signature or ""),
+                                   take=_dev_take_id(_current_backing_signature))
+                    _dev_note_take(st.session_state, signature=_current_backing_signature,
+                                   groove=resolved_groove, bpm=bpm, meter=backing_time_signature, wav=_kc_cached_wav)
                 except Exception:
                     pass
                 st.session_state.pop("_last_backing_wav_b64", None)
@@ -25996,8 +26015,15 @@ elif _studio_page == "backing":
                 try:
                     from backing_groove_ledger import record as _ledger_record
 
+                    from backing_dev_sounding import note_last_take as _dev_note_take, take_id as _dev_take_id
+
                     _ledger_record(st.session_state, "take_rendered", reason="generate",
-                                   groove=str(resolved_groove or ""), bpm=int(bpm or 0))
+                                   groove=str(resolved_groove or ""), bpm=int(bpm or 0),
+                                   meter=str(backing_time_signature or ""),
+                                   take=_dev_take_id(_current_backing_signature))
+                    # Developer "Now sounding" compares the playing file's length with this take (2026-12-03).
+                    _dev_note_take(st.session_state, signature=_current_backing_signature,
+                                   groove=resolved_groove, bpm=bpm, meter=backing_time_signature, wav=wav)
                 except Exception:
                     pass
                 # Spill large WAV to disk — keeping 50–80MB in session_state stalls the
