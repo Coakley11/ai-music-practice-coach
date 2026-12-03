@@ -5435,6 +5435,362 @@ def _recorda_me_chart_pack() -> dict[str, Any]:
     }
 
 
+def _tenor_madness_chart_pack() -> dict[str, Any]:
+    """Tenor Madness — Sonny Rollins (concert B♭, 12-bar jazz blues, 4/4, swing).
+
+    Bar by bar from the Learn Jazz Standards bar-lined chord chart for C
+    instruments, each symbol mapped to a bar and beat from the engraving's own
+    rhythm-slash positions. **The B♭-instrument edition was decoded separately
+    and transposed back** (B♭ written pitch sounds a major second lower, so
+    written ``C7`` is concert ``B♭7``) and it agrees on **every one of the twelve
+    bars**, which checks the extraction rather than the publisher:
+
+        written  C7 | F7 | C7 | C7 | F7 | F#dim7 | C7 | A7 | Dm7 | G7 | C7 A7 | Dm7 G7
+        concert Bb7 | Eb7| Bb7| Bb7| Eb7| Edim7  | Bb7| G7 | Cm7 | F7 | Bb7 G7| Cm7 F7
+
+    **One list item = one bar.** ``|`` splits a bar into equal parts, so
+    ``"Bb7|G7"`` is two beats each in 4/4.
+
+    Features the owner asked to be verified, and where each one is:
+
+    * **Quick change** - IV in bar 2 (``Eb7``), back to I in bar 3.
+    * **The #IV diminished passing chord** in bar 6 (``Edim7``), between the IV
+      of bar 5 and the I of bar 7.
+    * **VI7 in bar 8** (``G7``), the secondary dominant into the ii.
+    * **ii-V in bars 9-10** (``Cm7`` then ``F7``), one bar each.
+    * **A I-VI7-ii-V turnaround across bars 11-12**, in **half-bar changes**:
+      ``Bb7 G7 | Cm7 F7``. This is the only place the harmonic rhythm doubles,
+      and it is preserved at all three levels rather than flattened.
+
+    **No introduction and no ending exist in this source.** The chart is exactly
+    twelve bars over three four-bar systems, numbered 1, 5 and 9, with nothing
+    before or after. So none is invented here: the arrangement is the head plus
+    one repeatable solo chorus, and the app's loop count supplies further
+    choruses.
+
+    **Tempo: the recording is fast and the default is not it.** Three sources
+    put the 1956 performance at roughly **175 BPM** - Allsolos lists the solo
+    sections at about 174-180, and a published play-along track states 176; a
+    fourth figure of 160 is AI-derived and weighted less. ``default_bpm`` is
+    deliberately a **slower practice tempo**, because this is a play-along for
+    improvisation, and ``chart_confidence['tempo']`` marks it as such. Do not
+    cite 140 as the recording's tempo, and do not "correct" it to 176 without
+    the owner's say-so.
+    """
+    head = [
+        "Bb7", "Eb7", "Bb7", "Bb7",
+        "Eb7", "Edim7", "Bb7", "G7",
+        "Cm7", "F7", "Bb7|G7", "Cm7|F7",
+    ]
+    # Beginner: triads where a triad carries the chord, but the DOMINANT
+    # SEVENTHS stay - they are the sound of a blues, not an embellishment, and
+    # the catalog's own "12-Bar Blues in F" keeps them at every level.
+    head_beg = [
+        "Bb7", "Eb7", "Bb7", "Bb7",
+        "Eb7", "Edim", "Bb7", "G7",
+        "Cm", "F7", "Bb7|G7", "Cm|F7",
+    ]
+    # Advanced: every added note is in the blues idiom. Bb13 only in bar 4,
+    # where the 13th leans into the IV of bar 5. G7b9 is the altered VI7 into
+    # the ii; Edim7 is already a colour chord and is left alone.
+    head_adv = [
+        "Bb9", "Eb9", "Bb9", "Bb13",
+        "Eb9", "Edim7", "Bb9", "G7b9",
+        "Cm9", "F13", "Bb9|G7b9", "Cm9|F13",
+    ]
+
+    intermediate = {"Head": list(head), "Solo": list(head)}
+    beginner = {"Head": list(head_beg), "Solo": list(head_beg)}
+    advanced = {"Head": list(head_adv), "Solo": list(head_adv)}
+    order = ["Head", "Solo"]
+
+    arrangement_notes = (
+        "**Concert B♭, 4/4, jazz swing — a 12-bar blues.** Bar by bar from a "
+        "bar-lined chord chart and cross-checked against the B♭-instrument "
+        "edition, which agrees on all twelve bars. Form: **quick change** to "
+        "``Eb7`` in bar 2; ``Eb7`` in bar 5 with the **#IV diminished** "
+        "``Edim7`` passing through bar 6; **VI7** ``G7`` in bar 8; **ii–V** "
+        "``Cm7``–``F7`` in bars 9–10; and a **I–VI7–ii–V turnaround in half-bar "
+        "changes** across bars 11–12 (``Bb7 G7 | Cm7 F7``), which is the only "
+        "doubling of the harmonic rhythm and is kept at every level. "
+        "**There is no intro and no ending in the source**, so none was "
+        "invented: Head plus one repeatable Solo chorus, with the loop count "
+        "supplying further choruses. "
+        "**The 1956 recording runs near 176 BPM; the default here is a slower "
+        "practice tempo, not the record.** Beginner keeps the dominant sevenths "
+        "because they are the blues itself, simplifying only ``Edim7`` and the "
+        "ii; Advanced opens to 9ths and 13ths with an altered VI7. Good for "
+        "tenor and alto sax, flute and trumpet: B♭ blues sits well for winds, "
+        "and the single 12-bar cycle makes it a strong first blues to improvise "
+        "over."
+    )
+
+    scale_hints = {
+        "Bb7": ["Bb Mixolydian", "Bb Blues Scale", "Bb Minor Pentatonic"],
+        "Bb9": ["Bb Mixolydian", "Bb Blues Scale"],
+        "Bb13": ["Bb Mixolydian"],
+        "Eb7": ["Eb Mixolydian", "Bb Blues Scale"],
+        "Eb9": ["Eb Mixolydian"],
+        "Edim7": ["E Whole-Half Diminished"],
+        "Edim": ["E Whole-Half Diminished"],
+        "G7": ["G Altered", "G Half-Whole Diminished"],
+        "G7b9": ["G Half-Whole Diminished", "G Altered"],
+        "Cm7": ["C Dorian"],
+        "Cm9": ["C Dorian"],
+        "Cm": ["C Dorian"],
+        "F7": ["F Mixolydian", "F Altered"],
+        "F13": ["F Mixolydian"],
+    }
+
+    return {
+        "key": "Bb",
+        "sections": intermediate,
+        "chart_versions": _levels(
+            beginner=beginner,
+            intermediate=intermediate,
+            advanced=advanced,
+        ),
+        "chart_status": "practice_level_verified",
+        "section_order": order,
+        "composer": "Sonny Rollins",
+        "lyric_cues": {
+            "Head": ["Riff head — stated in unison, then straight into solos"],
+            "Solo": ["One 12-bar chorus — loop it for as many choruses as you want"],
+        },
+        "scale_hints": scale_hints,
+        "extensions": _ext(
+            arrangement_notes=arrangement_notes,
+            default_bpm=140,
+            default_groove="Jazz swing",
+            time_signature="4/4",
+            form="12-bar jazz blues",
+            jazz_standard_flagship=True,
+            # Both levels keep the whole twelve bars: a blues with a section
+            # missing is not a blues.
+            full_form_levels=["Beginner", "Intermediate"],
+            chart_confidence={
+                "chords": "high",
+                "timing": "high",
+                "tempo": "practice-default",
+                "form": "high",
+            },
+            repertoire_tags=[
+                "Jazz Standard",
+                "Jazz Blues",
+                "Blues",
+                "Saxophone Friendly",
+                "Improvisation",
+                "Hard Bop",
+            ],
+            harmonic_analysis={
+                "concert_key": "Bb",
+                "form": "12-bar jazz blues",
+                "quick_change": "Eb7 in bar 2",
+                "passing_diminished": "Edim7 in bar 6 (#IV dim)",
+                "secondary_dominant": "G7 in bar 8 (VI7 into the ii)",
+                "ii_v": "Cm7 - F7 in bars 9-10",
+                "turnaround": "Bb7 G7 | Cm7 F7 across bars 11-12, half-bar changes",
+                "recording_tempo_bpm": "~176 (sourced; NOT the default)",
+            },
+        ),
+    }
+
+
+def _sunny_side_chart_pack() -> dict[str, Any]:
+    """On the Sunny Side of the Street — McHugh / Fields (concert C, 32-bar AABA).
+
+    Bar by bar from the Learn Jazz Standards bar-lined chord chart for C
+    instruments (engraved in Finale, 8 systems of 4 bars, measure numbers
+    printed at 5, 9, 13, 17, 21, 25 and 29), each symbol mapped to a bar and
+    beat from the engraving's rhythm-slash positions. The chart's own notation
+    is normalised to this catalog's vocabulary: ``CMaj7`` -> ``Cmaj7``,
+    ``B-7`` -> ``Bm7``, ``G#o7`` -> ``G#dim7``.
+
+    **Concert key C major is confirmed by the source itself** - this is the
+    C-instruments edition and it is written in C - rather than assumed.
+
+    **One list item = one bar.** ``|`` splits a bar into equal parts: two
+    chords are two beats each, and **four chords are one beat each**, which bar
+    8 needs.
+
+    Form, 32 bars, **A A B A** with eight-bar sections:
+
+        A1  1-4   Cmaj7 | Bm7 E7 | Fmaj7 | G7 G#dim7
+            5-8   Am7 | D7 | Dm7 G7 | Em7 A7 Dm7 G7
+        A2  9-12  (as bars 1-4)
+            13-16 D7 | D7 | Dm7 G7 | Cmaj7
+        B   17-20 C7 | C7 | Fmaj7 | Fmaj7
+            21-24 Am7 | D7 | Dm7 | G7
+        A3  25-28 (as bars 1-4)
+            29-32 Am7 | D7 | Dm7 G7 | Cmaj7
+
+    Features the owner asked to be verified:
+
+    * **Secondary dominants** - ``E7`` in bar 2 (V7/vi), ``D7`` in bar 6
+      (V7/V), ``A7`` in bar 8 (V7/ii), ``C7`` opening the bridge (V7/IV).
+    * **A passing diminished** - ``G#dim7`` on beats 3-4 of bar 4, carrying a
+      chromatic bass from the ``G7`` before it to the ``Am7`` of bar 5
+      (G - G# - A).
+    * **Turnarounds** - bar 8 compresses **iii-VI7-ii-V** into four single
+      beats, and bars 15 and 31 run ``Dm7 G7`` as a half-bar ii-V home.
+    * **Chord durations** - every half-bar and beat-level change above is the
+      engraving's, not an editorial smoothing.
+
+    **A2 genuinely differs from A1 and A3**, and it is not a transcription
+    slip on this side: where A1 and A3 have ``Am7 | D7`` in their fifth and
+    sixth bars, A2 has **``D7`` held for two bars** (bars 13-14). A1 then ends
+    on the fast turnaround while A2 and A3 land on ``Cmaj7``. Recorded as
+    found; if a second bar-lined edition disagrees, this is the bar to check.
+
+    **No introduction and no ending exist in this source.** Eight systems carry
+    exactly 32 bars with nothing before or after, so none is invented. The
+    arrangement is the four form sections plus one repeatable solo chorus.
+
+    **No original-recording tempo is claimed.** The tune dates from 1930 and has
+    many recordings; no single one was specified, and nothing read states a BPM
+    for a particular take. ``default_bpm`` is a medium-swing **practice**
+    tempo and ``chart_confidence['tempo']`` says so.
+    """
+    a_front = ["Cmaj7", "Bm7|E7", "Fmaj7", "G7|G#dim7"]
+    a1 = a_front + ["Am7", "D7", "Dm7|G7", "Em7|A7|Dm7|G7"]
+    a2 = a_front + ["D7", "D7", "Dm7|G7", "Cmaj7"]
+    bridge = ["C7", "C7", "Fmaj7", "Fmaj7", "Am7", "D7", "Dm7", "G7"]
+    a3 = a_front + ["Am7", "D7", "Dm7|G7", "Cmaj7"]
+    chorus = a1 + a2 + bridge + a3  # 32 bars
+
+    # Beginner: triads where a triad carries the chord, dominants kept because
+    # they carry the function. Same rule as Tenor Madness.
+    BEG = {
+        "Cmaj7": "C", "Bm7": "Bm", "Fmaj7": "F", "G#dim7": "G#dim",
+        "Am7": "Am", "Dm7": "Dm", "Em7": "Em",
+    }
+    # Advanced: additions are diatonic to C major, or idiomatic alterations of
+    # a secondary dominant. Bm7 and Em7 are deliberately NOT extended - Bm9
+    # and Em9 would add C# and F#, outside C major.
+    ADV = {
+        "Cmaj7": "Cmaj9", "Fmaj7": "Fmaj9", "G7": "G13", "Am7": "Am9",
+        "Dm7": "Dm9", "D7": "D9", "C7": "C9", "E7": "E7b9", "A7": "A7b9",
+    }
+
+    def _map(cells, table):
+        out = []
+        for cell in cells:
+            parts = [table.get(p, p) for p in cell.split("|")]
+            out.append("|".join(parts))
+        return out
+
+    sections_for = lambda table: {
+        "A1": _map(a1, table),
+        "A2": _map(a2, table),
+        "Bridge": _map(bridge, table),
+        "A3": _map(a3, table),
+        "Solo": _map(chorus, table),
+    }
+
+    intermediate = sections_for({})
+    beginner = sections_for(BEG)
+    advanced = sections_for(ADV)
+    order = ["A1", "A2", "Bridge", "A3", "Solo"]
+
+    arrangement_notes = (
+        "**Concert C major, 4/4, medium swing — a 32-bar AABA.** Bar by bar "
+        "from a bar-lined chord chart; the C-instruments edition is written in "
+        "C, which is what confirms the concert key. **Secondary dominants:** "
+        "``E7`` in bar 2 (V7/vi), ``D7`` in bar 6 (V7/V), ``A7`` in bar 8 "
+        "(V7/ii) and ``C7`` opening the bridge (V7/IV). **A passing "
+        "diminished** ``G#dim7`` takes beats 3–4 of bar 4, walking the bass "
+        "G → G♯ → A into the ``Am7``. **Turnarounds:** bar 8 compresses "
+        "iii–VI7–ii–V into four single beats, and bars 15 and 31 run "
+        "``Dm7 G7`` as a half-bar ii–V home. **A2 differs on purpose:** its "
+        "bars 13–14 hold ``D7`` for two bars where A1 and A3 have "
+        "``Am7 | D7`` — recorded as the source has it. **There is no intro and "
+        "no ending in the source**, so none was invented: the four form "
+        "sections plus one repeatable Solo chorus. **No original-recording "
+        "tempo is claimed** — the tune is from 1930 with many recordings, and "
+        "the default is a medium-swing practice tempo. Beginner uses triads "
+        "with the dominants kept; Advanced adds 9ths and 13ths, leaving "
+        "``Bm7`` and ``Em7`` plain because their ninths fall outside C major. "
+        "Sits well for alto and tenor sax, flute and trumpet."
+    )
+
+    scale_hints = {
+        "Cmaj7": ["C Ionian", "C Major Pentatonic"],
+        "Cmaj9": ["C Ionian", "C Major Pentatonic"],
+        "Bm7": ["B Dorian", "B Phrygian"],
+        "E7": ["E Altered", "E Half-Whole Diminished"],
+        "E7b9": ["E Half-Whole Diminished", "E Altered"],
+        "Fmaj7": ["F Ionian", "F Lydian"],
+        "Fmaj9": ["F Ionian", "F Lydian"],
+        "G7": ["G Mixolydian", "G Altered"],
+        "G13": ["G Mixolydian"],
+        "G#dim7": ["G# Whole-Half Diminished"],
+        "G#dim": ["G# Whole-Half Diminished"],
+        "Am7": ["A Aeolian", "A Dorian", "A Minor Pentatonic"],
+        "Am9": ["A Aeolian", "A Dorian"],
+        "D7": ["D Mixolydian", "D Lydian Dominant"],
+        "D9": ["D Mixolydian"],
+        "Dm7": ["D Dorian"],
+        "Dm9": ["D Dorian"],
+        "Em7": ["E Dorian", "E Phrygian"],
+        "A7": ["A Altered", "A Half-Whole Diminished"],
+        "A7b9": ["A Half-Whole Diminished", "A Altered"],
+        "C7": ["C Mixolydian", "F Major Pentatonic"],
+        "C9": ["C Mixolydian"],
+    }
+
+    return {
+        "key": "C",
+        "sections": intermediate,
+        "chart_versions": _levels(
+            beginner=beginner,
+            intermediate=intermediate,
+            advanced=advanced,
+        ),
+        "chart_status": "practice_level_verified",
+        "section_order": order,
+        "composer": "Jimmy McHugh",
+        "lyric_cues": {
+            "A1": ["First A — 'Grab your coat and get your hat…'"],
+            "A2": ["Second A — same front four bars, then two bars of D7"],
+            "Bridge": ["B — C7 into Fmaj7, the one place the tune leaves the tonic"],
+            "A3": ["Final A — lands on Cmaj7"],
+            "Solo": ["One 32-bar chorus — loop it for further choruses"],
+        },
+        "scale_hints": scale_hints,
+        "extensions": _ext(
+            arrangement_notes=arrangement_notes,
+            default_bpm=132,
+            default_groove="Jazz swing",
+            time_signature="4/4",
+            form="32-bar AABA (8 + 8 + 8 + 8)",
+            jazz_standard_flagship=True,
+            full_form_levels=["Beginner", "Intermediate"],
+            chart_confidence={
+                "chords": "high",
+                "timing": "high",
+                "tempo": "practice-default",
+                "form": "high",
+            },
+            repertoire_tags=[
+                "Jazz Standard",
+                "Medium Swing",
+                "Saxophone Friendly",
+                "Improvisation",
+                "Great American Songbook",
+            ],
+            harmonic_analysis={
+                "concert_key": "C",
+                "form": "32-bar AABA",
+                "secondary_dominants": "E7 (V7/vi) b2, D7 (V7/V) b6, A7 (V7/ii) b8, C7 (V7/IV) b17",
+                "passing_diminished": "G#dim7 on beats 3-4 of bar 4 (G - G# - A bass)",
+                "turnarounds": "bar 8 iii-VI7-ii-V on single beats; bars 15 and 31 Dm7 G7",
+                "a2_variant": "bars 13-14 hold D7 where A1/A3 have Am7 | D7",
+                "recording_tempo_bpm": "not claimed - no single original specified",
+            },
+        ),
+    }
+
+
 def _iris_chart_pack() -> dict[str, Any]:
     """Iris — Goo Goo Dolls (B minor, alt-rock ballad, 4/4).
 
@@ -8033,6 +8389,8 @@ def _core_chart_overrides() -> dict[tuple[str, str], dict[str, Any]]:
         ("Wave", "Antonio Carlos Jobim"): _wave_chart_pack(),
         ("Recorda Me", "Joe Henderson"): _recorda_me_chart_pack(),
         ("Blue Bossa", "Kenny Dorham"): _blue_bossa_chart_pack(),
+        ("Tenor Madness", "Sonny Rollins"): _tenor_madness_chart_pack(),
+        ("On the Sunny Side of the Street", "Jazz Standard"): _sunny_side_chart_pack(),
         ("Fly Me to the Moon", "Bart Howard"): pack("C",
             # 32-bar form A (1-8), B (9-16), A' (17-24), B' (25-32): lead sheet
             # (Cleary/UVM, C major) + 8notes + Learn Jazz Standards. The old
@@ -10579,6 +10937,32 @@ def curated_song_records() -> list[dict[str, Any]]:
           extensions=_ext(
               default_bpm=140,
               default_groove="Bossa nova",
+              time_signature="4/4",
+          ),
+          chart_status="practice_level_verified"),
+        # Tenor Madness and On the Sunny Side of the Street: the real charts
+        # live in _core_chart_overrides(); these rows exist so the songs reach
+        # the catalog at all. Tenor Madness also supersedes a hidden
+        # bulk_songs placeholder that carried a 16-bar "bird blues" template in
+        # F - the wrong key, the wrong length and the wrong changes for a
+        # B-flat 12-bar blues.
+        _s("Tenor Madness", "Sonny Rollins", "Jazz", "Bb", {
+            "Head": ["Bb7", "Eb7", "Bb7", "Bb7"],
+            "Solo": ["Bb7", "Eb7", "Bb7", "Bb7"],
+        }, composer="Sonny Rollins",
+          extensions=_ext(
+              default_bpm=140,
+              default_groove="Jazz swing",
+              time_signature="4/4",
+          ),
+          chart_status="practice_level_verified"),
+        _s("On the Sunny Side of the Street", "Jazz Standard", "Jazz", "C", {
+            "A1": ["Cmaj7", "Bm7|E7", "Fmaj7", "G7|G#dim7"],
+            "Solo": ["Cmaj7", "Bm7|E7", "Fmaj7", "G7|G#dim7"],
+        }, composer="Jimmy McHugh",
+          extensions=_ext(
+              default_bpm=132,
+              default_groove="Jazz swing",
               time_signature="4/4",
           ),
           chart_status="practice_level_verified"),
