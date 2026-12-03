@@ -3435,7 +3435,20 @@ def apply_music_disk_state(
         pass
 
     ss.pop(SUITE_LOCAL_STATE_RESTORED_KEY, None)
+    # Backing settings: a copy that is not NEWER than this session's (its settings version, never a save timestamp)
+    # is this session's own write coming back, or an older / out-of-order one - the musician's newer edit stands
+    # (user, 2026-12-03: BPM 133 restored over by an older 139 seconds after the edit). Everything else restores.
+    try:
+        from backing_track_state import BACKING_RESTORABLE_PLAIN_KEYS, backing_payload_not_newer_than_local
+
+        _backing_payload_stale = bool(backing_payload_not_newer_than_local(ss, payload))
+    except ImportError:
+        BACKING_RESTORABLE_PLAIN_KEYS, _backing_payload_stale = frozenset(), False
+    if _backing_payload_stale:
+        ss["_backing_restore_skipped_reason"] = "not_newer_than_local"
     for key in _WORKSPACE_KEYS:
+        if key == "backing_track_state" and _backing_payload_stale:
+            continue
         if key in payload:
             try:
                 if key == "creative_workspace_state" and isinstance(payload[key], dict):
@@ -3552,6 +3565,8 @@ def apply_music_disk_state(
         if key in _INSIGHT_KEYS and preserve_insight:
             continue
         if key in ("studio_page", "page"):
+            continue
+        if _backing_payload_stale and key in BACKING_RESTORABLE_PLAIN_KEYS:
             continue
         if key == "_studio_page_snapshots" and isinstance(val, dict):
             ss[key] = copy.deepcopy(val)

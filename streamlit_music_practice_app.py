@@ -19310,6 +19310,17 @@ def _on_backing_filter_change() -> None:
             from backing_key_cycle import settings_change_is_remount_noise
 
             _kc_noise = _feel_click and settings_change_is_remount_noise(st.session_state)
+            try:
+                from streamlit.runtime.state.session_state_proxy import SessionStateProxy as _SSP
+
+                if getattr(_SSP, "_backing_noop_write_guard", False):
+                    # The "redrawn control reports a stale value after Play" this guard was for was Streamlit
+                    # forcing the browser back to a run-start value (a same-value write); the write guard removed
+                    # that. What remained were false positives: a musician correcting a stale Feel back to the
+                    # song's default within 8 s of Play was reverted, groove AND tempo (user, 2026-12-03).
+                    _kc_noise = False
+            except Exception:
+                pass
             if not _kc_noise:
                 # The musician's own edit. Undoing it put the previous groove / tempo back moments later.
                 st.session_state.pop("_kc_settings_applied_this_play", None)

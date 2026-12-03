@@ -294,12 +294,67 @@ def mark_backing_local_edit(session: dict[str, Any]) -> None:
     session[BACKING_LOCAL_EDIT_TS_KEY] = _utc_now_iso()
 
 
-def mark_backing_user_edit(session: dict[str, Any]) -> None:
-    """Mark a real user Backing widget change (not widget seeding / restore)."""
+# --- settings version (user, 2026-12-03) -------------------------------------------------------------------------------
+# The Backing settings carry a VERSION that only a genuine user edit (a Backing control's own on_change) increases.
+# Every saved record is stamped with it. A saved / cloud copy of the Backing settings is applied only when its version
+# is NEWER than this session's: the app's own writes come back with the same version and are ignored; a delayed,
+# out-of-order or older copy (another device's, an earlier autosave's) can never replace a newer edit; a fresh
+# session (version 0) restores normally. No clocks or timing allowances: save timestamps (which run on different
+# clocks - Supabase vs the app container) are not consulted.
+BACKING_SETTINGS_REV_FIELD = "settings_rev"
+BACKING_SETTINGS_REV_KEY = "_backing_settings_rev"
+BACKING_USER_EDIT_OWNER_KEY = "_backing_user_edit_owner"
+# The plain session copies of the Backing controls that a saved workspace also carries (music_persistent_state).
+BACKING_RESTORABLE_PLAIN_KEYS = frozenset({
+    "backing_groove_style", "backing_track_bpm", "bpm", "backing_time_signature", "backing_time_signature_override",
+    "backing_time_signature_override_song", "backing_track_loops", "backing_track_scope",
+})
+
+
+def backing_settings_rev(session: Any) -> int:
+    try:
+        return max(0, int((session or {}).get(BACKING_SETTINGS_REV_KEY) or 0))
+    except (TypeError, ValueError, AttributeError):
+        return 0
+
+
+def payload_backing_settings_rev(payload: Any) -> int:
+    """The settings version a saved workspace carries (0 when it predates versions)."""
+    try:
+        record = payload.get(BACKING_STATE_KEY) if isinstance(payload, dict) else None
+        return max(0, int((record or {}).get(BACKING_SETTINGS_REV_FIELD) or 0)) if isinstance(record, dict) else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def backing_payload_not_newer_than_local(session: Any, payload: Any) -> bool:
+    """True when this session already holds a musician's edit at least as new as the payload's settings."""
+    local = backing_settings_rev(session)
+    return local > 0 and payload_backing_settings_rev(payload) <= local
+
+
+def adopt_backing_settings_rev(session: Any, payload: Any) -> None:
+    """After a restore: this session continues from the restored version."""
+    try:
+        session[BACKING_SETTINGS_REV_KEY] = max(backing_settings_rev(session), payload_backing_settings_rev(payload))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def mark_backing_user_edit(session: dict[str, Any], *, genuine: bool = True) -> None:
+    """Mark a Backing settings change to save. ``genuine`` = a Backing control's own on_change (the musician):
+    only that raises the settings version and makes these control values this source's own. Programmatic paths
+    (rendered widget reconcile, restores, seeds) pass ``genuine=False``."""
     session[BACKING_DIRTY_KEY] = True
     session[BACKING_USER_EDIT_INTENT_KEY] = True
     session[BACKING_LOCAL_EDIT_TS_KEY] = _utc_now_iso()
     session[BACKING_PENDING_SYNC_KEY] = True
+    if genuine:
+        session[BACKING_SETTINGS_REV_KEY] = backing_settings_rev(session) + 1
+        try:
+            session[BACKING_USER_EDIT_OWNER_KEY] = backing_state_owner(session)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def clear_backing_local_edit(session: dict[str, Any]) -> None:
@@ -1069,7 +1124,7 @@ def bind_backing_rendered_widgets_from_canonical(
                 reason="rendered_widget_wins",
                 local_edit=True,
             )
-            mark_backing_user_edit(session)
+            mark_backing_user_edit(session, genuine=False)  # a reconcile, not the musician
             return collect_rendered_backing_widget_trace(session, sync_id=sync_id)
 
     should_bind = (
@@ -1726,6 +1781,7 @@ def write_canonical_backing_state(
         **normalized,
         "last_write_reason": reason or None,
         BACKING_STATE_OWNER_FIELD: backing_state_owner(session) if owner is None else str(owner or ""),
+        BACKING_SETTINGS_REV_FIELD: backing_settings_rev(session),
     }
     _note_ledger(session, "saved_settings", reason, normalized)
     if not session.get(BACKING_USER_EDITS_ALLOWED_KEY):
@@ -1761,6 +1817,11 @@ def prepare_backing_page(session: dict[str, Any]) -> dict[str, Any]:
                 reason="canonical_over_defaults",
             )
         if _filters_have_content(gathered) and not _gathered_looks_like_song_defaults(gathered):
+            if str(session.get(BACKING_USER_EDIT_OWNER_KEY) or "") != str(backing_state_owner(session) or ""):
+                # The controls still hold another source's values (a Ballad chosen on Misty, a jam's tempo) or values
+                # a programmatic path left there: they are not this source's. Its own saved settings win and the
+                # controls are put back on them (user, 2026-12-03: Custom / jam reverted to Ballad 100).
+                return seed_backing_widgets_from_canonical(session, canonical, reason="canonical_over_foreign_controls")
             merged = dict(canonical)
             merged.update(gathered)
             return write_canonical_backing_state(
@@ -1926,6 +1987,11 @@ def apply_cloud_backing_state_if_allowed(session: dict[str, Any], state: dict[st
         session["_backing_restore_source"] = "skipped_local_dirty"
         return False
     _clear_spurious_backing_dirty(session)
+    if backing_payload_not_newer_than_local(session, state):
+        # This session's own write coming back, or an older / out-of-order copy: the newer edit stands.
+        session["_backing_restore_skipped_reason"] = "not_newer_than_local"
+        session["_backing_restore_source"] = "skipped_not_newer"
+        return False
     filters = _backing_filters_from_blob(state)
     if not filters:
         try:
@@ -1947,6 +2013,10 @@ def apply_cloud_backing_state_if_allowed(session: dict[str, Any], state: dict[st
     if isinstance(meta, dict):
         stored_owner = str(meta.get(BACKING_STATE_OWNER_FIELD) or "")
     write_canonical_backing_state(session, filters, reason="cloud_restore", owner=stored_owner)
+    adopt_backing_settings_rev(session, state)
+    meta_now = session.get(BACKING_STATE_KEY)
+    if isinstance(meta_now, dict):
+        meta_now[BACKING_SETTINGS_REV_FIELD] = backing_settings_rev(session)
     session[BACKING_RESTORED_KEY] = True
     session.pop(BACKING_WIDGETS_SEEDED_KEY, None)
     session["_backing_restore_skipped_reason"] = None
@@ -2519,3 +2589,13 @@ def restore_pre_set_loops(session: Any) -> None:
     dropping a leftover snapshot."""
     session.pop(KARAOKE_PRE_SET_LOOPS_KEY, None)
     session.pop(KARAOKE_POST_SET_ADOPT_KEY, None)
+
+
+# Backing widget writes never push an older value back into the browser (2026-12-03): installed as soon as the
+# Backing state module loads, i.e. before any Backing writer runs. See backing_widget_write_guard.
+try:
+    from backing_widget_write_guard import install as _install_backing_widget_write_guard
+
+    _install_backing_widget_write_guard()
+except Exception:  # noqa: BLE001
+    pass

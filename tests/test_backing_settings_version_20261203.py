@@ -1,0 +1,143 @@
+"""Backing settings carry a VERSION that only the musician raises; older copies never replace newer edits (2026-12-03).
+
+User reports (Dev, phone then computer, one device at a time): Custom songs / jams kept reverting to Ballad 100 and
+BPM increases "eventually changed back". Their ledger showed cloud_restore 2-3 s after each edit (one restoring an
+OLDER 139 over a newer 133), session_backing_wins writing another source's Ballad into a Custom song, and
+backing_edit recording programmatic resets. Rules pinned here (user, 2026-12-03):
+  * only a genuine user edit (a Backing control's own on_change) raises the settings version; every saved record
+    carries it; programmatic reconciles do not raise it;
+  * a saved / cloud copy is applied only when its version is NEWER than this session's - the app's own writes
+    coming back (same version), delayed / out-of-order / older copies are ignored; a fresh session restores;
+  * clock-independent: save timestamps are never consulted;
+  * controls still holding another source's values never become this source's settings;
+  * with the write guard active, a correction right after Play is never reverted as "remount noise".
+"""
+from __future__ import annotations
+
+import pathlib
+
+import pytest
+
+import backing_play_session as bps
+import backing_track_state as bts
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+CUSTOM = "custom:custom::b65b1836"
+MISTY = "pk::Jazz\x1fMisty — Erroll Garner"
+
+
+@pytest.fixture
+def owner(monkeypatch):
+    live = {"id": CUSTOM}
+    monkeypatch.setattr(bps, "resolve_backing_source_identity", lambda s: live["id"])
+    return live
+
+
+def _record(groove: str, bpm: int, rev: int | None, who: str = CUSTOM) -> dict:
+    rec = {"backing_groove_style": groove, "backing_track_bpm": bpm, "backing_track_scope": "Full song",
+           bts.BACKING_STATE_OWNER_FIELD: who}
+    if rev is not None:
+        rec[bts.BACKING_SETTINGS_REV_FIELD] = rev
+    return rec
+
+
+def test_only_a_genuine_edit_raises_the_version(owner):
+    s: dict = {}
+    bts.mark_backing_user_edit(s)
+    bts.mark_backing_user_edit(s)
+    assert bts.backing_settings_rev(s) == 2
+    assert s[bts.BACKING_USER_EDIT_OWNER_KEY] == CUSTOM
+    bts.mark_backing_user_edit(s, genuine=False)  # a reconcile still marks the change to save, no version bump
+    assert bts.backing_settings_rev(s) == 2
+    assert bts.is_backing_user_dirty(s)
+
+
+def test_every_saved_record_carries_the_version(owner):
+    s: dict = {}
+    bts.mark_backing_user_edit(s)
+    bts.write_canonical_backing_state(s, {"backing_groove_style": "Jazz swing", "backing_track_bpm": 137}, reason="t")
+    assert s[bts.BACKING_STATE_KEY][bts.BACKING_SETTINGS_REV_FIELD] == 1
+
+
+@pytest.mark.parametrize("payload_rev", [None, 0, 2, 3])
+def test_the_apps_own_or_an_older_copy_never_replaces_a_newer_edit(owner, payload_rev):
+    s: dict = {}
+    for _ in range(3):  # the musician moved the tempo three times: 139, 133, 137
+        bts.mark_backing_user_edit(s)
+    bts.write_canonical_backing_state(s, {"backing_groove_style": "Jazz swing", "backing_track_bpm": 137}, reason="t")
+    bts.clear_backing_local_edit(s)  # the autosave succeeded: the old dirty guard is gone
+    applied = bts.apply_cloud_backing_state_if_allowed(s, {bts.BACKING_STATE_KEY: _record("Jazz swing", 139, payload_rev)})
+    assert applied is False
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 137
+    assert s["_backing_restore_skipped_reason"] == "not_newer_than_local"
+
+
+def test_a_newer_copy_applies_and_the_session_continues_from_it(owner):
+    s: dict = {}
+    bts.mark_backing_user_edit(s)
+    bts.write_canonical_backing_state(s, {"backing_groove_style": "Jazz swing", "backing_track_bpm": 137}, reason="t")
+    bts.clear_backing_local_edit(s)
+    assert bts.apply_cloud_backing_state_if_allowed(s, {bts.BACKING_STATE_KEY: _record("Jazz swing", 141, 5)}) is True
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 141
+    assert bts.backing_settings_rev(s) == 5
+    assert s[bts.BACKING_STATE_KEY][bts.BACKING_SETTINGS_REV_FIELD] == 5
+
+
+def test_a_fresh_session_restores_the_saved_settings_on_another_device(owner):
+    s: dict = {}  # the computer, opened after the phone
+    assert bts.apply_cloud_backing_state_if_allowed(s, {bts.BACKING_STATE_KEY: _record("Jazz swing", 137, 7)}) is True
+    assert bts.canonical_backing_filters(s)["backing_track_bpm"] == 137
+    assert bts.backing_settings_rev(s) == 7
+    # and a legacy copy without a version still restores into a fresh session
+    s2: dict = {}
+    assert bts.apply_cloud_backing_state_if_allowed(s2, {bts.BACKING_STATE_KEY: _record("Jazz swing", 120, None)}) is True
+
+
+def test_the_decision_never_reads_a_timestamp():
+    src = (ROOT / "backing_track_state.py").read_text(encoding="utf-8")
+    i = src.index("def backing_payload_not_newer_than_local")
+    body = src[i:src.index("\ndef ", i + 10)]
+    for word in ("updated_at", "saved_at", "_ts", "time", "datetime"):
+        assert word not in body, word
+
+
+def test_foreign_control_values_never_become_this_sources_settings(owner, monkeypatch):
+    s: dict = {bts.BACKING_STATE_KEY: _record("Jazz swing", 139, 1)}
+    s["backing_groove_style"] = "Ballad"   # still showing Misty's Ballad
+    s["backing_track_bpm"] = 100
+    s["backing_track_loops"] = 3            # not plain song defaults: the session_backing_wins branch is taken
+    s[bts.BACKING_USER_EDIT_OWNER_KEY] = MISTY  # the last genuine edit was made for Misty, not this song
+    out = bts.prepare_backing_page(s)
+    assert out["backing_groove_style"] == "Jazz swing"
+    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Jazz swing"
+    assert s[bts.BACKING_STATE_KEY]["last_write_reason"] == "canonical_over_foreign_controls"
+
+
+def test_the_musicians_own_edit_for_this_source_still_wins(owner):
+    s: dict = {bts.BACKING_STATE_KEY: _record("Jazz swing", 139, 1)}
+    s["backing_groove_style"] = "Jazz swing"
+    s["backing_track_bpm"] = 133
+    s["backing_track_loops"] = 3
+    bts.mark_backing_user_edit(s)  # the slider's own on_change for THIS song
+    out = bts.prepare_backing_page(s)
+    assert out["backing_track_bpm"] == 133
+    # a dirty session keeps the musician's controls through either branch
+    assert s[bts.BACKING_STATE_KEY]["last_write_reason"] in ("session_backing_wins", "local_edit_preserve")
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 133
+
+
+def test_the_restore_skips_backing_settings_that_are_not_newer():
+    src = (ROOT / "music_persistent_state.py").read_text(encoding="utf-8")
+    i = src.index("def apply_music_disk_state(")
+    body = src[i:src.index("\ndef ", i + 10)]
+    assert 'if key == "backing_track_state" and _backing_payload_stale:' in body
+    assert "if _backing_payload_stale and key in BACKING_RESTORABLE_PLAIN_KEYS:" in body
+    for k in ("backing_groove_style", "backing_track_bpm", "backing_time_signature", "backing_track_loops"):
+        assert k in bts.BACKING_RESTORABLE_PLAIN_KEYS
+
+
+def test_remount_noise_revert_is_retired_while_the_write_guard_is_active():
+    src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+    i = src.index("_kc_noise = _feel_click and settings_change_is_remount_noise(st.session_state)")
+    block = src[i:i + 900]
+    assert '_backing_noop_write_guard' in block and "_kc_noise = False" in block
