@@ -171,18 +171,49 @@
       let stoppingUntil = 0;
       let wasPlaying = false;
       // Tracks silenced by a Karaoke transition: never counted, nudged or allowed
-      // to resume until the destination track plays.
-      let silenced = new Set();
-      try {
-        const sv = window.parent.__backingTransportSilenced;
-        if (sv && Number(sv.until) > Date.now() && Array.isArray(sv.srcs)) silenced = new Set(sv.srcs);
-      } catch (e) {}
-      function saveSilenced() {
+      // to resume until the destination track plays. A silenced track is the
+      // ELEMENT that was playing, with its source at that moment: the source
+      // string alone ("live-audio:<duration>" for the follow-along player) also
+      // matched a NEW take of the same length - Next then Previous back to the
+      // same song, or two songs of equal length - and the destination stayed
+      // paused (browser run 2026-12-03). A new frame is a new element; an element
+      // given a new source is not silenced either.
+      function makeSilencer(win, srcOf) {
+        let pairs = [];  // [element, source when silenced]
+        // An element of a removed iframe still reports isConnected (to its own,
+        // detached document); only one whose document has a window can play.
+        function live(a) {
+          try { return !!(a && a.isConnected && a.ownerDocument && a.ownerDocument.defaultView); } catch (e) { return false; }
+        }
         try {
-          window.parent.__backingTransportSilenced = silenced.size
-            ? { until: pendingUntil || (Date.now() + 120000), srcs: Array.from(silenced) }
-            : null;
+          const sv = win.__backingTransportSilenced;
+          if (sv && Number(sv.until) > Date.now() && Array.isArray(sv.pairs)) {
+            pairs = sv.pairs.filter(function (p) { return Array.isArray(p) && live(p[0]) && p[1]; });
+          }
         } catch (e) {}
+        return {
+          add: function (a) {
+            const s = srcOf(a);
+            if (!s) return;
+            pairs = pairs.filter(function (p) { return p[0] !== a; });
+            pairs.push([a, s]);
+          },
+          has: function (a) {
+            return !!a && pairs.some(function (p) { return p[0] === a && p[1] === srcOf(a); });
+          },
+          // Removed frames' elements can never play: drop them, so they neither
+          // hold references nor keep the set "non-empty".
+          prune: function () { pairs = pairs.filter(function (p) { return live(p[0]); }); },
+          size: function () { return pairs.length; },
+          clear: function () { pairs = []; },
+          save: function (until) {
+            try { win.__backingTransportSilenced = pairs.length ? { until: until, pairs: pairs.slice() } : null; } catch (e) {}
+          },
+        };
+      }
+      const silenced = makeSilencer(window.parent, srcOf);
+      function saveSilenced() {
+        silenced.save(pendingUntil || (Date.now() + 120000));
       }
       function srcOf(a) {
         // The follow-along player carries the whole WAV as a data: URL (~56 MB);
@@ -264,7 +295,7 @@
           // possibly still loading): continue in the new element from the
           // paused place. The Lead Sheet's player keeps its id.
           el = backingAudio().find(function (a) {
-            return a && a.paused && !a.ended && !a.muted && !silenced.has(srcOf(a))
+            return a && a.paused && !a.ended && !a.muted && !silenced.has(a)
               && ((take.id && a.id === take.id) || (srcOf(a) && srcOf(a) === take.src)
                   || (isFinite(a.duration) && Math.abs(a.duration - Number(take.dur)) < 1.5));
           }) || null;
@@ -277,7 +308,7 @@
         }
         if (!el) {
           el = backingAudio().find(function (a) {
-            return a && a.paused && !a.ended && !a.muted && srcOf(a) && a.currentTime > 0 && !silenced.has(srcOf(a));
+            return a && a.paused && !a.ended && !a.muted && srcOf(a) && a.currentTime > 0 && !silenced.has(a);
           }) || null;
         }
         if (el) { const p = el.play(); if (p && p.catch) p.catch(function () {}); }
@@ -341,7 +372,7 @@
       function audiblePlaying() {
         return backingAudio().some(function (a) {
           if (!a || a.paused || a.ended || a.muted || !srcOf(a)) return false;
-          if (silenced.has(srcOf(a))) {
+          if (silenced.has(a)) {
             try { a.pause(); } catch (e) {}
             return false;
           }
@@ -356,7 +387,7 @@
         try { pdoc = window.parent.document; } catch (e) { return; }
         try {
           pdoc.querySelectorAll('audio[data-testid="stAudio"], [data-testid="stAudio"] audio').forEach(function (a) {
-            if (a && a.paused && !a.ended && !a.muted && srcOf(a) && !silenced.has(srcOf(a))) {
+            if (a && a.paused && !a.ended && !a.muted && srcOf(a) && !silenced.has(a)) {
               const p = a.play(); if (p && p.catch) p.catch(function () {});
             }
           });
@@ -378,11 +409,11 @@
       function recordHandoff() {
         if (cycleOwnsAudio()) return;
         const a = backingAudio().find(function (x) {
-          return x && !x.paused && !x.ended && !x.muted && srcOf(x) && !silenced.has(srcOf(x));
+          return x && !x.paused && !x.ended && !x.muted && srcOf(x) && !silenced.has(x);
         });
         // A paused take (its own Stop / Resume) keeps its place across the swap.
         const held = a ? null : backingAudio().find(function (x) {
-          return x && x.paused && !x.ended && !x.muted && srcOf(x) && !silenced.has(srcOf(x)) && x.currentTime > 0;
+          return x && x.paused && !x.ended && !x.muted && srcOf(x) && !silenced.has(x) && x.currentTime > 0;
         });
         const src = a || held;
         // The outgoing player keeps sounding until the destination player has
@@ -406,7 +437,7 @@
       }
       function isHandoffTarget(a, h) {
         return !!(a && h && a !== h.el && isPagePlayer(a) && !a.ended && !a.muted && srcOf(a)
-          && srcOf(a).slice(0, 64) !== h.from && !silenced.has(srcOf(a))
+          && srcOf(a).slice(0, 64) !== h.from && !silenced.has(a)
           && isFinite(a.duration) && Math.abs(a.duration - Number(h.dur)) < 1.5);
       }
       function currentHandoff() {
@@ -541,12 +572,13 @@
         applyHandoff();
         noteSheetPosition();
         paintDest();
+        silenced.prune();
         const playing = audiblePlaying();
         if (playing) {
           notPlayingSince = 0;
-          if (silenced.size) { silenced = new Set(); saveSilenced(); }
+          if (silenced.size()) { silenced.clear(); saveSilenced(); }
           if (pendingUntil) { pendingUntil = 0; savePending(); }
-        } else if (silenced.size && now >= pendingUntil) { silenced = new Set(); saveSilenced(); }
+        } else if (silenced.size() && now >= pendingUntil) { silenced.clear(); saveSilenced(); }
         else if (!notPlayingSince) { notPlayingSince = now; }
         // Debounce: dual-buffer hand-offs pause one element before the next starts.
         const settledStopped = !playing && (now - notPlayingSince > 700);
@@ -638,7 +670,7 @@
           pdoc.querySelectorAll('audio[data-testid="stAudio"], [data-testid="stAudio"] audio').forEach(function (a) {
             if (!a || !((a.autoplay && args.server_playing) || intended.has(a)) || a.dataset.autoplayNudged) return;
             if (!a.paused) { a.dataset.autoplayNudged = "played"; return; }
-            if (a.ended || a.muted || a.readyState < 2 || a.currentTime > 0.05 || !srcOf(a) || silenced.has(srcOf(a))) return;
+            if (a.ended || a.muted || a.readyState < 2 || a.currentTime > 0.05 || !srcOf(a) || silenced.has(a)) return;
             a.dataset.autoplayNudged = "nudged";
             const p = a.play(); if (p && p.catch) p.catch(function () {});
           });
@@ -739,7 +771,7 @@
       window.parent.__backingTransportOnTransition = function (dir) {
         clearSheetPosition();
         showTransitionDest(dir === "previous" ? "previous" : "next");
-        backingAudio().forEach(function (a) { if (srcOf(a)) silenced.add(srcOf(a)); });
+        backingAudio().forEach(function (a) { if (srcOf(a)) silenced.add(a); });
         silenceBackingAudio();
         pendingUntil = Date.now() + 120000;
         saveSilenced();
