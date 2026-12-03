@@ -11210,8 +11210,9 @@ def _session_backing_audio_ready(session: dict, current_signature) -> bool:
     if not (has_bytes or has_path or (has_static and cycle_on)):
         return False
     # Mid-cycle Instrument / Written / Shape edits (including while Held) must
-    # still remount the cmd bridge. Pause sets `_backing_transport_user_stopped`,
-    # which previously hid the player and left chartMode stuck on concert.
+    # still remount the cmd bridge. A Stop (and some Key Cycling hold paths) sets
+    # `_backing_transport_user_stopped`, which previously hid the player and left
+    # chartMode stuck on concert; a card Pause does not set it.
     # After Feel/Loops rebuilds the static URL can be briefly empty while the
     # WAV path/bytes still exist — still treat as ready so Held remounts publish.
     try:
@@ -11223,6 +11224,24 @@ def _session_backing_audio_ready(session: dict, current_signature) -> bool:
         pass
     if session.get("_backing_transport_user_stopped"):
         return False
+    # Karaoke Pause (user contract 2026-12-03): a paused performance keeps its take mounted, so Resume
+    # continues the same player where it stopped. In a set the take's stored signature does not equal the
+    # current one (it records another key; loops are re-seeded to the Backing default after Stop / Pause),
+    # so readiness fell back to autoplay, which Pause turns off: the player was unmounted and Resume
+    # mounted a new one that counted in and started again from 0:00. Only the take the Pause held counts
+    # (Next / Previous / auto-advance / re-key / removing the sung entry all change it), and a setting
+    # changed while paused still restarts the new selection (restart_on_resume).
+    try:
+        from backing_transport_intent import PAUSED, restart_on_resume, transport_intent
+
+        if (
+            transport_intent(session) == PAUSED
+            and not restart_on_resume(session)
+            and km.paused_take_is_current(session)
+        ):
+            return True
+    except Exception:
+        pass
     if session.get("_last_backing_signature") == current_signature:
         return True
     if session.get("_backing_preserve_generated_wav"):
@@ -16192,6 +16211,10 @@ def _render_backing_step2_playback_action(
             karaoke_index=lambda: int(st.session_state.get(km.KARAOKE_SESSION_INDEX_KEY) or 0),
             selection_changed=_backing_selection_needs_rebuild,
         )
+        # Karaoke: the Pause holds THIS take, so it stays mounted until Resume continues it
+        # (see _session_backing_audio_ready; user contract 2026-12-03).
+        if _card_action == "pause" and km.is_karaoke_session_active(st.session_state):
+            km.note_paused_take(st.session_state)
         # Play (and a Resume that restarts a changed selection) is committed
         # once armed, further down this run.
         _play_clicked = _card_outcome.play

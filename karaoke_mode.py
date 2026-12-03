@@ -2383,3 +2383,40 @@ def render_generation(session_state: Any) -> str:
         int(session_state.get(KARAOKE_SESSION_INDEX_KEY) or 0),
         entry_play_marker(session_state),
     )
+
+
+#: The performed take that a Pause held (see :func:`note_paused_take`). Run-time only, never persisted.
+KARAOKE_PAUSED_TAKE_KEY = "_karaoke_paused_take"
+
+
+def performed_take_identity(session_state: Any) -> str:
+    """The take being performed now: entry, the key it sounds in, set position and play of its Repeat.
+
+    Always derived from the entry (never the stored render generation, which only a transition re-stamps):
+    removing the sung entry from the setlist moves Now Singing without a transition.
+    """
+    if not is_karaoke_session_active(session_state):
+        return ""
+    entry = current_session_entry(session_state) or {}
+    return "{}::{}::{}::{}".format(
+        str(entry.get("entry_id") or ""),
+        effective_entry_practice_key(session_state, entry),
+        int(session_state.get(KARAOKE_SESSION_INDEX_KEY) or 0),
+        entry_play_marker(session_state),
+    )
+
+
+def note_paused_take(session_state: Any) -> None:
+    """A Pause during a Karaoke set holds THIS take (user contract 2026-12-03: Resume continues it)."""
+    ident = performed_take_identity(session_state)
+    if ident:
+        session_state[KARAOKE_PAUSED_TAKE_KEY] = ident
+    else:
+        session_state.pop(KARAOKE_PAUSED_TAKE_KEY, None)
+
+
+def paused_take_is_current(session_state: Any) -> bool:
+    """The take a Pause held is still the one being performed (no Next / Previous / advance / re-key /
+    removal of the sung entry since)."""
+    held = str(session_state.get(KARAOKE_PAUSED_TAKE_KEY) or "")
+    return bool(held) and held == performed_take_identity(session_state)
