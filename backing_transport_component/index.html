@@ -632,7 +632,8 @@
             hint.textContent = "Count-in…";
           }
         }
-        try { window.parent.__backingTransportState = { transport: intent, restart_on_resume: !!args.restart_on_resume }; } catch (e) {}
+        // ``at``: a live card refreshes this every tick; a reader can tell a stale record (the card is gone).
+        try { window.parent.__backingTransportState = { transport: intent, restart_on_resume: !!args.restart_on_resume, at: Date.now() }; } catch (e) {}
         const h = Math.ceil(document.getElementById("wrap").getBoundingClientRect().height) + 6;
         if (h !== lastHeight) { lastHeight = h; post("streamlit:setFrameHeight", { height: Math.max(52, h) }); }
       }
