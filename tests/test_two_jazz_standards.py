@@ -276,12 +276,28 @@ class TestSunnySideHarmony:
             "bar 8 is iii-VI7-ii-V, one beat each"
         )
 
-    def test_the_second_a_differs_as_the_source_has_it(self, sunny):
-        """A2 holds D7 for two bars where A1 and A3 play Am7 then D7."""
+    def test_all_three_a_sections_agree_through_their_first_seven_bars(self, sunny):
+        """One engraving prints a two-bar D7 at bars 13-14; it was outvoted.
+
+        An independently engraved concert chart gives ``Am7 | D7`` there, as do
+        its own A1 and A3, and a published analysis of Sonny Stitt's solo
+        describes "the D7 ... and the Am7 before it" as the ii-V of the V. Two
+        independent supports against one chart, so A2 matches its neighbours.
+        """
         v = _versions(sunny)["Intermediate"]
-        assert v["A2"][4] == "D7" and v["A2"][5] == "D7"
-        assert v["A1"][4] == "Am7" and v["A3"][4] == "Am7"
-        assert v["A2"][7] == "Cmaj7" and v["A3"][7] == "Cmaj7"
+        assert v["A1"][:7] == v["A2"][:7] == v["A3"][:7], (
+            "the A sections should only part company in their eighth bar"
+        )
+        assert v["A2"][4] == "Am7" and v["A2"][5] == "D7", (
+            "bars 13-14 are Am7 then D7, not a two-bar D7"
+        )
+
+    def test_only_the_eighth_bar_distinguishes_the_a_sections(self, sunny):
+        """A1 runs the fast turnaround; A2 and A3 land on the tonic."""
+        v = _versions(sunny)["Intermediate"]
+        assert _parts(v["A1"][7]) == ["Em7", "A7", "Dm7", "G7"]
+        assert v["A2"][7] == "Cmaj7"
+        assert v["A3"][7] == "Cmaj7"
 
     def test_the_bridge_leaves_the_tonic_through_its_own_dominant(self, sunny):
         v = _versions(sunny)["Intermediate"]

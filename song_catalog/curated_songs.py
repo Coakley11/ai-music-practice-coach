@@ -5618,7 +5618,7 @@ def _sunny_side_chart_pack() -> dict[str, Any]:
         A1  1-4   Cmaj7 | Bm7 E7 | Fmaj7 | G7 G#dim7
             5-8   Am7 | D7 | Dm7 G7 | Em7 A7 Dm7 G7
         A2  9-12  (as bars 1-4)
-            13-16 D7 | D7 | Dm7 G7 | Cmaj7
+            13-16 Am7 | D7 | Dm7 G7 | Cmaj7
         B   17-20 C7 | C7 | Fmaj7 | Fmaj7
             21-24 Am7 | D7 | Dm7 | G7
         A3  25-28 (as bars 1-4)
@@ -5636,11 +5636,49 @@ def _sunny_side_chart_pack() -> dict[str, Any]:
     * **Chord durations** - every half-bar and beat-level change above is the
       engraving's, not an editorial smoothing.
 
-    **A2 genuinely differs from A1 and A3**, and it is not a transcription
-    slip on this side: where A1 and A3 have ``Am7 | D7`` in their fifth and
-    sixth bars, A2 has **``D7`` held for two bars** (bars 13-14). A1 then ends
-    on the fast turnaround while A2 and A3 land on ``Cmaj7``. Recorded as
-    found; if a second bar-lined edition disagrees, this is the bar to check.
+    **The second A: an engraving slip, caught by a second source.** The Learn
+    Jazz Standards chart prints ``D7`` at bar 13 and nothing at bar 14, which
+    would hold the II7 for two bars and make A2 disagree with A1 and A3 for no
+    musical reason. An **independent concert chord chart** (Jazz Guitar
+    Comprehensive, separately engraved, with rehearsal letters at bars 1, 9, 17
+    and 25) prints **``Am7`` at bar 13 and ``D7`` at bar 14**, matching its own
+    A1 and A3 - and a published analysis of Sonny Stitt's solo on the tune
+    describes "the D7 in bar 6 and the Am7 before it" as the ii-V of the V,
+    i.e. the same ``Am7 | D7`` pair. Two independent supports against one
+    engraving, so **``Am7 | D7`` is used** and all three A sections now agree
+    through their first seven bars. The LJS reading is recorded here rather
+    than discarded; if someone later reads that chart and finds a two-bar D7,
+    this paragraph is why it was not followed.
+
+    A1 still ends differently from A2 and A3 on purpose: A1 runs the fast
+    turnaround in bar 8, while A2 and A3 land on ``Cmaj7``.
+
+    **Where the two charts simply disagree, this one follows the bar-lined LJS
+    source**, because its rhythm-slash positions give beat-level placement that
+    the other chart's spacing only implies. Those differences, recorded so the
+    choice is visible rather than silent:
+
+    * bar 2 - LJS ``Bm7 | E7`` (half bars); the other chart gives ``E7`` for
+      the whole bar, which matches its page's "I - III7" description.
+    * bar 8 of A1 - LJS ``Em7 A7 Dm7 G7`` on single beats; the other chart
+      gives ``C6 | G7``, a plainer turnaround.
+    * tonic and subdominant colour - LJS ``Cmaj7`` / ``Fmaj7``; the other
+      chart ``C6`` / ``F6``. A voicing choice, not a different harmony.
+
+    **Independently confirmed by the second source:** concert **C major**
+    ("most commonly played in C Major"), **32-bar AABA in 8-bar sections**, the
+    **slow-to-medium swing** feel, and bar 4's **V7 then flat-VI diminished** -
+    that page says the fourth bar "is usually played with a V7 followed by
+    bVIdim7", and in C, flat-VI diminished is A-flat diminished, the same four
+    pitches as the ``G#dim7`` used here. ``G#`` is the spelling kept because
+    the bass walks up G - G# - A into bar 5.
+
+    **A 16-bar verse exists and is deliberately not charted.** The tune was
+    introduced in Lew Leslie's *International Revue* and the second source
+    describes a separate **A-B, 8+8 verse** heard on the 1930 Harry Richman
+    recording. That is a verse, not an introduction, and this release charts
+    the 32-bar chorus that players actually blow on. Adding the verse later is
+    a decision about scope, not a correction of this chart.
 
     **No introduction and no ending exist in this source.** Eight systems carry
     exactly 32 bars with nothing before or after, so none is invented. The
@@ -5653,7 +5691,9 @@ def _sunny_side_chart_pack() -> dict[str, Any]:
     """
     a_front = ["Cmaj7", "Bm7|E7", "Fmaj7", "G7|G#dim7"]
     a1 = a_front + ["Am7", "D7", "Dm7|G7", "Em7|A7|Dm7|G7"]
-    a2 = a_front + ["D7", "D7", "Dm7|G7", "Cmaj7"]
+    # Bars 13-14 are Am7 | D7, NOT a two-bar D7 - see "the second A" in the
+    # docstring. Two sources and the standard analysis outvote one engraving.
+    a2 = a_front + ["Am7", "D7", "Dm7|G7", "Cmaj7"]
     bridge = ["C7", "C7", "Fmaj7", "Fmaj7", "Am7", "D7", "Dm7", "G7"]
     a3 = a_front + ["Am7", "D7", "Dm7|G7", "Cmaj7"]
     chorus = a1 + a2 + bridge + a3  # 32 bars
@@ -5701,9 +5741,11 @@ def _sunny_side_chart_pack() -> dict[str, Any]:
         "diminished** ``G#dim7`` takes beats 3–4 of bar 4, walking the bass "
         "G → G♯ → A into the ``Am7``. **Turnarounds:** bar 8 compresses "
         "iii–VI7–ii–V into four single beats, and bars 15 and 31 run "
-        "``Dm7 G7`` as a half-bar ii–V home. **A2 differs on purpose:** its "
-        "bars 13–14 hold ``D7`` for two bars where A1 and A3 have "
-        "``Am7 | D7`` — recorded as the source has it. **There is no intro and "
+        "``Dm7 G7`` as a half-bar ii–V home. **All three A sections agree through "
+        "their first seven bars;** A1 alone ends on the fast turnaround while "
+        "A2 and A3 land on ``Cmaj7``. (One chart prints a two-bar ``D7`` at "
+        "bars 13–14; an independent chart and the standard analysis both give "
+        "``Am7 | D7``, which is what is used.) **There is no intro and "
         "no ending in the source**, so none was invented: the four form "
         "sections plus one repeatable Solo chorus. **No original-recording "
         "tempo is claimed** — the tune is from 1930 with many recordings, and "
@@ -5784,7 +5826,12 @@ def _sunny_side_chart_pack() -> dict[str, Any]:
                 "secondary_dominants": "E7 (V7/vi) b2, D7 (V7/V) b6, A7 (V7/ii) b8, C7 (V7/IV) b17",
                 "passing_diminished": "G#dim7 on beats 3-4 of bar 4 (G - G# - A bass)",
                 "turnarounds": "bar 8 iii-VI7-ii-V on single beats; bars 15 and 31 Dm7 G7",
-                "a2_variant": "bars 13-14 hold D7 where A1/A3 have Am7 | D7",
+                "a2_bars_13_14": (
+                    "Am7 | D7, from an independent chart plus the standard "
+                    "ii-V-of-V analysis; one engraving prints a two-bar D7 and "
+                    "was not followed"
+                ),
+                "verse": "a separate 16-bar A-B verse exists and is not charted here",
                 "recording_tempo_bpm": "not claimed - no single original specified",
             },
         ),
