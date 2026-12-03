@@ -1601,6 +1601,7 @@ def stop_session(session_state: Any) -> None:
     session_state.pop(KARAOKE_SET_LEAD_SHEET_OPEN_KEY, None)
     _pay_edit_regen_owed(session_state)
     session_state.pop(KARAOKE_SET_LOOPS_KEY, None)
+    session_state.pop(KARAOKE_HELD_TAKE_HTML_KEY, None)
     # End Set (user rule 2026-11-20, superseding "restore the pre-set values"): Now Editing comes
     # back as an ordinary song with ordinary Backing defaults - 2 repeats, Full song, its own BPM,
     # groove and meter - never the pre-set overrides or the set's. Backing's owner does the reset.
@@ -2420,3 +2421,45 @@ def paused_take_is_current(session_state: Any) -> bool:
     removal of the sung entry since)."""
     held = str(session_state.get(KARAOKE_PAUSED_TAKE_KEY) or "")
     return bool(held) and held == performed_take_identity(session_state)
+
+
+#: The performance player's HTML for the take being performed (one slot: the latest take only).
+KARAOKE_HELD_TAKE_HTML_KEY = "_karaoke_held_take_html"
+#: Only a page that carries its audio by URL is held (never an inline data: URL of the whole WAV).
+KARAOKE_HELD_TAKE_HTML_MAX = 2_000_000
+
+
+def hold_performed_take_html(session_state: Any, html: Any, *, take: str, static_audio: bool, shown: Any) -> Any:
+    """The same performed take gets the same player HTML on every rerun (user contract 2026-12-03).
+
+    Streamlit re-creates the frame whenever the HTML differs, and the new player keeps the take's frozen
+    autoplay / count-in: after a Pause it counted in and played by itself. Measured 2026-12-03: Backing's loop
+    count fell back to its default 2 on the card-command reruns while the take was made with 1, so the timeline
+    and the HTML changed. This is a Karaoke-only containment of that drift (Backing owns the loop count).
+
+    ``take`` is the mounted take (audio URL | transport generation | Karaoke playback generation); ``shown`` is
+    everything that changes what the panel SHOWS mid-song (instrument, written key / transposition, Practice
+    Key, lyrics, labels, Karaoke settings). A different take, entry, play of a Repeat, key or ``shown`` value -
+    or a setting changed while paused (restart on Resume) - gets the new HTML.
+    """
+    import hashlib
+
+    ident = performed_take_identity(session_state)
+    restart = False
+    try:
+        from backing_transport_intent import restart_on_resume
+
+        restart = bool(restart_on_resume(session_state))
+    except Exception:
+        restart = False
+    if (not ident or not take or not static_audio or restart or not isinstance(html, str)
+            or len(html) > KARAOKE_HELD_TAKE_HTML_MAX):
+        session_state.pop(KARAOKE_HELD_TAKE_HTML_KEY, None)
+        return html
+    digest = hashlib.sha1(repr(shown).encode("utf-8", "replace")).hexdigest()
+    key = f"{ident}|{take}|{digest}"
+    held = session_state.get(KARAOKE_HELD_TAKE_HTML_KEY)
+    if isinstance(held, Mapping) and held.get("key") == key and isinstance(held.get("html"), str):
+        return held["html"]
+    session_state[KARAOKE_HELD_TAKE_HTML_KEY] = {"key": key, "html": html}
+    return html

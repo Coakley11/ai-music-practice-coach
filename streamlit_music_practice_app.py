@@ -28520,6 +28520,36 @@ elif _studio_page == "backing":
                 # the page following the music with a three-second hold after any manual scroll or touch.
                 page_follow=not (_karaoke_engaged or km.is_karaoke_session_active(st.session_state)),
         )
+        # Karaoke: a rerun of the SAME performed take (Pause, Resume, any click) hands the browser the same HTML,
+        # so Streamlit keeps the frame and Pause / Resume act on the player that is sounding (user contract
+        # 2026-12-03). A changed HTML re-created the frame with the take's frozen autoplay / count-in, and it
+        # played by itself after Pause. Containment for Backing's loop-count fallback on those reruns; anything
+        # that changes what the panel shows is part of the key and still re-renders.
+        if _karaoke_engaged:
+            try:
+                _kr_component_html = km.hold_performed_take_html(
+                    st.session_state,
+                    _kr_component_html,
+                    take=str(_ls_take or ""),
+                    static_audio=bool(_ls_url),
+                    shown=(
+                        str(st.session_state.get("instrument") or ""),
+                        str(st.session_state.get("display_key") or ""),
+                        str(concert_key or ""),
+                        int(_fa_display_semis),
+                        str(_fa_reading_key),
+                        bool(_kc_cycle_sheet),
+                        _karaoke_song_title,
+                        bool(_karaoke_hide_chart),
+                        repr(sorted((_karaoke_display_labels or {}).items())),
+                        repr(_karaoke_lyric_panel),
+                        str(km.lyric_color(st.session_state)),
+                        bool(km.auto_advance_enabled(st.session_state)),
+                        int(km.countdown_seconds(st.session_state) or 0),
+                    ),
+                )
+            except Exception:
+                pass
         if _karaoke_engaged:
             try:
                 import re as _kr_re
