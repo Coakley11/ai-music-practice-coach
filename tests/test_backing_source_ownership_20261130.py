@@ -128,6 +128,10 @@ def test_writes_stamp_the_active_owner(owner):
     assert s[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD] == "cat::Let It Be::The Beatles"
     owner["id"] = "cat::Recorda Me::Joe Henderson"
     bts.commit_backing_canonical_blob_only(s, reason="t2")
+    # v2 (2026-12-04): an ordinary save never re-stamps another song's saved settings as the new song's...
+    assert s[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD] == "cat::Let It Be::The Beatles"
+    bts.note_backing_controls_drawn(s)  # ...until the controls on screen are the new song's own
+    bts.commit_backing_canonical_blob_only(s, reason="t3")
     assert s[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD] == "cat::Recorda Me::Joe Henderson"
 
 

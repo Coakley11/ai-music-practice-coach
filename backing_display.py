@@ -199,10 +199,20 @@ def render_backing_meter_selector(
 
     def _on_meter_change() -> None:
         try:
-            from backing_track_state import BACKING_USER_EDITS_ALLOWED_KEY, mark_backing_user_edit
+            from backing_track_state import (
+                BACKING_USER_EDITS_ALLOWED_KEY,
+                mark_backing_user_edit,
+                note_backing_edit_fields,
+            )
 
             if st.session_state.get(BACKING_USER_EDITS_ALLOWED_KEY):
                 mark_backing_user_edit(st.session_state)
+                note_backing_edit_fields(  # a meter change writes only the meter
+                    st.session_state,
+                    "backing_time_signature",
+                    "backing_time_signature_override",
+                    "backing_time_signature_override_song",
+                )
         except ImportError:
             pass
         choice = normalize_time_signature(st.session_state.get(BACKING_METER_KEY, current))
@@ -218,6 +228,16 @@ def render_backing_meter_selector(
         if after_change is not None:
             after_change()
 
+    try:
+        # Backing state v2: the meter control shows the active source's own saved record.
+        from backing_track_state import project_own_settings_onto_controls
+
+        project_own_settings_onto_controls(st.session_state, fields=("meter",))
+        _rec_meter = normalize_time_signature(st.session_state.get(BACKING_METER_KEY, current))
+        if _rec_meter in options:
+            current = _rec_meter
+    except Exception:
+        pass
     idx = options.index(current) if current in options else 0
     choice = st.radio(
         "Time signature",

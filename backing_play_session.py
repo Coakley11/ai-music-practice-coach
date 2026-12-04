@@ -1662,12 +1662,18 @@ def expire_backing_play_session(session: dict[str, Any], *, song_changed: bool =
         # Style Jam (or Custom) already owns Backing — do not reapply Catalog
         # bag defaults (Say 82) onto the new owner's widgets.
         defaults = _source_defaults_from_session(session)
+    elif bag_identity and live_identity and bag_identity != live_identity:
+        # Backing state v2 (user, 2026-12-04): a NEW source of the same family (a second generated jam) brings its
+        # own defaults - never the previous one's. Reusing the bag's defaults put the earlier Bossa Nova jam's 135
+        # onto the new 125 jam, and the stale bag made this expiry fire again on every rerun.
+        defaults = _source_defaults_from_session(session)
     else:
         defaults = dict(ps.get("defaults") or _source_defaults_from_session(session))
     _apply_defaults_to_widgets(session, defaults)
+    new_source = bool(bag_identity and live_identity and bag_identity != live_identity)
     ps = {
         "play_session_id": str(ps.get("play_session_id") or ""),
-        "launch_id": str(ps.get("launch_id") or _ctx_launch_id(session) or ""),
+        "launch_id": str((_ctx_launch_id(session) if new_source else "") or ps.get("launch_id") or _ctx_launch_id(session) or ""),
         "source_identity": str(live_identity or bag_identity or ""),
         "expired": True,
         "defaults": defaults,

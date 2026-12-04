@@ -381,7 +381,10 @@ class TestBackingTrackState(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertEqual(session["backing_track_state"]["backing_track_scope"], "Full song")
         self.assertEqual(session["backing_track_state"]["backing_track_loops"], 2)
-        self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 100)
+        # Backing state v2 (user, 2026-12-04): a post-render save persists the saved Feel / tempo; it never
+        # copies a control's value (100) over the record (108).
+        self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 108)
+        self.assertEqual(session["backing_track_state"]["backing_groove_style"], "Jazz swing")
 
     def test_backing_prepare_durable_before_playback_widgets(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
@@ -609,8 +612,10 @@ class TestBackingTrackState(unittest.TestCase):
         prepare_backing_page(session)
         self.assertEqual(session["backing_track_scope"], "Full song")
         self.assertEqual(session["backing_track_loops"], 1)
-        self.assertEqual(session["backing_time_signature"], "2/4")
-        self.assertTrue(session["backing_time_signature_override"])
+        # Backing state v2 (user, 2026-12-04): the meter shown is the saved record's (3/4); a meter change
+        # reaches the record through the meter control's own callback, never through a page reconcile.
+        self.assertEqual(session["backing_time_signature"], "3/4")
+        self.assertEqual(session["backing_track_state"]["backing_time_signature"], "3/4")
 
     def test_gather_reads_per_song_slider_bpm_key(self) -> None:
         session = {
@@ -702,11 +707,11 @@ class TestBackingTrackState(unittest.TestCase):
             BACKING_WIDGETS_SEEDED_KEY: True,
         }
         trace = bind_backing_rendered_widgets_from_canonical(session, sync_id=sync_id, default_bpm=100)
-        self.assertEqual(session[slider_key], 100)
-        self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 100)
-        self.assertEqual(trace["backing_rendered_bpm"], 100)
-        self.assertFalse(trace["backing_widget_canonical_mismatch"])
-        self.assertTrue(is_backing_user_dirty(session))
+        # Backing state v2 (user, 2026-12-04): a stale slider is put back ON the saved record (130); it never
+        # overwrites it ("rendered widget wins" was the snap-back class). Only the musician's own edit changes it.
+        self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 130)
+        self.assertEqual(session[slider_key], 130)
+        self.assertFalse(is_backing_user_dirty(session))
 
     def test_bind_restores_canonical_on_cloud_restore_mismatch(self) -> None:
         sync_id = "pk::Pop::Song — Artist"
@@ -972,7 +977,8 @@ class TestBackingTrackState(unittest.TestCase):
             reason="stop",
         )
         self.assertEqual(session["backing_groove_style"], "Jazz swing")
-        self.assertEqual(session["backing_track_state"]["backing_groove_style"], "Rock groove")
+        # Backing state v2 (user, 2026-12-04): Stop persists; it never changes the saved Feel.
+        self.assertEqual(session["backing_track_state"]["backing_groove_style"], "Jazz swing")
 
     def test_flush_stop_does_not_mutate_widget_backed_filters(self) -> None:
         session = {

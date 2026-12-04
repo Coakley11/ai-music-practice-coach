@@ -16385,6 +16385,12 @@ def _render_backing_step2_playback_action(
         def _on_bpm_slider_change() -> None:
             live = int(st.session_state.get(slider_key, widget_bpm))
             try:
+                from backing_track_state import note_backing_edit_fields
+
+                note_backing_edit_fields(st.session_state, "backing_track_bpm")  # a tempo change writes only the tempo
+            except Exception:
+                pass
+            try:
                 from backing_play_session import trace_backing_bpm
 
                 trace_backing_bpm(
@@ -16398,6 +16404,13 @@ def _render_backing_step2_playback_action(
             st.session_state["_backing_bpm_changed_this_run"] = True
             _on_backing_filter_change()
 
+        try:
+            # Backing state v2: the tempo control shows the active source's own saved record.
+            from backing_track_state import project_own_settings_onto_controls
+
+            project_own_settings_onto_controls(st.session_state, slider_key=slider_key, fields=("bpm",))
+        except Exception:
+            pass
         if slider_key not in st.session_state:
             st.session_state[slider_key] = int(widget_bpm)
         # The slider's DEFAULT is the current tempo, not Streamlit's min (20): a phone layout can re-mount the
@@ -16484,6 +16497,13 @@ def _render_backing_step2_playback_action(
                 )
             else:
                 _feel_choices = list(GROOVE_STYLE_CHOICES)
+                try:
+                    # Backing state v2: the Feel control shows the active source's own saved record.
+                    from backing_track_state import project_own_settings_onto_controls
+
+                    project_own_settings_onto_controls(st.session_state, fields=("groove",))
+                except Exception:
+                    pass
                 _feel_now = st.session_state.get("backing_groove_style")
                 st.selectbox(
                     "Backing groove",
@@ -19468,6 +19488,12 @@ def _on_backing_scope_change() -> None:
 def _on_backing_feel_change() -> None:
     """The Backing Feel (groove) control's own change: only this one can be that control's redraw noise."""
     st.session_state["_backing_feel_control_edit"] = True
+    try:
+        from backing_track_state import note_backing_edit_fields
+
+        note_backing_edit_fields(st.session_state, "backing_groove_style")  # a Feel change writes only the Feel
+    except Exception:
+        pass
     _on_backing_filter_change()
 
 

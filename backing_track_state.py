@@ -197,6 +197,12 @@ BACKING_DEVICE_COMPARE_LABELS: tuple[str, ...] = (
 )
 
 __all__ = (
+    "SETTINGS_FIELDS",
+    "own_settings_record",
+    "project_own_settings_onto_controls",
+    "note_backing_edit_fields",
+    "settings_write_class",
+    "settings_write_policy",
     "SIGNATURE_SECTIONS_INDEX",
     "scope_heard_while_preparing",
     "KARAOKE_PRE_SET_SCOPE_KEY",
@@ -1169,14 +1175,9 @@ def bind_backing_rendered_widgets_from_canonical(
             if not rendered_mismatch:
                 return collect_rendered_backing_widget_trace(session, sync_id=sync_id)
         if rendered_mismatch:
-            gathered = gather_backing_filters(session)
-            write_canonical_backing_state(
-                session,
-                gathered,
-                reason="rendered_widget_wins",
-                local_edit=True,
-            )
-            mark_backing_user_edit(session, genuine=False)  # a reconcile, not the musician
+            # Backing state v2 (2026-12-04): a control that disagrees with the saved record without the musician
+            # having changed it (a stale or re-mounted control) is put back ON the record - it never overwrites it.
+            project_own_settings_onto_controls(session, sync_id=sync_id)
             return collect_rendered_backing_widget_trace(session, sync_id=sync_id)
 
     should_bind = (
@@ -1845,6 +1846,158 @@ def prepare_backing_meter_for_widget(session: dict[str, Any], *, default_meter: 
     return meter, override
 
 
+# --- Backing state v2: ONE validated write path for the playback settings (user, 2026-12-04) ------------------------
+# Every writer of the saved Backing record goes through settings_write_policy(). Only three kinds of write may change
+# the musician's playback settings (Feel, tempo, meter):
+#   edit      - a Backing control's own change: ONLY the field(s) that control owns (a Feel change never writes a tempo)
+#   activate  - a source becoming active (backing_context_<source>): its own defaults, for its own owner
+#   restore   - cloud / workspace / startup restore: gated by the caller (owner + settings version, never timestamps)
+# Everything else (autosave, page change, Play, Stop, Key Cycling, reconcile, play-session expiry ...) only PERSISTS:
+# the settings fields come from the active source's own record, never from the controls; with no record of its own
+# (another source's, an ownerless legacy one) or an unknown owner, nothing is written for it.
+SETTINGS_FIELDS = (
+    "backing_groove_style",
+    "backing_track_bpm",
+    "backing_time_signature",
+    "backing_time_signature_override",
+    "backing_time_signature_override_song",
+)
+BACKING_EDIT_FIELDS_KEY = "_backing_edit_fields"
+_EDIT_REASONS = frozenset({"backing_edit", "local_edit_preserve"})
+_RESTORE_REASONS = frozenset({"cloud_restore", "workspace_restore", "startup_restore"})
+
+
+def settings_write_class(reason: Any) -> str:
+    r = str(reason or "")
+    if r.startswith("backing_context_"):
+        return "activate"
+    if r.startswith("canonical_"):
+        return "restore"  # the controls put back ON the saved record: it writes the record's own values
+    if r in _EDIT_REASONS:
+        return "edit"
+    if r in _RESTORE_REASONS:
+        return "restore"
+    return "persist"
+
+
+def note_backing_edit_fields(session: Any, *fields: str) -> None:
+    """A Backing control's callback names the setting(s) it changed (a Feel change names only the Feel)."""
+    try:
+        cur = session.get(BACKING_EDIT_FIELDS_KEY)
+        merged = set(cur) if isinstance(cur, (list, set, tuple)) else set()
+        merged.update(str(f) for f in fields if f)
+        session[BACKING_EDIT_FIELDS_KEY] = sorted(merged)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def settings_write_policy(
+    session: Any, normalized: dict[str, Any], *, reason: str, owner: str
+) -> tuple[bool, dict[str, Any]]:
+    """(write?, values) for a write of the saved Backing record by ``reason`` for ``owner``."""
+    cls = settings_write_class(reason)
+    if cls in ("activate", "restore"):
+        return True, normalized
+    existing = session.get(BACKING_STATE_KEY) if hasattr(session, "get") else None
+    existing = existing if isinstance(existing, dict) else None
+    # The record is this source's own when it was saved for this owner (an unknown owner only ever matches an
+    # ownerless record - never a known source's).
+    own = existing is not None and str(existing.get(BACKING_STATE_OWNER_FIELD) or "") == str(owner or "")
+    out = dict(normalized)
+    if cls == "edit":
+        edited = session.pop(BACKING_EDIT_FIELDS_KEY, None) if hasattr(session, "pop") else None
+        edited = set(edited) if isinstance(edited, (list, set, tuple)) else set()
+        if not owner and existing is not None and not own:
+            return False, out  # never re-stamp a known source's record as ownerless
+        if own and edited:
+            # Only the field(s) the musician's control changed (a callback names them; none named = all).
+            for f in SETTINGS_FIELDS:
+                if f not in edited and f in existing:
+                    out[f] = existing[f]
+        return True, out
+    # persist
+    if existing is None:
+        return True, out  # nothing saved at all yet: nothing to protect
+    if owner and not own:
+        try:
+            drawn_for = str(session.get(BACKING_CONTROLS_DRAWN_FOR_KEY) or "").strip()
+        except Exception:  # noqa: BLE001
+            drawn_for = ""
+        if drawn_for == owner:
+            return True, out  # the controls on screen are this source's own (drawn for it): they may start its record
+    if not own:
+        try:
+            session["_backing_persist_skipped"] = {"reason": str(reason or ""), "owner": str(owner or "")}
+        except Exception:  # noqa: BLE001
+            pass
+        return False, out
+    for f in SETTINGS_FIELDS:
+        if f in existing:
+            out[f] = existing[f]
+    return True, out
+
+
+def own_settings_record(session: Any) -> dict[str, Any] | None:
+    """The saved Backing record when it is the ACTIVE source's own (None otherwise)."""
+    try:
+        rec = session.get(BACKING_STATE_KEY)
+        if not isinstance(rec, dict):
+            return None
+        return rec if str(rec.get(BACKING_STATE_OWNER_FIELD) or "") == str(backing_state_owner(session) or "") else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def project_own_settings_onto_controls(
+    session: Any, *, sync_id: str = "", slider_key: str = "", fields: tuple[str, ...] = ("groove", "bpm", "meter")
+) -> bool:
+    """The controls are a VIEW of the active source's own record: put the Feel, tempo and meter controls on it.
+
+    A control is written only when it differs from the record (the write guard skips equal writes), so a change the
+    musician is making is never pushed back: their change reaches the record through the control's own callback
+    before the page runs. Call it right before the control is drawn (Streamlit refuses a write after that)."""
+    rec = own_settings_record(session)
+    if rec is None:
+        return False
+    changed = False
+
+    def _put(key: str, value: Any) -> None:
+        nonlocal changed
+        try:
+            if session.get(key) != value:
+                session[key] = value
+                changed = True
+        except Exception:  # noqa: BLE001 - the control is already drawn in this run: leave it for the next one
+            pass
+
+    if "groove" in fields:
+        groove = rec.get("backing_groove_style")
+        if groove:
+            _put("backing_groove_style", groove)
+    if "bpm" in fields:
+        bpm = normalize_backing_bpm(rec.get("backing_track_bpm"))
+        if bpm is not None:
+            keys = [slider_key] if slider_key else []
+            if not keys and sync_id:
+                try:
+                    from backing_practice_key_control import backing_bpm_control_owner
+                    from songs.playback_defaults import backing_bpm_slider_widget_key
+
+                    keys = [backing_bpm_slider_widget_key(sync_id, owner=backing_bpm_control_owner(session)),
+                            backing_bpm_slider_widget_key(sync_id)]
+                except Exception:  # noqa: BLE001
+                    keys = []
+            for key in keys:
+                if key and (key == slider_key or key in session):
+                    _put(key, int(bpm))
+            _put("backing_track_bpm", int(bpm))
+    if "meter" in fields:
+        meter = rec.get("backing_time_signature")
+        if meter and BACKING_METER_WIDGET_KEY in session:
+            _put(BACKING_METER_WIDGET_KEY, meter)
+    return changed
+
+
 def write_canonical_backing_state(
     session: dict[str, Any],
     filters: dict[str, Any],
@@ -1854,10 +2007,15 @@ def write_canonical_backing_state(
     owner: str | None = None,
 ) -> dict[str, Any]:
     normalized = _normalize_filters(filters)
+    owner_now = backing_state_owner(session) if owner is None else str(owner or "")
+    allowed, normalized = settings_write_policy(session, normalized, reason=reason, owner=owner_now)
+    if not allowed:
+        existing = session.get(BACKING_STATE_KEY)
+        return _normalize_filters(existing) if isinstance(existing, dict) else normalized
     session[BACKING_STATE_KEY] = {
         **normalized,
         "last_write_reason": reason or None,
-        BACKING_STATE_OWNER_FIELD: backing_state_owner(session) if owner is None else str(owner or ""),
+        BACKING_STATE_OWNER_FIELD: owner_now,
         BACKING_SETTINGS_REV_FIELD: backing_settings_rev(session),
     }
     _note_ledger(session, "saved_settings", reason, normalized)
@@ -1931,10 +2089,17 @@ def commit_backing_canonical_blob_only(
     """
     filters = gather_backing_filters(session)
     normalized = _normalize_filters(filters)
+    owner_now = backing_state_owner(session)
+    allowed, normalized = settings_write_policy(session, normalized, reason=reason, owner=owner_now)
+    if not allowed:
+        session.pop(BACKING_PENDING_SYNC_KEY, None)
+        existing = session.get(BACKING_STATE_KEY)
+        return _normalize_filters(existing) if isinstance(existing, dict) else normalized
     session[BACKING_STATE_KEY] = {
         **normalized,
         "last_write_reason": reason or None,
-        BACKING_STATE_OWNER_FIELD: backing_state_owner(session),
+        BACKING_STATE_OWNER_FIELD: owner_now,
+        BACKING_SETTINGS_REV_FIELD: backing_settings_rev(session),
     }
     _note_ledger(session, "saved_settings", reason, normalized)
     if local_edit:
@@ -2095,6 +2260,18 @@ def apply_cloud_backing_state_if_allowed(session: dict[str, Any], state: dict[st
         session["_backing_restore_skipped_reason"] = "not_newer_than_local"
         session["_backing_restore_source"] = "skipped_not_newer"
         return False
+    # Backing state v2 (user, 2026-12-04): one saved slot - a copy saved for ANOTHER source never evicts the active
+    # source's own record (and its newer edits). At start-up (source not known yet / nothing saved) it restores.
+    try:
+        _meta = state.get(BACKING_STATE_KEY) if isinstance(state, dict) else None
+        _incoming_owner = str((_meta or {}).get(BACKING_STATE_OWNER_FIELD) or "") if isinstance(_meta, dict) else ""
+        _owner_now = str(backing_state_owner(session) or "")
+        if _owner_now and own_settings_record(session) is not None and _incoming_owner and _incoming_owner != _owner_now:
+            session["_backing_restore_skipped_reason"] = "other_source"
+            session["_backing_restore_source"] = "skipped_other_source"
+            return False
+    except Exception:  # noqa: BLE001
+        pass
     filters = _backing_filters_from_blob(state)
     if not filters:
         try:
