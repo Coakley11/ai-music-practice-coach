@@ -32069,40 +32069,37 @@ elif _studio_page == "multitrack":
 
         with st.container(key="multitrack_export_panel", border=False):
             st.markdown(
-                '<p class="ui-multitrack-step-kicker">Step 4 · Export</p>',
+                '<p class="ui-multitrack-step-kicker">Step 5 · Download Your Recording</p>',
                 unsafe_allow_html=True,
             )
-
-            if not track_items_for_mix:
-                st.info("Save at least one layer above to export a mix.")
-            st.checkbox(
-                "Include the backing track",
-                key="include_backing_mix",
-                disabled=_backing_controls_disabled,
-            )
-
             from multitrack_audio_polish import (
                 REVERB_AMOUNT_KEY,
                 REVERB_ENABLED_KEY,
                 apply_reverb,
                 mix_reverb_amount,
             )
+            from multitrack_mixer import download_contents as _mt_download_contents
 
-            _rv_a, _rv_b = st.columns([1, 2])
-            _rv_a.checkbox(
-                "Add reverb to the mix",
-                key=REVERB_ENABLED_KEY,
-                help=(
-                    "A finishing touch applied only when the mix is created — your recorded layers are "
-                    "never changed. It cannot bring back notes the recording did not capture."
-                ),
-            )
-            if st.session_state.get(REVERB_ENABLED_KEY):
-                _rv_b.slider("Reverb amount", 0.0, 1.0, 0.25, 0.05, key=REVERB_AMOUNT_KEY)
+            if not track_items_for_mix:
+                st.info("Record an instrument first. Then you can download your recording here.")
 
-            # MT-2: which backing these layers were recorded with - used as-is, never re-rendered.
+            # With / Without backing: this choice alone decides whether the backing is in the file (approved
+            # 2026-12-03). Same setting as before (include_backing_mix), so saved projects keep their choice.
+            if not _free_layering:
+                st.radio(
+                    "Backing track in the download",
+                    [True, False],
+                    format_func=lambda v: "With backing track" if v else "Without backing track",
+                    key="include_backing_mix",
+                    horizontal=True,
+                    label_visibility="collapsed",
+                )
+            _mt_include = bool(st.session_state.get("include_backing_mix", False)) and not _free_layering
+
+            # MT-2: the backing these instruments were recorded with - used as-is, never re-rendered.
             _mt_mix_res = None
-            if bool(st.session_state.get("include_backing_mix", False)) and track_items_for_mix:
+            _mt_block = ""
+            if _mt_include and track_items_for_mix:
                 try:
                     from multitrack_backing_versions import (
                         CHOICE_KEY as _MT_BACKING_CHOICE_KEY,
@@ -32133,75 +32130,120 @@ elif _studio_page == "multitrack":
                         {"error": st.error, "info": st.info}.get(_lvl, st.warning)(_msg)
                 except Exception:
                     _mt_mix_res = None
+                _mt_status = (_mt_mix_res or {}).get("status")
+                if _mt_status == "conflict":
+                    _mt_block = "Choose which backing to use above, or choose Without backing track."
+                elif _mt_status == "missing":
+                    _mt_block = ("The backing these instruments were recorded with is not available. "
+                                 "Choose Without backing track to download the instruments on their own.")
 
-            if st.button(action_label("create_mix", "Create mixed WAV"), disabled=not track_items_for_mix, use_container_width=True):
+            # What the file will hold - and where that differs from what is heard now.
+            _mt_rows, _mt_notes = _mt_download_contents(
+                [
+                    {"id": it["slot"], "name": it["name"], "volume": it["volume"], "mute": it["mute"], "solo": it["solo"]}
+                    for it in track_items_for_mix
+                ],
+                None if _free_layering else {
+                    "volume": float(st.session_state.get("mt_backing_volume", 0.75)),
+                    "mute": bool(st.session_state.get("mt_backing_mute", False)),
+                    "solo": bool(st.session_state.get("mt_backing_solo", False)),
+                },
+                include_backing=_mt_include,
+            )
+            _mt_any_inst = any(r["included"] for r in _mt_rows if r["id"] != "backing")
+            if track_items_for_mix:
+                _mt_lines = []
+                for _r in _mt_rows:
+                    if _r["included"]:
+                        _mt_lines.append(f"- \u2713 **{html.escape(_r['name'])}** \u00b7 {round(_r['volume'] * 100)}%")
+                    else:
+                        _mt_lines.append(f"- \u2013 {html.escape(_r['name'])} \u00b7 *{_r['why']}*")
+                st.markdown("**Your download will contain**" + "\n" + "\n".join(_mt_lines))
+                if _mt_notes:
+                    st.info("**Not the same as what you hear now:**" + "\n" + "\n".join(f"- {n}" for n in _mt_notes))
+                if not _mt_any_inst:
+                    st.warning("Every instrument is muted or left out. Unmute one in Listen and Mix to download.")
+
+            # The file is made only when the button is pressed (Streamlit runs the callable on the click),
+            # from exactly the values listed above, frozen now.
+            _mt_export_events = None
+            if (_mt_include and mt_events and not (_mt_mix_res or {}).get("bytes")
+                    and (_mt_mix_res or {}).get("status") not in ("excluded", "missing", "conflict")):
+                # No instrument was recorded against a backing and none is prepared: as before, the download
+                # renders one from the current settings - in CONCERT chords and the song's own meter.
+                _mt_export_events = mt_events
                 try:
-                    backing_y = None
-                    _include_backing_in_mix = bool(st.session_state.get("include_backing_mix", False))
-                    _backing_volume = float(st.session_state.get("mt_backing_volume", 0.75))
-                    _mt_status = (_mt_mix_res or {}).get("status")
-                    if _include_backing_in_mix and _mt_status in ("missing", "conflict"):
-                        # Never a silent substitute: the layers depend on a backing that is unavailable,
-                        # or on two different ones and nobody has said which.
-                        raise RuntimeError(
-                            "choose which backing to use above, or export without backing"
-                            if _mt_status == "conflict"
-                            else "the backing these layers were recorded with is not available; untick "
-                            "Include backing to export the layers alone"
-                        )
-                    if _include_backing_in_mix and _mt_status in ("matched", "none") and (_mt_mix_res or {}).get("bytes"):
-                        # The prepared monitor audio itself - the same bytes the player heard while
-                        # recording, already tiled gaplessly at Prepare (tile_backing_pass, Issue 59).
-                        backing_y = _load_audio_mono_bytes(_mt_mix_res["bytes"], "backing.wav", 44100)
-                        backing_y = backing_y * _backing_volume
-                    elif _include_backing_in_mix and _mt_status == "excluded":
-                        backing_y = None
-                    elif _include_backing_in_mix and mt_events:
-                        # No layer was recorded against a backing and none is prepared: as before, the
-                        # export renders one from the current Backing settings.
-                        # The exported backing must sound the CONCERT chords (not the written/shape
-                        # chart this page displays) and must use the song's own meter - the default
-                        # 4/4 put the exported backing out of step with the recorded layers in 3/4.
-                        _export_events = mt_events
-                        try:
-                            from multitrack_layer_chords import concert_sections_for_backing
+                    from multitrack_layer_chords import concert_sections_for_backing
 
-                            _export_sections = concert_sections_for_backing(
-                                st.session_state, sections, chart_key=chart_key, concert_key=concert_key
-                            )
-                            if _export_sections:
-                                _export_events = chord_events_for_selected_sections(
-                                    _export_sections, mt_selected_sections, song_data=song_data
-                                ) or mt_events
-                        except Exception:
-                            _export_events = mt_events
-                        backing_y = backing_bytes_to_float(
-                            _export_events,
-                            bpm=mt_bpm,
-                            style=mt_resolved_groove,
-                            level=level,
-                            time_signature=mt_time_sig,
-                        )
-                        if mt_loops > 1:
-                            # Same gapless tiling as the monitor. The export must
-                            # match what the player heard while recording, or the
-                            # backing drifts a second per lap against the layers.
-                            backing_y = tile_backing_pass(
-                                backing_y, mt_loops, _export_events, mt_bpm, mt_time_sig
-                            )
-                        backing_y = backing_y * _backing_volume
+                    _export_sections = concert_sections_for_backing(
+                        st.session_state, sections, chart_key=chart_key, concert_key=concert_key
+                    )
+                    if _export_sections:
+                        _mt_export_events = chord_events_for_selected_sections(
+                            _export_sections, mt_selected_sections, song_data=song_data
+                        ) or mt_events
+                except Exception:
+                    _mt_export_events = mt_events
 
-                    mixed = mix_multitrack(backing_y, track_items_for_mix)
-                    mixed = apply_reverb(mixed, sr=44100, amount=mix_reverb_amount(st.session_state))
-                    warn_if_backing_loop_degraded()
-                    st.session_state.mixed_track_wav = wav_bytes_from_float(mixed)
-                    from multitrack_activity import capture_mix
-                    capture_mix(st.session_state, st.session_state.mixed_track_wav,
-                                track_items_for_mix, include_backing=backing_y is not None)
-                    st.success("Mixed track created.")
-                except Exception as e:
-                    st.error(f"Could not create mix: {e}")
+            def _mt_build_mix(items, include, res, backing_volume, reverb_amount, events,
+                              _bpm=mt_bpm, _groove=mt_resolved_groove, _level=level, _sig=mt_time_sig, _loops=mt_loops):
+                backing_y = None
+                status = (res or {}).get("status")
+                if include and status in ("missing", "conflict"):
+                    # Never a silent substitute for the backing these instruments were recorded with.
+                    raise RuntimeError(
+                        "choose which backing to use, or download without the backing track"
+                        if status == "conflict"
+                        else "the backing these instruments were recorded with is not available"
+                    )
+                if include and status in ("matched", "none") and (res or {}).get("bytes"):
+                    # The prepared backing itself - the same audio heard while recording (tiled at Prepare).
+                    backing_y = _load_audio_mono_bytes(res["bytes"], "backing.wav", 44100) * backing_volume
+                elif include and status != "excluded" and events:
+                    backing_y = backing_bytes_to_float(events, bpm=_bpm, style=_groove, level=_level, time_signature=_sig)
+                    if _loops > 1:
+                        backing_y = tile_backing_pass(backing_y, _loops, events, _bpm, _sig)
+                    backing_y = backing_y * backing_volume
+                mixed = mix_multitrack(backing_y, items)
+                return apply_reverb(mixed, sr=44100, amount=reverb_amount)
 
+            _mt_frozen = {
+                "items": [dict(it) for it in track_items_for_mix],
+                "include": _mt_include,
+                "res": dict(_mt_mix_res) if isinstance(_mt_mix_res, dict) else None,
+                "backing_volume": float(st.session_state.get("mt_backing_volume", 0.75)),
+                "reverb_amount": mix_reverb_amount(st.session_state),
+                "events": _mt_export_events,
+            }
+
+            def _mt_download_data(_f=_mt_frozen):
+                return wav_bytes_from_float(_mt_build_mix(**_f))
+
+            _mt_file_stem = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in str(song or "Recording")).strip() or "Recording"
+            st.download_button(
+                "\u2B07 Download mixed recording",
+                data=_mt_download_data,
+                file_name=f"{_mt_file_stem} - {'with' if _mt_include else 'without'} backing.wav",
+                mime="audio/wav",
+                type="primary",
+                use_container_width=True,
+                key="mt_download_mix_btn",
+                on_click="ignore",
+                disabled=(not track_items_for_mix) or (not _mt_any_inst) or bool(_mt_block),
+            )
+            if _mt_block:
+                st.warning(_mt_block)
+
+            _rv_a, _rv_b = st.columns([1, 2])
+            _rv_a.checkbox(
+                "Add a little reverb",
+                key=REVERB_ENABLED_KEY,
+                help="Added to the downloaded mix only. Your recordings are never changed.",
+            )
+            if st.session_state.get(REVERB_ENABLED_KEY):
+                _rv_b.slider("Reverb amount", 0.0, 1.0, 0.25, 0.05, key=REVERB_AMOUNT_KEY)
+
+            # Keeping a copy of a mix inside the app, and sending one for coaching: still here, out of the way.
             from multitrack_export_ui import (
                 render_multitrack_export_library,
                 render_step4_save_export_panel,
@@ -32209,29 +32251,34 @@ elif _studio_page == "multitrack":
             from multitrack_session_persistence import resolve_mixed_export_wav_bytes
 
             mixed_export_wav = resolve_mixed_export_wav_bytes(st.session_state)
-            if mixed_export_wav:
-                st.audio(mixed_export_wav, format="audio/wav")
-                st.download_button(
-                    action_label("download", "Download mixed track WAV"),
-                    mixed_export_wav,
-                    file_name=f"{song.replace(' ', '_')}_multitrack_mix.wav",
-                    mime="audio/wav",
-                    use_container_width=True,
-                )
-                render_step4_save_export_panel(
-                    st,
-                    st.session_state,
-                    song_title=str(song or ""),
-                    track_items_for_mix=track_items_for_mix,
-                    include_backing=bool(st.session_state.get("include_backing_mix", False)),
-                    backing_volume=float(st.session_state.get("mt_backing_volume", 0.75)),
-                    mixed_wav=mixed_export_wav,
-                )
-                st.caption(
-                    "Want AI coaching on this take? Save the export, then use **Send to Upload Analysis** below."
-                )
+            with st.expander("Saved mixes and coaching", expanded=False):
+                if st.button("Keep a copy of this mix in the app", key="mt_make_copy_btn",
+                             disabled=(not track_items_for_mix) or (not _mt_any_inst) or bool(_mt_block),
+                             use_container_width=True):
+                    try:
+                        _mt_mixed = _mt_build_mix(**_mt_frozen)
+                        warn_if_backing_loop_degraded()
+                        st.session_state.mixed_track_wav = wav_bytes_from_float(_mt_mixed)
+                        from multitrack_activity import capture_mix
 
-            render_multitrack_export_library(st, st.session_state, song_title=str(song or ""))
+                        capture_mix(st.session_state, st.session_state.mixed_track_wav,
+                                    track_items_for_mix, include_backing=_mt_include)
+                        mixed_export_wav = st.session_state.mixed_track_wav
+                        st.success("Copy made. Name it and press Save Export to keep it.")
+                    except Exception as e:
+                        st.error(f"The mix could not be made: {e}")
+                if mixed_export_wav:
+                    st.audio(mixed_export_wav, format="audio/wav")
+                    render_step4_save_export_panel(
+                        st,
+                        st.session_state,
+                        song_title=str(song or ""),
+                        track_items_for_mix=track_items_for_mix,
+                        include_backing=_mt_include,
+                        backing_volume=float(st.session_state.get("mt_backing_volume", 0.75)),
+                        mixed_wav=mixed_export_wav,
+                    )
+                render_multitrack_export_library(st, st.session_state, song_title=str(song or ""))
 
             # MT-2 safety: the first press only asks; the explicit second press clears.
             from multitrack_clear_all_confirm import (

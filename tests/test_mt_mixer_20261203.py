@@ -138,5 +138,49 @@ class SavedProjects(unittest.TestCase):
         self.assertFalse(old["mixer_backing_mute"])
 
 
+class TheDownload(unittest.TestCase):
+    G = {"id": "Guitar", "name": "Guitar", "volume": 1.0, "mute": False, "solo": False}
+    C = {"id": "Sax / winds", "name": "Clarinet", "volume": 0.5, "mute": False, "solo": False}
+    BK = {"volume": 0.75, "mute": False, "solo": False}
+
+    def rows(self, *inst, backing=BK, include=True):
+        return mm.download_contents(inst, backing, include_backing=include)
+
+    def test_with_backing_everything_is_listed_with_its_volume(self):
+        rows, notes = self.rows(self.G, self.C)
+        self.assertEqual([(r["name"], r["included"], r["volume"]) for r in rows],
+                         [("Backing track", True, 0.75), ("Guitar", True, 1.0), ("Clarinet", True, 0.5)])
+        self.assertEqual(notes, [])
+
+    def test_without_backing_says_so_and_notes_the_difference_from_what_is_heard(self):
+        rows, notes = self.rows(self.G, self.C, include=False)
+        self.assertEqual((rows[0]["included"], rows[0]["why"]), (False, "left out"))
+        self.assertEqual(notes, ["You hear the backing track, but this download leaves it out."])
+
+    def test_a_muted_instrument_is_left_out(self):
+        rows, _ = self.rows(dict(self.G, mute=True), self.C)
+        self.assertEqual((rows[1]["included"], rows[1]["why"]), (False, "muted, left out"))
+
+    def test_solo_among_instruments_follows_the_mixer(self):
+        rows, notes = self.rows(self.G, dict(self.C, solo=True))
+        self.assertEqual([r["included"] for r in rows], [True, False, True])
+        self.assertEqual(rows[1]["why"], "not soloed, left out")
+        self.assertEqual(notes, ["The backing track is in the download, but you have it silenced by Solo while listening."])
+
+    def test_a_muted_backing_is_still_downloaded_when_with_is_chosen_and_that_is_said(self):
+        _, notes = self.rows(self.G, backing=dict(self.BK, mute=True))
+        self.assertEqual(notes, ["The backing track is in the download, but you have it muted while listening."])
+
+    def test_backing_solo_silences_instruments_only_while_listening(self):
+        rows, notes = self.rows(self.G, backing=dict(self.BK, solo=True))
+        self.assertTrue(rows[1]["included"])
+        self.assertEqual(notes, ["Guitar is in the download, but Solo on the backing track silences it while you listen."])
+
+    def test_no_backing_in_the_session(self):
+        rows, notes = self.rows(self.G, backing=None, include=False)
+        self.assertEqual([r["name"] for r in rows], ["Guitar"])
+        self.assertEqual(notes, [])
+
+
 if __name__ == "__main__":
     unittest.main()

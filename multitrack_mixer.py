@@ -71,6 +71,65 @@ def _clamp(value: Any, hi: float, default: float) -> float:
     return max(0.0, min(hi, v))
 
 
+# --------------------------------------------------------------------------- the download
+def download_contents(
+    instruments: Iterable[Mapping[str, Any]],
+    backing: Mapping[str, Any] | None,
+    *,
+    include_backing: bool,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """What the download will hold, line by line, and how that differs from what is heard now.
+
+    ``instruments``: ``{"name", "volume", "mute", "solo"}`` per recorded instrument (volume 1.0 = 100 %).
+    ``backing``: ``{"volume", "mute", "solo"}`` or None when the session has no backing track.
+    The download follows ``mix_multitrack``: instruments by Mute, then Solo among the instruments, then volume;
+    the backing only by the With / Without choice (at its mixer volume).
+    """
+    instruments = [dict(i) for i in instruments]
+    rows: list[dict[str, Any]] = []
+    inst_solo = any(bool(i.get("solo")) for i in instruments)
+    if backing is not None:
+        vol = float(backing.get("volume", DEFAULT_BACKING_VOLUME) or 0.0)
+        inside = bool(include_backing) and vol > 0
+        why = "" if inside else ("left out" if not include_backing else "volume 0%, left out")
+        rows.append({"id": BACKING_ID, "name": "Backing track", "included": inside, "volume": vol, "why": why})
+    for i in instruments:
+        vol = float(i.get("volume", 1.0) or 0.0)
+        if i.get("mute"):
+            why = "muted, left out"
+        elif inst_solo and not i.get("solo"):
+            why = "not soloed, left out"
+        elif vol <= 0:
+            why = "volume 0%, left out"
+        else:
+            why = ""
+        rows.append({"id": str(i.get("id") or i.get("name")), "name": str(i.get("name") or ""), "included": not why,
+                     "volume": vol, "why": why})
+
+    # What is heard now, by the mixer's own rule (which also lets the backing's Mute / Solo count).
+    heard_now: dict[str, Mapping[str, Any]] = {}
+    if backing is not None:
+        heard_now[BACKING_ID] = backing
+    for r, i in zip([r for r in rows if r["id"] != BACKING_ID], instruments):
+        heard_now[r["id"]] = i
+    heard = set(heard_ids(heard_now))
+    notes: list[str] = []
+    for r in rows:
+        audible = r["id"] in heard
+        if r["included"] and not audible:
+            if r["id"] == BACKING_ID:
+                notes.append("The backing track is in the download, but you have it "
+                             + ("muted" if backing and backing.get("mute") else "silenced by Solo") + " while listening.")
+            else:
+                notes.append(f"{r['name']} is in the download, but Solo on the backing track silences it while you listen.")
+        elif audible and not r["included"]:
+            if r["id"] == BACKING_ID:
+                notes.append("You hear the backing track, but this download leaves it out.")
+            else:
+                notes.append(f"You hear {r['name']}, but the download leaves it out.")
+    return rows, notes
+
+
 # --------------------------------------------------------------------------- changes coming back from the mixer
 def apply_mixer_value(session_state: MutableMapping[str, Any], slots: Iterable[str]) -> bool:
     """Write the mixer's latest change into the session keys. Call EARLY in the page run.
@@ -260,6 +319,7 @@ __all__ = [
     "MIXER_KEY",
     "apply_mixer_value",
     "audio_mime",
+    "download_contents",
     "backing_payload",
     "fingerprint",
     "heard_ids",
