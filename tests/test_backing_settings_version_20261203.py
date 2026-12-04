@@ -225,3 +225,76 @@ def test_the_page_records_whose_controls_it_drew():
     src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
     i = src.index("on_change=_on_bpm_slider_change,")
     assert "note_backing_controls_drawn(st.session_state)" in src[i:i + 900]
+
+
+# --- the PENDING (dirty, unsaved) edit is guarded like the live controls ----------------------------------------------
+def _pending_misty_ballad_then_switch(owner) -> dict:
+    """The musician chose Ballad 100 on Misty; before it was saved they switched to the Custom song."""
+    owner["id"] = MISTY
+    s: dict = {bts.BACKING_STATE_KEY: _record("Ballad", 100, 1, who=MISTY)}
+    bts.note_backing_controls_drawn(s)
+    s["backing_groove_style"] = "Ballad"
+    s["backing_track_bpm"] = 100
+    s["backing_track_loops"] = 3
+    bts.mark_backing_user_edit(s)               # pending: dirty, owned by Misty
+    owner["id"] = CUSTOM                        # the switch
+    s[bts.BACKING_STATE_KEY] = _record("Jazz swing", 139, 1, who=CUSTOM)
+    return s
+
+
+def test_a_pending_edit_from_the_previous_source_is_not_saved_by_the_page(owner):
+    s = _pending_misty_ballad_then_switch(owner)
+    assert bts.is_backing_user_dirty(s) and bts.backing_pending_edit_is_foreign(s)
+    out = bts.prepare_backing_page(s)
+    assert out["backing_groove_style"] == "Jazz swing"
+    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Jazz swing"
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 139
+    assert s[bts.BACKING_STATE_KEY]["last_write_reason"] != "local_edit_preserve"
+    assert not bts.is_backing_user_dirty(s)
+    assert s["_backing_foreign_pending_dropped"]["pending_owner"] == MISTY
+
+
+def test_a_pending_edit_from_the_previous_source_is_not_saved_by_the_flush(owner):
+    s = _pending_misty_ballad_then_switch(owner)
+    out = bts.flush_backing_edits(s, reason="backing_edit")
+    assert out["backing_groove_style"] == "Jazz swing"
+    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Jazz swing"
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 139
+    assert not bts.is_backing_user_dirty(s)
+
+
+@pytest.mark.parametrize("reason", ["stop", "play", "backing_edit"])
+def test_no_flush_reason_saves_a_foreign_pending_edit(owner, reason):
+    s = _pending_misty_ballad_then_switch(owner)
+    bts.flush_backing_edits(s, reason=reason)
+    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Jazz swing"
+
+
+def test_the_musicians_own_pending_edit_is_still_saved_by_the_flush(owner):
+    s: dict = {bts.BACKING_STATE_KEY: _record("Jazz swing", 139, 1)}
+    bts.note_backing_controls_drawn(s)          # drawn for the Custom song
+    s["backing_groove_style"] = "Jazz swing"
+    s["backing_track_bpm"] = 133
+    bts.mark_backing_user_edit(s)
+    assert not bts.backing_pending_edit_is_foreign(s)
+    bts.flush_backing_edits(s, reason="backing_edit")
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 133
+    assert s[bts.BACKING_STATE_KEY]["last_write_reason"] == "backing_edit"
+
+
+def test_a_reconcile_mark_belongs_to_the_active_source_even_with_stale_drawn_controls(owner):
+    owner["id"] = MISTY
+    s: dict = {}
+    bts.note_backing_controls_drawn(s)          # last drawn for Misty
+    owner["id"] = CUSTOM
+    bts.mark_backing_user_edit(s, genuine=False)  # rendered_widget_wins wrote the Custom song's record
+    assert s[bts.BACKING_DIRTY_OWNER_KEY] == CUSTOM
+    assert not bts.backing_pending_edit_is_foreign(s)
+
+
+def test_clearing_the_pending_edit_clears_its_owner(owner):
+    s: dict = {}
+    bts.mark_backing_user_edit(s)
+    bts.clear_backing_local_edit(s)
+    assert bts.BACKING_DIRTY_OWNER_KEY not in s
+    assert not bts.backing_pending_edit_is_foreign(s)

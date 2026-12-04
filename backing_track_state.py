@@ -309,6 +309,11 @@ BACKING_USER_EDIT_OWNER_KEY = "_backing_user_edit_owner"
 # the source whose controls the musician actually touched, never the one that has just become active (a stale value
 # the browser re-sends after a switch must not become the new song's own setting; user, 2026-12-03).
 BACKING_CONTROLS_DRAWN_FOR_KEY = "_backing_controls_drawn_for"
+# The source a PENDING (dirty, not yet saved) Backing edit belongs to - stamped on every dirty mark, genuine or not.
+# A pending edit left over from one source must never be saved as another source's settings after a switch: the
+# pending layer is guarded exactly like the live controls (user, 2026-12-03; peer review: "guarding the widget and
+# leaving the queue unguarded").
+BACKING_DIRTY_OWNER_KEY = "_backing_dirty_owner"
 # The plain session copies of the Backing controls that a saved workspace also carries (music_persistent_state).
 BACKING_RESTORABLE_PLAIN_KEYS = frozenset({
     "backing_groove_style", "backing_track_bpm", "bpm", "backing_time_signature", "backing_time_signature_override",
@@ -354,13 +359,45 @@ def mark_backing_user_edit(session: dict[str, Any], *, genuine: bool = True) -> 
     session[BACKING_USER_EDIT_INTENT_KEY] = True
     session[BACKING_LOCAL_EDIT_TS_KEY] = _utc_now_iso()
     session[BACKING_PENDING_SYNC_KEY] = True
+    try:
+        # The musician's edit belongs to the source whose controls were drawn; a programmatic reconcile has just
+        # written the ACTIVE source's record, so its pending flag is the active source's.
+        drawn_for = str(session.get(BACKING_CONTROLS_DRAWN_FOR_KEY) or "").strip() if genuine else ""
+        edit_owner = drawn_for or backing_state_owner(session)
+    except Exception:  # noqa: BLE001
+        edit_owner = ""
+    if edit_owner:
+        session[BACKING_DIRTY_OWNER_KEY] = edit_owner
     if genuine:
         session[BACKING_SETTINGS_REV_KEY] = backing_settings_rev(session) + 1
-        try:
-            drawn_for = str(session.get(BACKING_CONTROLS_DRAWN_FOR_KEY) or "").strip()
-            session[BACKING_USER_EDIT_OWNER_KEY] = drawn_for or backing_state_owner(session)
-        except Exception:  # noqa: BLE001
-            pass
+        if edit_owner:
+            session[BACKING_USER_EDIT_OWNER_KEY] = edit_owner
+
+
+def backing_pending_edit_is_foreign(session: Any) -> bool:
+    """True when a pending Backing edit was made for a different source than the one now active."""
+    try:
+        if not is_backing_locally_dirty(session):
+            return False
+        pending_owner = str(session.get(BACKING_DIRTY_OWNER_KEY) or "").strip()
+        return bool(pending_owner) and pending_owner != str(backing_state_owner(session) or "")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def drop_foreign_backing_pending_edit(session: Any, *, where: str) -> bool:
+    """Discard a pending edit that belongs to another source (it stays that source's, never this one's)."""
+    if not backing_pending_edit_is_foreign(session):
+        return False
+    pending_owner = str(session.get(BACKING_DIRTY_OWNER_KEY) or "")
+    clear_backing_local_edit(session)
+    try:
+        session["_backing_foreign_pending_dropped"] = {
+            "where": where, "pending_owner": pending_owner, "active_owner": str(backing_state_owner(session) or ""),
+        }
+    except Exception:  # noqa: BLE001
+        pass
+    return True
 
 
 def note_backing_controls_drawn(session: Any) -> None:
@@ -376,6 +413,7 @@ def clear_backing_local_edit(session: dict[str, Any]) -> None:
     session.pop(BACKING_LOCAL_EDIT_TS_KEY, None)
     session.pop(BACKING_USER_EDIT_INTENT_KEY, None)
     session.pop(BACKING_PENDING_SYNC_KEY, None)
+    session.pop(BACKING_DIRTY_OWNER_KEY, None)
 
 
 def mark_backing_pending_sync(session: dict[str, Any]) -> None:
@@ -1831,6 +1869,8 @@ def prepare_backing_page(session: dict[str, Any]) -> dict[str, Any]:
     """Reconcile Backing canonical blob before page widgets render."""
     _clear_spurious_backing_dirty(session)
     prepare_backing_transport_for_session(session)
+    # A pending edit made for another source is not this source's edit (falls through to the foreign-controls check).
+    drop_foreign_backing_pending_edit(session, where="prepare")
     if is_backing_user_dirty(session):
         gathered = gather_backing_filters(session)
         return write_canonical_backing_state(
@@ -1908,6 +1948,9 @@ def commit_backing_state_from_session(session: dict[str, Any], *, reason: str = 
 
 
 def flush_backing_edits(session: dict[str, Any], *, reason: str = "backing_edit") -> dict[str, Any]:
+    if drop_foreign_backing_pending_edit(session, where=f"flush:{reason}"):
+        # Never save another source's pending values as this source's settings; this source keeps what it has.
+        return canonical_backing_filters(session) or {}
     filters = gather_backing_filters(session)
     if reason == "stop":
         return commit_backing_canonical_blob_only(session, reason=reason)
