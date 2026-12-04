@@ -1539,6 +1539,14 @@ def apply_catalog_multitrack_to_session(
         sync_mixer_widgets_from_canonical(session_state)
     except ImportError:
         pass
+    # 2026-12-03: the instrument picks and mixer values above are the project's own, restored after the
+    # stamp in apply_multitrack_catalog_ui_state; stamp again so the page says "Saved", not "Unsaved changes".
+    try:
+        from multitrack_work_state import mark_project_saved
+
+        mark_project_saved(session_state)
+    except ImportError:
+        pass
     if mid:
         session_state[_ACTIVE_CATALOG_MULTITRACK_KEY] = mid
         session_state[_LAST_CATALOG_MULTITRACK_KEY] = mid

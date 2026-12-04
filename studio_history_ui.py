@@ -469,7 +469,9 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
     flash = ss.pop(MT_FLASH_KEY, None) or ss.pop("mt_hist_flash", None)
 
     flash_level = ss.pop("_mt_flash_level", "success")
-    with st_obj.expander("Project Library", expanded=bool(flash and flash_level == "error")):
+    # 2026-12-03 redesign: Step 4 "Save Your Project" - name and Save in view; the list of saved projects
+    # is under "Open a saved project".
+    with st_obj.container():
         if flash:
             if flash_level == "error":
                 st_obj.error(str(flash))
@@ -478,12 +480,7 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             else:
                 st_obj.success(str(flash))
         if not cloud_enabled():
-            st_obj.caption(
-                cloud_block_reason()
-                or "Cloud storage is disabled — saved projects use local media catalog on this device."
-            )
-
-        st_obj.markdown("##### Save current project")
+            st_obj.caption("Saving to your account isn't available right now, so projects are kept in this app only.")
         active_catalog_id = str(
             ss.get("multitrack_catalog_active_id")
             or ss.get("_last_catalog_multitrack_id")
@@ -511,54 +508,23 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             ss["mt_history_save_name"] = own_title or default_project_name(ss, song_title=song_title)
         if active_catalog_id:
             editing_title = str(ss.get("mt_history_save_name") or "Multitrack session").strip()
-            st_obj.info(f"Editing project: **{editing_title}**")
-        else:
-            st_obj.caption("Working on a new unsaved project — use **Save New Project** to add it to Project Library.")
+            st_obj.caption(f"Open project: **{editing_title}**")
 
-        new_cols = st_obj.columns([1, 1])
-        with new_cols[0]:
-            if st_obj.button(action_label("new", "New Project"), key="mt_new_project_btn", use_container_width=True):
-                try:
-                    from multitrack_session_persistence import start_new_multitrack_project
-
-                    def _start_new() -> None:
-                        start_new_multitrack_project(ss, song_title=song_title)
-                        ss[MT_FLASH_KEY] = (
-                            "Started a new empty project (saved library rows unchanged)."
-                        )
-
-                    # Issue 64: starting a new project clears the working layers, so an
-                    # unsaved take is answered for before anything is cleared.
-                    if _guard_mt_switch(ss, kind="new_project", apply=_start_new):
-                        st_obj.rerun()
-                        return          # st.rerun() raises, but never rely on that here
-                    _start_new()
-                    st_obj.rerun()
-                except ImportError:
-                    st_obj.error("Could not reset workspace.")
-        with new_cols[1]:
-            st_obj.caption("Clears layers/backing/mixer/notes. Does not delete saved library rows.")
-
-        st_obj.caption(
-            "Each saved row is a **project version** in Project Library. Enter a **Project name** and notes, "
-            "then save your current layers, mixer settings, and prepared backing."
-        )
         project_name = st_obj.text_input(
             "Project name",
             key="mt_history_save_name",
         )
-        notes = st_obj.text_area(
+        _more_save = st_obj.expander("More save options", expanded=False)
+        notes = _more_save.text_area(
             "Notes (optional)",
             key="mt_history_save_notes",
             height=68,
-            placeholder="Arrangement idea, mix notes, etc.",
+            placeholder="Ideas for the arrangement, the mix, …",
         )
         ss[_PROJECT_TEXT_KEY] = {"project": active_catalog_id, "name": str(project_name or ""),
                                  "notes": str(notes or "")}
         if not has_saveable:
-            st_obj.caption(
-                "Record or upload at least one layer, or prepare backing, before saving."
-            )
+            st_obj.caption("Record an instrument first. Then you can save your project.")
 
         def _commit_and_save(save_mode: str, success_label: str) -> None:
             try:
@@ -589,6 +555,8 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
                 ss["mt_hist_active_item"] = item_key
                 ss["multitrack_catalog_active_id"] = item_key
                 ss["_last_catalog_multitrack_id"] = item_key
+                # The save result above belongs to THIS project (the status pill reads it).
+                ss["_mt_save_status_for"] = item_key
                 ss.pop("_mt_editing_new_project", None)
                 # The session and the stored project now agree; anything after this
                 # counts as an unsaved change (multitrack_work_state).
@@ -606,148 +574,169 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
         with save_cols[0]:
             if active_catalog_id:
                 if st_obj.button(
-                    action_label("save", "Save Changes"),
+                    "\U0001F4BE Save project",
                     type="primary",
                     key="mt_history_save_changes_btn",
                     use_container_width=True,
                     disabled=not has_saveable,
                 ):
-                    _commit_and_save("update", "Saved changes to project")
+                    _commit_and_save("update", "Saved")
             else:
                 if st_obj.button(
-                    action_label("save", "Save New Project"),
+                    "\U0001F4BE Save project",
                     type="primary",
                     key="mt_history_save_new_btn",
                     use_container_width=True,
                     disabled=not has_saveable,
                 ):
-                    _commit_and_save("new", "Saved new project")
-        with save_cols[1]:
+                    _commit_and_save("new", "Saved")
+        with _more_save:
             if active_catalog_id and st_obj.button(
-                action_label("save", "Save as New Project"),
+                "Save as a new project",
                 key="mt_history_save_as_new_btn",
                 use_container_width=True,
                 disabled=not has_saveable,
+                help="Keeps the project you opened as it is and saves this as a separate one.",
             ):
-                _commit_and_save("new", "Saved as new project")
+                _commit_and_save("new", "Saved as a new project")
+        with save_cols[1]:
+            if st_obj.button("Start a new project", key="mt_new_project_btn", use_container_width=True,
+                             help="Starts empty. Your saved projects are not changed."):
+                try:
+                    from multitrack_session_persistence import start_new_multitrack_project
 
-        st_obj.markdown("##### Saved projects")
+                    def _start_new() -> None:
+                        start_new_multitrack_project(ss, song_title=song_title)
+                        ss[MT_FLASH_KEY] = "Started a new project. Your saved projects are unchanged."
 
-        banner = loaded_multitrack_project_banner(ss, st=st_obj)
-        if banner:
-            st_obj.info(banner)
+                    # Issue 64: starting a new project clears the working layers, so an
+                    # unsaved take is answered for before anything is cleared.
+                    if _guard_mt_switch(ss, kind="new_project", apply=_start_new):
+                        st_obj.rerun()
+                        return          # st.rerun() raises, but never rely on that here
+                    _start_new()
+                    st_obj.rerun()
+                except ImportError:
+                    st_obj.error("Could not reset workspace.")
 
-        rows, list_err = list_catalog_multitrack_sessions(st=st_obj)
-        active_key = str(
-            ss.get("multitrack_catalog_active_id")
-            or ss.get("mt_hist_active_item")
-            or ss.get("multitrack_history_loaded_item_key")
-            or ""
-        )
 
-        def _load_mt(payload: dict[str, Any], *, list_row: dict[str, Any] | None = None) -> tuple[bool, str]:
-            mid = str(payload.get("multitrack_id") or payload.get("item_key") or "")
-            if not mid:
-                return False, "missing_multitrack_id"
-            list_row = list_row if isinstance(list_row, dict) else {}
-            clicked_title = str(list_row.get("title") or payload.get("title") or "")
-            clicked_updated = str(
-                list_row.get("updated_at")
-                or payload.get("updated_at")
-                or payload.get("created_at")
+        with st_obj.expander("Open a saved project", expanded=False):
+
+            banner = loaded_multitrack_project_banner(ss, st=st_obj)
+            if banner:
+                st_obj.info(banner)
+
+            rows, list_err = list_catalog_multitrack_sessions(st=st_obj)
+            active_key = str(
+                ss.get("multitrack_catalog_active_id")
+                or ss.get("mt_hist_active_item")
+                or ss.get("multitrack_history_loaded_item_key")
                 or ""
             )
-            try:
-                from media_multitrack_catalog import queue_multitrack_project_catalog_load
 
-                queue_multitrack_project_catalog_load(
-                    ss,
-                    mid,
-                    clicked_meta={
-                        "clicked_project_title": clicked_title,
-                        "clicked_project_updated_at": clicked_updated,
-                        "payload_multitrack_id": str(payload.get("multitrack_id") or ""),
-                    },
+            def _load_mt(payload: dict[str, Any], *, list_row: dict[str, Any] | None = None) -> tuple[bool, str]:
+                mid = str(payload.get("multitrack_id") or payload.get("item_key") or "")
+                if not mid:
+                    return False, "missing_multitrack_id"
+                list_row = list_row if isinstance(list_row, dict) else {}
+                clicked_title = str(list_row.get("title") or payload.get("title") or "")
+                clicked_updated = str(
+                    list_row.get("updated_at")
+                    or payload.get("updated_at")
+                    or payload.get("created_at")
+                    or ""
                 )
-                return True, "Loading project…"
+                try:
+                    from media_multitrack_catalog import queue_multitrack_project_catalog_load
+
+                    queue_multitrack_project_catalog_load(
+                        ss,
+                        mid,
+                        clicked_meta={
+                            "clicked_project_title": clicked_title,
+                            "clicked_project_updated_at": clicked_updated,
+                            "payload_multitrack_id": str(payload.get("multitrack_id") or ""),
+                        },
+                    )
+                    return True, "Loading project…"
+                except ImportError:
+                    pass
+                try:
+                    from media_multitrack_catalog import load_multitrack_project_from_catalog
+
+                    ok, msg = load_multitrack_project_from_catalog(ss, mid, st=st_obj, load_audio=True)
+                except ImportError:
+                    ok, msg = apply_catalog_multitrack_to_session(ss, payload, st=st_obj, load_audio=True)
+                if ok:
+                    if mid:
+                        ss["multitrack_catalog_active_id"] = mid
+                        ss["_last_catalog_multitrack_id"] = mid
+                        ss["mt_hist_active_item"] = mid
+                    _after_history_load(ss, st_obj, page="multitrack")
+                    if msg == "metadata_only":
+                        return True, "The project opened, but its recordings could not be brought back."
+                    if msg.startswith("loaded_"):
+                        return True, "Project opened."
+                    return True, "Project opened."
+                return False, msg or "The project could not be opened. Try again."
+
+            def _delete_mt(item_key: str) -> tuple[bool, str]:
+                return delete_catalog_multitrack_session(item_key, st=st_obj)
+
+            # Matching projects first. Ranked by the saved song identity and the key the
+            # layers were recorded in, never by title - a Catalog song and a Composition of
+            # the same name are different songs and must not offer each other's takes.
+            # Nothing is hidden: other keys and rows with incomplete identity follow.
+            try:
+                from multitrack_project_discovery import rank_library_rows
+
+                rows, match_note = rank_library_rows(rows, ss)
+                if match_note:
+                    st_obj.caption(match_note)
+            except Exception:
+                pass
+
+            try:
+                from multitrack_project_discovery import render_all_projects_view
+
+                render_all_projects_view(st_obj, rows)
+            except Exception:
+                pass
+
+            def _guard_mt_load(payload: dict[str, Any], row: dict[str, Any] | None = None) -> bool:
+                info = row if isinstance(row, dict) else {}
+                return _guard_mt_switch(
+                    ss,
+                    kind="load_project",
+                    apply=lambda p=payload, r=row: _load_mt(p, list_row=r),
+                    target=str(info.get("title") or "").strip()
+                    or str(payload.get("multitrack_id") or payload.get("item_key") or ""),
+                    payload={"multitrack_id": str(payload.get("multitrack_id") or "")},
+                )
+
+            _render_history_list(
+                st_obj,
+                item_type="multitrack_session",
+                rows=rows,
+                list_error=list_err,
+                summary_fn=catalog_multitrack_row_summary,
+                on_load=_load_mt,
+                on_delete=_delete_mt,
+                key_prefix="mt_hist",
+                active_item_key=active_key,
+                load_button_label="Open",
+                guard_load=_guard_mt_load,
+            )
+
+            try:
+                from multitrack_project_load_trace import render_project_load_debug_panel
+
+                render_project_load_debug_panel(st_obj, ss)
             except ImportError:
                 pass
             try:
-                from media_multitrack_catalog import load_multitrack_project_from_catalog
+                from multitrack_project_load_trace import render_workspace_persistence_panel
 
-                ok, msg = load_multitrack_project_from_catalog(ss, mid, st=st_obj, load_audio=True)
+                render_workspace_persistence_panel(st_obj, ss)
             except ImportError:
-                ok, msg = apply_catalog_multitrack_to_session(ss, payload, st=st_obj, load_audio=True)
-            if ok:
-                if mid:
-                    ss["multitrack_catalog_active_id"] = mid
-                    ss["_last_catalog_multitrack_id"] = mid
-                    ss["mt_hist_active_item"] = mid
-                _after_history_load(ss, st_obj, page="multitrack")
-                if msg == "metadata_only":
-                    return True, "Loaded project metadata — track audio not stored for this session."
-                if msg.startswith("loaded_"):
-                    return True, f"Loaded multitrack project ({msg.replace('_', ' ')})."
-                return True, "Loaded multitrack project with audio."
-            return False, msg or "Could not load multitrack project."
-
-        def _delete_mt(item_key: str) -> tuple[bool, str]:
-            return delete_catalog_multitrack_session(item_key, st=st_obj)
-
-        # Matching projects first. Ranked by the saved song identity and the key the
-        # layers were recorded in, never by title - a Catalog song and a Composition of
-        # the same name are different songs and must not offer each other's takes.
-        # Nothing is hidden: other keys and rows with incomplete identity follow.
-        try:
-            from multitrack_project_discovery import rank_library_rows
-
-            rows, match_note = rank_library_rows(rows, ss)
-            if match_note:
-                st_obj.caption(match_note)
-        except Exception:
-            pass
-
-        try:
-            from multitrack_project_discovery import render_all_projects_view
-
-            render_all_projects_view(st_obj, rows)
-        except Exception:
-            pass
-
-        def _guard_mt_load(payload: dict[str, Any], row: dict[str, Any] | None = None) -> bool:
-            info = row if isinstance(row, dict) else {}
-            return _guard_mt_switch(
-                ss,
-                kind="load_project",
-                apply=lambda p=payload, r=row: _load_mt(p, list_row=r),
-                target=str(info.get("title") or "").strip()
-                or str(payload.get("multitrack_id") or payload.get("item_key") or ""),
-                payload={"multitrack_id": str(payload.get("multitrack_id") or "")},
-            )
-
-        _render_history_list(
-            st_obj,
-            item_type="multitrack_session",
-            rows=rows,
-            list_error=list_err,
-            summary_fn=catalog_multitrack_row_summary,
-            on_load=_load_mt,
-            on_delete=_delete_mt,
-            key_prefix="mt_hist",
-            active_item_key=active_key,
-            load_button_label="Load Project",
-            guard_load=_guard_mt_load,
-        )
-
-        try:
-            from multitrack_project_load_trace import render_project_load_debug_panel
-
-            render_project_load_debug_panel(st_obj, ss)
-        except ImportError:
-            pass
-        try:
-            from multitrack_project_load_trace import render_workspace_persistence_panel
-
-            render_workspace_persistence_panel(st_obj, ss)
-        except ImportError:
-            pass
+                pass

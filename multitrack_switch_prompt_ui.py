@@ -96,10 +96,10 @@ def choice_help(choice: str, record: dict[str, Any] | None = None) -> str:
     named_for = title or "its song"
     on_multitrack = bool(record.get("_on_multitrack"))
     if choice == CHOICE_SAVE_CHANGES:
-        return ("Save these changes into the project you have open in Project Library, "
+        return ("Save these changes into the project you have open, "
                 "then carry on with the change you asked for.")
     if choice == CHOICE_SAVE_AS_NEW:
-        return (f"Save {take} as its own new project in Project Library (named for "
+        return (f"Save {take} as its own new project (named for "
                 f"{named_for}), then carry on with the change you asked for. "
                 "Existing projects are not overwritten.")
     if choice == CHOICE_CONTINUE_EDITING:
@@ -110,9 +110,9 @@ def choice_help(choice: str, record: dict[str, Any] | None = None) -> str:
     if choice == CHOICE_DISCARD:
         if str(record.get("state") or "") == "loaded_with_changes":
             return ("Throw away only the changes made since the project was last saved, "
-                    "then carry on. The saved version in Project Library is kept.")
-        return (f"Throw away {take} (its layers, mix and prepared backing), then carry "
-                "on. Projects already saved in Project Library are not touched.")
+                    "then carry on. The saved version is kept.")
+        return (f"Throw away {take} (its recordings, mix and backing track), then carry "
+                "on. Projects you already saved are not touched.")
     if choice == CHOICE_CANCEL:
         return ("Undo the change you asked for and stay on this page. The recording "
                 "stays exactly as it is.")

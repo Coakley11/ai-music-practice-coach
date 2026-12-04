@@ -134,14 +134,35 @@ def work_fingerprint(session_state: Mapping[str, Any]) -> str:
     parts: list[str] = [_active_project_id(session_state)]
     tracks = session_state.get("mt_tracks")
     tracks = tracks if isinstance(tracks, Mapping) else {}
+    controls = session_state.get("mt_track_controls")
+    controls = controls if isinstance(controls, Mapping) else {}
     for slot in _slot_names():
         parts.append(f"{slot}:{_audio_identity(tracks.get(slot))}")
         parts.append(f"{slot}:take:{_take_markers(session_state, slot)}")
-        for control in ("vol", "delay", "mute", "solo"):
-            parts.append(f"{slot}:{control}:{session_state.get(f'mt_{control}_{slot}')}")
-        parts.append(f"{slot}:name:{_text(session_state.get(f'mt_name_{slot}'))}")
+        # 2026-12-03: each value as the project defines it - the live value, else the project's stored
+        # control (a load fills the live keys only on the next run), else the default - normalised, so a
+        # project just opened or saved reads "Saved" rather than a spurious "Unsaved changes".
+        ctrl = controls.get(slot) if isinstance(controls.get(slot), Mapping) else {}
+        for control, field, default in (("vol", "volume", 1.0), ("delay", "delay", 0.0)):
+            raw = session_state.get(f"mt_{control}_{slot}")
+            raw = ctrl.get(field, default) if raw is None else raw
+            try:
+                parts.append(f"{slot}:{control}:{float(raw):.3f}")
+            except (TypeError, ValueError):
+                parts.append(f"{slot}:{control}:{default:.3f}")
+        for control in ("mute", "solo"):
+            raw = session_state.get(f"mt_{control}_{slot}")
+            parts.append(f"{slot}:{control}:{bool(ctrl.get(control, False) if raw is None else raw)}")
+        parts.append(f"{slot}:name:{_text(session_state.get(f'mt_name_{slot}') or ctrl.get('layer_name'))}")
         parts.append(
             f"{slot}:inst:{_text(session_state.get(f'mt_layer_instrument_{slot}'))}")
+    # The backing's level, Mute / Solo and the download's With / Without choice are saved with the project.
+    try:
+        parts.append(f"backing_vol:{float(session_state.get('mt_backing_volume', 0.75)):.3f}")
+    except (TypeError, ValueError):
+        parts.append("backing_vol:0.750")
+    for key in ("mt_backing_mute", "mt_backing_solo", "include_backing_mix"):
+        parts.append(f"{key}:{bool(session_state.get(key, False))}")
     parts.append(f"mix:{_audio_identity(session_state.get('mixed_track_wav'))}")
     parts.append(f"backing:{_text(session_state.get('mt_backing_prepared_at'))}")
     parts.append(f"backing_ref:{_text(session_state.get('mt_backing_storage_ref'))}")

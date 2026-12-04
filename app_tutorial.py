@@ -586,7 +586,7 @@ TUTORIAL_STEPS: list[dict[str, Any]] = [
                 "title": "Learn more — Upload Analysis vs Multitrack",
                 "bullets": [
                     "Upload Analysis (*Upload & AI Coach*): drop/upload a recording and review timing, pitch, and next-step suggestions.",
-                    "Multitrack (*Multitrack Session Workspace*): layers, mute/solo/volume, monitor backing, transport, mix/export where available.",
+                    "Multitrack: record your instruments one at a time with a backing track, mix them, save the project and download your recording.",
                 ],
             },
         ],

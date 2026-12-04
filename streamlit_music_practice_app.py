@@ -10068,17 +10068,25 @@ def _render_multitrack_session_setup_panel(
     )
     section_open_fn(
         st,
-        "Song / section",
+        "What the backing plays",
         icon=FEATURE_ICONS.get("section_focus") or "🔁",
     )
+    # The stored values stay exactly as before (saved projects keep them); only what is shown is plainer.
+    _MT_SCOPE_SHOWN = {
+        "Full song": "Whole song",
+        "Single section (verse, chorus, solo, …)": "One part",
+        "Multiple sections": "Several parts",
+        "Free layering (no backing)": "No backing track",
+    }
     mt_scope = st.radio(
-        "Loop / record range",
+        "What the backing plays",
         [
             "Full song",
             "Single section (verse, chorus, solo, …)",
             "Multiple sections",
             "Free layering (no backing)",
         ],
+        format_func=lambda v: _MT_SCOPE_SHOWN.get(v, v),
         horizontal=True,
         key="mt_playback_scope",
         label_visibility="collapsed",
@@ -10095,9 +10103,7 @@ def _render_multitrack_session_setup_panel(
             st.session_state["mt_loop_backing"] = False
     if _free_layering:
         st.info(
-            "Free Layering mode records layers without a generated backing track. "
-            "Backing, section-repeat, and export-with-backing controls are disabled in Step 3. "
-            "You can still record layers and use the click/metronome."
+            "No backing track: you record with the count-in click, and hear the instruments you already recorded."
         )
     mt_selected_sections: list[str] = []
     if mt_scope == "Single section (verse, chorus, solo, …)" and mt_sec_names:
@@ -10126,11 +10132,11 @@ def _render_multitrack_session_setup_panel(
         )
     section_close_fn(st)
 
-    section_open_fn(st, "BPM / Loop / Groove", icon="⏱")
+    section_open_fn(st, "Tempo, repeats and groove", icon="⏱")
     _kbpm_c1, _kbpm_c2, _kbpm_c3 = st.columns(3, gap="small")
     with _kbpm_c1:
         mt_bpm = st.slider(
-            "Session BPM",
+            "Tempo (BPM)",
             BACKING_BPM_MIN,
             BACKING_BPM_MAX,
             _mt_bpm_default,
@@ -10139,14 +10145,14 @@ def _render_multitrack_session_setup_panel(
         )
     with _kbpm_c2:
         mt_loops = st.slider(
-            "Section repeats",
+            "Repeats",
             1,
             8,
             2,
             1,
             key="mt_section_loops",
             disabled=_free_layering,
-            help="Loops the selected section range while recording.",
+            help="How many times the backing plays the chosen part.",
         )
     with _kbpm_c3:
         # Issue 77C. This list was seven options written into the page while the backing engine
@@ -10215,7 +10221,7 @@ def _render_multitrack_session_setup_panel(
         ["None", "1 bar", "2 bars"],
         index=1,
         key="mt_count_in_bars",
-        help="Bars of click before playback starts.",
+        help="Clicks before the music starts, so you come in on time.",
     )
     section_close_fn(st)
 
@@ -10239,28 +10245,22 @@ def _render_multitrack_session_setup_panel(
     _prep_info, _prep_btn = st.columns([2.1, 1], gap="small")
     with _prep_info:
         if not _free_layering and not mt_events:
-            st.warning("Choose at least one section (or use Free layering).")
+            st.warning("Choose at least one part, or choose No backing track.")
         elif not _free_layering:
             st.markdown(
-                f'<p class="ui-mt-target-line">Target: <strong>{html.escape(mt_scope_label)}</strong> · '
-                f"{html.escape(mt_time_sig)} @ <strong>{int(mt_bpm)}</strong> BPM · "
-                f"{len(mt_events)} bars × {mt_loops} ≈ <strong>{mt_backing_duration:.1f}s</strong></p>",
+                f'<p class="ui-mt-target-line"><strong>{html.escape(mt_scope_label)}</strong> · '
+                f"{html.escape(mt_time_sig)} · <strong>{int(mt_bpm)}</strong> BPM · "
+                f"about <strong>{int(mt_backing_duration // 60)}:{int(mt_backing_duration % 60):02d}</strong></p>",
                 unsafe_allow_html=True,
             )
     with _prep_btn:
         _prep_clicked = st.button(
-            "Prepare backing",
+            "Make backing track",
             key="mt_prepare_backing",
             type="primary",
             use_container_width=True,
             disabled=_free_layering or not mt_events,
         )
-    st.caption(
-        "Prepare Backing uses only the selected sections in song order, repeated by Section repeats "
-        "(e.g. Verse + Chorus × 2 → Verse → Chorus → Verse → Chorus). "
-        "If a project is loaded from Project Library, Prepare Backing replaces that project's monitor backing. "
-        "Save to History to keep a separate version or sync across devices."
-    )
     if _prep_clicked:
         practice_level = str(st.session_state.get("level") or "Intermediate")
         # Monitor backing is SOUNDING audio: render it from the concert progression, never from the
@@ -10295,16 +10295,17 @@ def _render_multitrack_session_setup_panel(
                 scope_label=mt_scope_label,
             )
             if ok and msg == "updated_project":
-                st.success("Monitor backing ready — updated the loaded project's backing.")
+                st.success("Backing track ready.")
             elif ok:
-                st.success("Monitor backing ready — save the project to sync backing across devices.")
+                st.success("Backing track ready.")
             else:
                 st.session_state.multitrack_backing_music_wav = monitor_wav
-                st.warning("Monitor backing ready locally — catalog update failed.")
+                st.warning("Backing track ready, but it couldn't be stored with your project yet. "
+                           "Save your project to keep it.")
         except ImportError:
             st.session_state.multitrack_backing_music_wav = monitor_wav
             st.success(
-                "Monitor backing ready — Record in Step 2 plays it for you while it captures."
+                "Backing track ready."
             )
         try:
             from studio_page_persistence import flush_current_page_snapshot
@@ -30916,8 +30917,8 @@ elif _studio_page == "multitrack":
     inject_studio_ui_release_marker(st, page="multitrack")
     _studio_page_header(
         page_feature_icon("multitrack"),
-        "Multitrack Session Workspace",
-        "Overdub layers with monitor backing, mix, and export — synced to your active song.",
+        "Multitrack",
+        "Record your instruments one at a time, mix them, and download your recording.",
     )
 
     from multitrack_slots import MT_SLOTS
@@ -31064,12 +31065,10 @@ elif _studio_page == "multitrack":
         backing_load_error = str(st.session_state.get("_mt_backing_load_error") or "").strip()
         backing_playback_status = str(st.session_state.get("_mt_backing_playback_status") or "").strip()
         if backing_load_error and not monitor_wav:
-            st.warning(
-                "Saved backing settings loaded, but monitor backing audio is not playable on this device "
-                f"({backing_load_error.replace('_', ' ')})."
-            )
+            st.warning("This project's backing track couldn't be loaded on this device. "
+                       "Press Make backing track in Step 1 to make it again.")
         elif backing_playback_status == "metadata_only" and not monitor_wav:
-            st.info("Saved backing settings loaded — prepare backing again or reload when cloud audio is available.")
+            st.info("This project's backing track isn't here yet. Press Make backing track in Step 1 to make it again.")
         use_backing_monitor = bool(st.session_state.get("mt_use_backing_monitor", True))
         backing_b64 = (
             base64.b64encode(monitor_wav).decode("ascii")
@@ -31078,7 +31077,7 @@ elif _studio_page == "multitrack":
         )
 
         if monitor_wav and use_backing_monitor:
-            with st.expander("Preview monitor backing", expanded=False):
+            with st.expander("Listen to the backing track", expanded=False):
                 st.audio(monitor_wav, format="audio/wav")
 
         track_items_for_mix = []
@@ -31374,14 +31373,10 @@ elif _studio_page == "multitrack":
                                     _mt_live_ok = False
                                     st.session_state["_mt_live_recorder_error"] = str(_mt_live_err)[:300]
                                     st.warning(
-                                        "**The synchronized recorder could not start on this device.** "
-                                        "Below is the compatibility recorder: it captures your playing, "
-                                        "but it is **not on the shared clock** - it plays no count-in, "
-                                        "nothing plays along with you, and where bar 1 beat 1 sits in "
-                                        "the take is not measured, so you would line it up by hand with "
-                                        "this layer's Align control. Reloading the page, or allowing "
-                                        "microphone access, usually brings the synchronized recorder "
-                                        "back."
+                                        "**The recorder couldn't start on this device.** Reload the page or "
+                                        "allow the microphone to bring it back. The simple recorder below "
+                                        "still records you, but with no count-in and nothing playing along, "
+                                        "so you'd line the take up yourself with Fine-tune timing."
                                     )
 
                             # Issue 77A: when the recorder could not load one of the parts it was asked
@@ -31437,12 +31432,12 @@ elif _studio_page == "multitrack":
                                                 st.rerun()
                                         else:
                                             _skip_col.caption(
-                                                "Switch Step 1 to **Free layering (no backing)** to "
-                                                "record with the count-in and your own layers only."
+                                                "Or choose **No backing track** in Step 1 to record with "
+                                                "the count-in only."
                                             )
                                         _mt_detail = failure_detail(st.session_state, slot)
                                         if _mt_detail:
-                                            with st.expander("Technical detail", expanded=False):
+                                            with st.expander("Technical details", expanded=False):
                                                 st.caption(_mt_detail)
                                 except ImportError:
                                     pass
@@ -31454,7 +31449,7 @@ elif _studio_page == "multitrack":
                                     # st.audio_input defaults to sample_rate=16000 — a speech rate
                                     # that discards everything above 8 kHz, so high flute notes and
                                     # guitar attacks lose the partials that define their tone.
-                                    _mt_rec_label = f"Record — {slot} (compatibility, not time-aligned)"
+                                    _mt_rec_label = "Simple recorder (not lined up with the backing)"
                                     _mt_rec_key = recorder_widget_key(st.session_state, slot, "record")
                                     try:
                                         recorded = st.audio_input(
@@ -31469,7 +31464,7 @@ elif _studio_page == "multitrack":
                                         recorded = st.audio_input(_mt_rec_label, key=_mt_rec_key)
                                 except Exception:
                                     recorded = None
-                                    st.caption("Recording unavailable in this build — upload still works.")
+                                    st.caption("Recording isn't available here. You can still use a recording file (More options).")
 
                             # MT-1: which take lands on THIS run is decided by input EVENTS. The uploader
                             # and the fallback recorder hand back their last value on every rerun, and
@@ -31505,8 +31500,7 @@ elif _studio_page == "multitrack":
                             # this small is a failed capture, not a take.
                             if _mt_landed_bytes is not None and len(_mt_landed_bytes) < 512:
                                 st.warning(
-                                    "That recording came back empty, so nothing was changed - the audio "
-                                    "already in this layer is untouched. Please try recording again."
+                                    "That recording came back empty, so nothing changed. Please record again."
                                 )
                                 _mt_landed_bytes = None
                                 _mt_landed_name = ""
@@ -31629,11 +31623,9 @@ elif _studio_page == "multitrack":
                                                         slot,
                                                         (
                                                             "info",
-                                                            "This take's timing was measured, so it is lined up "
-                                                            "automatically. Align was reset from "
-                                                            f"{float(_mt_align_reset['previous_align']):+.2f}s to 0 "
-                                                            "(that value was set for the previous take); use "
-                                                            "Align only to fine-tune.",
+                                                            "This take is lined up automatically. Fine-tune timing "
+                                                            f"went back to 0 (it was {float(_mt_align_reset['previous_align']):+.2f} s "
+                                                            "for your previous take).",
                                                         ),
                                                     )
                                             except Exception:
@@ -31644,11 +31636,9 @@ elif _studio_page == "multitrack":
                                                 # labelled for what it is rather than presented as an
                                                 # aligned take.
                                                 st.warning(
-                                                    "This take was captured, but its timing could not "
-                                                    "be measured ("
-                                                    + str(_mt_verdict["reason"])
-                                                    + "), so it is **not time-aligned**. Line it up "
-                                                    "with the Align control, or record it again."
+                                                    "This take couldn't be lined up with the backing "
+                                                    "automatically. Record it again, or use Fine-tune timing "
+                                                    "in More options."
                                                 )
                                         else:
                                             # An upload or a compatibility take has no measurement.
@@ -32023,15 +32013,11 @@ elif _studio_page == "multitrack":
                 if _mt_play_res["status"] == STATUS_MATCHED and _mt_play_res["bytes"]:
                     _mt_play_backing = _mt_play_res["bytes"]
                     if not _mt_play_res["is_current"]:
-                        st.caption(
-                            "Playback uses the backing your layers were recorded with (an earlier "
-                            "preparation). New recordings use the current backing."
-                        )
+                        st.caption("You're hearing the backing these instruments were recorded with. "
+                                   "New recordings use the newest backing track.")
                 elif _mt_play_res["status"] in (STATUS_CONFLICT, STATUS_MISSING) and monitor_wav:
-                    st.caption(
-                        "Playback uses the current backing - your layers were recorded against a "
-                        "different or unavailable one. See Step 4 before exporting."
-                    )
+                    st.caption("Your instruments were recorded with a different backing track than the one "
+                               "playing now. Check the backing choice in Download Your Recording.")
             except Exception:
                 _mt_play_backing = monitor_wav
             # The backing the mixer plays: the one these layers were recorded with (MT-2), and none at all
@@ -32066,6 +32052,72 @@ elif _studio_page == "multitrack":
             except Exception as _mt_mixer_err:
                 st.warning("The mixer could not be shown just now. Reload the page to try again.")
                 st.session_state["_mt_mixer_error"] = str(_mt_mixer_err)[:300]
+
+        # 2026-12-03: Step 4 - Save Your Project, before the download. Saving keeps the recordings and settings to
+        # come back to; downloading gives an audio file. The pill says what is ACTUALLY saved.
+        with st.container(key="multitrack_save_panel", border=False):
+            st.markdown(
+                '<p class="ui-multitrack-step-kicker">Step 4 · Save Your Project</p>',
+                unsafe_allow_html=True,
+            )
+            try:
+                from multitrack_save_status import project_status, status_chip_html
+
+                _mt_save_state = project_status(st.session_state)
+                _mt_chip_html = status_chip_html(_mt_save_state)
+                if _mt_chip_html:
+                    st.markdown(_mt_chip_html, unsafe_allow_html=True)
+                if _mt_save_state.get("detail"):
+                    st.caption(_mt_save_state["detail"])
+            except Exception:
+                pass
+            try:
+                from studio_history_ui import render_multitrack_history_panel
+
+                render_multitrack_history_panel(st, song_title=str(song or ""))
+            except Exception:
+                pass
+
+            # MT-2 safety: the first press only asks; the explicit second press clears.
+            from multitrack_clear_all_confirm import (
+                cancel_clear_all as _mt_cancel_clear_all,
+                clear_all_pending as _mt_clear_all_pending,
+                clear_all_warning as _mt_clear_all_warning,
+                request_clear_all as _mt_request_clear_all,
+            )
+
+            _mt_clear_confirmed = False
+            if not _mt_clear_all_pending(st.session_state):
+                st.button("🗑 Clear all recordings", use_container_width=True,
+                          key="mt_clear_all_btn", on_click=_mt_request_clear_all, args=(st.session_state,))
+            else:
+                _mt_cw = _mt_clear_all_warning(st.session_state)
+                (st.warning if _mt_cw["level"] == "warning" else st.info)("\n\n".join(_mt_cw["lines"]))
+                _mt_clear_confirmed = st.button("Yes, clear all recordings", type="primary",
+                                                use_container_width=True, key="mt_clear_all_confirm_btn")
+                st.button("Cancel — keep everything", use_container_width=True, key="mt_clear_all_cancel_btn",
+                          on_click=_mt_cancel_clear_all, args=(st.session_state,))
+            if _mt_clear_confirmed:
+                _mt_cancel_clear_all(st.session_state)
+                try:
+                    from multitrack_session_persistence import clear_multitrack_persisted_state
+                    from music_persistent_state import force_save_music_state
+                    from studio_page_persistence import flush_current_page_snapshot
+
+                    clear_multitrack_persisted_state(st.session_state)
+                    flush_current_page_snapshot(st.session_state)
+                    force_save_music_state(st, reason="multitrack_clear_all")
+                except Exception:
+                    st.session_state.mt_tracks = {slot: None for slot in MT_SLOTS}
+                    st.session_state.mt_track_filenames = {
+                        slot: f"{slot.replace(' ', '_').lower()}.wav" for slot in MT_SLOTS
+                    }
+                    st.session_state.mixed_track_wav = None
+                    st.session_state.pop("multitrack_backing_music_wav", None)
+                    st.session_state.mt_track_controls = {}
+                st.success("All recordings cleared.")
+                st.rerun()
+
 
         with st.container(key="multitrack_export_panel", border=False):
             st.markdown(
@@ -32280,45 +32332,31 @@ elif _studio_page == "multitrack":
                     )
                 render_multitrack_export_library(st, st.session_state, song_title=str(song or ""))
 
-            # MT-2 safety: the first press only asks; the explicit second press clears.
-            from multitrack_clear_all_confirm import (
-                cancel_clear_all as _mt_cancel_clear_all,
-                clear_all_pending as _mt_clear_all_pending,
-                clear_all_warning as _mt_clear_all_warning,
-                request_clear_all as _mt_request_clear_all,
-            )
-
-            _mt_clear_confirmed = False
-            if not _mt_clear_all_pending(st.session_state):
-                st.button(action_label("delete", "Clear all multitrack layers"), use_container_width=True,
-                          key="mt_clear_all_btn", on_click=_mt_request_clear_all, args=(st.session_state,))
-            else:
-                _mt_cw = _mt_clear_all_warning(st.session_state)
-                (st.warning if _mt_cw["level"] == "warning" else st.info)("\n\n".join(_mt_cw["lines"]))
-                _mt_clear_confirmed = st.button("Yes, clear the workspace", type="primary",
-                                                use_container_width=True, key="mt_clear_all_confirm_btn")
-                st.button("Cancel - keep everything", use_container_width=True, key="mt_clear_all_cancel_btn",
-                          on_click=_mt_cancel_clear_all, args=(st.session_state,))
-            if _mt_clear_confirmed:
-                _mt_cancel_clear_all(st.session_state)
+            # 2026-12-03: diagnostic facts, collapsed and out of the way.
+            with st.expander("Technical details", expanded=False):
+                _mt_tech = []
                 try:
-                    from multitrack_session_persistence import clear_multitrack_persisted_state
-                    from music_persistent_state import force_save_music_state
-                    from studio_page_persistence import flush_current_page_snapshot
+                    from multitrack_live_recorder import take_timing as _mt_tt2, timing_caption as _mt_tc2
 
-                    clear_multitrack_persisted_state(st.session_state)
-                    flush_current_page_snapshot(st.session_state)
-                    force_save_music_state(st, reason="multitrack_clear_all")
+                    for _s in MT_SLOTS:
+                        if st.session_state.mt_tracks.get(_s):
+                            _line = _mt_tc2(_mt_tt2(st.session_state, _s)) or "no timing measured"
+                            _mt_tech.append(f"{st.session_state.get(f'mt_name_{_s}') or _s} ({_s}): {_line}")
                 except Exception:
-                    st.session_state.mt_tracks = {slot: None for slot in MT_SLOTS}
-                    st.session_state.mt_track_filenames = {
-                        slot: f"{slot.replace(' ', '_').lower()}.wav" for slot in MT_SLOTS
-                    }
-                    st.session_state.mixed_track_wav = None
-                    st.session_state.pop("multitrack_backing_music_wav", None)
-                    st.session_state.mt_track_controls = {}
-                st.success("Layers cleared.")
-                st.rerun()
+                    pass
+                _mt_tech.append(f"Backing: {'none' if not monitor_wav else f'{len(monitor_wav) // 1024} KB'}, "
+                                f"prepared {st.session_state.get('mt_backing_prepared_at') or 'not this session'}")
+                try:
+                    from multitrack_project_audio_restore import SAVE_STATUS_KEY as _MT_SSK
+
+                    if st.session_state.get(_MT_SSK):
+                        _mt_tech.append(f"Last save: {st.session_state.get(_MT_SSK)}")
+                except Exception:
+                    pass
+                if st.session_state.get("_mt_mixer_error"):
+                    _mt_tech.append(f"Mixer: {st.session_state.get('_mt_mixer_error')}")
+                for _mt_line in _mt_tech:
+                    st.caption(_mt_line)
 
             try:
                 from multitrack_project_load_trace import capture_post_render_session_trace
@@ -32333,12 +32371,6 @@ elif _studio_page == "multitrack":
             except ImportError:
                 pass
 
-            try:
-                from studio_history_ui import render_multitrack_history_panel
-
-                render_multitrack_history_panel(st, song_title=str(song or ""))
-            except Exception:
-                pass
 
 # -------------------------------------------------
 # OPENAI COACHING HUB
