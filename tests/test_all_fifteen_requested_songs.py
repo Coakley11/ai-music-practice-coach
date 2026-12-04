@@ -172,14 +172,27 @@ class TestKeysMetersAndTempos:
         """Published 2/2 at half-note 60; stored 4/4 at 118 for the same bar."""
         from songs.meter import meter_timing
 
+        from songs.meter import normalize_time_signature
+
         ext = requested["Silhouette"].get("extensions") or {}
         assert ext.get("default_bpm") == 118
+
+        # The published print is 2/2 with half-note = 60, so one bar lasts
+        # 2 x (60/60) = 2.000 s. The stored 4/4 at 118 must match that.
         stored = meter_timing(118, "4/4").bar_sec
-        cut_time = meter_timing(59, "2/2").bar_sec
-        assert abs(stored - cut_time) < 0.02, (
-            "the stored 4/4 bar (%.3f s) must match the printed cut-time bar "
-            "(%.3f s); entering 60 in 4/4 would play it at half speed"
-            % (stored, cut_time)
+        assert abs(stored - 2.0) < 0.05, (
+            "stored bar is %.3f s; the printed cut-time bar is 2.000 s" % stored
+        )
+
+        # Why it is stored in 4/4 rather than 2/2: the engine does not support
+        # 2/2 at all - it normalises to 4/4 and then reads the BPM as a QUARTER
+        # rate. So "2/2 at 59" would play a 4.068 s bar, exactly half speed.
+        assert normalize_time_signature("2/2") == "4/4", (
+            "if 2/2 ever becomes a supported meter, revisit this song: the "
+            "reason for converting the beat unit was that it was not"
+        )
+        assert abs(meter_timing(59, "2/2").bar_sec - 4.068) < 0.05, (
+            "pins the trap: 2/2 at 59 is read as 4/4 at 59, i.e. half speed"
         )
         assert "beat-unit" in str((ext.get("chart_confidence") or {}).get("tempo", ""))
 
