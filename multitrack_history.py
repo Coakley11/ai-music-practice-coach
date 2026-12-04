@@ -60,6 +60,8 @@ def clear_multitrack_widget_keys(session_state: dict[str, Any]) -> None:
         "mt_use_backing_monitor",
         "include_backing_mix",
         "mt_backing_volume",
+        "mt_backing_mute",
+        "mt_backing_solo",
         "mt_playback_scope",
         "mt_single_section",
         "mt_multi_sections",

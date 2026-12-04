@@ -1,0 +1,142 @@
+"""Multitrack Listen and Mix (2026-12-03 redesign): the Python side of the live mixer.
+
+The mixer component sends each change back; ``apply_mixer_value`` writes it into the session keys the rest of
+Multitrack already reads (mt_vol_/mt_mute_/mt_solo_, mt_backing_volume) plus the backing's new Mute / Solo, so the
+saved project and the download follow what the musician set while listening.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+import multitrack_mixer as mm
+from multitrack_mixer_state import (
+    apply_multitrack_transport_fields,
+    gather_multitrack_transport_fields,
+)
+
+
+def _value(mount="m1", seq=1, **controls):
+    return {"mount": mount, "seq": seq, "controls": controls, "metronome": False}
+
+
+class ListeningRule(unittest.TestCase):
+    def test_everything_is_heard_by_default(self):
+        c = {"backing": {"volume": 0.75}, "Guitar": {"volume": 1.0}, "Bass": {"volume": 1.0}}
+        self.assertEqual(mm.heard_ids(c), ["backing", "Guitar", "Bass"])
+
+    def test_mute_wins_even_over_solo(self):
+        c = {"Guitar": {"volume": 1.0, "mute": True, "solo": True}, "Bass": {"volume": 1.0}}
+        self.assertEqual(mm.heard_ids(c), [])
+
+    def test_solo_silences_everything_else_including_the_backing(self):
+        c = {"backing": {"volume": 0.75}, "Guitar": {"volume": 1.0, "solo": True}, "Bass": {"volume": 1.0}}
+        self.assertEqual(mm.heard_ids(c), ["Guitar"])
+
+    def test_several_tracks_can_be_soloed_together_backing_too(self):
+        c = {"backing": {"volume": 0.75, "solo": True}, "Guitar": {"volume": 1.0, "solo": True}, "Bass": {"volume": 1.0}}
+        self.assertEqual(mm.heard_ids(c), ["backing", "Guitar"])
+
+    def test_volume_zero_is_silent(self):
+        self.assertEqual(mm.heard_ids({"Guitar": {"volume": 0.0}}), [])
+
+
+class ApplyingChanges(unittest.TestCase):
+    SLOTS = ["Guitar", "Bass", "Sax / winds"]
+
+    def test_a_change_is_written_into_the_existing_keys(self):
+        ss = {mm.MIXER_KEY: _value(Guitar={"volume": 0.5, "mute": True, "solo": False},
+                                   backing={"volume": 1.2, "mute": False, "solo": True})}
+        self.assertTrue(mm.apply_mixer_value(ss, self.SLOTS))
+        self.assertEqual(ss["mt_vol_Guitar"], 0.5)
+        self.assertTrue(ss["mt_mute_Guitar"])
+        self.assertFalse(ss["mt_solo_Guitar"])
+        self.assertEqual(ss["mt_backing_volume"], 1.2)
+        self.assertFalse(ss["mt_backing_mute"])
+        self.assertTrue(ss["mt_backing_solo"])
+
+    def test_each_change_is_applied_once(self):
+        ss = {mm.MIXER_KEY: _value(Guitar={"volume": 0.5})}
+        self.assertTrue(mm.apply_mixer_value(ss, self.SLOTS))
+        ss["mt_vol_Guitar"] = 0.9   # e.g. a project was loaded since
+        self.assertFalse(mm.apply_mixer_value(ss, self.SLOTS))
+        self.assertEqual(ss["mt_vol_Guitar"], 0.9, "an old change must never overwrite a newer value")
+
+    def test_a_remounted_mixer_starts_a_new_sequence_that_still_applies(self):
+        ss = {mm.MIXER_KEY: _value(mount="a", seq=9, Guitar={"volume": 0.5})}
+        mm.apply_mixer_value(ss, self.SLOTS)
+        ss[mm.MIXER_KEY] = _value(mount="b", seq=1, Guitar={"volume": 0.25})
+        self.assertTrue(mm.apply_mixer_value(ss, self.SLOTS))
+        self.assertEqual(ss["mt_vol_Guitar"], 0.25)
+
+    def test_unknown_tracks_and_bad_values_are_ignored_or_clamped(self):
+        ss = {mm.MIXER_KEY: _value(Nope={"volume": 1.0}, Guitar={"volume": 9.0}, Bass={"volume": "x"},
+                                   backing={"volume": -3})}
+        mm.apply_mixer_value(ss, self.SLOTS)
+        self.assertNotIn("mt_vol_Nope", ss)
+        self.assertEqual(ss["mt_vol_Guitar"], mm.LAYER_VOLUME_MAX)
+        self.assertEqual(ss["mt_vol_Bass"], 1.0)
+        self.assertEqual(ss["mt_backing_volume"], 0.0)
+
+    def test_nothing_to_apply(self):
+        self.assertFalse(mm.apply_mixer_value({}, self.SLOTS))
+        self.assertFalse(mm.apply_mixer_value({mm.MIXER_KEY: "junk"}, self.SLOTS))
+
+    def test_the_click_setting_follows_the_player(self):
+        ss = {mm.MIXER_KEY: {"mount": "m", "seq": 1, "controls": {}, "metronome": True}}
+        mm.apply_mixer_value(ss, self.SLOTS)
+        self.assertTrue(ss["mt_metronome_playback"])
+
+
+class WhatTheMixerIsGiven(unittest.TestCase):
+    def test_layers_go_by_url_with_their_values_and_the_shared_placement(self):
+        ss = {"mt_vol_Guitar": 0.6, "mt_mute_Guitar": True, "mt_solo_Guitar": False}
+        items = [{"slot": "Guitar", "name": "Guitar 1", "audio_bytes": b"RIFF" + b"\0" * 600, "filename": "g.wav",
+                  "delay": -0.5, "timing": {}}]
+        seen = []
+        out = mm.layer_payloads(ss, items, url_for=lambda d, m, c: seen.append((m, c)) or "/media/x.wav")
+        self.assertEqual(len(out), 1)
+        p = out[0]
+        self.assertEqual((p["id"], p["name"], p["url"]), ("Guitar", "Guitar 1", "/media/x.wav"))
+        self.assertEqual((p["volume"], p["mute"], p["solo"]), (0.6, True, False))
+        # A negative Align starts part-way into the take - the same schedule the download uses.
+        self.assertEqual((p["startDelaySec"], p["bufferOffsetSec"]), (0.0, 0.5))
+        self.assertNotIn("b64", p)
+        self.assertEqual(seen[0][0], "audio/wav")
+
+    def test_no_backing_means_no_backing_row(self):
+        self.assertIsNone(mm.backing_payload({}, None))
+        b = mm.backing_payload({"mt_backing_volume": 0.5, "mt_backing_mute": True}, b"RIFFxxxx", duration_sec=12.0,
+                               url_for=lambda d, m, c: "/media/b.wav")
+        self.assertEqual((b["url"], b["volume"], b["mute"], b["solo"], b["duration_sec"]), ("/media/b.wav", 0.5, True, False, 12.0))
+
+
+class SavedProjects(unittest.TestCase):
+    def test_the_backing_mute_and_solo_are_saved_and_reopened(self):
+        ss = {"mt_backing_mute": True, "mt_backing_solo": True}
+        row = gather_multitrack_transport_fields(ss)
+        self.assertTrue(row["mixer_backing_mute"])
+        self.assertTrue(row["mixer_backing_solo"])
+        fresh = {"mt_backing_mute": False}
+        apply_multitrack_transport_fields(fresh, row)
+        self.assertTrue(fresh["mt_backing_mute"])
+        self.assertTrue(fresh["mt_backing_solo"])
+
+    def test_an_older_project_opens_with_the_backing_heard(self):
+        ss = {"mt_backing_mute": True, "mt_backing_solo": True}   # left over from the previous project
+        apply_multitrack_transport_fields(ss, {"transport_include_backing_in_mix": True})
+        self.assertFalse(ss["mt_backing_mute"])
+        self.assertFalse(ss["mt_backing_solo"])
+
+    def test_the_saved_row_keeps_the_new_fields(self):
+        from media_state import migrate_multitrack_session
+
+        row = migrate_multitrack_session({"multitrack_id": "m1", "mixer_backing_mute": True, "mixer_backing_solo": False})
+        self.assertTrue(row["mixer_backing_mute"])
+        self.assertFalse(row["mixer_backing_solo"])
+        old = migrate_multitrack_session({"multitrack_id": "m2"})
+        self.assertFalse(old["mixer_backing_mute"])
+
+
+if __name__ == "__main__":
+    unittest.main()

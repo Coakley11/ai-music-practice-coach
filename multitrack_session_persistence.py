@@ -28,6 +28,8 @@ MT_WORKSPACE_WATCH_KEYS = (
     "mt_metronome_playback",
     "mt_use_backing_monitor",
     "include_backing_mix",
+    "mt_backing_mute",
+    "mt_backing_solo",
 )
 
 FREE_LAYERING_SCOPE = "Free layering (no backing)"

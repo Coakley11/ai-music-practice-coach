@@ -121,6 +121,10 @@ TRANSPORT_WIDGET_DEFAULTS: dict[str, Any] = {
     "mt_use_backing_monitor": True,
     "include_backing_mix": False,
     "mt_backing_volume": 0.75,
+    # 2026-12-03 mixer: the backing's own Mute and Solo (listening only; the download's With / Without
+    # backing choice is include_backing_mix).
+    "mt_backing_mute": False,
+    "mt_backing_solo": False,
 }
 #: The musician's last explicit choice for each of them. A plain session value, NOT widget state.
 TRANSPORT_CHOICES_KEY = "_mt_transport_choices"
@@ -186,6 +190,8 @@ def gather_multitrack_transport_fields(session_state: dict[str, Any]) -> dict[st
         "transport_metronome": bool(session_state.get("mt_metronome_playback", False)),
         "transport_use_backing_monitor": bool(session_state.get("mt_use_backing_monitor", True)),
         "transport_include_backing_in_mix": bool(session_state.get("include_backing_mix", False)),
+        "mixer_backing_mute": bool(session_state.get("mt_backing_mute", False)),
+        "mixer_backing_solo": bool(session_state.get("mt_backing_solo", False)),
     }
 
 
@@ -198,6 +204,10 @@ def apply_multitrack_transport_fields(session_state: dict[str, Any], row: dict[s
         session_state["mt_use_backing_monitor"] = bool(row.get("transport_use_backing_monitor"))
     if "transport_include_backing_in_mix" in row:
         session_state["include_backing_mix"] = bool(row.get("transport_include_backing_in_mix"))
+    # A project saved before the backing had its own Mute / Solo opens with the backing heard and not soloed,
+    # never with whatever the previous project left behind.
+    session_state["mt_backing_mute"] = bool(row.get("mixer_backing_mute", False))
+    session_state["mt_backing_solo"] = bool(row.get("mixer_backing_solo", False))
     # A loaded project's settings ARE the musician's choices from here on (MT-2 D7).
     remember_transport_choices(session_state)
 

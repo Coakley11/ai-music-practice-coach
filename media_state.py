@@ -538,6 +538,9 @@ def migrate_multitrack_session(entry: dict[str, Any]) -> dict[str, Any]:
         "transport_metronome": out.get("transport_metronome"),
         "transport_use_backing_monitor": out.get("transport_use_backing_monitor"),
         "transport_include_backing_in_mix": out.get("transport_include_backing_in_mix"),
+        # 2026-12-03 mixer: the backing's own Mute / Solo. Absent on older projects (read as off).
+        "mixer_backing_mute": bool(out.get("mixer_backing_mute", False)),
+        "mixer_backing_solo": bool(out.get("mixer_backing_solo", False)),
         "analysis_summary": analysis,
         "notes": str(out.get("notes") or "").strip()[:2000],
         "linked_practice_session_id": str(out.get("linked_practice_session_id") or "").strip() or None,

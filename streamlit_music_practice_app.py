@@ -30935,6 +30935,14 @@ elif _studio_page == "multitrack":
             mark_page_snapshot_hydrated(st.session_state, "multitrack")
     except Exception:
         pass
+    # 2026-12-03 mixer: the change the musician just made in Listen and Mix is applied FIRST, so the layer
+    # list, the saved project and the download built further down this run already include it.
+    try:
+        from multitrack_mixer import apply_mixer_value as _mt_apply_mixer_value
+
+        _mt_apply_mixer_value(st.session_state, MT_SLOTS)
+    except ImportError:
+        pass
     try:
         from multitrack_mixer_state import (
             prepare_multitrack_mixer_widgets,
@@ -31115,6 +31123,19 @@ elif _studio_page == "multitrack":
                 "Monitor backing = hear the backing while recording · "
                 "Loop section = repeat the selected section while recording"
             )
+            # 2026-12-03: "Hear backing" is a recording choice, so it sits with the recorders. It is the same
+            # setting as before (mt_use_backing_monitor): each recorder below plays the backing only when on.
+            try:
+                from multitrack_session_persistence import multitrack_is_free_layering_mode as _mt_is_free
+
+                _mt_free_now = _mt_is_free(st.session_state)
+            except ImportError:
+                _mt_free_now = str(st.session_state.get("mt_playback_scope") or "") == "Free layering (no backing)"
+            if not _mt_free_now:
+                use_backing_monitor = st.checkbox(
+                    "Hear the backing track while recording",
+                    key="mt_use_backing_monitor",
+                )
 
             # --- Per-layer chord progression (concert audio, per-instrument reading) -------------
             # The Practice chart this page holds is in the CHART key (written / capo shape), so the
@@ -31728,14 +31749,8 @@ elif _studio_page == "multitrack":
                         # these defaulted to Volume 0.0 and Align -3.0s: every fresh layer
                         # was silent in the mix AND lost its first three seconds. Neutral
                         # defaults are the only honest starting point for a recorded take.
-                        st.slider(
-                            "Volume",
-                            0.0,
-                            2.0,
-                            value=1.0,
-                            step=0.05,
-                            key=f"mt_vol_{slot}",
-                        )
+                        # 2026-12-03: Volume, Mute and Solo live in ONE place now - the mixer in Listen and
+                        # Mix, which writes these same mt_vol_/mt_mute_/mt_solo_ keys.
                         st.slider(
                             "Align timing",
                             -3.0,
@@ -31768,16 +31783,6 @@ elif _studio_page == "multitrack":
                         _render_mt_placement_choice(slot)
 
                     with c3:
-                        st.checkbox(
-                            "Mute",
-                            key=f"mt_mute_{slot}",
-                            help="Temporarily silence this layer during playback.",
-                        )
-                        st.checkbox(
-                            "Solo",
-                            key=f"mt_solo_{slot}",
-                            help="Hear this layer by itself to check it more clearly.",
-                        )
                         try:
                             from multitrack_mixer_state import commit_multitrack_mixer_widget
 
@@ -31870,13 +31875,13 @@ elif _studio_page == "multitrack":
                 unsafe_allow_html=True,
             )
 
-        track_items_for_studio = list(track_items_for_mix)
+        # The mixer is given each layer by media URL (multitrack_mixer.layer_payloads); the old player's
+        # base64 copy of every layer, rebuilt on every page update, is no longer made.
         ensure_multitrack_track_controls(st.session_state)
-        studio_tracks = multitrack_studio_track_payloads(track_items_for_studio, mt_controls)
 
         with st.container(key="multitrack_transport_panel", border=False):
             st.markdown(
-                '<p class="ui-multitrack-step-kicker">Step 3 · Transport &amp; mixer</p>',
+                '<p class="ui-multitrack-step-kicker">Step 3 · Listen and Mix</p>',
                 unsafe_allow_html=True,
             )
             try:
@@ -31916,73 +31921,22 @@ elif _studio_page == "multitrack":
             except ImportError:
                 if "mt_backing_volume" not in st.session_state:
                     st.session_state["mt_backing_volume"] = 0.75
-            st.caption(
-                "Press **Play with count-in** for a studio-style start. "
-                "Volume, mute, and solo are edited in **Step 2** — the mixer below shows a read-only preview."
-            )
-            _tr1, _tr2, _tr3 = st.columns(3, gap="small")
-            with _tr1:
-                mt_loop_backing = st.checkbox(
-                    "Repeat selected section while recording",
-                    key="mt_loop_backing",
-                    disabled=_backing_controls_disabled,
-                    help="Keeps looping the selected section while you record.",
-                )
-            with _tr2:
-                mt_metronome_playback = st.checkbox(
-                    "Click monitor",
-                    key="mt_metronome_playback",
-                    help="Metronome click during playback.",
-                )
-            with _tr3:
-                use_backing_monitor = st.checkbox(
-                    "Hear backing during playback",
-                    key="mt_use_backing_monitor",
-                    disabled=_backing_controls_disabled,
-                    help="Play the prepared backing track while transport runs.",
-                )
-            _mix1, _mix2 = st.columns([1.2, 1], gap="small")
-            with _mix1:
-                backing_volume = st.slider(
-                    "Backing level",
-                    min_value=0.0,
-                    max_value=1.5,
-                    step=0.05,
-                    key="mt_backing_volume",
-                    disabled=_backing_controls_disabled,
-                    help="Controls how loud the backing track is compared with your recorded layers.",
-                )
-            with _mix2:
-                include_backing_in_mix = st.checkbox(
-                    "Include backing in exported mix",
-                    key="include_backing_mix",
-                    disabled=_backing_controls_disabled,
-                    help="When enabled, Step 4 export mixes the prepared backing with your layers.",
-                )
+            # 2026-12-03: nothing here but the player and the mixer. Every control the old Step 3 held moved to
+            # where it acts: "Hear backing" is a recording choice (Record Your Instruments); the backing's
+            # level, Mute and Solo are a row in the mixer; the click is a button on the player; "With / Without
+            # backing" is a download choice (Download Your Recording). "Repeat selected section while
+            # recording" only ever made the old player loop the backing four times - recording and the
+            # download never looped - so the mixer plays the backing once, exactly as the download has it.
+            mt_loop_backing = False
             # MT-2 D7: what these settings say now is the musician's choice; a later st.rerun() above
-            # Step 3 (a landed take, Save Layer, Discard) drops their widget state, and the next run
-            # seeds them back from here instead of from the defaults.
+            # this point (a landed take, Keep / Discard) drops widget state, and the next run seeds the
+            # settings back from here instead of from the defaults.
             try:
                 from multitrack_mixer_state import remember_transport_choices
 
                 remember_transport_choices(st.session_state, free_layering=_free_layering)
             except ImportError:
                 pass
-            if _free_layering:
-                st.caption(
-                    "Free Layering mode: backing monitor, section repeat, backing level, and "
-                    "export-with-backing are disabled. Layer recording and click monitor remain available."
-                )
-            elif not _has_backing:
-                st.caption(
-                    "Prepare a backing track in Step 1 before playback/export uses these settings. "
-                    "You can still configure backing level, monitor, repeat, and export options here."
-                )
-            else:
-                st.caption(
-                    "Transport and mix-export settings persist across refresh and saved projects. "
-                    "Edit layer volume, mute, and solo in Step 2."
-                )
             try:
                 from studio_page_persistence import flush_current_page_snapshot
 
@@ -32018,43 +31972,38 @@ elif _studio_page == "multitrack":
                     )
             except Exception:
                 _mt_play_backing = monitor_wav
-            backing_b64_for_studio = (
-                base64.b64encode(_mt_play_backing).decode("ascii")
-                if _mt_play_backing and use_backing_monitor
-                else None
-            )
-            components.html(
-                multitrack_studio_html(
-                    backing_b64=backing_b64_for_studio,
-                    tracks=studio_tracks,
-                    bpm=mt_bpm,
-                    beats_per_bar=mt_beats_per_bar,
-                    count_in_bars=mt_count_in_bars,
-                    metronome_during_playback=mt_metronome_playback,
-                    loop_backing=mt_loop_backing,
-                    backing_monitor_enabled=bool(backing_b64_for_studio),
-                    backing_monitor_volume=float(st.session_state.get("mt_backing_volume", backing_volume)),
-                    scope_label=st.session_state.get("mt_backing_scope", mt_scope_label),
-                    time_signature=mt_time_sig,
-                    # Issue 77A: measured from the prepared bytes, like the recorder's, so the
-                    # transport and the recorder describe the same audio.
-                    backing_duration_sec=(
-                        _mt_backing_duration_for_recorder(
-                            _mt_play_backing if backing_b64_for_studio else None,
-                            st.session_state.get("mt_backing_duration", mt_backing_duration),
-                        )
-                        or float(st.session_state.get("mt_backing_duration", mt_backing_duration) or 0.0)
-                    ),
-                    # Issue 77B: the transport keeps the musician's position across the re-renders
-                    # that ordinary controls cause, and returns to bar 1 beat 1 only when the token
-                    # advances - which a successful Discard Take or Delete Layer does, and nothing
-                    # else does.
-                    position_context=_mt_position_context(),
-                    position_token=_mt_position_token(),
-                ),
-                height=560,
-                scrolling=True,
-            )
+            # The backing the mixer plays: the one these layers were recorded with (MT-2), and none at all
+            # when the session records without a backing track.
+            _mt_mix_backing = None if _free_layering else (_mt_play_backing or None)
+            try:
+                from multitrack_mixer import render_multitrack_mixer
+
+                with st.container(key="multitrack_mixer_panel", border=False):
+                    render_multitrack_mixer(
+                        st.session_state,
+                        track_items=track_items_for_mix,
+                        backing_wav=_mt_mix_backing,
+                        # Issue 77A: measured from the bytes themselves, like the recorder's.
+                        backing_duration_sec=(
+                            _mt_backing_duration_for_recorder(
+                                _mt_mix_backing,
+                                st.session_state.get("mt_backing_duration", mt_backing_duration),
+                            )
+                            or float(st.session_state.get("mt_backing_duration", mt_backing_duration) or 0.0)
+                        ) if _mt_mix_backing else 0.0,
+                        bpm=mt_bpm,
+                        beats_per_bar=mt_beats_per_bar,
+                        bar_duration=meter_timing(mt_bpm, mt_time_sig).bar_sec,
+                        count_in_bars=mt_count_in_bars,
+                        loop_backing=mt_loop_backing,
+                        # Issue 77B: the position belongs to this song/project and is reset only by a
+                        # successful Discard Take or Delete Layer.
+                        position_context=_mt_position_context(),
+                        position_token=_mt_position_token(),
+                    )
+            except Exception as _mt_mixer_err:
+                st.warning("The mixer could not be shown just now. Reload the page to try again.")
+                st.session_state["_mt_mixer_error"] = str(_mt_mixer_err)[:300]
 
         with st.container(key="multitrack_export_panel", border=False):
             st.markdown(
@@ -32064,6 +32013,11 @@ elif _studio_page == "multitrack":
 
             if not track_items_for_mix:
                 st.info("Save at least one layer above to export a mix.")
+            st.checkbox(
+                "Include the backing track",
+                key="include_backing_mix",
+                disabled=_backing_controls_disabled,
+            )
 
             from multitrack_audio_polish import (
                 REVERB_AMOUNT_KEY,
