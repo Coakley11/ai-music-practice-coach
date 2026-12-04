@@ -16400,10 +16400,20 @@ def _render_backing_step2_playback_action(
 
         if slider_key not in st.session_state:
             st.session_state[slider_key] = int(widget_bpm)
+        # The slider's DEFAULT is the current tempo, not Streamlit's min (20): a phone layout can re-mount the
+        # slider in the browser without the server re-sending its value (same-value writes are skipped, see
+        # backing_widget_write_guard) and a re-mounted slider shows its default - it showed 20 and then sent 20
+        # back as the musician's edit (2026-12-04, 390 px). value= does not change the widget's identity.
+        try:
+            _bpm_default = int(st.session_state.get(slider_key, widget_bpm))
+        except (TypeError, ValueError):
+            _bpm_default = int(widget_bpm)
+        _bpm_default = max(BACKING_BPM_MIN, min(BACKING_BPM_MAX, _bpm_default))
         bpm = st.slider(
             "Quick BPM",
             min_value=BACKING_BPM_MIN,
             max_value=BACKING_BPM_MAX,
+            value=_bpm_default,
             step=1,
             key=slider_key,
             label_visibility="collapsed",
@@ -16473,9 +16483,13 @@ def _render_backing_step2_playback_action(
                     unsafe_allow_html=True,
                 )
             else:
+                _feel_choices = list(GROOVE_STYLE_CHOICES)
+                _feel_now = st.session_state.get("backing_groove_style")
                 st.selectbox(
                     "Backing groove",
-                    list(GROOVE_STYLE_CHOICES),
+                    _feel_choices,
+                    # default = the current Feel, not "Auto" (same phone re-mount as the tempo slider, 2026-12-04)
+                    index=_feel_choices.index(_feel_now) if _feel_now in _feel_choices else 0,
                     key="backing_groove_style",
                     label_visibility="collapsed",
                     on_change=_on_backing_feel_change,

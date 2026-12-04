@@ -155,3 +155,44 @@ def test_every_backing_control_declares_persist_state():
     disp = (pathlib.Path(__file__).resolve().parents[1] / "backing_display.py").read_text(encoding="utf-8")
     i = disp.index("key=BACKING_METER_KEY,")
     assert 'persist_state="session"' in disp[i:i + 200]
+
+
+# --- a slider re-mounted in the browser shows its DEFAULT: that default must be the current tempo (2026-12-04) ------
+DEFAULT_SCRIPT = '''
+import streamlit as st
+import backing_widget_write_guard as guard
+guard.install()
+K = "backing_track_bpm::sbi_custom::custom_custom__x"
+if K not in st.session_state:
+    st.session_state[K] = 137
+kwargs = {{"value": int(st.session_state[K])}} if {with_value} else {{}}
+st.slider("Quick BPM", 20, 180, step=1, key=K, persist_state="session", **kwargs)
+'''
+
+
+def _default_app(with_value: bool) -> AppTest:
+    return AppTest.from_string(DEFAULT_SCRIPT.format(with_value=with_value), default_timeout=30)
+
+
+def test_without_a_value_the_slider_default_sent_to_the_browser_is_20():
+    """390 px: the browser re-mounted the slider, showed this default (20) and sent it back as an edit."""
+    at = _default_app(with_value=False).run()
+    at.run()  # an ordinary rerun: the same-value write is skipped, nothing forces the browser
+    assert at.slider[0].value == 137
+    assert list(at.slider[0].proto.default) == [20]
+
+
+def test_with_the_current_tempo_as_value_a_remounted_slider_shows_the_tempo():
+    at = _default_app(with_value=True).run()
+    at.slider[0].set_value(141).run()
+    at.run()
+    assert at.slider[0].value == 141
+    assert list(at.slider[0].proto.default) == [141]  # what a re-mounted browser slider falls back to
+
+
+def test_the_backing_tempo_slider_and_feel_box_default_to_their_current_values():
+    src = (pathlib.Path(__file__).resolve().parents[1] / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+    i = src.index("key=slider_key,")
+    assert "value=_bpm_default," in src[i - 300:i]
+    j = src.index('key="backing_groove_style",\n                    label_visibility="collapsed",')
+    assert "index=_feel_choices.index(_feel_now)" in src[j - 300:j]
