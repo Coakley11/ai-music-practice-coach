@@ -54,10 +54,12 @@ SONGS = {
     },
 }
 
-# Requested by the owner but NOT added: a key and a tempo were supplied, but no
-# source gave their harmony, and a key alone does not make an accompaniment a
-# melody will sit on. Each needs a chord source or the owner's own reading.
-AWAITING_HARMONY = (
+# These six were held back while only their key was known. Chord sources were
+# later found for all of them, so they now live in
+# tests/test_all_fifteen_requested_songs.py. The principle they protected -
+# never build from a key alone - is now enforced for all fifteen songs by
+# test_every_song_declares_where_its_chords_came_from.
+FORMERLY_AWAITING_HARMONY = (
     "Have Yourself a Merry Little Christmas",
     "The Christmas Song",
     "Songbird",
@@ -103,14 +105,21 @@ def _symbols(sections):
 
 
 class TestNothingWasBuiltFromAKeyAlone:
-    def test_the_six_without_harmony_are_absent(self):
-        """The owner supplied keys for these; that is not enough to build on."""
-        titles = {str(r.get("title") or "") for r in curated_song_records()}
-        present = sorted(t for t in AWAITING_HARMONY if t in titles)
-        assert not present, (
-            "these were added without a harmonic source: %s - a key and a "
-            "tempo do not establish an accompaniment the melody will fit" % present
-        )
+    def test_the_formerly_blocked_six_now_have_a_chord_source(self):
+        """They were held back until their chords could be sourced.
+
+        They are present now, so each must declare its chord provenance. If a
+        future edit adds a song with no provenance, this fails.
+        """
+        recs = {str(r.get("title") or ""): r for r in curated_song_records()}
+        for title in FORMERLY_AWAITING_HARMONY:
+            assert title in recs, "%s went missing" % title
+            conf = (recs[title].get("extensions") or {}).get("chart_confidence") or {}
+            assert str(conf.get("chords", "")).startswith("sourced"), (
+                "%s is present but does not say where its chords came from "
+                "(%r) - a key alone is not a basis for an accompaniment"
+                % (title, conf.get("chords"))
+            )
 
     @pytest.mark.parametrize("title", sorted(SONGS))
     def test_each_added_song_names_its_chord_source(self, records, title):
