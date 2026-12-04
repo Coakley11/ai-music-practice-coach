@@ -16414,6 +16414,12 @@ def _render_backing_step2_playback_action(
             persist_state="session",
         )
         try:
+            from backing_track_state import note_backing_controls_drawn
+
+            note_backing_controls_drawn(st.session_state)  # whose controls the musician sees (and may touch)
+        except Exception:
+            pass
+        try:
             live = int(st.session_state.get(slider_key) or 0)
         except (TypeError, ValueError):
             live = 0

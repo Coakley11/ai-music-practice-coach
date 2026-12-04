@@ -304,6 +304,11 @@ def mark_backing_local_edit(session: dict[str, Any]) -> None:
 BACKING_SETTINGS_REV_FIELD = "settings_rev"
 BACKING_SETTINGS_REV_KEY = "_backing_settings_rev"
 BACKING_USER_EDIT_OWNER_KEY = "_backing_user_edit_owner"
+# The source the Backing controls on screen were DRAWN for (set where the page draws them). A control callback runs at
+# the START of the next run - after a source switch has already moved the current owner - so the edit is stamped with
+# the source whose controls the musician actually touched, never the one that has just become active (a stale value
+# the browser re-sends after a switch must not become the new song's own setting; user, 2026-12-03).
+BACKING_CONTROLS_DRAWN_FOR_KEY = "_backing_controls_drawn_for"
 # The plain session copies of the Backing controls that a saved workspace also carries (music_persistent_state).
 BACKING_RESTORABLE_PLAIN_KEYS = frozenset({
     "backing_groove_style", "backing_track_bpm", "bpm", "backing_time_signature", "backing_time_signature_override",
@@ -352,9 +357,18 @@ def mark_backing_user_edit(session: dict[str, Any], *, genuine: bool = True) -> 
     if genuine:
         session[BACKING_SETTINGS_REV_KEY] = backing_settings_rev(session) + 1
         try:
-            session[BACKING_USER_EDIT_OWNER_KEY] = backing_state_owner(session)
+            drawn_for = str(session.get(BACKING_CONTROLS_DRAWN_FOR_KEY) or "").strip()
+            session[BACKING_USER_EDIT_OWNER_KEY] = drawn_for or backing_state_owner(session)
         except Exception:  # noqa: BLE001
             pass
+
+
+def note_backing_controls_drawn(session: Any) -> None:
+    """The Backing page drew its controls for the active source (call right after drawing them)."""
+    try:
+        session[BACKING_CONTROLS_DRAWN_FOR_KEY] = backing_state_owner(session)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def clear_backing_local_edit(session: dict[str, Any]) -> None:

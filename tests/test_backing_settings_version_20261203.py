@@ -193,3 +193,35 @@ def test_a_style_jam_blues_never_sees_a_generator_jazz_jams_settings(jam):
     jam["ctx"] = _jam_ctx("Style Jam Mode", "Blues")
     jam["launch"] = "creative:entry_jam:launch-9"
     assert bts.canonical_backing_filters(s) is None  # the Style Jam uses its own Blues defaults
+
+
+# --- the edit belongs to the source whose controls were DRAWN, not the one that just became active ------------------
+def test_a_stale_value_arriving_after_a_source_switch_is_not_the_new_songs_edit(owner):
+    """-92's trap: a callback runs at the start of the run AFTER a switch has moved the current owner."""
+    owner["id"] = MISTY
+    s: dict = {bts.BACKING_STATE_KEY: _record("Ballad", 100, 1, who=MISTY)}
+    bts.note_backing_controls_drawn(s)          # the controls on screen were Misty's
+    owner["id"] = CUSTOM                        # the switch to the Custom song happened...
+    s[bts.BACKING_STATE_KEY] = _record("Jazz swing", 139, 1, who=CUSTOM)
+    s["backing_groove_style"] = "Ballad"        # ...and the browser re-sent Misty's Feel through the callback
+    s["backing_track_bpm"] = 100
+    s["backing_track_loops"] = 3
+    bts.mark_backing_user_edit(s)
+    assert s[bts.BACKING_USER_EDIT_OWNER_KEY] == MISTY
+    bts.clear_backing_local_edit(s)
+    out = bts.prepare_backing_page(s)
+    assert out["backing_groove_style"] == "Jazz swing"
+    assert s[bts.BACKING_STATE_KEY]["last_write_reason"] == "canonical_over_foreign_controls"
+
+
+def test_an_edit_on_the_songs_own_controls_is_stamped_for_that_song(owner):
+    s: dict = {}
+    bts.note_backing_controls_drawn(s)          # drawn for the Custom song
+    bts.mark_backing_user_edit(s)
+    assert s[bts.BACKING_USER_EDIT_OWNER_KEY] == CUSTOM
+
+
+def test_the_page_records_whose_controls_it_drew():
+    src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+    i = src.index("on_change=_on_bpm_slider_change,")
+    assert "note_backing_controls_drawn(st.session_state)" in src[i:i + 900]
