@@ -1939,7 +1939,28 @@ def commit_backing_canonical_blob_only(
     return normalized
 
 
+def backing_controls_are_foreign(session: Any) -> bool:
+    """True when the Backing controls in this session were last drawn for ANOTHER source.
+
+    Right after a source switch (Generator jam -> Style Jam, one song -> another) the plain control keys still hold
+    the previous source's Feel / tempo until the Backing page draws them for the new source. Nothing the musician
+    did makes those values the new source's settings (user, 2026-12-03: Style Jam Blues rendered as Jazz swing - a
+    page-change save wrote the Generator's Feel into the Style Jam's record a moment after its own Blues was set)."""
+    try:
+        drawn_for = str(session.get(BACKING_CONTROLS_DRAWN_FOR_KEY) or "").strip()
+        if not drawn_for:
+            return False  # never drawn in this session (fresh load / restore): unchanged behaviour
+        return drawn_for != str(backing_state_owner(session) or "")
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def commit_backing_state_from_session(session: dict[str, Any], *, reason: str = "autosave") -> dict[str, Any]:
+    if backing_controls_are_foreign(session):
+        # A save (autosave, page change, song edit ...) never turns another source's controls into this source's
+        # settings: its own record stays as it is; with no record yet there is nothing of its own to save.
+        session["_backing_foreign_controls_save_kept"] = str(reason or "")
+        return canonical_backing_filters(session) or {}
     filters = gather_backing_filters(session)
     if reason not in ("autosave",):
         return write_canonical_backing_state(session, filters, reason=reason, local_edit=False)

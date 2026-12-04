@@ -298,3 +298,60 @@ def test_clearing_the_pending_edit_clears_its_owner(owner):
     bts.clear_backing_local_edit(s)
     assert bts.BACKING_DIRTY_OWNER_KEY not in s
     assert not bts.backing_pending_edit_is_foreign(s)
+
+
+# --- a workspace save never writes controls last drawn for another source ---------------------------------------------
+GEN = "entry_jam:Jam Session Generator:Jazz swing"
+STYLE_BLUES = "entry_jam:Style Jam Mode:Blues groove"
+
+
+def _generator_controls_then_style_jam(owner) -> dict:
+    """Controls drawn for the Generator jam (Jazz swing 140); the Style Jam Blues then set its own record."""
+    owner["id"] = GEN
+    s: dict = {"backing_groove_style": "Jazz swing", "backing_track_bpm": 140}
+    bts.note_backing_controls_drawn(s)
+    owner["id"] = STYLE_BLUES
+    s[bts.BACKING_STATE_KEY] = _record("Blues groove", 136, 0, who=STYLE_BLUES)
+    return s
+
+
+@pytest.fixture
+def jam_owner(monkeypatch):
+    live = {"id": GEN}
+    monkeypatch.setattr(bts, "backing_state_owner", lambda s: live["id"])
+    return live
+
+
+@pytest.mark.parametrize("reason", ["page_change", "autosave", "song_edit", "force_autosave"])
+def test_a_save_after_a_switch_keeps_the_new_sources_own_record(jam_owner, reason):
+    s = _generator_controls_then_style_jam(jam_owner)
+    assert bts.backing_controls_are_foreign(s)
+    out = bts.commit_backing_state_from_session(s, reason=reason)
+    assert out["backing_groove_style"] == "Blues groove"
+    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Blues groove"
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 136
+
+
+def test_a_save_with_no_record_for_the_new_source_writes_nothing_for_it(jam_owner):
+    s = _generator_controls_then_style_jam(jam_owner)
+    s.pop(bts.BACKING_STATE_KEY)
+    assert bts.commit_backing_state_from_session(s, reason="page_change") == {}
+    assert bts.BACKING_STATE_KEY not in s
+
+
+def test_once_the_page_draws_the_new_sources_controls_saves_resume(jam_owner):
+    s = _generator_controls_then_style_jam(jam_owner)
+    s["backing_groove_style"] = "Blues groove"
+    s["backing_track_bpm"] = 128               # the musician's tempo on the Style Jam's own controls
+    bts.note_backing_controls_drawn(s)
+    assert not bts.backing_controls_are_foreign(s)
+    bts.commit_backing_state_from_session(s, reason="page_change")
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 128
+
+
+def test_a_session_that_never_drew_the_controls_saves_as_before(jam_owner):
+    jam_owner["id"] = STYLE_BLUES
+    s: dict = {"backing_groove_style": "Blues groove", "backing_track_bpm": 120}
+    assert not bts.backing_controls_are_foreign(s)
+    bts.commit_backing_state_from_session(s, reason="page_change")
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 120
