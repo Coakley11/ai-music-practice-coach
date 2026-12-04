@@ -11299,6 +11299,261 @@ def curated_song_records() -> list[dict[str, Any]]:
               time_signature="4/4",
           ),
           chart_status="practice_level_verified"),
+        # ------------------------------------------------------------------
+        # BATCH C - romantic ballads, as ORIGINAL PRACTICE ARRANGEMENTS.
+        #
+        # What is sourced, per song, from an independent harmonic analysis:
+        # the tonal centre, the meter, a tempo figure, the section names, and
+        # the roman-numeral shape of each section. What is OURS: every bar
+        # length, every section length, the turnarounds, the voicings and the
+        # tier colours. Nothing here is a transcription of a recording or of
+        # any published arrangement, and `chart_status` is left at the default
+        # `practice_simplified` to say so.
+        # ------------------------------------------------------------------
+        _s("If I Ain't Got You", "Alicia Keys", "Soul", "G", {
+            "Intro": ["Cmaj7", "Bm7", "Am7", "Gmaj7"],
+            "Verse": ["Gmaj7", "Em7", "Am7", "D7", "Gmaj7", "Em7", "Am7", "D7"],
+            "Pre-Chorus": ["Gmaj7", "Am7", "Bm7", "Am7"],
+            "Chorus": ["Cmaj7", "Bm7", "Am7", "Gmaj7", "Cmaj7", "Bm7", "Am7", "D7"],
+            "Solo": [
+                "Gmaj7", "Em7", "Am7", "D7", "Gmaj7", "Em7", "Am7", "D7",
+                "Cmaj7", "Bm7", "Am7", "Gmaj7", "Cmaj7", "Bm7", "Am7", "D7",
+            ],
+        }, composer="Alicia Keys",
+          section_order=["Intro", "Verse", "Pre-Chorus", "Chorus", "Solo"],
+          chart_versions=_levels(
+              beginner={
+                  "Intro": ["C", "Bm", "Am", "G"],
+                  "Verse": ["G", "Em", "Am", "D7", "G", "Em", "Am", "D7"],
+                  "Pre-Chorus": ["G", "Am", "Bm", "Am"],
+                  "Chorus": ["C", "Bm", "Am", "G", "C", "Bm", "Am", "D7"],
+                  "Solo": [
+                      "G", "Em", "Am", "D7", "G", "Em", "Am", "D7",
+                      "C", "Bm", "Am", "G", "C", "Bm", "Am", "D7",
+                  ],
+              },
+              intermediate={
+                  "Intro": ["Cmaj7", "Bm7", "Am7", "Gmaj7"],
+                  "Verse": ["Gmaj7", "Em7", "Am7", "D7", "Gmaj7", "Em7", "Am7", "D7"],
+                  "Pre-Chorus": ["Gmaj7", "Am7", "Bm7", "Am7"],
+                  "Chorus": ["Cmaj7", "Bm7", "Am7", "Gmaj7", "Cmaj7", "Bm7", "Am7", "D7"],
+                  "Solo": [
+                      "Gmaj7", "Em7", "Am7", "D7", "Gmaj7", "Em7", "Am7", "D7",
+                      "Cmaj7", "Bm7", "Am7", "Gmaj7", "Cmaj7", "Bm7", "Am7", "D7",
+                  ],
+              },
+              advanced={
+                  # Bm7 stays plain: Bm9 would add C#, outside G major.
+                  "Intro": ["Cmaj9", "Bm7", "Am9", "Gmaj9"],
+                  "Verse": ["Gmaj9", "Em9", "Am9", "D13", "Gmaj9", "Em9", "Am9", "D13"],
+                  "Pre-Chorus": ["Gmaj9", "Am9", "Bm7", "Am9"],
+                  "Chorus": ["Cmaj9", "Bm7", "Am9", "Gmaj9", "Cmaj9", "Bm7", "Am9", "D13"],
+                  "Solo": [
+                      "Gmaj9", "Em9", "Am9", "D13", "Gmaj9", "Em9", "Am9", "D13",
+                      "Cmaj9", "Bm7", "Am9", "Gmaj9", "Cmaj9", "Bm7", "Am9", "D13",
+                  ],
+              },
+          ),
+          lyric_cues={
+              "Intro": ["Instrumental - the descending Cmaj7 to Gmaj7 figure sets the mood"],
+              "Verse": ["Vocal entrance - one chord per bar, let the line breathe"],
+              "Pre-Chorus": ["Lift - the harmony rises stepwise toward the chorus"],
+              "Chorus": ["Chorus entrance - the descending figure returns, fuller"],
+              "Solo": ["One 16-bar chorus to improvise over - loop for more"],
+          },
+          extensions=_ext(
+              arrangement_notes=(
+                  "**An original practice arrangement, not a transcription.** "
+                  "Sourced independently: concert **G major**, **3/4**, and the "
+                  "descending seventh-chord shape that gives the song its "
+                  "character (IV-iii-ii-I in the intro and chorus, I-vi-ii-V in "
+                  "the verse). **Ours:** the bar lengths, the 4/8/4/8-bar "
+                  "sections, the turnarounds and the tier colours. "
+                  "**Meter note:** the source notates 3/4; the record is felt "
+                  "in a compound 6/8 or 12/8 lilt, and the app supports 6/8 "
+                  "with a dotted-quarter pulse if that reads better - 3/4 was "
+                  "kept because it is what the source states. "
+                  "The engine has no gospel or triplet-soul groove, so "
+                  "**Ballad** is the closest fit; a player should supply the "
+                  "triplet feel. Lovely for alto or tenor sax over the "
+                  "descending changes."
+              ),
+              default_bpm=119,
+              default_groove="Ballad",
+              time_signature="3/4",
+              form="Intro 4 + Verse 8 + Pre-Chorus 4 + Chorus 8 (arranged)",
+              full_form_levels=["Beginner", "Intermediate"],
+              chart_confidence={
+                  "chords": "approximate-arrangement",
+                  "timing": "arrangement",
+                  "tempo": "source-figure",
+                  "form": "arrangement",
+              },
+              repertoire_tags=[
+                  "Soul", "Ballad", "Saxophone Friendly", "Flute Friendly",
+                  "Practice Arrangement",
+              ],
+          )),
+        _s("Because You Loved Me", "Celine Dion", "Pop", "Db", {
+            "Verse": ["Db", "Gb", "Bbm", "Absus4", "Db", "Gb", "Fm7", "Ab"],
+            "Pre-Chorus": ["Bbm", "Gb", "Ab", "Absus4"],
+            "Chorus": ["Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Ab"],
+            "Bridge": ["Bbm", "Gb", "F7", "Bbm"],
+            "Solo": [
+                "Db", "Gb", "Bbm", "Absus4", "Db", "Gb", "Fm7", "Ab",
+                "Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Ab",
+            ],
+        }, composer="Diane Warren",
+          section_order=["Verse", "Pre-Chorus", "Chorus", "Bridge", "Solo"],
+          chart_versions=_levels(
+              beginner={
+                  "Verse": ["Db", "Gb", "Bbm", "Ab", "Db", "Gb", "Fm", "Ab"],
+                  "Pre-Chorus": ["Bbm", "Gb", "Ab", "Ab"],
+                  "Chorus": ["Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Ab"],
+                  "Bridge": ["Bbm", "Gb", "F7", "Bbm"],
+                  "Solo": [
+                      "Db", "Gb", "Bbm", "Ab", "Db", "Gb", "Fm", "Ab",
+                      "Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Ab",
+                  ],
+              },
+              intermediate={
+                  "Verse": ["Db", "Gb", "Bbm", "Absus4", "Db", "Gb", "Fm7", "Ab"],
+                  "Pre-Chorus": ["Bbm", "Gb", "Ab", "Absus4"],
+                  "Chorus": ["Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Ab"],
+                  "Bridge": ["Bbm", "Gb", "F7", "Bbm"],
+                  "Solo": [
+                      "Db", "Gb", "Bbm", "Absus4", "Db", "Gb", "Fm7", "Ab",
+                      "Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Ab",
+                  ],
+              },
+              advanced={
+                  "Verse": ["Dbmaj7", "Gbmaj7", "Bbm9", "Absus4", "Dbmaj7", "Gbmaj7", "Fm7", "Ab13"],
+                  "Pre-Chorus": ["Bbm9", "Gbmaj7", "Ab13", "Absus4"],
+                  "Chorus": ["Gbmaj7", "Ab13", "Dbmaj7", "Bbm9", "Gbmaj7", "Ab13", "Dbmaj7", "Ab13"],
+                  # F7b9 is the altered dominant into the relative minor.
+                  "Bridge": ["Bbm9", "Gbmaj7", "F7b9", "Bbm9"],
+                  "Solo": [
+                      "Dbmaj7", "Gbmaj7", "Bbm9", "Absus4", "Dbmaj7", "Gbmaj7", "Fm7", "Ab13",
+                      "Gbmaj7", "Ab13", "Dbmaj7", "Bbm9", "Gbmaj7", "Ab13", "Dbmaj7", "Ab13",
+                  ],
+              },
+          ),
+          lyric_cues={
+              "Verse": ["Vocal entrance - sparse, piano and voice feel"],
+              "Pre-Chorus": ["Lift - relative minor opens the build"],
+              "Chorus": ["Chorus entrance - full band, IV-V-I shape"],
+              "Bridge": ["Bridge - turns to the relative minor, then the dominant pulls back"],
+              "Solo": ["One 16-bar chorus to improvise over - loop for more"],
+          },
+          extensions=_ext(
+              arrangement_notes=(
+                  "**An original practice arrangement, not a transcription.** "
+                  "Sourced independently: concert **D flat major** with a "
+                  "**B flat minor** bridge, **4/4**, and the verse shape "
+                  "I-IV-vi-Vsus. **Ours:** all bar and section lengths, the "
+                  "chorus and bridge progressions, the turnarounds and the tier "
+                  "colours. The source's chorus string decoded ambiguously, so "
+                  "the chorus here is built from the song's own diatonic "
+                  "material rather than guessed at - that is an arrangement "
+                  "decision, not a reading of the record. D flat suits both "
+                  "saxes (alto reads B flat, tenor reads E flat) and sits well "
+                  "for flute."
+              ),
+              default_bpm=120,
+              default_groove="Ballad",
+              time_signature="4/4",
+              form="Verse 8 + Pre-Chorus 4 + Chorus 8 + Bridge 4 (arranged)",
+              full_form_levels=["Beginner", "Intermediate"],
+              chart_confidence={
+                  "chords": "approximate-arrangement",
+                  "timing": "arrangement",
+                  "tempo": "source-figure",
+                  "form": "arrangement",
+              },
+              repertoire_tags=[
+                  "Pop", "Romantic Ballad", "Saxophone Friendly",
+                  "Flute Friendly", "Practice Arrangement",
+              ],
+          )),
+        _s("Endless Love", "Diana Ross & Lionel Richie", "Soul", "Bb", {
+            "Intro": ["Bb", "F"],
+            "Verse": ["Bb", "Gm", "Eb", "F", "Bb", "Gm", "Eb", "F"],
+            "Chorus": ["Eb", "F", "Bb", "Bb", "Eb", "F", "Gm", "F"],
+            "Bridge": ["Gm", "Cm", "F", "Bb"],
+            "Solo": [
+                "Bb", "Gm", "Eb", "F", "Bb", "Gm", "Eb", "F",
+                "Eb", "F", "Bb", "Bb", "Eb", "F", "Gm", "F",
+            ],
+        }, composer="Lionel Richie",
+          section_order=["Intro", "Verse", "Chorus", "Bridge", "Solo"],
+          chart_versions=_levels(
+              beginner={
+                  "Intro": ["Bb", "F"],
+                  "Verse": ["Bb", "Gm", "Eb", "F", "Bb", "Gm", "Eb", "F"],
+                  "Chorus": ["Eb", "F", "Bb", "Bb", "Eb", "F", "Gm", "F"],
+                  "Bridge": ["Gm", "Cm", "F", "Bb"],
+                  "Solo": [
+                      "Bb", "Gm", "Eb", "F", "Bb", "Gm", "Eb", "F",
+                      "Eb", "F", "Bb", "Bb", "Eb", "F", "Gm", "F",
+                  ],
+              },
+              intermediate={
+                  "Intro": ["Bb", "F"],
+                  "Verse": ["Bb", "Gm7", "Eb", "F", "Bb", "Gm7", "Eb", "F"],
+                  "Chorus": ["Eb", "F", "Bb", "Bb", "Eb", "F", "Gm7", "F"],
+                  "Bridge": ["Gm7", "Cm7", "F", "Bb"],
+                  "Solo": [
+                      "Bb", "Gm7", "Eb", "F", "Bb", "Gm7", "Eb", "F",
+                      "Eb", "F", "Bb", "Bb", "Eb", "F", "Gm7", "F",
+                  ],
+              },
+              advanced={
+                  "Intro": ["Bbmaj9", "F13"],
+                  "Verse": ["Bbmaj9", "Gm9", "Ebmaj9", "F13", "Bbmaj9", "Gm9", "Ebmaj9", "F13"],
+                  "Chorus": ["Ebmaj9", "F13", "Bbmaj9", "Bbmaj9", "Ebmaj9", "F13", "Gm9", "F13"],
+                  "Bridge": ["Gm9", "Cm9", "F13", "Bbmaj9"],
+                  "Solo": [
+                      "Bbmaj9", "Gm9", "Ebmaj9", "F13", "Bbmaj9", "Gm9", "Ebmaj9", "F13",
+                      "Ebmaj9", "F13", "Bbmaj9", "Bbmaj9", "Ebmaj9", "F13", "Gm9", "F13",
+                  ],
+              },
+          ),
+          lyric_cues={
+              "Intro": ["Instrumental - two bars to settle the key"],
+              "Verse": ["First vocal entrance - one chord per bar"],
+              "Chorus": ["Chorus entrance - IV-V-I, the big singalong shape"],
+              "Bridge": ["Bridge - relative minor through ii before the tonic returns"],
+              "Solo": ["One 16-bar chorus to improvise over - loop for more"],
+          },
+          extensions=_ext(
+              arrangement_notes=(
+                  "**An original practice arrangement, not a transcription.** "
+                  "Sourced independently: concert **B flat major**, **4/4**, "
+                  "and the chorus shape IV-V-I-V-vi. **Ours:** the verse, the "
+                  "bridge, every bar and section length, and the tier colours. "
+                  "**Tempo flag:** the source states 120 BPM, but this is a "
+                  "slow ballad and 120 looks like a double-time notation, so "
+                  "the default here is a slower **practice** tempo. Treat "
+                  "neither number as the record's. B flat is comfortable for "
+                  "tenor sax (reads C) and alto (reads G), and the slow "
+                  "harmonic rhythm leaves room for long phrases."
+              ),
+              default_bpm=76,
+              default_groove="Ballad",
+              time_signature="4/4",
+              form="Intro 2 + Verse 8 + Chorus 8 + Bridge 4 (arranged)",
+              full_form_levels=["Beginner", "Intermediate"],
+              chart_confidence={
+                  "chords": "approximate-arrangement",
+                  "timing": "arrangement",
+                  "tempo": "practice-default",
+                  "form": "arrangement",
+              },
+              repertoire_tags=[
+                  "Soul", "Romantic Ballad", "Duet", "Saxophone Friendly",
+                  "Flute Friendly", "Practice Arrangement",
+              ],
+          )),
         _s("One Note Samba", "Antonio Carlos Jobim", "Jazz", "Db", {
             "Verse": [
                 "Dbm7", "C7", "B7sus4", "Bb7b5",
