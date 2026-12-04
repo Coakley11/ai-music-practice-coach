@@ -1279,10 +1279,31 @@ def backing_state_owner(session: dict[str, Any]) -> str:
         if not ident:
             return ""
         if _backing_owner_family(session, ident) == "entry_jam":
-            return "entry_jam"
+            return _entry_jam_owner(session)
         return ident
     except Exception:
         return ""
+
+
+def _entry_jam_owner(session: dict[str, Any]) -> str:
+    """One owner per KIND of generated jam and its OWN groove (user, 2026-12-03).
+
+    Every launch of one jam must stay one owner (its launch id churns within a visit, 2026-11-30), but a Style Jam
+    generated as Blues must not take the Jazz Swing a Jam Session Generator jam was given before it: they were one
+    "entry_jam" owner, so the Generator's saved Feel became the Style Jam's. The groove is the jam's own (its style /
+    groove, normalised as its source default), so a style-label spelling change does not split it.
+    """
+    try:
+        from backing_context import get_backing_context, source_owned_default_groove
+
+        ctx = get_backing_context(session)
+        if ctx is None or str(getattr(ctx, "source", "") or "") != "entry_jam":
+            return "entry_jam"
+        mode = str(getattr(ctx, "entry_mode", "") or "").strip() or "jam"
+        groove = source_owned_default_groove(groove=getattr(ctx, "groove", ""), style=getattr(ctx, "style", ""))
+        return f"entry_jam:{mode}:{groove}"
+    except Exception:  # noqa: BLE001
+        return "entry_jam"
 
 
 def backing_state_owner_matches(session: dict[str, Any], stored_owner: Any) -> bool:

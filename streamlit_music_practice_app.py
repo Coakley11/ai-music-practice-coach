@@ -16471,9 +16471,9 @@ def _render_backing_step2_playback_action(
                     "Backing groove",
                     list(GROOVE_STYLE_CHOICES),
                     key="backing_groove_style",
-                    persist_state="session",  # see backing_widget_write_guard
                     label_visibility="collapsed",
                     on_change=_on_backing_feel_change,
+                    persist_state="session",  # see backing_widget_write_guard
                 )
                 st.caption("How the backing sounds. The song keeps its own style.")
             st.markdown("</div>", unsafe_allow_html=True)

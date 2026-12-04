@@ -141,3 +141,55 @@ def test_remount_noise_revert_is_retired_while_the_write_guard_is_active():
     i = src.index("_kc_noise = _feel_click and settings_change_is_remount_noise(st.session_state)")
     block = src[i:i + 900]
     assert '_backing_noop_write_guard' in block and "_kc_noise = False" in block
+
+
+# --- one owner per kind of generated jam and its own groove (user, 2026-12-03) ----------------------------------------
+from types import SimpleNamespace  # noqa: E402
+
+import backing_context  # noqa: E402
+
+
+@pytest.fixture
+def jam(monkeypatch):
+    state = {"launch": "creative:entry_jam:launch-1", "ctx": None}
+    monkeypatch.setattr(bps, "resolve_backing_source_identity", lambda s: state["launch"])
+    monkeypatch.setattr(backing_context, "get_backing_context", lambda s: state["ctx"])
+    return state
+
+
+def _jam_ctx(mode: str, style: str, groove: str = "Medium"):
+    return SimpleNamespace(source="entry_jam", entry_mode=mode, style=style, groove=groove)
+
+
+def test_a_style_jam_and_a_generator_jam_are_different_owners(jam):
+    jam["ctx"] = _jam_ctx("Jam Session Generator", "Jazz Swing")
+    gen = bts.backing_state_owner({})
+    jam["ctx"] = _jam_ctx("Style Jam Mode", "Blues")
+    style = bts.backing_state_owner({})
+    assert gen != style
+    assert gen.startswith("entry_jam:") and "Jazz swing" in gen and "Blues groove" in style
+
+
+def test_every_launch_of_one_jam_stays_one_owner(jam):
+    jam["ctx"] = _jam_ctx("Jam Session Generator", "Jazz Swing")
+    first = bts.backing_state_owner({})
+    jam["launch"] = "creative:entry_jam:launch-2"
+    assert bts.backing_state_owner({}) == first
+
+
+def test_a_style_label_spelling_change_does_not_split_one_jam(jam):
+    jam["ctx"] = _jam_ctx("Style Jam Mode", "Jazz Swing")
+    a = bts.backing_state_owner({})
+    jam["ctx"] = _jam_ctx("Style Jam Mode", "Jazz swing")
+    assert bts.backing_state_owner({}) == a
+
+
+def test_a_style_jam_blues_never_sees_a_generator_jazz_jams_settings(jam):
+    jam["ctx"] = _jam_ctx("Jam Session Generator", "Jazz Swing")
+    s: dict = {}
+    bts.mark_backing_user_edit(s)
+    bts.write_canonical_backing_state(s, {"backing_groove_style": "Jazz swing", "backing_track_bpm": 140}, reason="t")
+    assert bts.canonical_backing_filters(s)["backing_track_bpm"] == 140
+    jam["ctx"] = _jam_ctx("Style Jam Mode", "Blues")
+    jam["launch"] = "creative:entry_jam:launch-9"
+    assert bts.canonical_backing_filters(s) is None  # the Style Jam uses its own Blues defaults
