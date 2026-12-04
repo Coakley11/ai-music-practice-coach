@@ -257,7 +257,7 @@ class MultitrackHeadingTests(unittest.TestCase):
         from pathlib import Path
 
         src = Path("streamlit_music_practice_app.py").read_text(encoding="utf-8")
-        self.assertIn('section_open_fn(st, "BPM / Loop / Groove", icon="⏱")', src)
+        self.assertIn('section_open_fn(st, "Tempo, repeats and groove", icon="⏱")', src)
         self.assertNotIn('section_open_fn(st, "Key / BPM / meter", icon="⏱")', src)
 
 

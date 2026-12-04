@@ -204,11 +204,13 @@ class SaveLayerTests(unittest.TestCase):
         from multitrack_takes import layer_save_message, save_layer_take
 
         level, text = layer_save_message(save_layer_take(self.ss, SAX), "Alto sax")
-        self.assertEqual(level, "warning")
+        # 2026-12-03 wording: Keep take adds the take to the mix and says it is NOT kept for good until the
+        # project is saved - never a success, never a claim that it reached the account.
+        self.assertNotEqual(level, "success")
         low = text.lower()
-        self.assertIn("server", low)
-        self.assertIn("restart", low)
-        self.assertIn("not in your account", low)
+        self.assertIn("save your project", low)
+        self.assertIn("for good", low)
+        self.assertNotIn("saved to your account", low)
 
     def test_saving_one_layer_leaves_the_others_alone(self):
         from multitrack_takes import is_take_saved, save_layer_take
@@ -380,7 +382,7 @@ class ProjectSaveStatusTests(unittest.TestCase):
 
         level, text = project_save_message(None, "Project saved")
         self.assertNotEqual(level, "success")
-        self.assertIn("could not be confirmed", text)
+        self.assertIn("couldn't confirm your recordings were stored", text)
 
 
 if __name__ == "__main__":

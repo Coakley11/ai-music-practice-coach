@@ -154,7 +154,8 @@ class SaveMessage(unittest.TestCase):
         self.assertEqual(lvl, "error")
         self.assertIn("Guitar", txt)
         self.assertIn("the backing track", txt)
-        self.assertIn("NOT reach your account", txt)
+        self.assertIn("didn't reach your account", txt)
+        self.assertIn("Press Save project again", txt)
 
     def test_status_is_read_from_the_saved_fields(self):
         ss: dict = {}
@@ -169,8 +170,8 @@ class Wording(unittest.TestCase):
     def test_save_layer_is_not_presented_as_permanent_for_a_long_take(self):
         from multitrack_takes import LONG_TAKE_NOTICE
 
-        self.assertIn("does not keep a long recording permanently", LONG_TAKE_NOTICE)
-        self.assertIn("restart of the app can lose", LONG_TAKE_NOTICE)
+        self.assertIn("save your project", LONG_TAKE_NOTICE)
+        self.assertIn("can be lost if the app restarts", LONG_TAKE_NOTICE)
 
 
 if __name__ == "__main__":

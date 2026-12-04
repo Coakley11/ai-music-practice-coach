@@ -660,18 +660,19 @@ class C_TheExportNeverRendersASubstitute(unittest.TestCase):
     def setUpClass(cls):
         text = (Path(__file__).resolve().parent.parent / "streamlit_music_practice_app.py").read_text(
             encoding="utf-8", errors="replace")
-        start = text.index('if st.button(action_label("create_mix", "Create mixed WAV")')
-        cls.block = text[start:text.index("mixed = mix_multitrack(backing_y, track_items_for_mix)", start)]
+        # 2026-12-03: the download builds the mix in _mt_build_mix (the one Download button and the in-app copy).
+        start = text.index("def _mt_build_mix(")
+        cls.block = text[start:text.index("mixed = mix_multitrack(backing_y, items)", start)]
 
     def test_missing_or_conflicting_backing_stops_the_mix(self):
-        self.assertIn('_mt_status in ("missing", "conflict")', self.block)
+        self.assertIn('status in ("missing", "conflict")', self.block)
         self.assertLess(self.block.index("raise RuntimeError("), self.block.index("backing_bytes_to_float("))
 
     def test_the_recorded_backing_is_mixed_as_stored(self):
-        matched = self.block.index('_mt_status in ("matched", "none")')
+        matched = self.block.index('status in ("matched", "none")')
         render = self.block.index("backing_bytes_to_float(")
         self.assertLess(matched, render, "the stored audio is tried before any rendering")
-        self.assertIn('_load_audio_mono_bytes(_mt_mix_res["bytes"]', self.block)
+        self.assertIn('_load_audio_mono_bytes(res["bytes"]', self.block)
 
 
 # ============================================================================ D. Clear All

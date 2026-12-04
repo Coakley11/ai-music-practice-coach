@@ -244,7 +244,7 @@ class TestMultitrackExportCatalog(unittest.TestCase):
             Path(__file__).resolve().parents[1] / "multitrack_export_ui.py",
             encoding="utf-8",
         ).read()
-        self.assertIn("Download mixed track WAV", app_source)
+        self.assertIn("Download mixed recording", app_source)
         self.assertIn("Save Export", ui_source)
         self.assertIn("render_multitrack_export_library", app_source)
         self.assertIn("resolve_mixed_export_wav_bytes", app_source)

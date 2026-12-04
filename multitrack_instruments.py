@@ -194,18 +194,29 @@ def set_active(session_state: MutableMapping[str, Any], slot: str) -> None:
     session_state[ACTIVE_KEY] = slot
 
 
+def _icon(verb: str, text: str) -> str:
+    """The app's shared button icons (music_feature_icons.action_label)."""
+    try:
+        from music_feature_icons import action_label
+
+        return action_label(verb, text)
+    except Exception:
+        return text
+
+
 def confirm_remove(container: Any, session_state: MutableMapping[str, Any], slot: str, name: str) -> bool:
     """A two-step "Remove this instrument": the first press asks, the second removes. True on the second."""
     pending_key = f"_mt_remove_pending_{slot}"
     if not session_state.get(pending_key):
-        container.button(f"Remove {name}", key=f"mt_remove_ask_{slot}",
+        container.button(_icon("delete", f"Remove {name}"), key=f"mt_remove_ask_{slot}",
                          on_click=session_state.__setitem__, args=(pending_key, True))
         return False
     container.warning(f"Remove {name} and its recording from this project?")
     yes, no = container.columns(2)
     no.button("Keep it", key=f"mt_remove_cancel_{slot}", use_container_width=True,
               on_click=session_state.__setitem__, args=(pending_key, False))
-    if yes.button(f"Yes, remove {name}", key=f"mt_remove_yes_{slot}", type="primary", use_container_width=True):
+    if yes.button(_icon("delete", f"Yes, remove {name}"), key=f"mt_remove_yes_{slot}", type="primary",
+                  use_container_width=True):
         session_state.pop(pending_key, None)
         return True
     return False

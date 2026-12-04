@@ -262,7 +262,7 @@ class D5_SaveChangesKeepsTheProjectName(_ProjectCase):
 
     def test_the_library_panel_uses_the_project_name_before_any_automatic_one(self):
         src = (ROOT / "studio_history_ui.py").read_text(encoding="utf-8")
-        fill = src[src.index("MT-2 D5"):src.index('st_obj.info(f"Editing project:')]
+        fill = src[src.index("MT-2 D5"):src.index('st_obj.caption(f"Open project:')]
         self.assertIn("if active_catalog_id:", fill)
         self.assertIn("active_project_title(ss", fill)
         self.assertIn("own_title or default_project_name(", fill, "automatic names only without a project")
@@ -376,9 +376,9 @@ class Mobile_RecordingLayout(unittest.TestCase):
 
     def test_each_layers_chords_sit_directly_above_its_record_control(self):
         self.assertEqual(self.app.count("layer_chord_strip_html("), 1, "one strip per layer")
-        i_up = self.app.index('action_label("upload", f"Upload — {slot}")')
+        i_up = self.app.index('action_label("upload", "Use a recording file instead")')
         i_strip = self.app.index("layer_chord_strip_html(")
-        i_rec = self.app.index('st.caption(f"Record — {slot}")')
+        i_rec = self.app.index("_mt_live_take = _mt_live_fn(")
         self.assertLess(i_up, i_strip)
         self.assertLess(i_strip, i_rec)
         between = self.app[i_strip:i_rec]

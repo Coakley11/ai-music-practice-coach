@@ -26,7 +26,7 @@ class Icons(unittest.TestCase):
 
     def test_project_saves(self):
         s = src("studio_history_ui.py")
-        for text in ("Save Changes", "Save New Project", "Save as New Project"):
+        for text in ("Save project", "Save as a new project"):
             self.assertIn(f'action_label("save", "{text}")', s)
 
 

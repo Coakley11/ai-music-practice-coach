@@ -574,7 +574,7 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
         with save_cols[0]:
             if active_catalog_id:
                 if st_obj.button(
-                    "\U0001F4BE Save project",
+                    action_label("save", "Save project"),
                     type="primary",
                     key="mt_history_save_changes_btn",
                     use_container_width=True,
@@ -583,7 +583,7 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
                     _commit_and_save("update", "Saved")
             else:
                 if st_obj.button(
-                    "\U0001F4BE Save project",
+                    action_label("save", "Save project"),
                     type="primary",
                     key="mt_history_save_new_btn",
                     use_container_width=True,
@@ -592,7 +592,7 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
                     _commit_and_save("new", "Saved")
         with _more_save:
             if active_catalog_id and st_obj.button(
-                "Save as a new project",
+                action_label("save", "Save as a new project"),
                 key="mt_history_save_as_new_btn",
                 use_container_width=True,
                 disabled=not has_saveable,
@@ -600,7 +600,7 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             ):
                 _commit_and_save("new", "Saved as a new project")
         with save_cols[1]:
-            if st_obj.button("Start a new project", key="mt_new_project_btn", use_container_width=True,
+            if st_obj.button(action_label("new", "Start a new project"), key="mt_new_project_btn", use_container_width=True,
                              help="Starts empty. Your saved projects are not changed."):
                 try:
                     from multitrack_session_persistence import start_new_multitrack_project

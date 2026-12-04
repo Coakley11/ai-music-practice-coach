@@ -31285,7 +31285,7 @@ elif _studio_page == "multitrack":
                             )
 
                             uploaded = _c2_file.file_uploader(
-                                "Use a recording file instead",
+                                action_label("upload", "Use a recording file instead"),
                                 type=UPLOAD_AUDIO_FILE_TYPES,
                                 key=recorder_widget_key(st.session_state, slot, "upload"),
                                 max_upload_size=UPLOAD_MAX_SIZE_MB,
@@ -31699,7 +31699,7 @@ elif _studio_page == "multitrack":
                             if _mt_has_take and not _mt_take_kept:
                                 _save_col, _discard_col = st.columns(2)
                                 _mt_remove_clicked = _discard_col.button(
-                                    "\u21BA Try again",
+                                    action_label("reset", "Try again"),
                                     key=f"mt_discard_{slot}",
                                     use_container_width=True,
                                     help="Throw this take away and record it again.",
@@ -31745,7 +31745,7 @@ elif _studio_page == "multitrack":
                                     pass
                                 st.rerun()
                             if _save_col is not None and _save_col.button(
-                                "\u2713 Keep take", key=f"mt_save_{slot}", type="primary", use_container_width=True
+                                action_label("accept", "Keep take"), key=f"mt_save_{slot}", type="primary", use_container_width=True
                             ):
                                 # MT-1: Save layer keeps what this layer holds NOW. It used to take the
                                 # uploader's file first - an older take than a later microphone one - and
@@ -31900,7 +31900,7 @@ elif _studio_page == "multitrack":
                         key="mt_add_instrument_pick",
                     )
                     _ad_b.button(
-                        "➕ Add",
+                        action_label("add", "Add"),
                         key="mt_add_instrument_btn",
                         use_container_width=True,
                         disabled=not st.session_state.get("mt_add_instrument_pick"),
@@ -32088,7 +32088,7 @@ elif _studio_page == "multitrack":
 
             _mt_clear_confirmed = False
             if not _mt_clear_all_pending(st.session_state):
-                st.button("🗑 Clear all recordings", use_container_width=True,
+                st.button(action_label("delete", "Clear all recordings"), use_container_width=True,
                           key="mt_clear_all_btn", on_click=_mt_request_clear_all, args=(st.session_state,))
             else:
                 _mt_cw = _mt_clear_all_warning(st.session_state)
@@ -32273,7 +32273,7 @@ elif _studio_page == "multitrack":
 
             _mt_file_stem = "".join(ch if ch.isalnum() or ch in " -_" else "_" for ch in str(song or "Recording")).strip() or "Recording"
             st.download_button(
-                "\u2B07 Download mixed recording",
+                action_label("download", "Download mixed recording"),
                 data=_mt_download_data,
                 file_name=f"{_mt_file_stem} - {'with' if _mt_include else 'without'} backing.wav",
                 mime="audio/wav",
@@ -32304,7 +32304,7 @@ elif _studio_page == "multitrack":
 
             mixed_export_wav = resolve_mixed_export_wav_bytes(st.session_state)
             with st.expander("Saved mixes and coaching", expanded=False):
-                if st.button("Keep a copy of this mix in the app", key="mt_make_copy_btn",
+                if st.button(action_label("save", "Keep a copy of this mix in the app"), key="mt_make_copy_btn",
                              disabled=(not track_items_for_mix) or (not _mt_any_inst) or bool(_mt_block),
                              use_container_width=True):
                     try:

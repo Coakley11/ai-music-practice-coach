@@ -163,12 +163,14 @@ class OneEmptyLayerOpensSoTheControlIsFound(unittest.TestCase):
         self.assertEqual(auto_open_slot({"mt_tracks": {}}, []), "")
 
     def test_the_page_uses_the_rule_for_the_layer_expander(self) -> None:
-        self.assertIn("from multitrack_takes import auto_open_slot", APP)
-        self.assertIn("_mt_auto_open = auto_open_slot(st.session_state, MT_SLOTS)", APP)
-        self.assertIn('st.expander(f"Layer controls — {slot}", expanded=_slot_expanded)', APP)
+        # 2026-12-03: the open instrument (a new project starts with one, ready to record) shows its recorder
+        # directly - no collapsed panel to open first.
+        self.assertIn("_mt_ensure_first_instrument(", APP)
+        self.assertIn("_mt_active = _mt_active_slot(st.session_state, MT_SLOTS)", APP)
+        self.assertIn("if _mt_is_active:", APP)
 
     def test_a_recorded_layer_still_opens_as_it_always_did(self) -> None:
-        self.assertIn("_slot_expanded = _slot_ready or (slot == _mt_auto_open", APP)
+        self.assertIn("_mt_is_active = slot == _mt_active", APP)
 
 
 class TheHarnessMeasuresWhatAHumanSees(unittest.TestCase):
