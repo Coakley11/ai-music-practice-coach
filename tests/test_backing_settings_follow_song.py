@@ -152,15 +152,17 @@ class DifferentSongStartsFresh(unittest.TestCase):
 
 
 class WorkflowBackingUnchanged(unittest.TestCase):
-    def test_a_creative_jam_keeps_its_bpm_and_drops_its_feel_on_leave(self) -> None:
-        # User rule 2026-11-30 (replaces "a jam's Backing knobs end on leave"): a generated session follows the song
-        # rule -- the chosen BPM stays for the visit, the Feel chosen on Backing returns to the jam's own.
+    def test_a_creative_jam_keeps_its_bpm_and_feel_on_leave(self) -> None:
+        # User rule 2026-12-04 (replaces the 2026-11-30 Feel reset): a generated session follows the song rule --
+        # the Feel and BPM chosen on Backing stay while the musician visits other pages.
         s = _song_session()
         s[BACKING_CONTEXT_KEY]["source"] = "entry_jam"
         _tweak(s)
+        s["backing_groove_style"] = "Rock groove"
+        capture_backing_play_session_overrides(s)
         expire_backing_play_session_on_page_exit(s, previous_page="backing", new_page="creative")
         self.assertFalse(s[BACKING_PLAY_SESSION_KEY].get("expired"))
-        self.assertNotIn("groove", s[BACKING_PLAY_SESSION_KEY].get("overrides") or {})
+        self.assertEqual(s["backing_groove_style"], "Rock groove")
         self.assertEqual(int((s[BACKING_PLAY_SESSION_KEY].get("overrides") or {}).get("bpm") or 0), 96)
 
 

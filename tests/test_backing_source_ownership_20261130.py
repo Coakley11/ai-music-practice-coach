@@ -7,8 +7,9 @@ chosen turned to Ballad; after Blue Bossa the same Custom song showed Bossa nova
   * an "Auto" groove was inferred from the active CATALOG song's chart for every source except jams;
   * the saved Backing settings were one record for every source, and their Feel overrode the Feel control at Play;
   * a play session left by the previous source was re-stamped as the new one's when the launch id matched.
-Rules: leaving Backing resets the Feel chosen there (and Scope) to the source's own default and keeps the BPM for
-the song visit, for every song and generated session; a Mission's Backing still ends with the visit.
+Rules: leaving Backing keeps the Feel and BPM the musician chose for this song (user, 2026-12-04, replacing the
+2026-11-30 Feel reset) and returns Scope to Full song, for every song and generated session; a Mission's Backing
+still ends with the visit.
 """
 from __future__ import annotations
 
@@ -199,15 +200,17 @@ def _bag(groove="Rock groove", bpm=100):
 
 
 @pytest.mark.parametrize("kind", ["regular_song", "custom_progression", "song_improv", "entry_jam"])
-def test_leaving_backing_resets_the_chosen_feel_and_keeps_the_bpm(monkeypatch, kind):
+@pytest.mark.parametrize("new_page", ["practice", "composition", "multitrack", "songs", "creative"])
+def test_leaving_backing_keeps_the_chosen_feel_and_bpm(monkeypatch, kind, new_page):
+    """User 2026-12-04: a manual Feel / BPM persists for the song; no page resets it (replaces the 11-30 Feel reset)."""
     monkeypatch.setattr(bps, "_backing_source_kind", lambda s: kind)
     s = {bps.BACKING_PLAY_SESSION_KEY: _bag(), "backing_groove_style": "Rock groove", "backing_track_bpm": 100,
          bts.BACKING_STATE_KEY: {"backing_groove_style": "Rock groove", "backing_track_bpm": 100}}
-    assert bps.expire_backing_play_session_on_page_exit(s, previous_page="backing", new_page="practice")
-    assert s["backing_groove_style"] == "Jazz swing"
-    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Jazz swing"
+    assert bps.expire_backing_play_session_on_page_exit(s, previous_page="backing", new_page=new_page)
+    assert s["backing_groove_style"] == "Rock groove"
+    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Rock groove"
     ov = s[bps.BACKING_PLAY_SESSION_KEY]["overrides"]
-    assert "groove" not in ov and ov["bpm"] == 100  # the chosen tempo stays for the song visit
+    assert ov["groove"] == "Rock groove" and ov["bpm"] == 100  # both stay for the song
     assert not s[bps.BACKING_PLAY_SESSION_KEY].get("expired")
     assert s["backing_track_scope"] == "Full song"
 
