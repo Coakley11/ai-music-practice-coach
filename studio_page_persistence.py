@@ -249,6 +249,8 @@ _PAGE_LOCAL_KEYS: dict[str, frozenset[str]] = {
             "include_backing_mix",
             "mt_backing_mute",
             "mt_backing_solo",
+            "mt_added_slots",
+            "mt_active_slot",
             "mt_backing_scope",
             "mt_backing_duration",
             "mt_backing_prepared_at",

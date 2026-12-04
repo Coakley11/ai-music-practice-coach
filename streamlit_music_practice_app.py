@@ -31097,32 +31097,11 @@ elif _studio_page == "multitrack":
 
         with st.container(key="multitrack_layers_panel", border=False):
             st.markdown(
-                '<p class="ui-multitrack-step-kicker">Step 2 · Layers</p>',
+                '<p class="ui-multitrack-step-kicker">Step 2 · Record Your Instruments</p>',
                 unsafe_allow_html=True,
             )
-            st.caption(
-                "Record or upload each instrument slot, then adjust volume, mute, and solo. "
-                "One Record plays your count-in, the backing and the layers you have already "
-                "saved, and captures your playing against them on the same clock."
-            )
-            try:
-                from upload_media import upload_format_labels, upload_max_size_caption
-
-                st.caption(
-                    "Accepted: "
-                    + ", ".join(upload_format_labels())
-                    + ". "
-                    + upload_max_size_caption()
-                    + "."
-                )
-            except Exception:
-                st.caption("Accepted: WAV, MP3, M4A, MP4, MOV, OGG, FLAC. Maximum file size: 500 MB.")
-            st.caption(
-                "**How this works:** Align = shift a layer earlier/later · "
-                "Mute = silence a layer · Solo = hear one layer by itself · "
-                "Monitor backing = hear the backing while recording · "
-                "Loop section = repeat the selected section while recording"
-            )
+            st.caption("Press Record, count in, and play along. You hear the instruments you already recorded. "
+                       "Use headphones so the microphone only picks up you.")
             # 2026-12-03: "Hear backing" is a recording choice, so it sits with the recorders. It is the same
             # setting as before (mt_use_backing_monitor): each recorder below plays the backing only when on.
             try:
@@ -31192,597 +31171,658 @@ elif _studio_page == "multitrack":
             except Exception:
                 pass
 
-            # Issue 78C: one empty layer starts open so the Record control is discoverable
-            # without a tap. It stays open while the project holds no audio at all - Streamlit
-            # re-applies `expanded` on every rerun, so anything less closes the control it just
-            # gave the musician - and stops entirely once any layer holds a take.
-            try:
-                from multitrack_takes import auto_open_slot
+            # 2026-12-03: the page shows the instruments the musician added (a new project starts with their
+            # own instrument), and the one being recorded is open - so Record is in view without a tap
+            # (Issue 78C) and only one recorder loads the backing at a time.
+            from multitrack_instruments import (
+                MAX_INSTRUMENTS as _MT_MAX_INSTRUMENTS,
+                active_slot as _mt_active_slot,
+                add_instrument as _mt_add_instrument,
+                added_slots as _mt_added_slots,
+                commit_editor as _mt_commit_editor,
+                confirm_remove as _mt_confirm_remove,
+                ensure_first_instrument as _mt_ensure_first_instrument,
+                remove_instrument as _mt_remove_instrument,
+                set_active as _mt_set_active,
+                sync_editor as _mt_sync_editor,
+            )
+            from multitrack_takes import is_take_saved
 
-                _mt_auto_open = auto_open_slot(st.session_state, MT_SLOTS)
-            except Exception:
-                _mt_auto_open = ""
+            def _mt_css_slot(_s):
+                return "".join(ch if ch.isalnum() else "_" for ch in str(_s)).strip("_").lower() or "slot"
+
+            _mt_ensure_first_instrument(
+                st.session_state, MT_SLOTS, str(st.session_state.get("instrument") or globals().get("instrument") or "")
+            )
+            _mt_shown = _mt_added_slots(st.session_state, MT_SLOTS)
+            _mt_active = _mt_active_slot(st.session_state, MT_SLOTS)
             for slot in MT_SLOTS:
                 _slot_ready = bool(st.session_state.mt_tracks.get(slot))
-                _slot_expanded = _slot_ready or (slot == _mt_auto_open and bool(_mt_auto_open))
+                # 2026-12-03: only the instruments the musician added are on the page (a slot with audio
+                # always is); the one being recorded is open, every other one is a single row.
+                if slot not in _mt_shown:
+                    continue
+                _mt_is_active = slot == _mt_active
+                layer_name = str(st.session_state.get(f"mt_name_{slot}") or slot)
+                if layer_name == slot and _mt_layer_chords_ok:
+                    # An older project named layers after their storage slot ("Sax / winds", "Extra layer"):
+                    # show the instrument's own name instead (display only; nothing saved is rewritten).
+                    from multitrack_instruments import short_name as _mt_short_name
+
+                    layer_name = _mt_short_name(layer_instrument(st.session_state, slot))
                 try:
                     from music_feature_icons import format_icon_html, instrument_icon
 
                     _layer_ico = format_icon_html(instrument_icon(slot))
                 except Exception:
-                    _layer_ico = "✨"
-                st.markdown(
+                    _layer_ico = "\u2728"
+                _mt_take_kept = _slot_ready and is_take_saved(st.session_state, slot)
+                _mt_chip = (
+                    ("\u2713 Kept", "#166534", "#dcfce7") if _mt_take_kept
+                    else ("New take \u2014 not kept yet", "#9a3412", "#ffedd5") if _slot_ready
+                    else ("Ready to record", "#1e3a8a", "#dbeafe") if _mt_is_active
+                    else ("Not recorded yet", "#475569", "#f1f5f9")
+                )
+                _mt_head_html = (
                     f'<p class="ui-mt-layer-heading">'
                     f'<span class="ui-mt-layer-ico" aria-hidden="true">{_layer_ico}</span>'
-                    f'<span>{html.escape(slot)}</span> '
-                    f'{multitrack_layer_badge_html(ready=_slot_ready)}</p>',
-                    unsafe_allow_html=True,
+                    f'<span>{html.escape(layer_name)}</span> '
+                    f'<span style="font-size:0.78rem;font-weight:700;border-radius:999px;padding:2px 10px;'
+                    f'color:{_mt_chip[1]};background:{_mt_chip[2]}">{_mt_chip[0]}</span></p>'
                 )
-                with st.expander(f"Layer controls — {slot}", expanded=_slot_expanded):
-                    c1, c2, c3 = st.columns([1.2, 1, 1])
-
-                    with c1:
-                        layer_name = st.text_input(
-                            "Layer name",
-                            value=st.session_state.get(f"mt_name_{slot}", slot),
-                            key=f"mt_name_{slot}",
+                with st.container(key=f"mt_inst_{_mt_css_slot(slot)}", border=True):
+                    if not _mt_is_active:
+                        _hd_a, _hd_b = st.columns([3, 1.2], vertical_alignment="center")
+                        _hd_a.markdown(_mt_head_html, unsafe_allow_html=True)
+                        _hd_b.button(
+                            "\U0001F399 Record again" if _slot_ready else "\U0001F399 Record",
+                            key=f"mt_open_{slot}",
+                            use_container_width=True,
+                            on_click=_mt_set_active,
+                            args=(st.session_state, slot),
                         )
-                        if _mt_layer_chords_ok:
-                            _layer_inst_options = layer_instrument_options()
-                            _layer_inst_default = layer_instrument(st.session_state, slot)
-                            st.selectbox(
-                                "Chart this layer for",
-                                _layer_inst_options,
-                                index=_layer_inst_options.index(_layer_inst_default)
-                                if _layer_inst_default in _layer_inst_options
-                                else 0,
-                                key=f"{LAYER_INSTRUMENT_KEY_PREFIX}{slot}",
-                                help=(
-                                    "Chord names this player reads. Transposing instruments read their "
-                                    "written chords; the backing keeps sounding in concert pitch."
-                                ),
+                    else:
+                        st.markdown(_mt_head_html, unsafe_allow_html=True)
+                    if _mt_is_active:
+                        c1 = st.container()
+                        c2 = st.expander(f"More options for {layer_name}", expanded=False)
+                        with c2:
+                            _c2_name = st.container()
+                            _c2_time = st.container()
+                            _c2_file = st.container()
+                            _c2_remove = st.container()
+                        with _c2_name:
+                            st.text_input(
+                                "Name",
+                                key=_mt_sync_editor(st.session_state, "mt_name_", slot, layer_name),
+                                on_change=_mt_commit_editor,
+                                args=(st.session_state, "mt_name_", slot),
+                                max_chars=40,
                             )
-
-                        from upload_media import UPLOAD_AUDIO_FILE_TYPES, UPLOAD_MAX_SIZE_MB
-
-                        from multitrack_takes import (
-                            choose_landed_take,
-                            consume_landed_take,
-                            discard_button_label,
-                            discard_take,
-                            mark_take_saved,
-                            mark_take_unsaved,
-                            recorder_widget_key,
-                            take_status_line,
-                        )
-
-                        uploaded = st.file_uploader(
-                            action_label("upload", f"Upload — {slot}"),
-                            type=UPLOAD_AUDIO_FILE_TYPES,
-                            key=recorder_widget_key(st.session_state, slot, "upload"),
-                            max_upload_size=UPLOAD_MAX_SIZE_MB,
-                        )
-                        # One Record, on the recording clock. The count-in, the backing and every
-                        # layer this player is overdubbing against are all scheduled on the same
-                        # AudioContext that captures the microphone, so where musical zero sits
-                        # inside the take is read off frame counters. The old control was
-                        # st.audio_input, which runs in the Streamlit document and cannot know
-                        # anything about the transport: its pre-roll was whatever gap there happened
-                        # to be between pressing Play and pressing Record, and nothing measured it.
-                        if _mt_layer_chords_ok:
-                            # Chord progression for THIS player, in its own (written) key, highlighted
-                            # from the clock of whatever is sounding: the transport while playing, the
-                            # recorder while recording (MT-2 D1). Directly above Record / Stop, so the
-                            # chords and the control stay on screen together on a phone (MT-2 mobile).
-                            _layer_inst = layer_instrument(st.session_state, slot)
-                            _layer_cells = layer_chord_timeline(
-                                project_chords_for_layer(
-                                    _mt_concert_bars,
-                                    concert_key=concert_key,
-                                    instrument=_layer_inst,
-                                    session_state=st.session_state,
-                                ),
-                                bar_duration=_mt_bar_sec,
-                                loops=mt_loops,
-                                count_in_sec=_mt_count_in_sec,
-                            )
-                            components.html(
-                                layer_chord_strip_html(
-                                    _layer_cells,
-                                    layer_id=slot,
-                                    key_label=layer_key_label(concert_key, _layer_inst, st.session_state),
-                                    instrument=_layer_inst,
-                                ),
-                                height=108,
-                                scrolling=False,
-                            )
-                        _mt_live_take = None
-                        _mt_live_ok = False
-                        try:
-                            from multitrack_live_recorder import render_layer_recorder as _mt_live_fn
-                        except Exception:
-                            _mt_live_fn = None
-                        if _mt_live_fn is not None:
-                            st.caption(f"Record — {slot}")
-                            try:
-                                _mt_live_take = _mt_live_fn(
-                                    st,
-                                    st.session_state,
-                                    key=recorder_widget_key(st.session_state, slot, "liverecord"),
-                                    slot=slot,
-                                    slots=MT_SLOTS,
-                                    backing_wav=(monitor_wav if use_backing_monitor else None),
-                                    # Issue 77A. This was the PREDICTED length
-                                    # (bars x bar_seconds x loops), and the renderer
-                                    # could never match it: synthesize_chords_to_numpy
-                                    # leaves a full second of decay after the music, and
-                                    # the recorder refuses any asset more than 0.6 s from
-                                    # what it was told to expect. Every prepared backing
-                                    # was therefore rejected and Record was disabled on
-                                    # every layer - measured 16.0 predicted against 17.0
-                                    # rendered, 32.0 against 33.0, 48.0 against 49.0. The
-                                    # estimate also counted the chart on screen while the
-                                    # render uses the canonical concert sections (72 bars
-                                    # against 78 on a real song). So the duration is now
-                                    # measured from the very bytes the recorder will
-                                    # fetch, which leaves the tolerance doing its real
-                                    # job: catching an asset that is not the one this
-                                    # project means.
-                                    backing_duration_sec=_mt_backing_duration_for_recorder(
-                                        monitor_wav if use_backing_monitor else None,
-                                        st.session_state.get(
-                                            "mt_backing_duration", mt_backing_duration
-                                        ),
+                            if _mt_layer_chords_ok:
+                                st.selectbox(
+                                    "Instrument",
+                                    layer_instrument_options(),
+                                    key=_mt_sync_editor(
+                                        st.session_state, LAYER_INSTRUMENT_KEY_PREFIX, slot,
+                                        layer_instrument(st.session_state, slot),
                                     ),
-                                    count_in_bars=mt_count_in_bars,
-                                    bpm=mt_bpm,
-                                    beats_per_bar=mt_beats_per_bar,
+                                    on_change=_mt_commit_editor,
+                                    args=(st.session_state, LAYER_INSTRUMENT_KEY_PREFIX, slot),
+                                    help="Its chords are shown in this instrument's own key.",
                                 )
-                                _mt_live_ok = True
-                            except Exception as _mt_live_err:
-                                # Falling back silently would hand the player a recorder that
-                                # cannot measure anything, and look like it had always been that
-                                # way. Say so, and keep the reason for diagnosis.
-                                _mt_live_ok = False
-                                st.session_state["_mt_live_recorder_error"] = str(_mt_live_err)[:300]
-                                st.warning(
-                                    "**The synchronized recorder could not start on this device.** "
-                                    "Below is the compatibility recorder: it captures your playing, "
-                                    "but it is **not on the shared clock** - it plays no count-in, "
-                                    "nothing plays along with you, and where bar 1 beat 1 sits in "
-                                    "the take is not measured, so you would line it up by hand with "
-                                    "this layer's Align control. Reloading the page, or allowing "
-                                    "microphone access, usually brings the synchronized recorder "
-                                    "back."
-                                )
+                        with c1:
+                            from upload_media import UPLOAD_AUDIO_FILE_TYPES, UPLOAD_MAX_SIZE_MB
 
-                        # Issue 77A: when the recorder could not load one of the parts it was asked
-                        # to play along with, say WHICH part and offer a way forward. The component
-                        # says so in small print inside its own frame and names nothing, because the
-                        # acknowledgement that carries the asset's identity used to be discarded.
-                        if _mt_live_ok:
-                            try:
-                                from multitrack_monitor_assets import (
-                                    asset_slot,
-                                    exclude_monitor,
-                                    excluded_notice,
-                                    failure_detail,
-                                    layer_recorder_ack,
-                                    monitor_failure_message,
-                                    request_retry,
-                                )
-
-                                _mt_asset_notice = excluded_notice(st.session_state)
-                                if _mt_asset_notice:
-                                    st.caption(_mt_asset_notice)
-                                _mt_asset_msg = monitor_failure_message(
-                                    st.session_state,
-                                    slot,
-                                    excluded_any=bool(_mt_asset_notice),
-                                )
-                                if _mt_asset_msg:
-                                    st.warning(_mt_asset_msg)
-                                    _mt_ack = layer_recorder_ack(st.session_state, slot)
-                                    _mt_bad_slot = asset_slot(_mt_ack.get("failed_asset"))
-                                    _retry_col, _skip_col = st.columns(2)
-                                    if _retry_col.button(
-                                        "↻ Try loading again",
-                                        key=f"mt_asset_retry_{slot}",
-                                        use_container_width=True,
-                                        help="Fetch and decode the parts again.",
-                                    ):
-                                        request_retry(st.session_state)
-                                        st.rerun()
-                                    if _mt_bad_slot:
-                                        if _skip_col.button(
-                                            f"Record without {st.session_state.get(f'mt_name_{_mt_bad_slot}') or _mt_bad_slot}",
-                                            key=f"mt_asset_skip_{slot}",
-                                            use_container_width=True,
-                                            help=(
-                                                "Leaves that layer out of what plays while you "
-                                                "record. The take is measured against what "
-                                                "actually played, so it stays honest about what "
-                                                "you heard."
-                                            ),
-                                        ):
-                                            exclude_monitor(st.session_state, _mt_bad_slot)
-                                            st.rerun()
-                                    else:
-                                        _skip_col.caption(
-                                            "Switch Step 1 to **Free layering (no backing)** to "
-                                            "record with the count-in and your own layers only."
-                                        )
-                                    _mt_detail = failure_detail(st.session_state, slot)
-                                    if _mt_detail:
-                                        with st.expander("Technical detail", expanded=False):
-                                            st.caption(_mt_detail)
-                            except ImportError:
-                                pass
-
-                        recorded = None
-                        if not _mt_live_ok:
-                            try:
-                                # Fallback only, for a build where the component cannot render.
-                                # st.audio_input defaults to sample_rate=16000 — a speech rate
-                                # that discards everything above 8 kHz, so high flute notes and
-                                # guitar attacks lose the partials that define their tone.
-                                _mt_rec_label = f"Record — {slot} (compatibility, not time-aligned)"
-                                _mt_rec_key = recorder_widget_key(st.session_state, slot, "record")
-                                try:
-                                    recorded = st.audio_input(
-                                        _mt_rec_label,
-                                        key=_mt_rec_key,
-                                        **({"sample_rate": _mt_capture_sr} if _mt_capture_sr else {}),
-                                    )
-                                except TypeError:
-                                    # A Streamlit without the sample_rate argument still records,
-                                    # at its own default. Asking for better audio must never be
-                                    # the reason the recorder disappears.
-                                    recorded = st.audio_input(_mt_rec_label, key=_mt_rec_key)
-                            except Exception:
-                                recorded = None
-                                st.caption("Recording unavailable in this build — upload still works.")
-
-                        # MT-1: which take lands on THIS run is decided by input EVENTS. The uploader
-                        # and the fallback recorder hand back their last value on every rerun, and
-                        # the synchronized recorder returns a take only once - so "recorded or
-                        # uploaded" here put the earlier upload back over a new microphone take one
-                        # rerun after it arrived. choose_landed_take lands each event once; the
-                        # source still says which recorder produced the take (only the shared-clock
-                        # one was measured on the recording clock).
-                        try:
-                            from multitrack_live_recorder import take_filename as _mt_take_filename
-
-                            _mt_live_name = _mt_take_filename(slot)
-                        except Exception:
-                            _mt_live_name = "layer-take.wav"
-                        _mt_choice = choose_landed_take(
-                            st.session_state,
-                            slot,
-                            live_take=_mt_live_take,
-                            recorded=recorded,
-                            uploaded=uploaded,
-                            live_name=_mt_live_name,
-                        )
-                        if _mt_choice is not None:
-                            _mt_landed_bytes = _mt_choice["bytes"]
-                            _mt_landed_name = _mt_choice["name"]
-                            _mt_landed_source = _mt_choice["source"]
-                        else:
-                            _mt_landed_bytes = None
-                            _mt_landed_name = ""
-                            _mt_landed_source = ""
-                        # A recording that produced no usable audio must never replace a layer the
-                        # musician has already kept. A WAV header alone is 44 bytes, so anything
-                        # this small is a failed capture, not a take.
-                        if _mt_landed_bytes is not None and len(_mt_landed_bytes) < 512:
-                            st.warning(
-                                "That recording came back empty, so nothing was changed - the audio "
-                                "already in this layer is untouched. Please try recording again."
+                            from multitrack_takes import (
+                                choose_landed_take,
+                                consume_landed_take,
+                                discard_button_label,
+                                discard_take,
+                                mark_take_saved,
+                                mark_take_unsaved,
+                                recorder_widget_key,
+                                take_status_line,
                             )
-                            _mt_landed_bytes = None
-                            _mt_landed_name = ""
-                            _mt_landed_source = ""
-                        # Issue 77A: a take is DECODED before it becomes a layer. The size guard
-                        # above accepts anything over 512 bytes, so a file no decoder can read used
-                        # to become a take - and then disabled Record on every OTHER layer, because
-                        # each of those has to decode it to play along with it.
-                        #
-                        # This used to apply to uploads only, on the grounds that "this app wrote
-                        # those bytes itself". It did not, quite: a recorded take is encoded by the
-                        # recorder's JavaScript in the browser and carried back to Python, so a
-                        # capture glitch or a truncated transfer can leave more than 512 bytes that
-                        # no decoder reads - and that is exactly "its audio could not be played by
-                        # this browser" on the NEXT layer. Size is not proof of audio, whoever
-                        # produced the bytes, so every landed take is decoded the same way.
-                        if _mt_landed_bytes is not None and _mt_landed_source:
+
+                            uploaded = _c2_file.file_uploader(
+                                "Use a recording file instead",
+                                type=UPLOAD_AUDIO_FILE_TYPES,
+                                key=recorder_widget_key(st.session_state, slot, "upload"),
+                                max_upload_size=UPLOAD_MAX_SIZE_MB,
+                            )
+                            # One Record, on the recording clock. The count-in, the backing and every
+                            # layer this player is overdubbing against are all scheduled on the same
+                            # AudioContext that captures the microphone, so where musical zero sits
+                            # inside the take is read off frame counters. The old control was
+                            # st.audio_input, which runs in the Streamlit document and cannot know
+                            # anything about the transport: its pre-roll was whatever gap there happened
+                            # to be between pressing Play and pressing Record, and nothing measured it.
+                            if _mt_layer_chords_ok:
+                                # Chord progression for THIS player, in its own (written) key, highlighted
+                                # from the clock of whatever is sounding: the transport while playing, the
+                                # recorder while recording (MT-2 D1). Directly above Record / Stop, so the
+                                # chords and the control stay on screen together on a phone (MT-2 mobile).
+                                _layer_inst = layer_instrument(st.session_state, slot)
+                                _layer_cells = layer_chord_timeline(
+                                    project_chords_for_layer(
+                                        _mt_concert_bars,
+                                        concert_key=concert_key,
+                                        instrument=_layer_inst,
+                                        session_state=st.session_state,
+                                    ),
+                                    bar_duration=_mt_bar_sec,
+                                    loops=mt_loops,
+                                    count_in_sec=_mt_count_in_sec,
+                                )
+                                components.html(
+                                    layer_chord_strip_html(
+                                        _layer_cells,
+                                        layer_id=slot,
+                                        key_label=layer_key_label(concert_key, _layer_inst, st.session_state),
+                                        instrument=_layer_inst,
+                                    ),
+                                    height=108,
+                                    scrolling=False,
+                                )
+                            _mt_live_take = None
+                            _mt_live_ok = False
                             try:
-                                from multitrack_audio_validation import (
-                                    check_audio_bytes,
-                                    rejection_message,
-                                    unverified_notice,
-                                )
-
-                                _mt_check = check_audio_bytes(_mt_landed_bytes, _mt_landed_name)
-                                # Three outcomes, not two. A file accepted because no decoder was
-                                # available has NOT been shown to play, and must not be presented
-                                # as though it had: the browser still has to decode it while
-                                # recording, and if it cannot, Record is held back and this layer
-                                # is named.
-                                _mt_unverified = unverified_notice(
-                                    _mt_check, _mt_landed_name
-                                )
-                                if _mt_unverified:
-                                    st.warning(_mt_unverified)
-                                if _mt_check.rejected:
-                                    st.warning(
-                                        rejection_message(
-                                            _mt_check,
-                                            _mt_landed_name,
-                                            layer_name=str(
-                                                st.session_state.get(f"mt_name_{slot}") or slot
-                                            ),
-                                            source=_mt_landed_source,
-                                        )
-                                    )
-                                    # Nothing is deleted or replaced: the layer keeps whatever it
-                                    # already held, and the rejected take is simply not adopted.
-                                    _mt_landed_bytes = None
-                                    _mt_landed_name = ""
-                                    _mt_landed_source = ""
-                            except ImportError:
-                                pass
-                        if _mt_landed_bytes is not None:
-                            _mt_bytes = _mt_landed_bytes
-                            # Adopted: this event (and any older widget value it supersedes) never
-                            # lands again on a later rerun. A rejected one above was not consumed.
-                            consume_landed_take(st.session_state, slot, _mt_choice)
-                            if st.session_state.mt_tracks.get(slot) != _mt_bytes:
-                                from multitrack_activity import retain_project_source
-                                retain_project_source(st.session_state)
-                                st.session_state.mt_tracks[slot] = _mt_bytes
-                                # Issue 77B: the project is no longer deliberately empty, so the
-                                # autosave's protection against writing an empty layer map over
-                                # real recordings applies again from here on.
+                                from multitrack_live_recorder import render_layer_recorder as _mt_live_fn
+                            except Exception:
+                                _mt_live_fn = None
+                            if _mt_live_fn is not None:
                                 try:
-                                    from multitrack_take_removal import clear_deliberately_empty
+                                    _mt_live_take = _mt_live_fn(
+                                        st,
+                                        st.session_state,
+                                        key=recorder_widget_key(st.session_state, slot, "liverecord"),
+                                        slot=slot,
+                                        slots=MT_SLOTS,
+                                        backing_wav=(monitor_wav if use_backing_monitor else None),
+                                        # Issue 77A. This was the PREDICTED length
+                                        # (bars x bar_seconds x loops), and the renderer
+                                        # could never match it: synthesize_chords_to_numpy
+                                        # leaves a full second of decay after the music, and
+                                        # the recorder refuses any asset more than 0.6 s from
+                                        # what it was told to expect. Every prepared backing
+                                        # was therefore rejected and Record was disabled on
+                                        # every layer - measured 16.0 predicted against 17.0
+                                        # rendered, 32.0 against 33.0, 48.0 against 49.0. The
+                                        # estimate also counted the chart on screen while the
+                                        # render uses the canonical concert sections (72 bars
+                                        # against 78 on a real song). So the duration is now
+                                        # measured from the very bytes the recorder will
+                                        # fetch, which leaves the tolerance doing its real
+                                        # job: catching an asset that is not the one this
+                                        # project means.
+                                        backing_duration_sec=_mt_backing_duration_for_recorder(
+                                            monitor_wav if use_backing_monitor else None,
+                                            st.session_state.get(
+                                                "mt_backing_duration", mt_backing_duration
+                                            ),
+                                        ),
+                                        count_in_bars=mt_count_in_bars,
+                                        bpm=mt_bpm,
+                                        beats_per_bar=mt_beats_per_bar,
+                                    )
+                                    _mt_live_ok = True
+                                except Exception as _mt_live_err:
+                                    # Falling back silently would hand the player a recorder that
+                                    # cannot measure anything, and look like it had always been that
+                                    # way. Say so, and keep the reason for diagnosis.
+                                    _mt_live_ok = False
+                                    st.session_state["_mt_live_recorder_error"] = str(_mt_live_err)[:300]
+                                    st.warning(
+                                        "**The synchronized recorder could not start on this device.** "
+                                        "Below is the compatibility recorder: it captures your playing, "
+                                        "but it is **not on the shared clock** - it plays no count-in, "
+                                        "nothing plays along with you, and where bar 1 beat 1 sits in "
+                                        "the take is not measured, so you would line it up by hand with "
+                                        "this layer's Align control. Reloading the page, or allowing "
+                                        "microphone access, usually brings the synchronized recorder "
+                                        "back."
+                                    )
 
-                                    clear_deliberately_empty(st.session_state)
+                            # Issue 77A: when the recorder could not load one of the parts it was asked
+                            # to play along with, say WHICH part and offer a way forward. The component
+                            # says so in small print inside its own frame and names nothing, because the
+                            # acknowledgement that carries the asset's identity used to be discarded.
+                            if _mt_live_ok:
+                                try:
+                                    from multitrack_monitor_assets import (
+                                        asset_slot,
+                                        exclude_monitor,
+                                        excluded_notice,
+                                        failure_detail,
+                                        layer_recorder_ack,
+                                        monitor_failure_message,
+                                        request_retry,
+                                    )
+
+                                    _mt_asset_notice = excluded_notice(st.session_state)
+                                    if _mt_asset_notice:
+                                        st.caption(_mt_asset_notice)
+                                    _mt_asset_msg = monitor_failure_message(
+                                        st.session_state,
+                                        slot,
+                                        excluded_any=bool(_mt_asset_notice),
+                                    )
+                                    if _mt_asset_msg:
+                                        st.warning(_mt_asset_msg)
+                                        _mt_ack = layer_recorder_ack(st.session_state, slot)
+                                        _mt_bad_slot = asset_slot(_mt_ack.get("failed_asset"))
+                                        _retry_col, _skip_col = st.columns(2)
+                                        if _retry_col.button(
+                                            "↻ Try loading again",
+                                            key=f"mt_asset_retry_{slot}",
+                                            use_container_width=True,
+                                            help="Fetch and decode the parts again.",
+                                        ):
+                                            request_retry(st.session_state)
+                                            st.rerun()
+                                        if _mt_bad_slot:
+                                            if _skip_col.button(
+                                                f"Record without {st.session_state.get(f'mt_name_{_mt_bad_slot}') or _mt_bad_slot}",
+                                                key=f"mt_asset_skip_{slot}",
+                                                use_container_width=True,
+                                                help=(
+                                                    "Leaves that layer out of what plays while you "
+                                                    "record. The take is measured against what "
+                                                    "actually played, so it stays honest about what "
+                                                    "you heard."
+                                                ),
+                                            ):
+                                                exclude_monitor(st.session_state, _mt_bad_slot)
+                                                st.rerun()
+                                        else:
+                                            _skip_col.caption(
+                                                "Switch Step 1 to **Free layering (no backing)** to "
+                                                "record with the count-in and your own layers only."
+                                            )
+                                        _mt_detail = failure_detail(st.session_state, slot)
+                                        if _mt_detail:
+                                            with st.expander("Technical detail", expanded=False):
+                                                st.caption(_mt_detail)
                                 except ImportError:
                                     pass
-                                # This layer is audio in the key it was just played in; a
-                                # later Practice Key change cannot transpose it, so stamp it.
+
+                            recorded = None
+                            if not _mt_live_ok:
                                 try:
-                                    from multitrack_recording_identity import note_layer_recorded
-
-                                    note_layer_recorded(
-                                        st.session_state, slot, concert_key=concert_key
-                                    )
-                                except Exception:
-                                    pass
-                                st.session_state.mt_track_filenames[slot] = _mt_landed_name
-                                # The measured timing belongs to THIS take. An upload or a fallback
-                                # recording has none, and must not inherit the last live take's -
-                                # that would describe a different performance as if it were this one.
-                                try:
-                                    from multitrack_live_recorder import (
-                                        SOURCE_SHARED_CLOCK,
-                                        record_take_timing,
-                                        record_unsynchronized_take,
-                                        sync_state,
-                                    )
-
-                                    from multitrack_live_recorder import take_timing as _mt_tt
-
-                                    # MT-2: the timing of the take being REPLACED, read before it is
-                                    # overwritten - it decides whether this slot's Align was set for
-                                    # a hand-aligned take and must not be applied to a measured one.
-                                    _mt_prev_timing = _mt_tt(st.session_state, slot)
-                                    if _mt_live_take is not None:
-                                        _mt_stored_timing = record_take_timing(
-                                            st.session_state,
-                                            slot,
-                                            _mt_live_take.get("timing"),
-                                            source=SOURCE_SHARED_CLOCK,
-                                        )
-                                        try:
-                                            from multitrack_take_placement import align_for_new_take
-                                            from multitrack_takes import set_layer_save_flash
-
-                                            _mt_align_reset = align_for_new_take(
-                                                st.session_state,
-                                                slot,
-                                                previous_timing=_mt_prev_timing,
-                                                new_timing=_mt_stored_timing,
-                                            )
-                                            if _mt_align_reset.get("reset"):
-                                                set_layer_save_flash(
-                                                    st.session_state,
-                                                    slot,
-                                                    (
-                                                        "info",
-                                                        "This take's timing was measured, so it is lined up "
-                                                        "automatically. Align was reset from "
-                                                        f"{float(_mt_align_reset['previous_align']):+.2f}s to 0 "
-                                                        "(that value was set for the previous take); use "
-                                                        "Align only to fine-tune.",
-                                                    ),
-                                                )
-                                        except Exception:
-                                            pass
-                                        _mt_verdict = sync_state(_mt_stored_timing)
-                                        if not _mt_verdict["synchronized"]:
-                                            # The take is kept - the playing is real - but it is
-                                            # labelled for what it is rather than presented as an
-                                            # aligned take.
-                                            st.warning(
-                                                "This take was captured, but its timing could not "
-                                                "be measured ("
-                                                + str(_mt_verdict["reason"])
-                                                + "), so it is **not time-aligned**. Line it up "
-                                                "with the Align control, or record it again."
-                                            )
-                                    else:
-                                        # An upload or a compatibility take has no measurement.
-                                        # Saying so is the point: storing nothing would read the
-                                        # same as a measurement that simply has not arrived.
-                                        record_unsynchronized_take(
-                                            st.session_state,
-                                            slot,
-                                            source=_mt_landed_source or "upload",
-                                        )
-                                except Exception:
-                                    pass
-                                mark_take_unsaved(st.session_state, slot)
-                                # The workspace save drops any layer over 2 MiB - about 12 s of this
-                                # recorder's audio - so a song-length take was kept nowhere but the
-                                # live session. Its own file, outside the workspace state, is what
-                                # lets it survive a refresh or a dropped connection.
-                                try:
-                                    from multitrack_draft_store import write_draft
-
-                                    write_draft(st.session_state, slot, _mt_bytes,
-                                                source=_mt_landed_source, st=st)
-                                except Exception:
-                                    pass
-                                try:
-                                    from music_persistent_state import force_save_music_state
-                                    from studio_page_persistence import flush_current_page_snapshot
-
-                                    flush_current_page_snapshot(st.session_state)
-                                    force_save_music_state(st, reason="multitrack_upload")
-                                except Exception:
-                                    pass
-                                # This slot's header - the EMPTY / HAS AUDIO badge and
-                                # whether its panel opens - was computed and drawn
-                                # further up *this* run, before the take arrived. Without
-                                # a rerun it keeps saying EMPTY about audio that is
-                                # already in the session: a browser run watched three
-                                # landed takes report themselves empty until the page was
-                                # reloaded. The sibling Save-layer branch below reruns for
-                                # the same reason.
-                                st.rerun()
-
-                        try:
-                            from multitrack_takes import pop_layer_save_flash
-
-                            _mt_flash = pop_layer_save_flash(st.session_state, slot)
-                        except ImportError:
-                            _mt_flash = None
-                        if _mt_flash:
-                            {"error": st.error, "success": st.success, "info": st.info}.get(_mt_flash[0], st.warning)(_mt_flash[1])
-                        _take_line = take_status_line(st.session_state, slot)
-                        if _take_line:
-                            st.caption(_take_line)
-                        _save_col, _discard_col = st.columns(2)
-                        if _discard_col.button(
-                            discard_button_label(st.session_state, slot),
-                            key=f"mt_discard_{slot}",
-                            use_container_width=True,
-                            disabled=not st.session_state.mt_tracks.get(slot),
-                            help=(
-                                "Throw this take away and record again. Only this layer is affected — "
-                                "other layers, the backing and saved projects are untouched."
-                            ),
-                        ):
-                            # Issue 77B. discard_take alone emptied the slot and the next render
-                            # handed the take straight back, decoded from the cached blob the
-                            # landing save had written - because the save that follows a discard
-                            # skips mt_tracks entirely when no layer holds audio. remove_take does
-                            # the whole lifecycle: empty the slot, blank THIS slot in every cache a
-                            # restore reads, drop its timing, record that the empty project is
-                            # deliberate, and ask for one position reset - and it does the last two
-                            # only when something was actually removed.
-                            try:
-                                from multitrack_take_removal import remove_take as _mt_remove_take
-
-                                _mt_removal = _mt_remove_take(
-                                    st.session_state, slot, slots=MT_SLOTS
-                                )
-                            except ImportError:
-                                discard_take(st.session_state, slot)
-                                _mt_removal = {"removed": True}
-                                try:
-                                    from multitrack_live_recorder import forget_take_timing
-
-                                    forget_take_timing(st.session_state, slot)
-                                except Exception:
-                                    pass
-                            try:
-                                from music_persistent_state import force_save_music_state
-
-                                force_save_music_state(st, reason="multitrack_discard_take")
-                            except Exception:
-                                pass
-                            st.rerun()
-                        if _save_col.button(
-                            action_label("save", f"Save layer — {slot}"), key=f"mt_save_{slot}", use_container_width=True
-                        ):
-                            # MT-1: Save layer keeps what this layer holds NOW. It used to take the
-                            # uploader's file first - an older take than a later microphone one - and
-                            # printed "saved." whatever happened (and a rerun wiped even that). Any new
-                            # input already landed above on this run, so the layer's audio is current.
-                            from multitrack_takes import (
-                                layer_save_message,
-                                save_layer_take,
-                                set_layer_save_flash,
-                            )
-
-                            _mt_save_res = save_layer_take(st.session_state, slot, st=st)
-                            if _mt_save_res.get("error") == "no_audio":
-                                st.warning(layer_save_message(_mt_save_res, layer_name)[1])
-                            else:
-                                set_layer_save_flash(
-                                    st.session_state, slot, layer_save_message(_mt_save_res, layer_name)
-                                )
-                                if _mt_save_res.get("ok"):
+                                    # Fallback only, for a build where the component cannot render.
+                                    # st.audio_input defaults to sample_rate=16000 — a speech rate
+                                    # that discards everything above 8 kHz, so high flute notes and
+                                    # guitar attacks lose the partials that define their tone.
+                                    _mt_rec_label = f"Record — {slot} (compatibility, not time-aligned)"
+                                    _mt_rec_key = recorder_widget_key(st.session_state, slot, "record")
                                     try:
-                                        from music_persistent_state import force_save_music_state
+                                        recorded = st.audio_input(
+                                            _mt_rec_label,
+                                            key=_mt_rec_key,
+                                            **({"sample_rate": _mt_capture_sr} if _mt_capture_sr else {}),
+                                        )
+                                    except TypeError:
+                                        # A Streamlit without the sample_rate argument still records,
+                                        # at its own default. Asking for better audio must never be
+                                        # the reason the recorder disappears.
+                                        recorded = st.audio_input(_mt_rec_label, key=_mt_rec_key)
+                                except Exception:
+                                    recorded = None
+                                    st.caption("Recording unavailable in this build — upload still works.")
 
-                                        force_save_music_state(st, reason="multitrack_layer_save")
+                            # MT-1: which take lands on THIS run is decided by input EVENTS. The uploader
+                            # and the fallback recorder hand back their last value on every rerun, and
+                            # the synchronized recorder returns a take only once - so "recorded or
+                            # uploaded" here put the earlier upload back over a new microphone take one
+                            # rerun after it arrived. choose_landed_take lands each event once; the
+                            # source still says which recorder produced the take (only the shared-clock
+                            # one was measured on the recording clock).
+                            try:
+                                from multitrack_live_recorder import take_filename as _mt_take_filename
+
+                                _mt_live_name = _mt_take_filename(slot)
+                            except Exception:
+                                _mt_live_name = "layer-take.wav"
+                            _mt_choice = choose_landed_take(
+                                st.session_state,
+                                slot,
+                                live_take=_mt_live_take,
+                                recorded=recorded,
+                                uploaded=uploaded,
+                                live_name=_mt_live_name,
+                            )
+                            if _mt_choice is not None:
+                                _mt_landed_bytes = _mt_choice["bytes"]
+                                _mt_landed_name = _mt_choice["name"]
+                                _mt_landed_source = _mt_choice["source"]
+                            else:
+                                _mt_landed_bytes = None
+                                _mt_landed_name = ""
+                                _mt_landed_source = ""
+                            # A recording that produced no usable audio must never replace a layer the
+                            # musician has already kept. A WAV header alone is 44 bytes, so anything
+                            # this small is a failed capture, not a take.
+                            if _mt_landed_bytes is not None and len(_mt_landed_bytes) < 512:
+                                st.warning(
+                                    "That recording came back empty, so nothing was changed - the audio "
+                                    "already in this layer is untouched. Please try recording again."
+                                )
+                                _mt_landed_bytes = None
+                                _mt_landed_name = ""
+                                _mt_landed_source = ""
+                            # Issue 77A: a take is DECODED before it becomes a layer. The size guard
+                            # above accepts anything over 512 bytes, so a file no decoder can read used
+                            # to become a take - and then disabled Record on every OTHER layer, because
+                            # each of those has to decode it to play along with it.
+                            #
+                            # This used to apply to uploads only, on the grounds that "this app wrote
+                            # those bytes itself". It did not, quite: a recorded take is encoded by the
+                            # recorder's JavaScript in the browser and carried back to Python, so a
+                            # capture glitch or a truncated transfer can leave more than 512 bytes that
+                            # no decoder reads - and that is exactly "its audio could not be played by
+                            # this browser" on the NEXT layer. Size is not proof of audio, whoever
+                            # produced the bytes, so every landed take is decoded the same way.
+                            if _mt_landed_bytes is not None and _mt_landed_source:
+                                try:
+                                    from multitrack_audio_validation import (
+                                        check_audio_bytes,
+                                        rejection_message,
+                                        unverified_notice,
+                                    )
+
+                                    _mt_check = check_audio_bytes(_mt_landed_bytes, _mt_landed_name)
+                                    # Three outcomes, not two. A file accepted because no decoder was
+                                    # available has NOT been shown to play, and must not be presented
+                                    # as though it had: the browser still has to decode it while
+                                    # recording, and if it cannot, Record is held back and this layer
+                                    # is named.
+                                    _mt_unverified = unverified_notice(
+                                        _mt_check, _mt_landed_name
+                                    )
+                                    if _mt_unverified:
+                                        st.warning(_mt_unverified)
+                                    if _mt_check.rejected:
+                                        st.warning(
+                                            rejection_message(
+                                                _mt_check,
+                                                _mt_landed_name,
+                                                layer_name=str(
+                                                    st.session_state.get(f"mt_name_{slot}") or slot
+                                                ),
+                                                source=_mt_landed_source,
+                                            )
+                                        )
+                                        # Nothing is deleted or replaced: the layer keeps whatever it
+                                        # already held, and the rejected take is simply not adopted.
+                                        _mt_landed_bytes = None
+                                        _mt_landed_name = ""
+                                        _mt_landed_source = ""
+                                except ImportError:
+                                    pass
+                            if _mt_landed_bytes is not None:
+                                _mt_bytes = _mt_landed_bytes
+                                # Adopted: this event (and any older widget value it supersedes) never
+                                # lands again on a later rerun. A rejected one above was not consumed.
+                                consume_landed_take(st.session_state, slot, _mt_choice)
+                                if st.session_state.mt_tracks.get(slot) != _mt_bytes:
+                                    from multitrack_activity import retain_project_source
+                                    retain_project_source(st.session_state)
+                                    st.session_state.mt_tracks[slot] = _mt_bytes
+                                    # Issue 77B: the project is no longer deliberately empty, so the
+                                    # autosave's protection against writing an empty layer map over
+                                    # real recordings applies again from here on.
+                                    try:
+                                        from multitrack_take_removal import clear_deliberately_empty
+
+                                        clear_deliberately_empty(st.session_state)
+                                    except ImportError:
+                                        pass
+                                    # This layer is audio in the key it was just played in; a
+                                    # later Practice Key change cannot transpose it, so stamp it.
+                                    try:
+                                        from multitrack_recording_identity import note_layer_recorded
+
+                                        note_layer_recorded(
+                                            st.session_state, slot, concert_key=concert_key
+                                        )
                                     except Exception:
                                         pass
-                                st.rerun()
+                                    st.session_state.mt_track_filenames[slot] = _mt_landed_name
+                                    # The measured timing belongs to THIS take. An upload or a fallback
+                                    # recording has none, and must not inherit the last live take's -
+                                    # that would describe a different performance as if it were this one.
+                                    try:
+                                        from multitrack_live_recorder import (
+                                            SOURCE_SHARED_CLOCK,
+                                            record_take_timing,
+                                            record_unsynchronized_take,
+                                            sync_state,
+                                        )
 
-                    with c2:
-                        # st.slider falls back to min_value when no value= is given, so
-                        # these defaulted to Volume 0.0 and Align -3.0s: every fresh layer
-                        # was silent in the mix AND lost its first three seconds. Neutral
-                        # defaults are the only honest starting point for a recorded take.
-                        # 2026-12-03: Volume, Mute and Solo live in ONE place now - the mixer in Listen and
-                        # Mix, which writes these same mt_vol_/mt_mute_/mt_solo_ keys.
-                        st.slider(
-                            "Align timing",
-                            -3.0,
-                            3.0,
-                            value=0.0,
-                            step=0.05,
-                            key=f"mt_delay_{slot}",
-                            help="Move this layer earlier or later to line it up with the backing.",
-                        )
-                        # One sentence about what THIS setting does, from the shared
-                        # contract, so the caption cannot drift from the behaviour. The
-                        # old wording said "Negative = earlier", which the transport did
-                        # not do at all and the export did by dropping the opening.
-                        # MT-2: from the placement rule playback and export use, so a measured
-                        # take says its pre-roll is skipped rather than describing Align alone.
-                        try:
-                            from multitrack_take_placement import placement_caption as _place_says
+                                        from multitrack_live_recorder import take_timing as _mt_tt
 
-                            st.caption(
-                                _place_says(
-                                    st.session_state.get(f"mt_delay_{slot}", 0.0),
-                                    _mt_take_timing_for_mix(slot),
+                                        # MT-2: the timing of the take being REPLACED, read before it is
+                                        # overwritten - it decides whether this slot's Align was set for
+                                        # a hand-aligned take and must not be applied to a measured one.
+                                        _mt_prev_timing = _mt_tt(st.session_state, slot)
+                                        if _mt_live_take is not None:
+                                            _mt_stored_timing = record_take_timing(
+                                                st.session_state,
+                                                slot,
+                                                _mt_live_take.get("timing"),
+                                                source=SOURCE_SHARED_CLOCK,
+                                            )
+                                            try:
+                                                from multitrack_take_placement import align_for_new_take
+                                                from multitrack_takes import set_layer_save_flash
+
+                                                _mt_align_reset = align_for_new_take(
+                                                    st.session_state,
+                                                    slot,
+                                                    previous_timing=_mt_prev_timing,
+                                                    new_timing=_mt_stored_timing,
+                                                )
+                                                if _mt_align_reset.get("reset"):
+                                                    set_layer_save_flash(
+                                                        st.session_state,
+                                                        slot,
+                                                        (
+                                                            "info",
+                                                            "This take's timing was measured, so it is lined up "
+                                                            "automatically. Align was reset from "
+                                                            f"{float(_mt_align_reset['previous_align']):+.2f}s to 0 "
+                                                            "(that value was set for the previous take); use "
+                                                            "Align only to fine-tune.",
+                                                        ),
+                                                    )
+                                            except Exception:
+                                                pass
+                                            _mt_verdict = sync_state(_mt_stored_timing)
+                                            if not _mt_verdict["synchronized"]:
+                                                # The take is kept - the playing is real - but it is
+                                                # labelled for what it is rather than presented as an
+                                                # aligned take.
+                                                st.warning(
+                                                    "This take was captured, but its timing could not "
+                                                    "be measured ("
+                                                    + str(_mt_verdict["reason"])
+                                                    + "), so it is **not time-aligned**. Line it up "
+                                                    "with the Align control, or record it again."
+                                                )
+                                        else:
+                                            # An upload or a compatibility take has no measurement.
+                                            # Saying so is the point: storing nothing would read the
+                                            # same as a measurement that simply has not arrived.
+                                            record_unsynchronized_take(
+                                                st.session_state,
+                                                slot,
+                                                source=_mt_landed_source or "upload",
+                                            )
+                                    except Exception:
+                                        pass
+                                    mark_take_unsaved(st.session_state, slot)
+                                    # The workspace save drops any layer over 2 MiB - about 12 s of this
+                                    # recorder's audio - so a song-length take was kept nowhere but the
+                                    # live session. Its own file, outside the workspace state, is what
+                                    # lets it survive a refresh or a dropped connection.
+                                    try:
+                                        from multitrack_draft_store import write_draft
+
+                                        write_draft(st.session_state, slot, _mt_bytes,
+                                                    source=_mt_landed_source, st=st)
+                                    except Exception:
+                                        pass
+                                    try:
+                                        from music_persistent_state import force_save_music_state
+                                        from studio_page_persistence import flush_current_page_snapshot
+
+                                        flush_current_page_snapshot(st.session_state)
+                                        force_save_music_state(st, reason="multitrack_upload")
+                                    except Exception:
+                                        pass
+                                    # This slot's header - the EMPTY / HAS AUDIO badge and
+                                    # whether its panel opens - was computed and drawn
+                                    # further up *this* run, before the take arrived. Without
+                                    # a rerun it keeps saying EMPTY about audio that is
+                                    # already in the session: a browser run watched three
+                                    # landed takes report themselves empty until the page was
+                                    # reloaded. The sibling Save-layer branch below reruns for
+                                    # the same reason.
+                                    st.rerun()
+
+                            try:
+                                from multitrack_takes import pop_layer_save_flash
+
+                                _mt_flash = pop_layer_save_flash(st.session_state, slot)
+                            except ImportError:
+                                _mt_flash = None
+                            if _mt_flash:
+                                {"error": st.error, "success": st.success, "info": st.info}.get(_mt_flash[0], st.warning)(_mt_flash[1])
+                            _take_line = take_status_line(st.session_state, slot)
+                            if _take_line:
+                                st.caption(_take_line)
+                            _mt_listen = st.container()   # "This take on its own", filled below
+                            # 2026-12-03: a new take offers Keep take / Try again. A kept take, or an
+                            # instrument with nothing recorded, is removed from More options (two steps).
+                            _mt_has_take = bool(st.session_state.mt_tracks.get(slot))
+                            if _mt_has_take and not _mt_take_kept:
+                                _save_col, _discard_col = st.columns(2)
+                                _mt_remove_clicked = _discard_col.button(
+                                    "\u21BA Try again",
+                                    key=f"mt_discard_{slot}",
+                                    use_container_width=True,
+                                    help="Throw this take away and record it again.",
                                 )
-                            )
-                        except Exception:
-                            st.caption(
-                                "Positive starts the layer later than bar 1. Negative "
-                                "starts further into the recording."
-                            )
-                        _render_mt_placement_choice(slot)
+                            else:
+                                _save_col = None
+                                _mt_remove_clicked = _mt_confirm_remove(_c2_remove, st.session_state, slot, layer_name)
+                                if _mt_remove_clicked and not _mt_has_take:
+                                    _mt_remove_instrument(st.session_state, slot)
+                                    st.rerun()
+                            if _mt_remove_clicked:
+                                # Issue 77B. discard_take alone emptied the slot and the next render
+                                # handed the take straight back, decoded from the cached blob the
+                                # landing save had written - because the save that follows a discard
+                                # skips mt_tracks entirely when no layer holds audio. remove_take does
+                                # the whole lifecycle: empty the slot, blank THIS slot in every cache a
+                                # restore reads, drop its timing, record that the empty project is
+                                # deliberate, and ask for one position reset - and it does the last two
+                                # only when something was actually removed.
+                                try:
+                                    from multitrack_take_removal import remove_take as _mt_remove_take
 
-                    with c3:
+                                    _mt_removal = _mt_remove_take(
+                                        st.session_state, slot, slots=MT_SLOTS
+                                    )
+                                except ImportError:
+                                    discard_take(st.session_state, slot)
+                                    _mt_removal = {"removed": True}
+                                    try:
+                                        from multitrack_live_recorder import forget_take_timing
+
+                                        forget_take_timing(st.session_state, slot)
+                                    except Exception:
+                                        pass
+                                if _mt_take_kept:
+                                    # Removing a kept take removes the instrument; Try again keeps it ready.
+                                    _mt_remove_instrument(st.session_state, slot)
+                                try:
+                                    from music_persistent_state import force_save_music_state
+
+                                    force_save_music_state(st, reason="multitrack_discard_take")
+                                except Exception:
+                                    pass
+                                st.rerun()
+                            if _save_col is not None and _save_col.button(
+                                "\u2713 Keep take", key=f"mt_save_{slot}", type="primary", use_container_width=True
+                            ):
+                                # MT-1: Save layer keeps what this layer holds NOW. It used to take the
+                                # uploader's file first - an older take than a later microphone one - and
+                                # printed "saved." whatever happened (and a rerun wiped even that). Any new
+                                # input already landed above on this run, so the layer's audio is current.
+                                from multitrack_takes import (
+                                    layer_save_message,
+                                    save_layer_take,
+                                    set_layer_save_flash,
+                                )
+
+                                _mt_save_res = save_layer_take(st.session_state, slot, st=st)
+                                if _mt_save_res.get("error") == "no_audio":
+                                    st.warning(layer_save_message(_mt_save_res, layer_name)[1])
+                                else:
+                                    set_layer_save_flash(
+                                        st.session_state, slot, layer_save_message(_mt_save_res, layer_name)
+                                    )
+                                    if _mt_save_res.get("ok"):
+                                        try:
+                                            from music_persistent_state import force_save_music_state
+
+                                            force_save_music_state(st, reason="multitrack_layer_save")
+                                        except Exception:
+                                            pass
+                                    st.rerun()
+
+                        with _c2_time:
+                            # st.slider falls back to min_value when no value= is given, so
+                            # these defaulted to Volume 0.0 and Align -3.0s: every fresh layer
+                            # was silent in the mix AND lost its first three seconds. Neutral
+                            # defaults are the only honest starting point for a recorded take.
+                            # 2026-12-03: Volume, Mute and Solo live in ONE place now - the mixer in Listen and
+                            # Mix, which writes these same mt_vol_/mt_mute_/mt_solo_ keys.
+                            st.slider(
+                                "Fine-tune timing (seconds)",
+                                -3.0,
+                                3.0,
+                                step=0.05,
+                                key=_mt_sync_editor(st.session_state, "mt_delay_", slot, 0.0),
+                                on_change=_mt_commit_editor,
+                                args=(st.session_state, "mt_delay_", slot),
+                                help="Only if this instrument sounds early or late against the others.",
+                            )
+                            # One sentence about what THIS setting does, from the shared
+                            # contract, so the caption cannot drift from the behaviour. The
+                            # old wording said "Negative = earlier", which the transport did
+                            # not do at all and the export did by dropping the opening.
+                            # MT-2: from the placement rule playback and export use, so a measured
+                            # take says its pre-roll is skipped rather than describing Align alone.
+                            try:
+                                from multitrack_take_placement import placement_caption as _place_says
+
+                                st.caption(
+                                    _place_says(
+                                        st.session_state.get(f"mt_delay_{slot}", 0.0),
+                                        _mt_take_timing_for_mix(slot),
+                                    )
+                                )
+                            except Exception:
+                                st.caption(
+                                    "Positive starts the layer later than bar 1. Negative "
+                                    "starts further into the recording."
+                                )
+                            _render_mt_placement_choice(slot)
+
+                    if True:  # this instrument's mixer values (volume / mute / solo / timing) -> canonical
                         try:
                             from multitrack_mixer_state import commit_multitrack_mixer_widget
 
@@ -31803,21 +31843,11 @@ elif _studio_page == "multitrack":
 
                     saved_audio = st.session_state.mt_tracks.get(slot)
                     if saved_audio:
-                        st.audio(saved_audio)
-                        # Deliberately the dry recording, with no Align applied: this is
-                        # the only place the untouched take can be heard, which is what
-                        # makes a negative Align recoverable. Naming the three surfaces
-                        # explicitly, because this one SHOULD sound different from the
-                        # other two whenever Align is not zero - without the label that
-                        # difference reads as a bug.
-                        st.caption(
-                            "**Original Take Preview** — your recording exactly as it was "
-                            "captured, with no alignment or mixing applied. It is never "
-                            "altered, so it may sound different from the mix. "
-                            "**Multitrack Playback** (Play with count-in) and the "
-                            "**Exported WAV** both apply your Align timing, Volume, Mute "
-                            "and Solo, and they match each other."
-                        )
+                        if _mt_is_active:
+                            # The take on its own, exactly as recorded (no timing or mixing applied), so a
+                            # musician can check it before keeping it. Listen and Mix plays the mix.
+                            _mt_listen.caption("This take on its own")
+                            _mt_listen.audio(saved_audio)
                         # What was actually measured while this take was captured - and, when it
                         # was not measured at all, a notice the musician cannot miss. A take that
                         # cannot be placed on the clock must not sit here looking like one that can.
@@ -31834,8 +31864,11 @@ elif _studio_page == "multitrack":
                             _mt_timing_line = timing_caption(_mt_take_timing)
                             if _mt_timing_line:
                                 if sync_state(_mt_take_timing)["synchronized"]:
-                                    st.caption(_mt_timing_line)
+                                    # Measured and lined up: a detail, kept with Fine-tune timing.
+                                    if _mt_is_active:
+                                        _c2_time.caption(_mt_timing_line)
                                 else:
+                                    # Not lined up: the musician needs to know, open or not.
                                     st.warning(_mt_timing_line)
                         except Exception:
                             pass
@@ -31856,6 +31889,35 @@ elif _studio_page == "multitrack":
                                 "timing": _mt_take_timing_for_mix(slot),
                             }
                         )
+
+            # Add another instrument - any instrument, repeats welcome (they are numbered), six at most.
+            with st.container(key="mt_add_instrument_row", border=False):
+                if len(_mt_shown) < _MT_MAX_INSTRUMENTS:
+                    from multitrack_layer_chords import layer_instrument_options as _mt_inst_options
+
+                    def _mt_add_picked():
+                        _pick = st.session_state.get("mt_add_instrument_pick")
+                        if _pick:
+                            _mt_add_instrument(st.session_state, _pick, MT_SLOTS)
+                        st.session_state["mt_add_instrument_pick"] = None
+
+                    _ad_a, _ad_b = st.columns([2.2, 1], vertical_alignment="bottom")
+                    _ad_a.selectbox(
+                        "Add another instrument" if _mt_shown else "Add an instrument",
+                        _mt_inst_options(),
+                        index=None,
+                        placeholder="Choose an instrument",
+                        key="mt_add_instrument_pick",
+                    )
+                    _ad_b.button(
+                        "➕ Add",
+                        key="mt_add_instrument_btn",
+                        use_container_width=True,
+                        disabled=not st.session_state.get("mt_add_instrument_pick"),
+                        on_click=_mt_add_picked,
+                    )
+                else:
+                    st.caption("A project holds up to six recorded instruments.")
 
             if commit_all_multitrack_mixer_widgets is not None:
                 mt_controls = commit_all_multitrack_mixer_widgets(st.session_state)

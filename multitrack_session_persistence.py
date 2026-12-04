@@ -258,8 +258,12 @@ def reset_multitrack_working_session(session_state: dict[str, Any]) -> None:
     # MT-2 D3/D4: the next project's saved context is registered afresh.
     session_state.pop("_mt_project_context_mid", None)
     for key in list(session_state.keys()):
-        if key.startswith(("mt_vol_", "mt_delay_", "mt_name_", "mt_mute_", "mt_solo_")):
+        if key.startswith(("mt_vol_", "mt_delay_", "mt_name_", "mt_mute_", "mt_solo_", "_mt_remove_pending_")):
             session_state.pop(key, None)
+    # 2026-12-03: which instruments are on the page, which one is open, and the backing's own Mute / Solo
+    # belong to the project being replaced (a loaded project brings its own back).
+    for key in ("mt_added_slots", "mt_active_slot", "mt_backing_mute", "mt_backing_solo"):
+        session_state.pop(key, None)
     try:
         clear_multitrack_page_snapshot(session_state)
     except Exception:
