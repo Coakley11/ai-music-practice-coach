@@ -167,7 +167,9 @@ def test_a_style_jam_and_a_generator_jam_are_different_owners(jam):
     jam["ctx"] = _jam_ctx("Style Jam Mode", "Blues")
     style = bts.backing_state_owner({})
     assert gen != style
-    assert gen.startswith("entry_jam:") and "Jazz swing" in gen and "Blues groove" in style
+    # Backing state v2 (2026-12-04): a jam's owner is its INSTANCE (generation id), never its groove; these legacy
+    # contexts (no generation id) fall back to one owner per jam kind.
+    assert gen.startswith("entry_jam:") and style.startswith("entry_jam:")
 
 
 def test_every_launch_of_one_jam_stays_one_owner(jam):

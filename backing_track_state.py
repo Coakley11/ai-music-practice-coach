@@ -1338,7 +1338,7 @@ def backing_state_owner(session: dict[str, Any]) -> str:
 
 
 def _entry_jam_owner(session: dict[str, Any]) -> str:
-    """One owner per KIND of generated jam and its OWN groove (user, 2026-12-03).
+    """One owner per generated jam INSTANCE (Backing state v2, user 2026-12-04; was: per kind and groove, 12-03).
 
     Every launch of one jam must stay one owner (its launch id churns within a visit, 2026-11-30), but a Style Jam
     generated as Blues must not take the Jazz Swing a Jam Session Generator jam was given before it: they were one
@@ -1346,14 +1346,18 @@ def _entry_jam_owner(session: dict[str, Any]) -> str:
     groove, normalised as its source default), so a style-label spelling change does not split it.
     """
     try:
-        from backing_context import get_backing_context, source_owned_default_groove
+        from backing_context import get_backing_context
 
         ctx = get_backing_context(session)
         if ctx is None or str(getattr(ctx, "source", "") or "") != "entry_jam":
             return "entry_jam"
+        # The jam INSTANCE (one per Generate press), never its groove / style: a Feel change used to rewrite the
+        # context's style and flip the owner, and two Bossa Nova jams shared one owner (Cloud test, 2026-12-04).
+        generation_id = str(getattr(ctx, "generation_id", "") or "").strip()
+        if generation_id:
+            return f"entry_jam:{generation_id}"
         mode = str(getattr(ctx, "entry_mode", "") or "").strip() or "jam"
-        groove = source_owned_default_groove(groove=getattr(ctx, "groove", ""), style=getattr(ctx, "style", ""))
-        return f"entry_jam:{mode}:{groove}"
+        return f"entry_jam:{mode}:legacy"  # a jam saved before generation ids: one owner per jam kind
     except Exception:  # noqa: BLE001
         return "entry_jam"
 
