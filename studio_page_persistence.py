@@ -249,6 +249,10 @@ _PAGE_LOCAL_KEYS: dict[str, frozenset[str]] = {
             "include_backing_mix",
             "mt_backing_mute",
             "mt_backing_solo",
+            # Step 5 reverb: kept across a trip to Upload Analysis and back, like the
+            # backing choice above (user 12-05: Send to AI Coaching must not change the mix).
+            "mt_mix_reverb_on",
+            "mt_mix_reverb_amount",
             "mt_added_slots",
             "mt_active_slot",
             "mt_backing_scope",
