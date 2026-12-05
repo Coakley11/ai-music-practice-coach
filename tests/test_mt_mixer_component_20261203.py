@@ -251,6 +251,13 @@ class LiveMixer(unittest.TestCase):
         self.page.wait_for_function("() => window.__mtMixerState().state === 'playing'")
         self.assertGreater(self.st()["generation"], gen)
 
+    def test_the_count_in_message_ends_on_beat_one(self):
+        # 12-05 browser review: "Counting in" stayed up for the whole song.
+        self.open(); self.render(args(count_in_bars=1)); self.play()   # 1 bar at 120 BPM = 2 s
+        self.assertTrue(self.page.locator("#status").inner_text().startswith("Counting in"))
+        self.page.wait_for_function("() => document.getElementById('status').textContent === 'Playing.'", timeout=6000)
+        self.assertEqual(self.st()["state"], "playing")
+
     def test_the_chord_clock_follows_the_player(self):
         self.open(); self.render(args()); self.play()
         clock = self.page.evaluate("() => window.__mtClock")

@@ -280,6 +280,10 @@
         // Seconds from the START OF THE COUNT-IN: the layer chord strips line their bars up against this.
         mtPublishClock(audioCtx.currentTime - countInStartedAt, true);
         const music = Math.max(0, audioCtx.currentTime - startedAt);
+        // 12-05: the count-in message ends on beat 1 (it used to stay up for the whole song).
+        if (state === "playing" && audioCtx.currentTime >= startedAt && $("status").textContent.startsWith("Counting in")) {
+          $("status").textContent = "Playing.";
+        }
         showPosition(music);
         const nowMs = Date.now();
         if (nowMs - lastPosSaveMs > 400) { lastPosSaveMs = nowMs; savePosition(audioCtx.currentTime - countInStartedAt, true); }
@@ -348,7 +352,7 @@
         }
         sessionDuration = Math.max(1, maxEnd - musicStart);
         $("total").textContent = " / " + fmt(sessionDuration);
-        setState("playing", countInBeats() > 0 ? "Counting in — everything starts together on beat 1." : "");
+        setState("playing", countInBeats() > 0 ? "Counting in — everything starts together on beat 1." : "Playing.");
         updateTransport();
         if (metronome) startMetronome(ctx, musicStart, run);
       }
@@ -364,7 +368,7 @@
       async function resume() {
         if (!audioCtx || state !== "paused") return;
         try { await audioCtx.resume(); } catch (e) {}
-        setState("playing", "");
+        setState("playing", audioCtx.currentTime < startedAt ? "Counting in — everything starts together on beat 1." : "Playing.");
         updateTransport();
         if (metronome && !metroTimer) startMetronome(audioCtx, startedAt, generation);
       }
