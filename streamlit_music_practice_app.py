@@ -24553,6 +24553,13 @@ elif _studio_page == "backing":
         if _kr_audio_key:
             _audio_signature_key = _kr_audio_key
 
+    try:
+        from backing_track_state import backing_state_owner as _take_owner_fn
+
+        _backing_take_owner_tag = "owner:" + str(_take_owner_fn(st.session_state) or "")
+    except Exception:
+        _backing_take_owner_tag = "owner:"
+
     def _backing_signature_for_bpm(bpm_val: int) -> tuple:
         # Arrangement identity must include selection, loops, and full event count
         # so a short test WAV cannot be reused for a complete verse/section.
@@ -24588,6 +24595,9 @@ elif _studio_page == "backing":
             int(_kc_short_bars),
             _backing_chord_digest(_backing_digest_sections, _audio_signature_key, selected_section_names),
             _backing_arrangement_tag(performance=_backing_performance),
+            # Backing state v2 (user, 2026-12-04): a take belongs to the source that requested it. With the owner in
+            # its identity a take built for an earlier song or jam can never stand in for the current source's.
+            _backing_take_owner_tag,
         )
 
     render_scroll_anchor_marker(st, ANCHOR_BACKING_MAIN_CONTROLS)
@@ -24989,6 +24999,12 @@ elif _studio_page == "backing":
                         _current_backing_signature,
                     )
                 st.session_state["_last_backing_signature"] = _current_backing_signature
+                try:  # which settings revision this take was built from (Backing state v2 diagnostics)
+                    from backing_track_state import backing_settings_rev as _take_rev_fn
+
+                    st.session_state["_last_backing_take_settings_rev"] = int(_take_rev_fn(st.session_state))
+                except Exception:
+                    pass
                 try:
                     from backing_groove_ledger import record as _ledger_record
 
@@ -26161,6 +26177,12 @@ elif _studio_page == "backing":
                     },
                 )
                 st.session_state["_last_backing_signature"] = _current_backing_signature
+                try:  # which settings revision this take was built from (Backing state v2 diagnostics)
+                    from backing_track_state import backing_settings_rev as _take_rev_fn
+
+                    st.session_state["_last_backing_take_settings_rev"] = int(_take_rev_fn(st.session_state))
+                except Exception:
+                    pass
                 try:
                     from backing_groove_ledger import record as _ledger_record
 
