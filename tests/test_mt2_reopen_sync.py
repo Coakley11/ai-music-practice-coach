@@ -557,7 +557,10 @@ class C_TheBackingEachTakeWasRecordedWith(_ProjectCase):
         self.assertIsNone(res["bytes"])
         level, text = resolution_message(res)
         self.assertEqual(level, "error")
-        self.assertIn("will not be replaced", text)
+        # 12-05 musician wording: same promise (never a different backing), and it points at the choice
+        # that exists now instead of the removed "Include backing" checkbox.
+        self.assertIn("won't swap in a different one", text)
+        self.assertIn("Without backing track", text)
 
     def test_layers_without_a_recorded_backing_use_the_current_one(self):
         from multitrack_backing_versions import STATUS_NONE, resolve_backing
