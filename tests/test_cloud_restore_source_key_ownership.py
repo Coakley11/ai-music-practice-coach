@@ -93,6 +93,8 @@ def _bind_session(slider_key: str, *, restored: bool) -> dict:
             "backing_track_bpm": 130,
             "backing_groove_style": "Ballad",
             "last_write_reason": "cloud_restore" if restored else "backing_edit",
+            # Backing state v2 (2026-12-04): the saved settings this song's slider restores are its own.
+            "source_owner": "pk::Pop::Song — Artist",
         },
         "backing_track_bpm": 130,
         "backing_track_scope": "Full song",

@@ -1,0 +1,101 @@
+"""Backing state v2: a legacy (ownerless) saved record never drives the active source's controls (2026-12-04).
+
+Legacy-seeded browser run on the v2 candidate 5b6c5aef: an account whose saved Backing record predates owners
+(Ballad / 100 / 6/8, no source_owner) opened Perfect (its own Ballad 63) showing 100. At start-up the active source is
+not known yet, and an unknown owner counted as "this record's owner", so the boot-time persists (session wins, play
+session expiry) pushed the legacy 100 back onto the tempo control. dfb73f77 and cdbc30a2 showed 63 there.
+Approved rule: "unknown-owner records never contaminate the active source" - while a legitimate restore of an owned
+record across reloads / devices is preserved.
+"""
+from __future__ import annotations
+
+import pytest
+
+import backing_track_state as bts
+
+SONG = "pk::Pop\x1fPerfect — Ed Sheeran"
+OTHER = "pk::Jazz\x1fTenor Madness — Sonny Rollins"
+LEGACY = {"backing_groove_style": "Ballad", "backing_track_bpm": 100, "backing_time_signature": "6/8",
+          "backing_time_signature_override": True}
+
+
+@pytest.fixture
+def owner(monkeypatch):
+    live = {"id": ""}
+    monkeypatch.setattr(bts, "backing_state_owner", lambda s: live["id"])
+    return live
+
+
+def _legacy_session() -> dict:
+    s: dict = {"backing_track_bpm": 63, "backing_groove_style": "Ballad"}
+    s[bts.BACKING_STATE_KEY] = {**LEGACY, bts.BACKING_STATE_OWNER_FIELD: "", "last_write_reason": "autosave"}
+    return s
+
+
+@pytest.mark.parametrize("reason", ["session_backing_wins", "play_session_expire", "autosave", "song_edit"])
+def test_a_boot_persist_over_a_legacy_record_leaves_the_controls_on_the_song(owner, reason):
+    s = _legacy_session()  # the song's own 63 is on the controls; the active source is not known yet
+    bts.write_canonical_backing_state(s, {"backing_groove_style": "Ballad", "backing_track_bpm": 63}, reason=reason)
+    assert s["backing_track_bpm"] == 63  # 5b6c5aef put the legacy 100 here
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 100  # the saved record itself is not deleted or changed
+
+
+def test_restoring_a_legacy_record_keeps_it_saved_but_off_the_controls(owner):
+    s: dict = {"backing_track_bpm": 63}
+    bts.write_canonical_backing_state(s, dict(LEGACY), reason="cloud_restore", owner="")
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 100
+    assert s["backing_track_bpm"] == 63
+    assert s.get("backing_time_signature") != "6/8"  # the legacy meter does not reach the meter control either
+
+
+def test_an_owned_record_restores_at_start_up_before_the_source_is_known(owner):
+    s: dict = {}
+    bts.write_canonical_backing_state(s, dict(LEGACY), reason="cloud_restore", owner=SONG)
+    assert s["backing_track_bpm"] == 100  # the reload / other-device restore of the musician's own settings
+    assert s["backing_groove_style"] == "Ballad"
+
+
+def test_an_owned_record_restores_onto_its_own_source(owner):
+    owner["id"] = SONG
+    s: dict = {"backing_track_bpm": 63}
+    bts.write_canonical_backing_state(s, dict(LEGACY), reason="cloud_restore", owner=SONG)
+    assert s["backing_track_bpm"] == 100
+
+
+def test_another_sources_record_never_reaches_the_active_sources_controls(owner):
+    owner["id"] = SONG
+    s: dict = {"backing_track_bpm": 63}
+    bts.write_canonical_backing_state(s, {**LEGACY, "backing_track_bpm": 140}, reason="cloud_restore", owner=OTHER)
+    assert s["backing_track_bpm"] == 63
+
+
+def test_activation_and_edits_still_drive_the_controls(owner):
+    s = _legacy_session()
+    bts.write_canonical_backing_state(s, {"backing_groove_style": "Ballad", "backing_track_bpm": 63},
+                                      reason="backing_context_regular_song")
+    assert s["backing_track_bpm"] == 63
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 63  # the activation starts the song's own record
+    owner["id"] = SONG
+    s["backing_track_bpm"] = 70
+    bts.note_backing_edit_fields(s, "backing_track_bpm")
+    bts.mark_backing_user_edit(s)
+    bts.flush_backing_edits(s, reason="backing_edit")
+    assert s["backing_track_bpm"] == 70
+
+
+@pytest.mark.parametrize(
+    "rec_owner, live, reason, expected",
+    [
+        ("", "", "cloud_restore", False),
+        ("", SONG, "cloud_restore", False),
+        ("", "", "autosave", False),
+        (SONG, "", "cloud_restore", True),
+        (SONG, SONG, "autosave", True),
+        (OTHER, SONG, "canonical_over_defaults", False),
+        ("", "", "backing_context_regular_song", True),
+        ("", "", "backing_edit", True),
+    ],
+)
+def test_record_may_drive_controls(owner, rec_owner, live, reason, expected):
+    owner["id"] = live
+    assert bts.record_may_drive_controls({}, reason=reason, record_owner=rec_owner) is expected
