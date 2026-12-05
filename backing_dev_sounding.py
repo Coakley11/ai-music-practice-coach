@@ -104,6 +104,24 @@ def requested_line(session: Any) -> str:
         return "Developer · Requested: Catalog song (its own defaults; see the Feel / BPM controls)"
     want = {"groove": str(getattr(ctx, "groove", "") or ""), "bpm": int(getattr(ctx, "bpm", 0) or 0),
             "meter": str(getattr(ctx, "meter", "") or "")}
+    # Backing state v2 (user, 2026-12-04): "requested" is the active source's own settings record - the same record
+    # the controls show and the renderer reads - not the source's generated defaults (Tenor at 130 read "140").
+    try:
+        from backing_track_state import own_settings_record
+
+        rec = own_settings_record(session)
+    except Exception:  # noqa: BLE001
+        rec = None
+    if isinstance(rec, dict):
+        if rec.get("backing_groove_style"):
+            want["groove"] = str(rec["backing_groove_style"])
+        try:
+            if int(rec.get("backing_track_bpm") or 0) > 0:
+                want["bpm"] = int(rec["backing_track_bpm"])
+        except (TypeError, ValueError):
+            pass
+        if rec.get("backing_time_signature_override") and rec.get("backing_time_signature"):
+            want["meter"] = str(rec["backing_time_signature"])
     head = (f"Developer · Requested ({getattr(ctx, 'source', '') or 'source'}): {want['groove'] or '—'} · "
             f"{want['bpm'] or '—'} BPM · {want['meter'] or '—'}")
     rec = _last(session)

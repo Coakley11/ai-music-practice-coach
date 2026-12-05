@@ -30,3 +30,21 @@ def test_signatures_differ_only_by_owner_are_different_takes():
     base = ("Jam", "C#", "Advanced", "Jazz swing", 125, "4/4", 2, (), "", False, "", 1, 1, 0, "d", "tag")
     assert not backing_signatures_equal(base + ("owner:entry_jam:g1",), base + ("owner:entry_jam:g2",))
     assert backing_signatures_equal(base + ("owner:entry_jam:g1",), list(base) + ["owner:entry_jam:g1"])
+
+
+def test_requested_line_reads_the_active_sources_own_settings_record(monkeypatch):
+    """Backing state v2: the developer "Requested" line shows the record the controls and renderer use (Key Cycling
+    run 12-04: Tenor Madness at Ballad 130 read "Requested Ballad 140", the song's generated default)."""
+    import backing_context
+    import backing_dev_sounding as ds
+    import backing_track_state as bts
+
+    ctx = type("Ctx", (), {"source": "regular_song", "groove": "Jazz swing", "bpm": 140, "meter": "4/4"})()
+    monkeypatch.setattr(backing_context, "get_backing_context", lambda s: ctx)
+    owner = "pk::Jazz\x1fTenor Madness — Sonny Rollins"
+    monkeypatch.setattr(bts, "backing_state_owner", lambda s: owner)
+    s: dict = {bts.BACKING_STATE_KEY: {"backing_groove_style": "Ballad", "backing_track_bpm": 130,
+                                       bts.BACKING_STATE_OWNER_FIELD: owner}}
+    assert "Requested (regular_song): Ballad · 130 BPM" in ds.requested_line(s)
+    s[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD] = "entry_jam:other"  # another source's record: defaults
+    assert "Requested (regular_song): Jazz swing · 140 BPM" in ds.requested_line(s)
