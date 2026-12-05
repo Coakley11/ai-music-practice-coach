@@ -540,6 +540,10 @@ def op_transpose(ex: GeneratedExercise, op: dict[str, Any]) -> tuple[list[Any], 
         semis = int(op["semis"])
     if semis % 12 == 0 and op["kind"] == "key":
         raise Refused(f"it is already in {src}")
+    mode_note = ""
+    if op["kind"] == "key" and op.get("mode") and (op["mode"] == "minor") != minor:
+        mode_note = (f" (this line is in a {'minor' if minor else 'major'} key, so it went to {tx.parse_tonic(op['tonic'])} "
+                     f"{'minor' if minor else 'major'} - changing major to minor is not a transposition)")
     new_tonic = tx.readable_tonic((src_pc + semis) % 12, "minor" if minor else "major")
     letters = (_LETTERS.index(new_tonic[0]) - _LETTERS.index(src[0])) % 7
     new_key = sph.KeyScale(tonic=new_tonic, tonality=key.tonality, source=key.source)
@@ -586,7 +590,8 @@ def op_transpose(ex: GeneratedExercise, op: dict[str, Any]) -> tuple[list[Any], 
     ctx = replace(ex.context, concert_key=token, written_key=new_wk or getattr(ex.context, "written_key", ""))
     what = (f"the line and its chords moved together to {new_tonic} {'minor' if minor else 'major'} (concert)"
             + f", {'up' if semis + octave > 0 else 'down'} {abs(semis + octave)} semitones" 
-            + (" - it now uses the instrument's full range, beyond the comfortable register it was written in" if wide else ""))
+            + (" - it now uses the instrument's full range, beyond the comfortable register it was written in" if wide else "")
+            + mode_note)
     return out, what, {"semitones": semis, "_prov": upd, "_context": ctx, "_written_key": new_wk or None}
 
 
@@ -658,6 +663,8 @@ _UNSUPPORTED = [
     ("add enclosures", re.compile(r"\benclosures?\b", re.I)),
     ("change its rhythm that way", re.compile(r"\bdifferent\s+rhythm\b|\bchange\s+the\s+rhythm\b|\bsyncopat\w*\b", re.I)),
     ("move it to another register", re.compile(r"\bhigher\b|\blower\b|\boctave\b", re.I)),
+    ("make this line longer", re.compile(r"\b(?:extend|lengthen|stretch)\b|\blonger\b|\b(?:to|into)\s+(?:an?\s+)?(?:\d{1,2}|two|three|four|"
+                                         r"five|six|seven|eight|nine|ten|twelve|sixteen)[\s-]*bars?\b", re.I)),
     ("make it ascend", re.compile(r"\bascend(?:ing)?\b", re.I)),
 ]
 SUPPORTED_TEXT = ("make it harder (busier rhythm) or easier (fewer, longer notes), use more sixteenth notes, add chromatic approach notes, "
@@ -735,8 +742,12 @@ def handle(question: str, session_ref: Any) -> Any:
     base = {"exercise_revision_kind": "song_improvisation", "utterance": question, "song_improv_op": op}
     section = _clean(parent.provenance.get("section")) or "the section"
     if unsupported:
+        longer = unsupported == "make this line longer"
+        how = ([f"For a longer line, ask for a new one over more bars - for example “Create a sixteen-bar improvisation over the {section}”.",
+                "Your own imported lick CAN be developed into more bars over the song's chords (“extend it to sixteen bars”)."]
+               if longer else [])
         return _response(f"I can't {unsupported} on this improvisation yet, so it is unchanged.",
-                         [f"What I can change on it now: {SUPPORTED_TEXT}."], next_action="Try one of those, or ask for a new improvisation.",
+                         how + [f"What I can change on it now: {SUPPORTED_TEXT}."], next_action="Try one of those, or ask for a new improvisation.",
                          diag={**base, "exercise_revision_failed": True, "exercise_revision_failure_reason": f"unsupported:{unsupported}"})
     if op == "explain":
         return _response(f"**Why these notes fit — {parent.provenance.get('title') or 'your improvisation'}** (over {section}, concert pitch)",

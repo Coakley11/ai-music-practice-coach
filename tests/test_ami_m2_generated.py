@@ -97,3 +97,18 @@ def test_play_with_the_backing_track_offers_the_cards_button(monkeypatch):
     monkeypatch.setattr(abe, "_active_song_title", lambda session: "Some Other Song")
     r = _ask(s, "Play this exercise with the backing track")
     assert r.direct_answer.startswith("Not yet:") and r.diagnostics.get("exercise_revision_failed")
+
+
+def test_a_longer_generated_line_is_refused_with_the_way_to_get_one():
+    s, _ = _start()
+    before = _ex(s)
+    r = _ask(s, "Extend it to sixteen bars")
+    assert r.direct_answer.startswith("I can't make this line longer") and r.diagnostics.get("exercise_revision_failed")
+    assert any("Create a sixteen-bar improvisation over the" in x for x in r.practice_steps)
+    assert _ex(s) == before
+
+
+def test_a_mode_the_line_is_not_in_is_said_when_transposing():
+    s, _ = _start()                                                   # Bridge Test: F major
+    r = _ask(s, "Transpose this exercise to D minor")
+    assert any("changing major to minor is not a transposition" in x for x in r.practice_steps), r.practice_steps[:1]
