@@ -59,7 +59,9 @@
         .trk { grid-template-columns: 1fr auto auto; grid-template-areas: "who mute solo" "vol vol vol"; row-gap: 4px; }
         .who { grid-area: who; } .vol { grid-area: vol; } .tg.mute { grid-area: mute; } .tg.solo { grid-area: solo; }
         .clock { margin-left: 0; width: 100%; }
-        .tb.play { flex: 1; }
+        /* Phones: Play mix gets its own full-width row; Restart, Stop and Metronome fill the rows below. */
+        .tb.play { flex: 1 1 100%; order: -1; }
+        .tb:not(.play) { flex: 1 1 auto; padding: 0 10px; }
       }
     </style>
   </head>
@@ -67,10 +69,10 @@
     <div class="wrap">
       <div class="transport" role="group" aria-label="Playback">
         <div class="tbtns">
-          <button class="tb" id="restart" type="button" aria-label="Restart from the beginning" title="Restart">⏮</button>
+          <button class="tb" id="restart" type="button" aria-label="Restart from the beginning" title="Restart from the beginning">⏮ Restart</button>
           <button class="tb play" id="play" type="button">▶ Play mix</button>
-          <button class="tb" id="stop" type="button" aria-label="Stop" title="Stop">■</button>
-          <button class="tb click" id="click" type="button" aria-pressed="false" title="Metronome click while the mix plays">Click</button>
+          <button class="tb" id="stop" type="button" title="Stop and go back to the start">■ Stop</button>
+          <button class="tb click" id="click" type="button" aria-pressed="false" title="Play a metronome click with the mix">Metronome</button>
           <div class="clock" id="clock"><b id="time">0:00</b><span id="total"></span> · Bar <b id="bar">1</b> Beat <b id="beat">1</b></div>
         </div>
         <div class="bar" aria-hidden="true"><i id="cursor"></i></div>

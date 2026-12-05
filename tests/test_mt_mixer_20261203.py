@@ -213,5 +213,21 @@ class LeavingNoBackingTrack(unittest.TestCase):
         self.assertEqual((ss["include_backing_mix"], ss["mt_use_backing_monitor"]), (True, True))
         self.assertFalse(restore_choices_after_free_layering(ss, free_layering=False), "a second call does nothing")
 
+
+class TransportWords(unittest.TestCase):
+    """12-05 beginner review: Restart and Stop were icons only (their names only in hover tooltips, which phones
+    never show). Every transport button now says what it does."""
+
+    def test_restart_stop_and_metronome_are_words(self):
+        import re
+        from pathlib import Path
+
+        html = (Path(__file__).resolve().parents[1] / "multitrack_mixer_component" / "index.html").read_text(encoding="utf-8")
+        for bid, word in (("restart", "Restart"), ("stop", "Stop"), ("click", "Metronome"), ("play", "Play mix")):
+            m = re.search(rf'<button[^>]*id="{bid}"[^>]*>([^<]*)</button>', html)
+            self.assertIsNotNone(m, bid)
+            self.assertIn(word, m.group(1), bid)
+        self.assertIn('"⏸ Pause"', html, "Play mix turns into Pause while the mix plays")
+
 if __name__ == "__main__":
     unittest.main()
