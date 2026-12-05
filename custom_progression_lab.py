@@ -102,6 +102,47 @@ _GENERIC_CPL_TITLES = frozenset({"", "My Progression", "My progression"})
 CPL_QUICK_ORIGINAL_MAJORS: tuple[str, ...] = ("C", "D", "Eb", "E", "F", "G", "A", "Bb")
 _REMOUNT_ORIGINAL_KEYS = {"", "C", "C major"}
 
+# What the Original Key selectbox was last given, and for which draft: {"id": …, "value": …}.
+# Written only where this module deliberately seeds the widget or accepts a person's choice.
+# A value sitting in ``cpl_original_key`` without a matching stamp is Streamlit republishing
+# a widget that is still mounted from the PREVIOUS song. That is how the old song's Original
+# Key used to land on a brand-new draft: ``apply_cpl_session_progression`` advances the owner
+# id to the new draft first, so an id comparison alone called the stale value "ours".
+CPL_ORIGINAL_KEY_WIDGET_STAMP = "_cpl_original_key_widget_stamp"
+
+# The Original Key the box was showing for the song we just left: {"id": <the NEW
+# draft>, "value": <that key>}. A still-mounted selectbox republishes its frontend value
+# when the script re-runs, AFTER everything done before the widgets draw - measured: the
+# New-song path already re-seeds cpl_original_key to C, and the browser still showed the
+# previous song's key. Refusing a value takes BOTH this record and a stamp mismatch, so
+# only that one value is ever rejected and the ordinary "copy the widgets into the draft"
+# contract is left alone.
+CPL_ORIGINAL_KEY_OUTGOING = "_cpl_original_key_outgoing"
+
+# Was ``cpl_original_key`` already in session_state when this run reached the pre-mount hook
+# (cpl_page_ui calls apply_pending_custom_original_key immediately before the selectbox)?
+# If it was, the selectbox stayed mounted across the rerun and kept its value, so an
+# ``on_change`` during this run is a person choosing something. If it was not, the widget is
+# mounting fresh and Streamlit's own on_change to the default C is a mount artefact.
+# This is what lets an explicit choice of C major be honoured while the genuine remount-to-C
+# case stays protected. Previously the two were indistinguishable, so C was simply distrusted
+# and the musician could not select C major from the selectbox at all.
+CPL_ORIGINAL_KEY_WIDGET_WAS_LIVE = "_cpl_original_key_widget_was_live"
+
+# Commit sources that represent a deliberate human action on the Original Key.
+CPL_EXPLICIT_KEY_SOURCES = frozenset({"chip", "user_widget"})
+
+# The Original Key a person deliberately chose for a given draft: {'id': <draft>,
+# 'value': <key>}. C major needs its own record because C is also the value a remounting
+# selectbox publishes by itself, so 'the draft says C' cannot tell a deliberate C major
+# apart from a draft whose key was never set. Measured (provenance trace, 2026-12-04):
+# the app shell's 'heal remount-locked live CPL blob' step reads a C draft as unset and
+# rewrites it from whatever the Original Key box currently shows - which, straight after
+# New song, is still the previous song's key, and the rewrite transposes the chart. Every
+# other key was immune because only C is considered healable, which is exactly why C was
+# the one key a musician could not choose.
+CPL_ORIGINAL_KEY_USER_CHOICE = '_cpl_original_key_user_choice'
+
 # Dedicated Streamlit selectbox key for Custom-page Practice Key.
 # Must NOT share ``display_key``: global hydrate/prime writers remount React Aria
 # when they assign session_state["display_key"], swallowing Custom PK clicks.
@@ -1177,6 +1218,137 @@ def set_original_key_center(active: dict, new_key: str) -> dict:
     return active
 
 
+def _stamp_cpl_original_key_widget(
+    session_state: dict, token: str, active: dict | None = None
+) -> None:
+    """Record that ``token`` is the Original Key widget value we put there, for this draft.
+
+    Anything that later appears in ``cpl_original_key`` without matching this stamp came
+    from Streamlit republishing a selectbox still mounted from another song, not from a
+    choice made for the draft on screen.
+    """
+    live = active if isinstance(active, dict) else session_state.get(CPL_ACTIVE_KEY)
+    draft_id = str((live or {}).get("id") or "").strip() if isinstance(live, dict) else ""
+    session_state[CPL_ORIGINAL_KEY_WIDGET_STAMP] = {
+        "id": draft_id,
+        "value": str(token or "").strip(),
+    }
+
+
+def cpl_original_key_widget_is_ours(session_state: dict, active: dict | None = None) -> bool:
+    """Is the current ``cpl_original_key`` value one we seeded / accepted for THIS draft?"""
+    widget = str(session_state.get("cpl_original_key") or "").strip()
+    if not widget:
+        return False
+    stamp = session_state.get(CPL_ORIGINAL_KEY_WIDGET_STAMP)
+    if not isinstance(stamp, dict):
+        return False
+    live = active if isinstance(active, dict) else session_state.get(CPL_ACTIVE_KEY)
+    draft_id = str((live or {}).get("id") or "").strip() if isinstance(live, dict) else ""
+    if str(stamp.get("id") or "").strip() != draft_id:
+        return False
+    stamped = str(stamp.get("value") or "").strip()
+    return bool(stamped) and (
+        stamped == widget
+        or (_normalize_cpl_key_token(stamped) or stamped)
+        == (_normalize_cpl_key_token(widget) or widget)
+    )
+
+
+def cpl_original_key_widget_is_stale(
+    session_state: dict, active: dict | None = None
+) -> bool:
+    """Is the box showing the key of the song we just left, with nothing here having put it there?
+
+    Deliberately a conjunction. A missing stamp on its own is not evidence of staleness:
+    plenty of legitimate code (and much of the test suite) sets a widget value and then asks
+    the syncer to copy it into the draft, and that must keep working. Staleness means the
+    value is BOTH unaccounted for AND exactly the key that was on screen for the previous
+    song. A person choosing that same key is covered too, because ``on_change`` stamps it.
+    """
+    if cpl_original_key_widget_is_ours(session_state, active):
+        return False
+    widget = str(session_state.get("cpl_original_key") or "").strip()
+    if not widget:
+        return False
+    rec = session_state.get(CPL_ORIGINAL_KEY_OUTGOING)
+    if not isinstance(rec, dict):
+        return False
+    live = active if isinstance(active, dict) else session_state.get(CPL_ACTIVE_KEY)
+    draft_id = str((live or {}).get("id") or "").strip() if isinstance(live, dict) else ""
+    if not draft_id or str(rec.get("id") or "").strip() != draft_id:
+        return False
+    outgoing = str(rec.get("value") or "").strip()
+    if not outgoing:
+        return False
+    return outgoing == widget or (
+        _normalize_cpl_key_token(outgoing) or outgoing
+    ) == (_normalize_cpl_key_token(widget) or widget)
+
+
+def cpl_user_chose_original_key(
+    session_state: dict, active: dict | None = None, value: str = ''
+) -> bool:
+    """Did a person deliberately choose this draft's Original Key?
+
+    Needed because C major is also what a remounting selectbox publishes on its own, so the
+    draft's own value cannot tell a chosen C apart from a key that was never set.
+    """
+    rec = session_state.get(CPL_ORIGINAL_KEY_USER_CHOICE)
+    if not isinstance(rec, dict):
+        return False
+    live = active if isinstance(active, dict) else session_state.get(CPL_ACTIVE_KEY)
+    draft_id = str((live or {}).get('id') or '').strip() if isinstance(live, dict) else ''
+    if not draft_id or str(rec.get('id') or '').strip() != draft_id:
+        return False
+    chosen = str(rec.get('value') or '').strip()
+    want = str(value or '').strip() or (
+        str((live or {}).get('original_key_center') or '').strip()
+        if isinstance(live, dict)
+        else ''
+    )
+    if not chosen or not want:
+        return False
+    return (_normalize_cpl_key_token(chosen) or chosen) == (
+        _normalize_cpl_key_token(want) or want
+    )
+
+
+def cpl_original_key_heal_is_blocked(
+    session_state: dict, active: dict | None = None, token: str = ''
+) -> bool:
+    """Must a caller leave this draft's Original Key as it stands?
+
+    The app shell repairs a Custom draft whose Original Key reads as the remount default C
+    by rewriting it from the saved/remembered Custom key. That repair is right for a song
+    whose saved key really was clobbered, and wrong in two measured cases:
+
+    * the musician chose this key for this draft - including C major, which the repair
+      cannot otherwise distinguish from 'never set';
+    * ``token`` is the key of the song we just left and still on screen in the selectbox.
+      Repairing a brand-new draft to it transposes the new song into the previous song's
+      key, which is the reported New-song bug.
+    """
+    if cpl_user_chose_original_key(session_state, active):
+        return True
+    want = str(token or '').strip()
+    if not want:
+        return False
+    rec = session_state.get(CPL_ORIGINAL_KEY_OUTGOING)
+    if not isinstance(rec, dict):
+        return False
+    live = active if isinstance(active, dict) else session_state.get(CPL_ACTIVE_KEY)
+    draft_id = str((live or {}).get('id') or '').strip() if isinstance(live, dict) else ''
+    if not draft_id or str(rec.get('id') or '').strip() != draft_id:
+        return False
+    outgoing = str(rec.get('value') or '').strip()
+    if not outgoing:
+        return False
+    return (_normalize_cpl_key_token(outgoing) or outgoing) == (
+        _normalize_cpl_key_token(want) or want
+    )
+
+
 def _assign_cpl_original_key_widget(session_state: dict, token: str) -> None:
     token = str(token or "").strip()
     if not token:
@@ -1185,9 +1357,11 @@ def _assign_cpl_original_key_widget(session_state: dict, token: str) -> None:
     # (on_click and pre-selectbox). After the selectbox mounts, Streamlit raises
     # and can tear down the server — queue pending for the next pre-mount apply.
     if str(session_state.get("cpl_original_key") or "").strip() == token:
+        _stamp_cpl_original_key_widget(session_state, token)
         return
     try:
         session_state["cpl_original_key"] = token
+        _stamp_cpl_original_key_widget(session_state, token)
     except Exception:
         session_state[PENDING_CPL_ORIGINAL_KEY] = token
 
@@ -1225,8 +1399,12 @@ def commit_user_original_key(
         keep = stored_n
     elif pending_n and pending_n not in _REMOUNT_ORIGINAL_KEYS:
         keep = pending_n
-    # Selectbox remount / default C. Explicit chip clicks may still choose C.
-    if picked_n in _REMOUNT_ORIGINAL_KEYS and keep and source != "chip":
+    # Selectbox remount / default C. A deliberate human choice of C may still be made -
+    # from a chip, and now from the selectbox too when the widget was already mounted, so
+    # the on_change came from a person rather than from the widget publishing its default.
+    # Without this, C was the one key a musician could never choose: every other key
+    # committed normally and C alone was reinstated as the previous song's key.
+    if picked_n in _REMOUNT_ORIGINAL_KEYS and keep and source not in CPL_EXPLICIT_KEY_SOURCES:
         if stored_n != keep:
             active = set_original_key_center(active, keep)
         session_state[CPL_ORIGINAL_KEY_COMMIT] = keep
@@ -1245,6 +1423,13 @@ def commit_user_original_key(
         active = set_original_key_center(active, token)
     session_state[CPL_ACTIVE_KEY] = active
     session_state[CPL_ORIGINAL_KEY_COMMIT] = token
+    if source in CPL_EXPLICIT_KEY_SOURCES:
+        # Name the chosen key for THIS draft so a later repair step cannot read a
+        # deliberate C major as an unset key and rewrite it.
+        session_state[CPL_ORIGINAL_KEY_USER_CHOICE] = {
+            'id': str(active.get('id') or '').strip(),
+            'value': token,
+        }
     if token not in _REMOUNT_ORIGINAL_KEYS:
         session_state[PENDING_CPL_ORIGINAL_KEY] = token
     else:
@@ -1257,7 +1442,7 @@ def commit_user_original_key(
         snapshot_last_custom_state(session_state)
     except Exception:
         pass
-    if changed and source in {"user", "widget", "chip"}:
+    if changed and source in {"user", "widget", "user_widget", "chip"}:
         # Original Key change aligns Practice to the new home. Save must not —
         # re-committing D on Save would wipe a saved Practice F (Trial D/F).
         try:
@@ -1282,7 +1467,19 @@ def apply_pending_custom_original_key(session_state: dict, active: dict | None =
     # previous song's Original Key, and applying it here transposed the draft (Trial D-Bm-A-G became F-Dm-C-Bb under Fm).
     _id = str(active.get("id") or "").strip()
     _commit_ok = str(session_state.get(CPL_COMMIT_OWNER_ID_KEY) or "").strip() in ("", _id)
-    _widget_ok = str(session_state.get(CPL_WIDGET_OWNER_ID_KEY) or "").strip() in ("", _id)
+    # This runs immediately before the selectbox mounts, so the presence of a value here
+    # means the widget stayed mounted across the rerun: an on_change later this run is a
+    # person's choice, not a fresh mount publishing its default.
+    session_state[CPL_ORIGINAL_KEY_WIDGET_WAS_LIVE] = bool(
+        str(session_state.get("cpl_original_key") or "").strip()
+    )
+    # An owner id that matches is not enough on its own: New song advances the owner id to
+    # the new draft BEFORE Streamlit republishes the previous song's still-mounted
+    # selectbox, so the stale value would pass an id check. Require that the value be one
+    # we actually seeded or accepted for this draft.
+    _widget_ok = str(
+        session_state.get(CPL_WIDGET_OWNER_ID_KEY) or ""
+    ).strip() in ("", _id) and not cpl_original_key_widget_is_stale(session_state, active)
     pending = str(
         (session_state.get(PENDING_CPL_ORIGINAL_KEY) if _commit_ok else "")
         or (session_state.get(CPL_ORIGINAL_KEY_COMMIT) if _commit_ok else "")
@@ -1301,6 +1498,12 @@ def apply_pending_custom_original_key(session_state: dict, active: dict | None =
     elif stored_n and stored_n not in _REMOUNT_ORIGINAL_KEYS:
         token = stored_n
     if not token:
+        if not _widget_ok and str(session_state.get("cpl_original_key") or "").strip():
+            # The box still shows another song's key and this draft has no non-default key
+            # to apply, so nothing above reseeded it. Seed it from the draft now, while a
+            # direct assignment is still legal (pre-mount), rather than leaving the
+            # previous key on screen until some later run consumes the reseed flag.
+            _assign_cpl_original_key_widget(session_state, stored_n or "C")
         return active
     return commit_user_original_key(
         session_state,
@@ -1639,7 +1842,18 @@ CPL_BUILDER_VERSION = 5
 
 CPL_TIME_SIGNATURES: list[str] = ["4/4", "3/4", "6/8", "2/4"]
 
-CPL_PROGRESSION_STYLES: list[str] = [
+# The styles a Custom song may be saved as. The first seven are the original names and are
+# kept verbatim: existing saved charts store them, and dropping one would leave its song with
+# a style the selectbox cannot show. Latin jazz and Samba are added because a musician must be
+# able to identify a song as either one whether or not the experimental Latin audio is enabled.
+#
+# Other styles the app supports elsewhere (Ballad, the Jewish and Klezmer grooves) are NOT
+# listed here: offering them on this page would be a separate feature, not this flag fix.
+#
+# These are SONG METADATA, not a promise of audio. What a style sounds like is resolved
+# separately by songs.playback_defaults.normalize_groove_label, and two of these depend on a
+# feature flag - see :func:`cpl_style_audio_support`.
+CPL_LEGACY_PROGRESSION_STYLES: tuple[str, ...] = (
     "Pop",
     "Soul/R&B",
     "Jazz",
@@ -1647,7 +1861,58 @@ CPL_PROGRESSION_STYLES: list[str] = [
     "Blues",
     "Funk",
     "Rock",
-]
+)
+
+CPL_ADDED_PROGRESSION_STYLES: tuple[str, ...] = (
+    "Latin jazz",
+    "Samba",
+)
+
+CPL_PROGRESSION_STYLES: list[str] = list(
+    CPL_LEGACY_PROGRESSION_STYLES + CPL_ADDED_PROGRESSION_STYLES
+)
+
+
+def cpl_style_groove(style: str) -> str:
+    """The groove this style resolves to for audio, as Backing would resolve it."""
+    token = str(style or "").strip()
+    if not token:
+        return ""
+    try:
+        from songs.playback_defaults import normalize_groove_label
+
+        return str(normalize_groove_label(token) or "").strip()
+    except Exception:
+        return ""
+
+
+def cpl_style_audio_support(style: str) -> tuple[bool, str, str]:
+    """Is this style's own groove actually playable? ``(own_audio, groove, note)``.
+
+    Returns the groove Backing will really play and, when that is not the style's own
+    groove, a plain sentence saying so. Latin jazz and Samba have implemented grooves that
+    sit behind ``MUSIC_LATIN_GROOVES``; with that flag off they are played as Bossa nova.
+    The chosen style is still stored and saved as the musician chose it - this reports the
+    substitution rather than hiding it, and never turns the flag on.
+    """
+    token = str(style or "").strip()
+    if not token:
+        return True, "", ""
+    groove = cpl_style_groove(token)
+    if not groove:
+        return True, "", ""
+    if groove.lower() == token.lower():
+        return True, groove, ""
+    # A legacy alias naming the same groove is not a substitution ("Bossa" -> "Bossa nova",
+    # "Jazz" -> "Jazz swing"): the musician's words and the groove agree.
+    if token in CPL_LEGACY_PROGRESSION_STYLES:
+        return True, groove, ""
+    return (
+        False,
+        groove,
+        f"{token} is saved with this song, but its own backing groove is not switched on "
+        f"here, so playback uses {groove}.",
+    )
 
 CPL_UI_SECTION_ORDER: list[str] = [
     "Verse",
@@ -2131,7 +2396,32 @@ def apply_cpl_session_progression(
     if incoming_name and incoming_name not in _GENERIC_CPL_TITLES:
         session_state[CPL_TITLE_COMMIT] = incoming_name
         session_state[PENDING_CPL_TITLE] = incoming_name
+    else:
+        # A blank/generic incoming draft is a NEW song. Leaving the previous song's title
+        # tokens in place is what made the editor announce "Editing <the song I just left>"
+        # over a fresh draft, and the stale title then travelled with it.
+        session_state.pop(CPL_TITLE_COMMIT, None)
+        session_state.pop(PENDING_CPL_TITLE, None)
+    # The incoming draft has not seeded the Original Key selectbox yet, so nothing sitting
+    # in it belongs to this draft. Dropping the stamp stops a still-mounted selectbox from
+    # publishing the previous song's Original Key onto the new one.
+    _leaving_key = str(session_state.get("cpl_original_key") or "").strip()
+    _prev_draft = session_state.get(CPL_ACTIVE_KEY)
+    _leaving_id = (
+        str(_prev_draft.get("id") or "").strip() if isinstance(_prev_draft, dict) else ""
+    )
+    session_state.pop(CPL_ORIGINAL_KEY_WIDGET_STAMP, None)
+    session_state.pop(CPL_ORIGINAL_KEY_USER_CHOICE, None)
     incoming_id = cpl_working_song_id(incoming)
+    _incoming_draft_id = str(incoming.get("id") or "").strip()
+    if _leaving_key and _incoming_draft_id and _leaving_id != _incoming_draft_id:
+        # Name the one value the adopters must refuse for this draft.
+        session_state[CPL_ORIGINAL_KEY_OUTGOING] = {
+            "id": _incoming_draft_id,
+            "value": _leaving_key,
+        }
+    else:
+        session_state.pop(CPL_ORIGINAL_KEY_OUTGOING, None)
     previous_saved = str(session_state.get(CPL_LIBRARY_SAVED_SONG_ID_KEY) or "").strip()
     keep_library_saved = bool(incoming_id and incoming_id == previous_saved)
     session_state[CPL_ACTIVE_KEY] = incoming
@@ -2356,9 +2646,20 @@ def seed_cpl_draft_widgets_from_active(
         # Streamlit keeps prior widget values unless keys are cleared before reseeding.
         for key in values:
             session_state.pop(key, None)
+    wrote_key = False
     for key, val in values.items():
         if force or key not in session_state:
             session_state[key] = val
+            if key == "cpl_original_key":
+                wrote_key = True
+    if wrote_key:
+        # We put this value in the box for THIS draft, so record it as ours. Without the
+        # stamp the ownership check in sync_cpl_draft_widgets_to_active rejects the value
+        # it just asked to be seeded, and every run re-seeds every widget - resetting the
+        # title box and the style selector under a musician still using them.
+        _stamp_cpl_original_key_widget(
+            session_state, str(values["cpl_original_key"] or ""), active
+        )
 
 
 def is_generic_cpl_title(title: object) -> bool:
@@ -2475,14 +2776,24 @@ def sync_cpl_draft_widgets_to_active(session_state: dict, active: dict) -> dict:
             active["progression_style"] = style
     if "cpl_original_key" in session_state:
         picked = str(session_state.get("cpl_original_key") or "C").strip() or "C"
-        session_state.pop("_cpl_original_key_user_edit", False)
-        active = commit_user_original_key(
-            session_state,
-            picked,
-            active=active,
-            source="widget",
-            assign_widget=False,
-        )
+        if cpl_original_key_widget_is_stale(session_state, active):
+            # SECOND adopter of this widget, and the one that actually leaked. The owner
+            # check above cannot catch it: apply_cpl_session_progression advances the owner
+            # id to the new draft, so after New song owner == draft_id and a selectbox
+            # still mounted from the PREVIOUS song sails through. Refusing it at the
+            # pre-mount hook was not enough, because this runs after the selectbox renders
+            # and copies the value in again. Ask the page to re-seed from the draft
+            # instead; it consumes this flag before its widgets render.
+            session_state["_cpl_reseed_widgets_from_active"] = True
+        else:
+            session_state.pop("_cpl_original_key_user_edit", False)
+            active = commit_user_original_key(
+                session_state,
+                picked,
+                active=active,
+                source="widget",
+                assign_widget=False,
+            )
     else:
         pending = str(session_state.get(PENDING_CPL_ORIGINAL_KEY) or "").strip()
         _own = str(session_state.get(CPL_COMMIT_OWNER_ID_KEY) or "").strip()
@@ -4938,14 +5249,22 @@ def on_cpl_original_key_change() -> None:
     if _own and _own != str(_draft.get("id") or "").strip():
         return  # the widget still shows another song: its value is not a choice for this one
     _before = _normalize_cpl_key_token(str(cpl_draft_written_key(_draft) or "")) or str(cpl_draft_written_key(_draft) or "")
+    # Was the selectbox already mounted when this run began? Then this on_change is the
+    # musician's own selection and is authoritative, including a selection of C major.
+    # A fresh mount's on_change is Streamlit publishing its default and stays distrusted.
+    _was_live = bool(st.session_state.get(CPL_ORIGINAL_KEY_WIDGET_WAS_LIVE))
+    _source = "user_widget" if _was_live else "widget"
     commit_user_original_key(
         st.session_state,
         picked,
         active=_draft,
-        source="widget",
+        source=_source,
     )
     _after = _normalize_cpl_key_token(picked) or picked
-    if _after != _before and _after not in _REMOUNT_ORIGINAL_KEYS:  # a remount to the default C is not a choice
+    _is_choice = _after != _before and (
+        _was_live or _after not in _REMOUNT_ORIGINAL_KEYS
+    )
+    if _is_choice:
         st.session_state[CPL_EXPLICIT_KEY_EDIT_ID_KEY] = str(_draft.get("id") or "").strip()
         st.session_state[CPL_COMMIT_OWNER_ID_KEY] = str(_draft.get("id") or "").strip()
 

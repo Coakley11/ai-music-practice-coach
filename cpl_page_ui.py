@@ -534,6 +534,7 @@ def render_custom_progression_lab_page() -> None:
         CPL_ACTIVE_KEY,
         CPL_BUILDER_VERSION,
         CPL_PROGRESSION_STYLES,
+        cpl_style_audio_support,
         CPL_RANGE_CLIPBOARD_KEY,
         CPL_SAVED_KEY,
         CPL_TIME_SIGNATURES,
@@ -975,6 +976,16 @@ def render_custom_progression_lab_page() -> None:
                 CPL_PROGRESSION_STYLES,
                 key="cpl_style_early",
             )
+            # A style can be chosen and saved whether or not its own groove is
+            # switched on in this deployment. Where it is not, say which groove will
+            # actually play instead of implying the style's own backing exists. This
+            # reports the substitution; it does not change the stored style, and it
+            # does not bypass MUSIC_LATIN_GROOVES.
+            _style_own_audio, _style_groove, _style_note = cpl_style_audio_support(
+                str(st.session_state.get("cpl_style_early") or "")
+            )
+            if _style_note:
+                st.caption(_style_note)
 
         st.markdown(
             f'<p class="cpl-now-editing">Editing <span>{html.escape(prog_title)}</span></p>',
