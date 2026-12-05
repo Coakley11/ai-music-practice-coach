@@ -3454,6 +3454,36 @@ def _karaoke_entry_loops(session: dict[str, Any], song_loops: int) -> int | None
         return int(song_loops)
 
 
+def _activation_keeps_live_tempo(session: dict[str, Any], ctx: "BackingContext") -> bool:
+    """Backing state v2: may an activation keep the live tempo instead of the source's own?
+
+    For a generated jam with a launch id: only when the live play session or the saved settings belong to THIS jam
+    (re-opening it keeps the musician's tempo). Other sources keep the previous behaviour."""
+    if str(getattr(ctx, "source", "") or "") != "entry_jam":
+        return True
+    gid = str(getattr(ctx, "generation_id", "") or "").strip()
+    if not gid:
+        return True
+    owner = f"entry_jam:{gid}"
+    try:
+        from backing_play_session import PLAY_SESSION_OWNER_FIELD, get_backing_play_session
+
+        ps = get_backing_play_session(session) or {}
+        if str(ps.get(PLAY_SESSION_OWNER_FIELD) or "").strip() == owner:
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from backing_track_state import BACKING_STATE_KEY, BACKING_STATE_OWNER_FIELD
+
+        rec = session.get(BACKING_STATE_KEY)
+        if isinstance(rec, dict) and str(rec.get(BACKING_STATE_OWNER_FIELD) or "").strip() == owner:
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    return False
+
+
 def apply_backing_context_to_session(
     session: dict[str, Any],
     ctx: BackingContext,
@@ -3640,6 +3670,10 @@ def apply_backing_context_to_session(
         skip_transport = bool(play_session_blocks_canonical_seed(session))
     except ImportError:
         skip_transport = False
+    if skip_transport and not _activation_keeps_live_tempo(session, ctx):
+        # Backing state v2 (user Cloud test 2026-12-05): another source's live play session never stands in for a
+        # new jam's own start values (a jam generated at 125 opened at the previous session's 100).
+        skip_transport = False
 
     if apply_transport_bpm and not skip_transport:
         if widget_safe:
@@ -3743,6 +3777,11 @@ def apply_backing_context_to_session(
                 # Catalog leftover (Say 82) after Style Jam owns Backing is not a
                 # live Current — initialize from the Style Jam session tempo.
         except ImportError:
+            preserve_live_bpm = False
+        if preserve_live_bpm and not _activation_keeps_live_tempo(session, ctx):
+            # Backing state v2 (user Cloud test 2026-12-05): a jam generated at 125 opened at 100 - the previous
+            # source's play session (its sealed tempo) was taken for this jam's "live Current". A new jam starts
+            # from its own generated tempo; only the SAME jam (its launch id) keeps a tempo chosen for it.
             preserve_live_bpm = False
         if apply_transport_bpm and applied_bpm > 0 and not preserve_live_bpm:
             session["backing_track_bpm"] = applied_bpm
@@ -5085,6 +5124,8 @@ def open_backing_from_creative(
                         and int(existing.bpm) != int(ctx.bpm)
                     )
                     or list(getattr(existing, "progression", None) or []) != list(getattr(ctx, "progression", None) or [])
+                    # Backing state v2: a new Generate is a new jam even with the same progression and tempo.
+                    or str(getattr(existing, "generation_id", "") or "") != str(getattr(ctx, "generation_id", "") or "")
                 )
             )
         except ImportError:
