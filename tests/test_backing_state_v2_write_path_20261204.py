@@ -143,3 +143,27 @@ def test_the_workspace_restore_keeps_this_sessions_jam_context_when_not_newer():
                                         ("autosave", "persist"), ("play_session_expire", "persist")])
 def test_every_writer_is_classified(reason, cls):
     assert bts.settings_write_class(reason) == cls
+
+
+def test_a_feel_chosen_while_the_previous_jams_take_plays_is_kept(owner, monkeypatch):
+    """Browser, 76020001: a new Bossa Nova jam opened while jam A's Jazz swing take still played; choosing Jazz swing
+    for it was taken for "audible lag" (it equals the playing take's groove) and reverted to Bossa nova."""
+    import backing_key_cycle
+
+    monkeypatch.setattr(backing_key_cycle, "key_cycle_settings_pending", lambda s: True)
+    s = _activated(groove="Bossa nova", bpm=125)
+    s["_kc_audible_groove"] = "Jazz swing"  # the previous jam's take, still sounding
+    _edit(s, "backing_groove_style", backing_groove_style="Jazz swing", backing_track_bpm=125)
+    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Jazz swing"
+    assert s["backing_groove_style"] == "Jazz swing"
+
+
+def test_a_redraw_without_a_named_edit_is_still_treated_as_lag(owner, monkeypatch):
+    import backing_key_cycle
+
+    monkeypatch.setattr(backing_key_cycle, "key_cycle_settings_pending", lambda s: True)
+    s = _activated(groove="Bossa nova", bpm=125)
+    s["_kc_audible_groove"] = "Jazz swing"
+    s["backing_groove_style"] = "Jazz swing"  # a control redraw, no callback named a field
+    bts.flush_backing_edits(s, reason="play")
+    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Bossa nova"

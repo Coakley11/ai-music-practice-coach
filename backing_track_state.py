@@ -2149,6 +2149,11 @@ def flush_backing_edits(session: dict[str, Any], *, reason: str = "backing_edit"
     try:
         from backing_key_cycle import key_cycle_settings_pending
 
+        # Backing state v2 (user, 2026-12-04): a field a Backing control's own callback named IS the musician's edit -
+        # never "audible lag". Choosing Jazz swing for a new jam while the previous jam's Jazz swing take was still
+        # playing was reverted to the new jam's Bossa nova here.
+        _named = session.get(BACKING_EDIT_FIELDS_KEY) if reason == "backing_edit" else None
+        _named = set(_named) if isinstance(_named, (list, set, tuple)) else set()
         if key_cycle_settings_pending(session):
             canonical = canonical_backing_filters(session) or {}
             canon_groove = normalize_backing_groove(
@@ -2161,6 +2166,7 @@ def flush_backing_edits(session: dict[str, Any], *, reason: str = "backing_edit"
                 canon_groove
                 and gathered_groove
                 and canon_groove != gathered_groove
+                and "backing_groove_style" not in _named
                 and _gathered_feel_matches_audible_lag(session, gathered_groove)
             ):
                 filters["backing_groove_style"] = canon_groove
@@ -2171,6 +2177,7 @@ def flush_backing_edits(session: dict[str, Any], *, reason: str = "backing_edit"
                 canon_bpm is not None
                 and gathered_bpm is not None
                 and int(canon_bpm) != int(gathered_bpm)
+                and "backing_track_bpm" not in _named
                 and _gathered_bpm_matches_audible_lag(session, int(gathered_bpm))
             ):
                 filters["backing_track_bpm"] = int(canon_bpm)
