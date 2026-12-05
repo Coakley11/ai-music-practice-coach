@@ -32217,24 +32217,24 @@ elif _studio_page == "multitrack":
                         _mt_labels = dict(_mt_opts)
                         if st.session_state.get(_MT_BACKING_CHOICE_KEY) not in _mt_labels:
                             st.session_state.pop(_MT_BACKING_CHOICE_KEY, None)
-                        _lvl, _msg = resolution_message(_mt_mix_res)
+                        _lvl, _msg = resolution_message(_mt_mix_res, st.session_state)
                         st.warning(_msg)
                         st.radio(
-                            "Backing for this mix",
+                            "Which backing track goes in the download?",
                             [v for v, _l in _mt_opts],
                             format_func=lambda v: _mt_labels.get(v, v),
                             index=None,
                             key=_MT_BACKING_CHOICE_KEY,
                         )
                     _mt_mix_res = resolve_backing(st.session_state, track_items_for_mix, st=st)
-                    _lvl, _msg = resolution_message(_mt_mix_res)
+                    _lvl, _msg = resolution_message(_mt_mix_res, st.session_state)
                     if _msg and _mt_mix_res["status"] != STATUS_CONFLICT:
                         {"error": st.error, "info": st.info}.get(_lvl, st.warning)(_msg)
                 except Exception:
                     _mt_mix_res = None
                 _mt_status = (_mt_mix_res or {}).get("status")
                 if _mt_status == "conflict":
-                    _mt_block = "Choose which backing to use above, or choose Without backing track."
+                    _mt_block = "Choose which backing track goes in the download above, or choose Without backing track."
                 elif _mt_status == "missing":
                     _mt_block = ("The backing these instruments were recorded with is not available. "
                                  "Choose Without backing track to download the instruments on their own.")

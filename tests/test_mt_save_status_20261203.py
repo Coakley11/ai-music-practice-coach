@@ -97,5 +97,44 @@ class SaveMessages(unittest.TestCase):
             self.assertNotIn(word, text.lower())
 
 
+
+class PlainWordsStep4And5(unittest.TestCase):
+    """12-05 screenshot review: Step 5's backing-version choice used storage words and slot names, and Step 4
+    repeated the same "can be lost if the app restarts" warning three times after a save."""
+
+    JARGON = ("layer", "preparation", "export", "untick", "sax / winds")
+
+    def test_the_backing_choice_names_the_instruments_in_plain_words(self):
+        from multitrack_backing_versions import NO_BACKING, STATUS_CONFLICT, conflict_options, resolution_message
+
+        ss = {"mt_name_Guitar": "Guitar", "mt_name_Sax / winds": "Alto Sax"}
+        res = {"status": STATUS_CONFLICT, "slots_by_fp": {"fpA": ["Guitar"], "fpB": ["Sax / winds"]}}
+        labels = dict(conflict_options(res, ss))
+        self.assertEqual(labels["fpA"], "The one Guitar was recorded with")
+        self.assertEqual(labels["fpB"], "The one Alto Sax was recorded with")
+        self.assertEqual(labels[NO_BACKING], "No backing track")
+        level, text = resolution_message(res, ss)
+        self.assertEqual(level, "warning")
+        for word in self.JARGON:
+            self.assertNotIn(word, text.lower())
+            for label in labels.values():
+                self.assertNotIn(word, label.lower())
+
+    def test_a_missing_backing_points_at_the_without_choice_not_an_old_checkbox(self):
+        from multitrack_backing_versions import STATUS_MISSING, resolution_message
+
+        res = {"status": STATUS_MISSING, "fp": "fpA", "slots_by_fp": {"fpA": ["Sax / winds"]}}
+        _level, text = resolution_message(res, {"mt_name_Sax / winds": "Alto Sax"})
+        self.assertIn("Alto Sax was recorded", text)
+        self.assertIn("Without backing track", text)
+        for word in self.JARGON:
+            self.assertNotIn(word, text.lower())
+
+    def test_saved_in_this_app_is_said_once(self):
+        from multitrack_project_audio_restore import project_save_message
+
+        level, text = project_save_message({"cloud_enabled": False, "layers": {"Guitar": "server_only"}}, "Project saved")
+        self.assertEqual((level, text), ("info", "Project saved in this app."))   # the status above explains it
+
 if __name__ == "__main__":
     unittest.main()

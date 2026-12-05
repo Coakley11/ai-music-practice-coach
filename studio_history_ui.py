@@ -481,7 +481,15 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             else:
                 st_obj.success(str(flash))
         if not cloud_enabled():
-            st_obj.caption("Saving to your account isn't available right now, so projects are kept in this app only.")
+            try:
+                from multitrack_save_status import project_status as _mt_project_status
+
+                _mt_said = _mt_project_status(ss).get("state") == "saved_here"
+            except Exception:
+                _mt_said = False
+            if not _mt_said:   # once saved here, the status above already says it (12-05: no repeats)
+                st_obj.caption("Saving to your account isn't available right now, so projects are kept in this "
+                               "app only.")
         active_catalog_id = str(
             ss.get("multitrack_catalog_active_id")
             or ss.get("_last_catalog_multitrack_id")

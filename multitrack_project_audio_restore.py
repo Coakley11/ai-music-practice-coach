@@ -345,8 +345,9 @@ def project_save_message(status: dict | None, success_label: str) -> tuple[str, 
     layers = status.get("layers") or {}
     names = status.get("names") if isinstance(status.get("names"), dict) else {}
     if not status.get("cloud_enabled"):
-        return "info", (f"{success_label} in this app only. Saving to your account isn't available, so the "
-                        "recordings can be lost if the app restarts. Download your recording to keep a copy.")
+        # 12-05: short - the "Saved in this app only" status right above says what that means and what to do
+        # (it used to be repeated three times in Step 4).
+        return "info", f"{success_label} in this app."
     behind = sorted(str(names.get(s) or s) for s, w in layers.items() if w != "account")
     if status.get("backing") == "server_only":
         behind.append("the backing track")
