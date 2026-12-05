@@ -99,3 +99,44 @@ def test_activation_and_edits_still_drive_the_controls(owner):
 def test_record_may_drive_controls(owner, rec_owner, live, reason, expected):
     owner["id"] = live
     assert bts.record_may_drive_controls({}, reason=reason, record_owner=rec_owner) is expected
+
+
+# Block 4 (87891ea2): the legacy record still reached Perfect's tempo control through the cold-start / hard-refresh
+# seed (songs.playback_defaults._seed_backing_from_canonical_on_cloud_refresh), and the canonical widget seed then
+# ADOPTED the ownerless record as Perfect's own (stamped pk::Perfect).
+def test_a_legacy_record_never_seeds_a_cold_start(owner):
+    s = _legacy_session()
+    for live in ("", SONG):
+        owner["id"] = live
+        assert bts.has_restored_backing_canonical(s) is False
+        assert bts.backing_canonical_playback_seed(s) == (None, None)
+        assert bts.backing_canonical_meter_seed(s) == (None, None)
+
+
+def test_an_owned_record_still_seeds_a_cold_start_of_its_own_song(owner):
+    s = _legacy_session()
+    s[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD] = SONG
+    for live in ("", SONG):  # a reload before / after the active song is known
+        owner["id"] = live
+        assert bts.has_restored_backing_canonical(s) is True
+        assert bts.backing_canonical_playback_seed(s) == (100, "Ballad")
+    owner["id"] = OTHER
+    assert bts.backing_canonical_playback_seed(s) == (None, None)
+
+
+def test_the_canonical_widget_seed_never_adopts_a_legacy_record(owner):
+    owner["id"] = SONG
+    s = _legacy_session()
+    bts.seed_backing_widgets_from_canonical(s, dict(LEGACY), reason="canonical_over_defaults")
+    assert s[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD] == ""  # 87891ea2 stamped pk::Perfect here
+    assert s["backing_track_bpm"] == 63
+
+
+def test_an_unknown_owner_owns_nothing(owner):
+    s = _legacy_session()
+    owner["id"] = ""
+    assert bts.own_settings_record(s) is None
+    owner["id"] = SONG
+    assert bts.own_settings_record(s) is None
+    s[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD] = SONG
+    assert bts.own_settings_record(s) is not None

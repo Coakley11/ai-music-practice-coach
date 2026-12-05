@@ -236,7 +236,7 @@ class TestBackingTrackState(unittest.TestCase):
     def test_hard_refresh_playback_defaults_seed_from_canonical(self) -> None:
         from songs.playback_defaults import apply_backing_defaults_for_song, canonicalize_backing_defaults_for_song
 
-        session = {"backing_track_state": {**_SAMPLE, "last_write_reason": "cloud_restore"}}
+        session = {"backing_track_state": {**_OWNED, "last_write_reason": "cloud_restore"}}
         prepare_backing_page(session)
         st = MagicMock()
         st.session_state = session
@@ -713,7 +713,7 @@ class TestBackingTrackState(unittest.TestCase):
         sync_id = "pk::Pop::Song — Artist"
         slider_key = f"backing_track_bpm::{sync_id.replace(':', '_').replace('/', '_').replace(' ', '_')}"
         session = {
-            "backing_track_state": {**_SAMPLE, "backing_track_bpm": 130, "last_write_reason": "cloud"},
+            "backing_track_state": {**_OWNED, "backing_track_bpm": 130, "last_write_reason": "cloud"},
             "backing_track_bpm": 130,
             "backing_track_scope": "Single section",
             "backing_track_single_section": "Chorus",
@@ -722,7 +722,8 @@ class TestBackingTrackState(unittest.TestCase):
             slider_key: 100,
             BACKING_WIDGETS_SEEDED_KEY: True,
         }
-        trace = bind_backing_rendered_widgets_from_canonical(session, sync_id=sync_id, default_bpm=100)
+        with _live_owner():  # the song on the Backing page owns the saved record
+            trace = bind_backing_rendered_widgets_from_canonical(session, sync_id=sync_id, default_bpm=100)
         # Backing state v2 (user, 2026-12-04): a stale slider is put back ON the saved record (130); it never
         # overwrites it ("rendered widget wins" was the snap-back class). Only the musician's own edit changes it.
         self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 130)

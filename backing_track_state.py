@@ -484,8 +484,9 @@ def seed_backing_widgets_from_canonical(
     # The record keeps the owner it was saved for (Backing state v2): at start-up the active source is not known yet,
     # and re-stamping it with that unknown owner made an owned record ownerless (never shown again).
     _rec = session.get(BACKING_STATE_KEY) if hasattr(session, "get") else None
-    _keep_owner = str(_rec.get(BACKING_STATE_OWNER_FIELD) or "") if isinstance(_rec, dict) else ""
-    normalized = write_canonical_backing_state(session, canonical, reason=reason, owner=_keep_owner or None)
+    # An ownerless (legacy) record stays ownerless: it is never adopted as the active source's own.
+    _keep_owner = str(_rec.get(BACKING_STATE_OWNER_FIELD) or "") if isinstance(_rec, dict) else None
+    normalized = write_canonical_backing_state(session, canonical, reason=reason, owner=_keep_owner)
     session[BACKING_WIDGETS_SEEDED_KEY] = True
     session.pop(BACKING_RESTORED_KEY, None)
     return normalized
@@ -1406,14 +1407,27 @@ def canonical_backing_filters(session: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def _saved_record_may_seed_controls(session: dict[str, Any]) -> bool:
+    """Backing state v2: a cold-start / hard-refresh seed from the saved record only when the record is provably the
+    active source's own (a legacy record without an owner put its 100 on Perfect through this path)."""
+    rec = session.get(BACKING_STATE_KEY) if hasattr(session, "get") else None
+    if not isinstance(rec, dict):
+        return False
+    return record_may_drive_controls(
+        session, reason="cloud_restore", record_owner=str(rec.get(BACKING_STATE_OWNER_FIELD) or "")
+    )
+
+
 def has_restored_backing_canonical(session: dict[str, Any]) -> bool:
-    """True when a durable backing blob exists (cloud restore or prior edit)."""
-    return canonical_backing_filters(session) is not None
+    """True when a durable backing blob exists (cloud restore or prior edit) that may seed the active source."""
+    return canonical_backing_filters(session) is not None and _saved_record_may_seed_controls(session)
 
 
 def backing_canonical_playback_seed(session: dict[str, Any]) -> tuple[int | None, str | None]:
     """BPM + groove from canonical blob for playback-default seeding on hard refresh."""
     if is_backing_user_dirty(session):
+        return None, None
+    if not _saved_record_may_seed_controls(session):
         return None, None
     canonical = canonical_backing_filters(session) or {}
     bpm = normalize_backing_bpm(canonical.get("backing_track_bpm"))
@@ -1424,6 +1438,8 @@ def backing_canonical_playback_seed(session: dict[str, Any]) -> tuple[int | None
 def backing_canonical_meter_seed(session: dict[str, Any]) -> tuple[str | None, bool | None]:
     """Meter + override flag from canonical blob for hard-refresh meter sync."""
     if is_backing_user_dirty(session):
+        return None, None
+    if not _saved_record_may_seed_controls(session):
         return None, None
     canonical = canonical_backing_filters(session) or {}
     meter_raw = str(canonical.get("backing_time_signature") or "").strip()
@@ -1983,7 +1999,9 @@ def own_settings_record(session: Any) -> dict[str, Any] | None:
         rec = session.get(BACKING_STATE_KEY)
         if not isinstance(rec, dict):
             return None
-        return rec if str(rec.get(BACKING_STATE_OWNER_FIELD) or "") == str(backing_state_owner(session) or "") else None
+        owner = str(backing_state_owner(session) or "")
+        # An unknown owner never "owns" anything: an ownerless (legacy) record is nobody's own (v2).
+        return rec if owner and str(rec.get(BACKING_STATE_OWNER_FIELD) or "") == owner else None
     except Exception:  # noqa: BLE001
         return None
 
