@@ -260,7 +260,7 @@ def adapt(sc: ImportedScore, plan: Mapping[str, Any]) -> tuple[ImportedScore, di
                                "shorten the melody first")
         shift = _nearer(int(plan["key_pc"]) - tonic_pc)
         # a lick shorter than the passage ENDS where the passage ends, so it resolves where the song resolves (on the I / i chord)
-        copies = [(total - L, _shift_to(line, shift))]
+        copies = [(total - L, _variant(_shift_to(line, shift), int(plan.get("variant") or 0) % 3, cells, total - L))]
         report["steps"] = [f"Step 1 — transposed {'up' if shift > 0 else 'down'} {abs(shift)} semitone{'s' if abs(shift) != 1 else ''} "
                            f"so the melody's key centre is {key.tonic} ({'the i chord' if plan.get('key_mode') == 'minor' else 'the I chord'})."
                            if shift else f"Step 1 — the melody is already centred on {key.tonic}; no transposition needed."]
@@ -269,14 +269,38 @@ def adapt(sc: ImportedScore, plan: Mapping[str, Any]) -> tuple[ImportedScore, di
                                    f"finishes, so it resolves where the song resolves; the first {_beats(total - L)} are rest.")
     elif mode == "through":
         shift = _nearer(int(plan["key_pc"]) - tonic_pc)
-        copies, t = [], Fraction(0)
+        copies, t, k, v = [], Fraction(0), 0, int(plan.get("variant") or 0)
         while t < total:
-            copies.append((t, _shift_to(line, shift)))
+            copies.append((t, _variant(_shift_to(line, shift), (k + v) % 3 if v else 0, cells, t)))
             t += L
+            k += 1
         report["steps"] = [f"Step 1 — the melody, centred on the song's key ({key.tonic}), repeats every {_beats(L)} through the "
                            f"section ({len(copies)} time{'s' if len(copies) != 1 else ''})."]
         if t > total:
             report["notes"].append("The last repeat is cut off where the section ends.")
+    elif mode == "develop":
+        # M2 (2026-12-05): a longer phrase built BACKWARDS from where the passage ends, so it resolves where the song resolves:
+        # the idea itself last, before it a sequence onto the chord it starts on, before that its mirror image, and so on; the first
+        # piece is cut at the start of the passage when the lengths don't divide. Every note is then fitted to the chords (step 2).
+        shift = _nearer(int(plan["key_pc"]) - tonic_pc)
+        core = _shift_to(line, shift)
+        copies, t, k = [], total - L, 0
+        while t > -L:
+            cp = _variant(core, (k + int(plan.get("variant") or 0)) % 3, cells, max(t, Fraction(0)))
+            if t < 0:
+                cp = [{**e, "onset": e["onset"] + t, "dur": e["dur"] + min(Fraction(0), e["onset"] + t)} for e in cp
+                      if e["onset"] + e["dur"] + t > 0]
+                cp = [{**e, "onset": max(Fraction(0), e["onset"])} for e in cp]
+            copies.append((max(t, Fraction(0)), cp))
+            t -= L
+            k += 1
+        copies.reverse()
+        bars = len(tokens)
+        report["steps"] = [f"Step 1 — the {_beats(L)} idea, centred on {key.tonic}, developed into {bars} bars: "
+                           f"{len(copies)} pieces (the idea, a sequence onto the chord it starts on, its mirror image), ending with "
+                           "the idea where the passage resolves."]
+        if total % L:
+            report["notes"].append(f"The first piece is shortened to {_beats(total % L)} so the phrase starts on bar {base[1]}.")
     else:                                               # each chord: the motif on every chord, moved to that chord's root
         copies = []
         for start, length, chord in cells:
@@ -325,6 +349,19 @@ def adapt(sc: ImportedScore, plan: Mapping[str, Any]) -> tuple[ImportedScore, di
     report["steps"].append(f"Step 2 — fitted to the chords at their exact beats: {len(changes)} of {n} notes changed"
                            + ("." if changes else " - every note already fits."))
     return _score(sc, fitted, tokens, cells, bpb, key, plan), report
+
+
+def _variant(seg: list[dict[str, Any]], v: int, cells: list[tuple[Fraction, Fraction, str]], at: Fraction) -> list[dict[str, Any]]:
+    """0: the idea as it is; 1: moved so its first note is the root of the chord sounding where it starts (a sequence);
+    2: its contour turned upside down around its first note (same rhythm). Step 2 then fits every note to the chords."""
+    notes_in = [e for e in seg if e["midi"] is not None]
+    if v == 0 or not notes_in:
+        return seg
+    first = notes_in[0]["midi"]
+    if v == 1:
+        chord = chord_at_beat(cells, at + notes_in[0]["onset"])
+        return _shift_to(seg, _nearer(_root_pc(chord) - first % 12))
+    return [{**e, "midi": (2 * first - e["midi"]) if e["midi"] is not None else None} for e in seg]
 
 
 def _clip(seg: list[dict[str, Any]], length: Fraction) -> list[dict[str, Any]]:

@@ -476,7 +476,7 @@ def handle(question: str, session_ref: Any, ami_ctx: Mapping[str, Any] | None = 
     if op is not None:
         player = player_context(session_ref if isinstance(session_ref, Mapping) else {})
         try:
-            chart = ops.song_chart(session_ref, ami_ctx) if op["kind"] in ("adapt", "adapt_option") else None
+            chart = ops.song_chart(session_ref, ami_ctx) if op["kind"] in ("adapt", "adapt_option", "develop", "variation") else None
             state, what, notes = ops.apply(op, exd, player, chart)
             if state == ops.state_of(exd) and op["kind"] != "reset":
                 current = [(s["label"], ImportedScore.from_dict(s["score"])) for s in (exd.get("provenance") or {}).get("set") or []]
@@ -495,7 +495,10 @@ def handle(question: str, session_ref: Any, ami_ctx: Mapping[str, Any] | None = 
 
         steps = list(dict.fromkeys(notes + more)) + describe(scores, player)
         kept = {"rhythm": "the notes are the same, the rhythm is new", "notes": "the rhythm is the same, the notes are new",
-                "reset": "nothing of yours was lost - every version stays in the history"}.get(
+                "reset": "nothing of yours was lost - every version stays in the history",
+                "develop": "the idea's own rhythm is kept in every piece; the phrase is longer and every note fits the chords at its beat",
+                "variation": "the same chords and bars; the pieces of the idea are varied",
+                "direction": "the rhythm is the same, the notes run the other way"}.get(
             op["kind"], "durations, rests, ties and bar lines are unchanged")
         diag_extra = {"generated_exercise": new} if (new.get("provenance") or {}).get("state", {}).get("adapt") else {}
         return _response(f"**{what}.** Worked out from the melody you imported — {kept}.",
