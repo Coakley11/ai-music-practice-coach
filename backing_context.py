@@ -84,6 +84,9 @@ _SIGNATURE_FIELDS = (
     "active_song_id",
     "mission_id",
     "jam_id",
+    # A generated jam's instance identity. When present it replaces jam_id, which is re-minted whenever the context
+    # is rebuilt (a Feel change did that) and so made one jam look like a new one (Backing state v2, 2026-12-04).
+    "generation_id",
     "entry_mode",
     "custom_revision_id",
     # Generated recipe identity when jam_id is empty (Style Jam / Jam Generator).
@@ -139,6 +142,9 @@ class BackingContext:
     # session identity, full section map, settings). The Backing context is persisted on every save; the
     # jam's own workflow record and sealed snapshot are not always, so a reload restores them from here.
     sealed_jam_snapshot: dict[str, Any] = field(default_factory=dict)
+    # Generated jams only: the jam instance's immutable identity (one per Generate press; Backing state v2,
+    # user 2026-12-04). Feel / BPM / meter edits never change it; "" for a legacy jam saved before it existed.
+    generation_id: str = ""
 
     def __post_init__(self) -> None:
         if not self.source_label:
@@ -198,6 +204,7 @@ class BackingContext:
             source_signature=str(raw.get("source_signature") or ""),
             bound_pick_key=str(raw.get("bound_pick_key") or ""),
             sbi_source_owner=str(raw.get("sbi_source_owner") or ""),
+            generation_id=str(raw.get("generation_id") or ""),
             sbi_material_kind=str(raw.get("sbi_material_kind") or "").strip().lower(),
             ensemble=str(raw.get("ensemble") or ""),
             sealed_jam_snapshot=dict(raw.get("sealed_jam_snapshot") or {})
@@ -213,6 +220,10 @@ def compute_source_signature(ctx: BackingContext | dict[str, Any]) -> str:
     else:
         data = dict(ctx)
     payload = {key: data.get(key) for key in _SIGNATURE_FIELDS}
+    if payload.get("generation_id"):
+        payload["jam_id"] = None
+    else:
+        payload.pop("generation_id", None)  # contexts without one keep their previous signature
     progression = payload.get("progression")
     if isinstance(progression, list):
         payload["progression"] = "|".join(str(c) for c in progression)
@@ -1743,6 +1754,24 @@ def build_song_improv_context(session: dict[str, Any]) -> BackingContext:
     )
 
 
+def jam_generation_id_for(session: dict[str, Any], workflow_owner: str = "", workflow_session_id: str = "") -> str:
+    """The generation id recorded in a generated jam's workflow record ("" for a legacy jam)."""
+    try:
+        from music_workflow_state_store import get_active_workflow_pointer, get_workflow_blob
+
+        blob = None
+        if workflow_owner and workflow_session_id:
+            blob = get_workflow_blob(session, workflow_owner, workflow_session_id)
+        if blob is None:
+            ptr = get_active_workflow_pointer(session)
+            owner = str(getattr(ptr, "workflow_owner", "") or "") if ptr else ""
+            if owner in {"style_jam", "jam_session_generator"} and (not workflow_owner or owner == workflow_owner):
+                blob = get_workflow_blob(session, owner, str(getattr(ptr, "workflow_session_id", "") or ""))
+        return str(getattr(blob, "generation_id", "") or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def _entry_jam_context_from_owner_snapshot(
     session: dict[str, Any],
     snap: Any,
@@ -1837,6 +1866,9 @@ def _entry_jam_context_from_owner_snapshot(
         else "Entry Style Jam"
     )
     gen_song_id = f"generated::{entry_mode}::{snap.artifact_id or jam_id}"
+    _entry_jam_generation_id = jam_generation_id_for(
+        session, str(getattr(snap, "workflow_owner", "") or ""), str(getattr(snap, "workflow_session_id", "") or "")
+    )
     if "Style Jam" in entry_mode:
         try:
             from backing_practice_key_control import (
@@ -1867,6 +1899,7 @@ def _entry_jam_context_from_owner_snapshot(
     return BackingContext(
         source="entry_jam",
         source_label=_SOURCE_LABELS["entry_jam"],
+        generation_id=_entry_jam_generation_id,
         active_song_id=gen_song_id,
         song_title=jam_title,
         key=key,
@@ -2212,6 +2245,9 @@ def build_entry_jam_context(session: dict[str, Any]) -> BackingContext:
         else "Entry Style Jam"
     )
     gen_song_id = f"generated::{entry_mode}::{jam_id}"
+    _entry_jam_generation_id = jam_generation_id_for(
+        session, "jam_session_generator" if "Generator" in str(entry_mode or "") else "style_jam"
+    )
     if (
         entry_mode in {"Style Jam Mode", "Jam Session Generator"}
         and progression
@@ -2280,6 +2316,7 @@ def build_entry_jam_context(session: dict[str, Any]) -> BackingContext:
     return BackingContext(
         source="entry_jam",
         source_label=_SOURCE_LABELS["entry_jam"],
+        generation_id=_entry_jam_generation_id,
         active_song_id=gen_song_id,
         song_title=jam_title,
         key=key,
@@ -4918,6 +4955,9 @@ def open_backing_from_creative(
             or str(getattr(existing, "mission_id", "") or "") != str(getattr(ctx, "mission_id", "") or "")
             or str(getattr(existing, "entry_mode", "") or "") != str(getattr(ctx, "entry_mode", "") or "")
             or prev_prog != new_prog
+            # Backing state v2 (user, 2026-12-04): every Generate is its own jam (its immutable launch id), even when
+            # it produced the same progression - a second Bossa Nova jam kept the first one's Jazz swing.
+            or str(getattr(existing, "generation_id", "") or "") != str(getattr(ctx, "generation_id", "") or "")
         )
         # New generated jam with a different SOURCE default BPM must seed Current
         # even when source_signature no longer hashes BPM.

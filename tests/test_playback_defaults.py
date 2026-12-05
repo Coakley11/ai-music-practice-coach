@@ -330,6 +330,9 @@ def test_hard_refresh_seeds_bpm_from_canonical_blob():
             "backing_quick_section": "",
         },
         reason="cloud_restore",
+        # Backing state v2 (2026-12-05): a hard refresh restores the settings saved for THIS song (an ownerless legacy
+        # record never seeds a cold start).
+        owner="pk::Pop::Song — Artist",
     )
     sync_id = "pk::Pop::Song — Artist"
     bpm, groove = apply_backing_defaults_for_song(

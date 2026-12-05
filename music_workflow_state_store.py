@@ -83,6 +83,10 @@ class WorkflowStateBlob:
     song_id: str = ""
     song_title: str = ""
     generated_session_id: str = ""
+    # One id per Generate press (Backing state v2, user 2026-12-04): the generated jam's immutable instance
+    # identity. A Style Jam's workflow_session_id is its style name and repeats across generations; this does not.
+    # Empty on records saved before it existed (a legacy jam).
+    generation_id: str = ""
     keys: KeyAuthority = field(default_factory=KeyAuthority)
     section_map: dict[str, list[str]] = field(default_factory=dict)
     progression: list[str] = field(default_factory=list)
@@ -138,6 +142,7 @@ class WorkflowStateBlob:
             song_id=str(raw.get("song_id") or ""),
             song_title=str(raw.get("song_title") or ""),
             generated_session_id=str(raw.get("generated_session_id") or ""),
+            generation_id=str(raw.get("generation_id") or ""),
             keys=keys,
             section_map=dict(raw.get("section_map") or {}),
             progression=list(raw.get("progression") or []),
