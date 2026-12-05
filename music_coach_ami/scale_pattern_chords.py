@@ -178,7 +178,12 @@ def written_composition(cf: ChordFollowing, offset: int, *, written_key: str, se
     from music_theory import transpose_chord
 
     def chord_fn(chord: str) -> str:
-        return transpose_chord(chord, int(semitones_mod12), reference_key=written_key or cf.key.token) if semitones_mod12 else chord
+        if not semitones_mod12:
+            return chord
+        from music_coach_ami.written_chord_spelling import written_chord_name
+
+        return written_chord_name(chord, int(semitones_mod12),
+                                  fallback=lambda c: transpose_chord(c, int(semitones_mod12), reference_key=written_key or cf.key.token))
 
     comp = cf.composition
     events = sph.exact_written_events(comp.events, offset, chord_fn) if offset else [replace(e, domain="written") for e in comp.events]

@@ -372,10 +372,13 @@ def _transpose_composition_preserving_degrees(
         for ev in composition.events:
             written_chord = ""
             if ev.chord:
-                written_chord = transpose_chord(
-                    ev.chord,
-                    steps,
-                    reference_key=written_key or concert_ref,
+                # Spelled by the instrument's interval (letters + semitones), not by the written key signature - see
+                # written_chord_spelling (alto in A-flat: concert F#m7b5 reads D#m7b5, not Ebm7b5).
+                from music_coach_ami.written_chord_spelling import written_chord_name
+
+                written_chord = written_chord_name(
+                    ev.chord, steps,
+                    fallback=lambda c: transpose_chord(c, steps, reference_key=written_key or concert_ref),
                 )
             rest = str(ev.duration or "").lower().startswith("rest") or not str(ev.spelled or "").strip()
             if rest:
