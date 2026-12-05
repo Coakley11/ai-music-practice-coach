@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import copy
+import re
 from datetime import datetime, timezone
 from typing import Any
 
@@ -88,13 +89,54 @@ def _analysis_summary(session_state: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+#: "<song> — <date> <time>", and the older "<song> — n layer(s) — <date> <time>": the names this app makes
+#: up on its own. Anything else in the name box was typed by the musician.
+_AUTOMATIC_NAME_RE = re.compile(
+    r"^(?P<song>.+?) — (?:\d+ layer\(s\) — )?(?P<date>\d{4}-\d{2}-\d{2}) \d{2}:\d{2}$"
+)
+
+
+def _now_local() -> datetime:
+    """Now, in the time the musician reads (America/New_York, like the rest of the app's times)."""
+    try:
+        from activity_time import to_display_local
+
+        return to_display_local(datetime.now(timezone.utc))
+    except Exception:
+        return datetime.now(timezone.utc)
+
+
 def default_project_name(session_state: dict[str, Any], *, song_title: str = "") -> str:
     song = str(song_title or session_state.get("active_song_title") or "Multitrack").strip()
-    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M")
-    loaded = [s for s in MULTITRACK_SLOTS if session_state.get("mt_tracks", {}).get(s)]
-    if loaded:
-        return f"{song} — {len(loaded)} layer(s) — {stamp}"
-    return f"{song} — {stamp}"
+    return f"{song} — {_now_local().strftime('%Y-%m-%d %H:%M')}"
+
+
+def automatic_name_parts(name: str) -> tuple[str, str] | None:
+    """``(song, date)`` of a name this app made up, or None for a name the musician typed."""
+    m = _AUTOMATIC_NAME_RE.match(str(name or "").strip())
+    return (m.group("song"), m.group("date")) if m else None
+
+
+def refresh_new_project_name(session_state: dict[str, Any], *, song_title: str) -> bool:
+    """Give a NEW, unsaved project an automatic name for its own song and today (12-05 user report).
+
+    The name box is kept with the page, so an automatic name made weeks ago for another song ("Blue
+    Bossa — 2026-11-21 02:36") came back on a Two Five One session. Callers use this only when no saved
+    project is open. A typed name is never touched; an automatic one is replaced only when it names
+    another song or another day. Returns True when the name changed.
+    """
+    song = str(song_title or "").strip()
+    if not song:
+        return False
+    name = str(session_state.get("mt_history_save_name") or "").strip()
+    if name:
+        parts = automatic_name_parts(name)
+        if parts is None:
+            return False
+        if parts == (song, _now_local().strftime("%Y-%m-%d")):
+            return False
+    session_state["mt_history_save_name"] = default_project_name(session_state, song_title=song)
+    return True
 
 
 def build_multitrack_history_payload(

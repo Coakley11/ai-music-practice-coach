@@ -515,6 +515,19 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
                 except Exception:
                     own_title = ""
             ss["mt_history_save_name"] = own_title or default_project_name(ss, song_title=song_title)
+        if not active_catalog_id:
+            # A new project: an automatic name names ITS song and today, never one kept from an
+            # earlier song (12-05: "Blue Bossa — 2026-11-21" on a Two Five One session). The takes'
+            # own song first while there ARE takes, so they are never filed under a song opened since
+            # (with none, a leftover record of an earlier take must not name the project).
+            try:
+                from multitrack_history import refresh_new_project_name
+                from multitrack_work_state import WORK_NONE, classify_work, recording_song_title
+
+                _own = recording_song_title(ss) if classify_work(ss) != WORK_NONE else ""
+                refresh_new_project_name(ss, song_title=_own or song_title)
+            except Exception:
+                pass
         if active_catalog_id:
             editing_title = str(ss.get("mt_history_save_name") or "My project").strip()
             st_obj.caption(f"Open project: **{editing_title}**")
