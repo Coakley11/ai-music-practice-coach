@@ -31971,7 +31971,9 @@ elif _studio_page == "multitrack":
         if track_items_for_mix:
             st.markdown(
                 f'<p class="ui-mt-target-line">'
-                f'<strong>{len(track_items_for_mix)}</strong> layer(s) saved for this session.</p>',
+                # Recorded, not saved: saving is Step 4 (12-05 wording review).
+                f'<strong>{len(track_items_for_mix)}</strong> '
+                f'{"instrument" if len(track_items_for_mix) == 1 else "instruments"} recorded so far.</p>',
                 unsafe_allow_html=True,
             )
 

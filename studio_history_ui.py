@@ -408,7 +408,8 @@ def _render_project_key_question(st_obj: Any, ss: Any) -> bool:
                 if out.get("applied"):
                     ss[MT_FLASH_KEY] = (
                         f"Recorded key set to {out.get('key')} for "
-                        f"{len(out.get('stamped') or [])} layer(s)."
+                        f"{len(out.get('stamped') or [])} "
+                        f"{'instrument' if len(out.get('stamped') or []) == 1 else 'instruments'}."
                     )
                 else:
                     st_obj.error("That key could not be applied.")
