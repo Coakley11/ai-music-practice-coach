@@ -40,6 +40,9 @@ from typing import Any, Mapping
 
 __all__ = [
     "CONFIRM_KEY",
+    "KEY_NOTE_KEY",
+    "key_restored_note",
+    "pop_key_note",
     "RESTORED_DISPLAY_KEY",
     "RESTORED_DISPLAY_PICK",
     "consume_restored_display_key",
@@ -69,6 +72,36 @@ CONFIRM_KEY = "_mt_project_key_confirm"
 #: for this script run, so nothing can change it until the next one.
 RESTORED_DISPLAY_KEY = "_mt_restore_display_key"
 RESTORED_DISPLAY_PICK = "_mt_restore_display_pick"
+
+#: One short line for the Multitrack page after a project's key was restored (user 12-05):
+#: "Practice Key changed to C major to match your recording."
+KEY_NOTE_KEY = "_mt_key_note"
+
+
+def _key_words(token: str) -> str:
+    try:
+        from recording_analysis_context import concert_key_choice_from_token
+
+        return _text(concert_key_choice_from_token(token)) or _text(token)
+    except Exception:
+        return _text(token)
+
+
+def key_restored_note(key: str, previous: str = "") -> str:
+    """The confirmation for a restored key, in plain words."""
+    words = _key_words(key)
+    if not words:
+        return ""
+    if _text(previous) and _text(previous) == _text(key):
+        return f"Practice Key is {words}, the key of your recording."
+    return f"Practice Key changed to {words} to match your recording."
+
+
+def pop_key_note(session_state: Any) -> str:
+    try:
+        return _text(session_state.pop(KEY_NOTE_KEY, ""))
+    except Exception:
+        return ""
 
 
 def _text(value: Any) -> str:
@@ -372,12 +405,21 @@ def restore_practice_key_for_project(
            pick=plan["pick_key"], status=plan["status"])
     action = plan["action"]
     if action == RESTORE_RESTORE:
+        previous = ""
+        try:
+            from songs.practice_key_state import get_practice_concert_key
+
+            previous = _text(get_practice_concert_key(
+                session_state, pick_key=plan["pick_key"]))
+        except Exception:
+            previous = ""
         applied = commit_project_practice_key(
             session_state, pick_key=plan["pick_key"], key=plan["key"]
         )
         plan["applied"] = bool(applied)
         if applied:
             clear_key_confirmation(session_state)
+            _set(session_state, KEY_NOTE_KEY, key_restored_note(applied, previous))
         stored = ""
         try:
             from songs.practice_key_state import get_practice_concert_key

@@ -196,10 +196,27 @@ def mark_project_saved(session_state: Any) -> str:
     return stamp
 
 
+def _has_layer_audio(session_state: Mapping[str, Any]) -> bool:
+    try:
+        from multitrack_session_persistence import session_has_layer_audio
+
+        return bool(session_has_layer_audio(session_state))
+    except Exception:
+        tracks = session_state.get("mt_tracks")
+        if isinstance(tracks, Mapping):
+            return any(isinstance(v, (bytes, bytearray)) and v for v in tracks.values())
+        return False
+
+
 def classify_work(session_state: Mapping[str, Any]) -> str:
     if not _has_content(session_state):
         return WORK_NONE
     if not _active_project_id(session_state):
+        # 12-05 (user: protect recordings, do not interrupt practice): a backing track made
+        # with no instrument recorded on it is not a recording - "Make backing track" makes it
+        # again - so on its own it never asks.
+        if not _has_layer_audio(session_state):
+            return WORK_NONE
         return WORK_UNSAVED_TAKE
     stamp = _text(session_state.get(WORK_STAMP_KEY))
     if stamp and stamp == work_fingerprint(session_state):

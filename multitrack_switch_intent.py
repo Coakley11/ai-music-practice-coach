@@ -36,7 +36,9 @@ __all__ = [
     "CHOICE_CONTINUE_EDITING",
     "CHOICE_DISCARD",
     "CHOICE_SAVE_AS_NEW",
+    "CHOICE_SAVE_AND_START_NEW",
     "CHOICE_SAVE_CHANGES",
+    "CHOICE_START_NEW_WITHOUT_SAVING",
     "KIND_LOAD_PROJECT",
     "KIND_NEW_PROJECT",
     "KIND_PRACTICE_KEY",
@@ -64,6 +66,13 @@ CHOICE_SAVE_AS_NEW = "Save as New Project"
 CHOICE_CONTINUE_EDITING = "Continue Editing"
 CHOICE_DISCARD = "Discard"
 CHOICE_CANCEL = "Cancel"
+
+#: Starting a new recording asks one short question (user decision 2026-12-05). Saving
+#: goes into the project that is open when there is one (no duplicate), else a new one.
+CHOICE_SAVE_AND_START_NEW = "Save and start new recording"
+CHOICE_START_NEW_WITHOUT_SAVING = "Start new without saving"
+NEW_RECORDING_CHOICES = (CHOICE_SAVE_AND_START_NEW, CHOICE_START_NEW_WITHOUT_SAVING,
+                         CHOICE_CANCEL)
 
 #: Answers that keep the recording as it is. Both revert the widgets. Cancel stays on
 #: the current page; Continue Editing also takes the musician back to the recording.
@@ -164,6 +173,21 @@ def describe_pending(session_state: Mapping[str, Any]) -> dict[str, Any]:
     # Name the work by its own song or project - the take recorded for Blue Bossa is
     # "your unsaved Blue Bossa recording" wherever the musician is now.
     work = str(record.get("work_label") or "").strip() or "your current recording"
+    if kind == KIND_NEW_PROJECT:
+        # One short question: keep it, drop it, or stay (user decision 2026-12-05).
+        if str(record.get("state") or "") == "loaded_with_changes":
+            message = ("Save puts your changes into the project you have open. "
+                       "Your other saved projects are not changed.")
+        else:
+            message = ("Save keeps it as a new project in your saved projects. "
+                       "Your other saved projects are not changed.")
+        return {
+            **record,
+            "heading": f"Starting a new recording would replace {work}",
+            "message": message,
+            "choices": list(NEW_RECORDING_CHOICES),
+            "recording_title": str(record.get("recording_title") or ""),
+        }
     return {
         **record,
         "heading": f"{where} would affect {work}",
@@ -207,6 +231,12 @@ def resolve_choice(
         return {"status": "stale", "choice": str(choice or ""), "switched": False}
 
     answer = str(choice or "").strip()
+    if answer == CHOICE_SAVE_AND_START_NEW:
+        # An open project with changes is saved into itself; an unsaved take becomes a new project.
+        answer = (CHOICE_SAVE_CHANGES if str(record.get("state") or "") == "loaded_with_changes"
+                  else CHOICE_SAVE_AS_NEW)
+    elif answer == CHOICE_START_NEW_WITHOUT_SAVING:
+        answer = CHOICE_DISCARD
 
     if answer in _STAY:
         _revert(session_state, record)

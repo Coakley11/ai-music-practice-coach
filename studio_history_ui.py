@@ -441,6 +441,26 @@ def _guard_mt_switch(ss: Any, *, kind: str, apply: Callable[[], Any],
     return not asked.get("allowed", True)
 
 
+def request_start_new_project(ss: Any, *, song_title: str = "") -> bool:
+    """Start an empty recording, asking first when unsaved work would be replaced.
+
+    True when the question was raised (the caller reruns and stops); False when the new
+    project was started straight away because nothing unsaved was at risk.
+    """
+    from multitrack_session_persistence import start_new_multitrack_project
+
+    def _start_new() -> None:
+        start_new_multitrack_project(ss, song_title=song_title)
+        ss[MT_FLASH_KEY] = "Started a new project. Your saved projects are unchanged."
+
+    # Issue 64: starting a new project clears the working layers, so an unsaved take is
+    # answered for before anything is cleared (one short question, user 2026-12-05).
+    if _guard_mt_switch(ss, kind="new_project", apply=_start_new):
+        return True
+    _start_new()
+    return False
+
+
 #: What the musician typed into Project name / Notes, and for which project (a plain session value,
 #: not widget state - MT-2 D5/D7).
 _PROJECT_TEXT_KEY = "_mt_project_text_choices"
@@ -623,24 +643,17 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             if st_obj.button(action_label("new", "Start a new project"), key="mt_new_project_btn", use_container_width=True,
                              help="Starts empty. Your saved projects are not changed."):
                 try:
-                    from multitrack_session_persistence import start_new_multitrack_project
-
-                    def _start_new() -> None:
-                        start_new_multitrack_project(ss, song_title=song_title)
-                        ss[MT_FLASH_KEY] = "Started a new project. Your saved projects are unchanged."
-
-                    # Issue 64: starting a new project clears the working layers, so an
-                    # unsaved take is answered for before anything is cleared.
-                    if _guard_mt_switch(ss, kind="new_project", apply=_start_new):
+                    if request_start_new_project(ss, song_title=song_title):
                         st_obj.rerun()
                         return          # st.rerun() raises, but never rely on that here
-                    _start_new()
                     st_obj.rerun()
                 except ImportError:
                     st_obj.error("Could not reset workspace.")
 
 
-        with st_obj.expander("Open a saved project", expanded=False):
+        # "Open a saved project" on the key card (multitrack_key_return) opens this list.
+        with st_obj.expander("Open a saved project",
+                             expanded=bool(ss.get("_mt_open_library"))):
 
             banner = loaded_multitrack_project_banner(ss, st=st_obj)
             if banner:
