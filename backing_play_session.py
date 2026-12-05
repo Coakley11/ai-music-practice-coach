@@ -1994,6 +1994,13 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
     """
     # A different active song since Backing last looked: its temporary settings start fresh (user spec 2026-11-19).
     follow_active_song_activation(session)
+    try:
+        # A different Backing source (a jam -> a Custom song ...): the previous source's playback ends (2026-12-05).
+        from backing_source_switch import end_previous_source_playback
+
+        end_previous_source_playback(session, where="sync_play_session")
+    except Exception:  # noqa: BLE001
+        pass
     ps = get_backing_play_session(session)
     launch_id = _ctx_launch_id(session)
     identity = resolve_backing_source_identity(session)
