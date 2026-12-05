@@ -211,7 +211,8 @@ class SendToAICoaching(unittest.TestCase):
 class Step5Layout(unittest.TestCase):
     def setUp(self):
         src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
-        self.step5 = src[src.index('key="multitrack_export_panel"'):src.index('with st.expander("Technical details"')]
+        start = src.index('key="multitrack_export_panel"')
+        self.step5 = src[start:src.index('with st.expander("Technical details"', start)]
 
     def test_the_step_is_your_finished_recording(self):
         self.assertIn("Step 5 · Your Finished Recording", self.step5)
