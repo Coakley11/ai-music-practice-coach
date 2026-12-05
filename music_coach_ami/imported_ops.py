@@ -225,8 +225,8 @@ def realize(origin: ImportedScore, state: Mapping[str, Any], player: Mapping[str
         notes += rep["steps"] + rep["notes"]
         if rep["changes"]:
             notes.append("Changed: " + "; ".join(rep["changes"]) + ".")
-        kc = int(state.get("kc_semis") or 0)
-        if kc:                       # Key Cycling on Backing: the adapted line and its chords move with the backing, from the original
+        kc = int(state["kc_semis"] if "kc_semis" in state else (state.get("song_move") or 0))
+        if kc:                       # Key Cycling on Backing / a requested key: the adapted line and its chords move together, from the original
             adapted = tx.transpose_score(adapted, *_readable_move(adapted, round(kc * 7 / 12), kc))
         sc = tx.for_instrument(adapted, page)
         sc = _place(sc, state, player, notes=notes)
@@ -335,14 +335,16 @@ def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, An
         what = ("Shown at concert pitch (as it sounds)" if offset == (0, 0)
                 else f"Written for {inst.title()} (it reads {offset[1]} semitones above concert pitch)")
         return state, what, []
-    if kind in ("key_set", "interval", "key") and state.get("adapt"):
-        # Found in the Stage F browser run (2026-12-02): an adapted version ignored a transposition yet said "Moved to D major".
-        # It is fitted to the song's chords in the key Backing plays; moving it would take it off that harmony - so it is refused.
+    if kind in ("interval", "key") and state.get("adapt"):
+        # 2026-12-05 (owner): an adapted version CAN be transposed - the line and the song's chords move together (Key Cycling's own
+        # path, always from the original), so it never leaves the harmony. Before, this was refused (Stage F browser run 12-02).
+        return _move_adapted(op, state)
+    if kind == "key_set" and state.get("adapt"):
         plan = state["adapt"]
         raise tx.Untransposable(
-            f"this version is fitted to {plan.get('song')}'s chords in the song's key ({plan.get('song_key')}), so moving it to another "
-            "key would take it off the harmony the backing plays - to practice it in other keys, use Key Cycling on Backing (the line "
-            "and the chords move together); to transpose the melody itself, say “show me the original” first")
+            f"this version is fitted to {plan.get('song')}'s chords; to play it through all twelve keys with the backing, use Key Cycling "
+            "on Backing (the line and the chords move together, key by key) - or ask for one key at a time, for example “transpose it "
+            "to E flat”")
     if kind == "key_set":
         state["key_set"] = op["order"]
         label = {"fourths": "through the circle of fourths", "fifths": "through the circle of fifths",
@@ -363,6 +365,54 @@ def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, An
         state["transpose"] = list(_concert_move(base, tonic))
         return state, f"Moved to {tonic} {mode} (concert)", notes
     raise tx.Untransposable("that change isn't supported")
+
+
+def _song_tonic(plan: Mapping[str, Any]) -> tuple[str, str]:
+    token = _clean(plan.get("song_key"))
+    minor = token.endswith("m") and not token.endswith("maj")
+    return (token[:-1] if minor else token), ("minor" if minor else "major")
+
+
+def moved_song_key(plan: Mapping[str, Any], semis: int) -> str:
+    """The song key the adapted passage is shown in after a move of ``semis`` (readable spelling), e.g. ("Am", 3) -> "Cm"."""
+    tonic, mode = _song_tonic(plan)
+    if not tonic:
+        return ""
+    pc = (tx.PC[tonic[0].upper()] + {"": 0, "#": 1, "b": -1}.get(tonic[1:], 0) + int(semis)) % 12
+    name = tx.readable_tonic(pc, mode)
+    return name + ("m" if mode == "minor" else "")
+
+
+def _move_adapted(op: Mapping[str, Any], state: dict[str, Any]) -> tuple[dict[str, Any], str, list[str]]:
+    plan = state["adapt"]
+    tonic, mode = _song_tonic(plan)
+    if not tonic:
+        raise tx.Untransposable("I don't know which key this adaptation's chords are in, so I can't move them exactly")
+    cur = int(state.get("song_move") or 0)
+    notes: list[str] = []
+    if op["kind"] == "interval":
+        new = cur + int(op["semis"])
+        what_move = f"Moved {op['label']}"
+    else:
+        target = tx.parse_tonic(op["tonic"])
+        if op.get("mode") and op["mode"] != mode:
+            notes.append(f"{plan.get('song') or 'The song'} is in a {mode} key here, so the passage goes to {target} {mode} — changing "
+                         "major to minor (or back) is not a transposition.")
+        src = (tx.PC[tonic[0].upper()] + {"": 0, "#": 1, "b": -1}.get(tonic[1:], 0)) % 12
+        dst = (tx.PC[target[0].upper()] + {"": 0, "#": 1, "b": -1}.get(target[1:], 0)) % 12
+        new = (dst - src) % 12
+        new = new - 12 if new > 6 else new
+        what_move = "Moved"
+    new = max(-24, min(24, new))
+    if new:
+        state["song_move"] = new
+    else:
+        state.pop("song_move", None)
+    shown = moved_song_key(plan, new)
+    head = f"{what_move} — the line and {plan.get('song') or 'the song'}'s chords together, to {shown} (concert)"
+    notes.append(f"On Backing the exercise follows Backing's key (your Practice Key, {plan.get('song_key')}, or Key Cycling's key) - to "
+                 f"practice it in {shown} there, set the Practice Key to {shown} or let Key Cycling reach it.")
+    return state, head, notes
 
 
 def describe(scores: list[tuple[str, ImportedScore]], player: Mapping[str, Any]) -> list[str]:

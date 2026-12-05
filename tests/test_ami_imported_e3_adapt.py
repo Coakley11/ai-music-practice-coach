@@ -130,17 +130,50 @@ def test_through_a_whole_section_and_on_every_chord():
     assert "each phrase starting on the third" in cs.current_version(s)["exercise"]["provenance"]["derived"]
 
 
-def test_an_adapted_version_is_not_transposed_off_its_harmony():
+def _root_pcs(exd):
+    names = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+    out = []
+    for h in ei.score_of(exd).harmonies:
+        t = str(h["text"])
+        out.append((names[t[0]] + {"#": 1, "b": -1}.get(t[1:2], 0)) % 12)
+    return out
+
+
+def test_an_adapted_version_transposes_with_its_chords_from_the_original():
+    """2026-12-05 (owner): transposing an adapted version moves the line AND the song's chords together - it never leaves the harmony."""
     s, _ = accepted()
     ask(s, "Adapt this lick to the ii–V–I in the current song")
-    before = cs.current_version(s)
-    for q in ("Transpose it to D major", "Move it up a whole step", "Move it through the circle of fourths"):
-        r = ask(s, q)
-        assert r.direct_answer.startswith("I can't do that exactly") and "use Key Cycling on Backing" in r.direct_answer
-        assert cs.current_version(s)["exercise"] == before["exercise"]
+    before = cs.current_version(s)["exercise"]
+    pcs0 = _root_pcs(before)
+    r = ask(s, "Move it up a whole step")
+    assert r.direct_answer.startswith("**Moved up a whole step — the line and"), r.direct_answer[:160]
+    up2 = cs.current_version(s)["exercise"]
+    assert _root_pcs(up2) == [(p + 2) % 12 for p in pcs0]
+    assert len(ei.score_of(up2).measures) == len(ei.score_of(before).measures)   # same bars, same rhythm
+    assert [n.duration for n in ei.score_of(up2).notes] == [n.duration for n in ei.score_of(before).notes]
+    r = ask(s, "Transpose it to D minor")                                        # always from the original, not stacked
+    assert "to Dm (concert)" in r.direct_answer and "set the Practice Key" in " ".join(r.practice_steps + [r.direct_answer])
+    dm = cs.current_version(s)["exercise"]
+    r2 = ask(s, "Move it through the circle of fourths")                         # twelve keys = Key Cycling's job on Backing
+    assert r2.direct_answer.startswith("I can't do that exactly") and "Key Cycling" in r2.direct_answer
+    assert cs.current_version(s)["exercise"] == dm
+    ask(s, "Undo")
+    assert _root_pcs(cs.current_version(s)["exercise"]) == [(p + 2) % 12 for p in pcs0]
     ask(s, "Show me the original")
-    r = ask(s, "Transpose it to D major")                                       # the melody itself still transposes
+    r = ask(s, "Transpose it to D major")                                        # the melody itself still transposes
     assert r.direct_answer.startswith("**Moved to D major")
+
+
+def test_backing_projection_ignores_the_shown_move_and_follows_backing_key():
+    import ami_backing_exercise as abe
+
+    s, _ = accepted()
+    ask(s, "Adapt this lick to the ii–V–I in the current song")
+    plain = cs.current_version(s)["exercise"]
+    ask(s, "Move it up a minor third")
+    moved = cs.current_version(s)["exercise"]
+    key = plain["provenance"]["state"]["adapt"]["song_key"]
+    assert abe.project(moved, key)["written_events"] == abe.project(plain, key)["written_events"]
 
 
 def test_what_cannot_be_adapted_is_said_and_nothing_changes():
