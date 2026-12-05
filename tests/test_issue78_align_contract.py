@@ -102,7 +102,7 @@ class TheContractSaysWhereAudioGoes(unittest.TestCase):
 
     def test_the_description_says_which_audio_is_left_out(self):
         self.assertIn("not heard", align.describe(-1.0))
-        self.assertIn("set Align back to 0", align.describe(-1.0))
+        self.assertIn("set Fine-tune timing back to 0", align.describe(-1.0))   # 12-05: the control's name now
         self.assertIn("Nothing is left out", align.describe(1.0))
         self.assertIn("whole recording", align.describe(0.0))
 

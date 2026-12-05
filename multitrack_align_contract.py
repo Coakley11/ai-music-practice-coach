@@ -89,7 +89,7 @@ def describe(delay: Any) -> str:
         return (
             f"Starts {sched.buffer_offset_sec:.3g}s into the recording, so the first "
             f"{sched.buffer_offset_sec:.3g}s is not heard. The saved recording keeps it — "
-            "set Align back to 0 to hear it again."
+            "set Fine-tune timing back to 0 to hear it again."
         )
     if sched.start_delay_sec > 0:
         return f"Starts {sched.start_delay_sec:.3g}s after bar 1. Nothing is left out."

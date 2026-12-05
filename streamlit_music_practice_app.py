@@ -9809,39 +9809,39 @@ def _render_mt_placement_choice(slot):
         _offset = measured_offset_sec(timing) or 0.0
         _align_now = slot_align(st.session_state, slot)
         st.info(
-            "This take was recorded before automatic timing. Its timing was measured "
-            f"(bar 1 lands {_offset:.3f}s into the recording) but it is still placed by Align alone "
-            f"({_align_now:+.2f}s). Choose once how to place it:"
+            "This take was recorded before automatic timing. We found where bar 1 starts in it "
+            f"({_offset:.3f}s in), but it still uses the timing you set by hand ({_align_now:+.2f}s). "
+            "Choose once how to line it up:"
         )
         # Stacked, not st.columns: this renders inside the layer's own column, and stacked buttons
         # also read cleanly at phone width.
         if st.button(
-            "Use measured timing",
+            "Line it up automatically",
             key=f"mt_place_measured_{slot}",
             on_click=choose_measured_placement,
             args=(st.session_state, slot),
             use_container_width=True,
-            help="Lines the take up from its measurement. Align becomes a fine adjustment starting at 0; "
-            "your current Align value is kept and can be restored.",
+            help="Lines the take up with the backing. Fine-tune timing starts again at 0; your own "
+            "setting is kept and can be brought back.",
         ):
             _mt_persist_placement_choice(slot)
         if st.button(
-            "Keep my manual Align",
+            "Keep my own timing",
             key=f"mt_place_keep_{slot}",
             on_click=keep_manual_align,
             args=(st.session_state, slot),
             use_container_width=True,
-            help="Nothing moves. This take stays placed by Align alone.",
+            help="Nothing moves. This take keeps the timing you set by hand.",
         ):
             _mt_persist_placement_choice(slot)
     elif can_restore_manual_align(timing):
         _before = float(timing.get("align_before_choice") or 0.0)
         if st.button(
-            f"Return to my manual Align ({_before:+.2f}s)",
+            f"Go back to my own timing ({_before:+.2f}s)",
             key=f"mt_place_restore_{slot}",
             on_click=restore_manual_align,
             args=(st.session_state, slot),
-            help="Undo measured timing for this older take and put its Align back as it was.",
+            help="Undo the automatic timing for this older take and put your own setting back.",
         ):
             _mt_persist_placement_choice(slot)
 
