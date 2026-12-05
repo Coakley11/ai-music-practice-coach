@@ -122,8 +122,11 @@ def test_cloud_restore_bind_pushes_canonical_into_the_restored_slider() -> None:
     assert session["_backing_render_bind_reason"] == "cloud_restore"
 
 
-def test_non_restore_bind_still_keeps_a_live_rendered_slider() -> None:
-    """The restore fix must not stomp a same-session slider the user moved."""
+def test_non_restore_bind_puts_a_stale_slider_back_on_the_saved_record() -> None:
+    """Backing state v2 (user, 2026-12-04): the tempo control is a view of the saved record. A slider the musician moves
+    writes the record through its own callback before the page runs, so a slider that still disagrees with the record
+    is stale (a re-mount, another source's value) and is put back on the record - "the rendered slider wins" was the
+    snap-back class. Was: test_non_restore_bind_still_keeps_a_live_rendered_slider (kept the slider's 100)."""
     sync_id = "pk::Pop::Song — Artist"
     slider_key = "backing_track_bpm::pk__Pop__Song_—_Artist"
     session = _bind_session(slider_key, restored=False)
@@ -132,7 +135,8 @@ def test_non_restore_bind_still_keeps_a_live_rendered_slider() -> None:
         session, sync_id=sync_id, default_bpm=100
     )
 
-    assert session["backing_track_bpm"] == 100
+    assert session["backing_track_bpm"] == 130  # the saved record; no tempo edit was made
+    assert session["backing_track_state"]["backing_track_bpm"] == 130  # the record is never overwritten by the slider
 
 
 def test_key_cycle_ui_error_is_surfaced_in_developer_paths_only() -> None:

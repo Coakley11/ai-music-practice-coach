@@ -177,7 +177,8 @@ def test_the_feel_control_has_its_own_callback():
     i = src.index('key="backing_groove_style",')
     assert "on_change=_on_backing_feel_change" in src[i:i + 160]
     j = src.index("def _on_backing_feel_change")
-    assert '_backing_feel_control_edit' in src[j:j + 400] and "_on_backing_filter_change()" in src[j:j + 400]
+    feel_cb = src[j:src.index("\ndef ", j + 10)]  # the whole callback (v2 added the field-scoped edit note to it)
+    assert '_backing_feel_control_edit' in feel_cb and "_on_backing_filter_change()" in feel_cb
     k = src.index("def _on_backing_filter_change")
     body = src[k:k + 6000]
     assert "_kc_noise = _feel_click and settings_change_is_remount_noise(" in body
