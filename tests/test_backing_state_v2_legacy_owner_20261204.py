@@ -140,3 +140,25 @@ def test_an_unknown_owner_owns_nothing(owner):
     assert bts.own_settings_record(s) is None
     s[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD] = SONG
     assert bts.own_settings_record(s) is not None
+
+
+# Legacy-account run 2026-12-05 on ebbc0c29: Perfect's first autosave kept the legacy record's 100 over its own 63
+# (the autosave keeps saved settings over the controls when nothing is dirty) and, the controls being drawn for
+# Perfect, stamped that 100 as Perfect's own record; the tempo control was then projected onto 100.
+def test_an_autosave_never_turns_a_legacy_record_into_the_active_sources_own(owner):
+    owner["id"] = SONG
+    s = _legacy_session()  # Perfect's own 63 / Ballad on the controls
+    s[bts.BACKING_CONTROLS_DRAWN_FOR_KEY] = SONG
+    bts.commit_backing_state_from_session(s, reason="autosave")
+    rec = s[bts.BACKING_STATE_KEY]
+    assert rec[bts.BACKING_STATE_OWNER_FIELD] == SONG
+    assert rec["backing_track_bpm"] == 63  # ebbc0c29 wrote the legacy 100 here
+    assert s["backing_track_bpm"] == 63
+
+
+def test_an_autosave_still_keeps_the_sources_own_saved_tempo(owner):
+    owner["id"] = SONG
+    s = _legacy_session()
+    s[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD] = SONG  # Perfect's own saved 100
+    bts.commit_backing_state_from_session(s, reason="autosave")
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 100

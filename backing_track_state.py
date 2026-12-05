@@ -1502,7 +1502,13 @@ def _preserve_durable_filters_for_autosave(
         return filters
     existing = canonical_backing_filters(session) or {}
     merged = dict(filters)
+    # Backing state v2 (user, 2026-12-04): the saved Feel / tempo / meter are kept over the controls only when the
+    # record is the active source's own. A legacy record without an owner (Ballad 100) was merged into Perfect's
+    # first autosave and stamped as Perfect's own (legacy-account run 2026-12-05).
+    _own = own_settings_record(session) is not None
     for key in _DURABLE_FILTER_KEYS:
+        if not _own and key in SETTINGS_FIELDS:
+            continue
         existing_val = existing.get(key)
         if existing_val in (None, ""):
             continue
