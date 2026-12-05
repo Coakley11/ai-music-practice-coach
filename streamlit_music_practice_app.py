@@ -18200,12 +18200,26 @@ try:
         try:
             from custom_progression_lab import CPL_ACTIVE_KEY as _CPL_ORIG_KEY
             from custom_progression_lab import set_original_key_center as _set_orig_center
+            from custom_progression_lab import (
+                cpl_original_key_heal_is_blocked as _heal_blocked_fn,
+            )
 
             _owned_heal = str(original_key or "").strip()
             _live_cpl = st.session_state.get(_CPL_ORIG_KEY)
             if isinstance(_live_cpl, dict) and _owned_heal:
                 _live_center = str(_live_cpl.get("original_key_center") or "").strip()
-                if _live_center in {"", "C", "C major"} and _owned_heal not in {"", "C", "C major"}:
+                # This repair reads a C draft as 'key never set'. Two drafts it must not
+                # touch: one whose C major the musician chose, and a brand-new draft whose
+                # repair value is only the previous song's key, still showing in the
+                # selectbox - rewriting that transposes the new song (measured 2026-12-04).
+                _heal_blocked = bool(
+                    _heal_blocked_fn(st.session_state, _live_cpl, _owned_heal)
+                )
+                if (
+                    _live_center in {"", "C", "C major"}
+                    and _owned_heal not in {"", "C", "C major"}
+                    and not _heal_blocked
+                ):
                     st.session_state[_CPL_ORIG_KEY] = _set_orig_center(dict(_live_cpl), _owned_heal)
                     try:
                         from session_widget_safe import safe_session_assign
