@@ -166,7 +166,7 @@ class AFailedAssetNamesItself(unittest.TestCase):
                 message = monitor_failure_message(ss, "Guitar")
                 self.assertIn("Tenor sax", message)
                 self.assertNotIn("Unable to decode audio data", message)
-                self.assertIn("Record or upload that layer again", message)
+                self.assertIn("Record that instrument again", message)   # 2026-12-03 musician wording
                 print("\nmessage from a real browser failure:\n  " + message, flush=True)
                 print("  ack: " + json.dumps(
                     {k: ack.get(k) for k in ("state", "failed_asset", "bytes", "mime", "attempts")},
