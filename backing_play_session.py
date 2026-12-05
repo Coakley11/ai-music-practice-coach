@@ -1955,6 +1955,19 @@ def _backing_source_kind(session: dict[str, Any]) -> str:
         return ""
 
 
+PLAY_SESSION_OWNER_FIELD = "state_owner"
+
+
+def _play_session_owner(session: dict[str, Any]) -> str:
+    """The settings owner (Backing state v2) the active source has: a jam INSTANCE (launch id) or a song."""
+    try:
+        from backing_track_state import backing_state_owner
+
+        return str(backing_state_owner(session) or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[str, Any]:
     """Enter/refresh Backing: keep this play session, or seed a new one after page exit.
 
@@ -2007,6 +2020,17 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
         identity_changed and _identity_family(prev_identity) and _identity_family(identity)
         and _identity_family(prev_identity) != _identity_family(identity)
     )
+    # Backing state v2 (user, 2026-12-04): a play session belongs to ONE settings owner (a jam INSTANCE, a song). Two
+    # jams generated in one Creative visit share the page sync id, so the identity above cannot tell them apart.
+    owner_now = _play_session_owner(session)
+    prev_owner = str((ps or {}).get(PLAY_SESSION_OWNER_FIELD) or "").strip()
+    owner_changed = bool(owner_now and prev_owner and owner_now != prev_owner)
+    if owner_changed and owner_now.startswith("custom:") and prev_owner.startswith("custom:"):
+        # A Custom song's pick / revision string flicker is the same song (as the identity rule above).
+        owner_changed = owner_now.split(":", 1)[1].split("::")[0] != prev_owner.split(":", 1)[1].split("::")[0]
+    if ps and not expired and owner_changed:
+        identity_changed = True
+        family_changed = True
     if ps and not expired and identity_changed and (not launch_same or family_changed):
         expired = True
         session[BACKING_PLAY_SESSION_EXPIRED_KEY] = True
@@ -2027,9 +2051,12 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
     if ps and not expired:
         # Still in this Backing play session (rerun or browser refresh). Never mint
         # a new bag from source defaults — that reseals Current BPM/style/meter.
-        if identity:
+        if identity or owner_now:
             ps = dict(ps)
-            ps["source_identity"] = identity
+            if identity:
+                ps["source_identity"] = identity
+            if owner_now:
+                ps[PLAY_SESSION_OWNER_FIELD] = owner_now
             session[BACKING_PLAY_SESSION_KEY] = ps
         ps = recover_play_session_overrides_from_backing_context(session, ps) or ps
         apply_backing_play_session_to_widgets(session)
@@ -2086,6 +2113,9 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
         session[BACKING_PLAY_SESSION_KEY] = ps
     if identity:
         ps["source_identity"] = identity
+        session[BACKING_PLAY_SESSION_KEY] = ps
+    if owner_now:
+        ps[PLAY_SESSION_OWNER_FIELD] = owner_now
         session[BACKING_PLAY_SESSION_KEY] = ps
     # Reboot / restore may remint an empty bag while sealed specialized ctx still
     # holds the visit's BPM/style — recover before projecting source defaults.

@@ -4955,6 +4955,9 @@ def open_backing_from_creative(
             or str(getattr(existing, "mission_id", "") or "") != str(getattr(ctx, "mission_id", "") or "")
             or str(getattr(existing, "entry_mode", "") or "") != str(getattr(ctx, "entry_mode", "") or "")
             or prev_prog != new_prog
+            # Backing state v2 (user, 2026-12-04): every Generate is its own jam (its immutable launch id), even when
+            # it produced the same progression - a second Bossa Nova jam kept the first one's Jazz swing.
+            or str(getattr(existing, "generation_id", "") or "") != str(getattr(ctx, "generation_id", "") or "")
         )
         # New generated jam with a different SOURCE default BPM must seed Current
         # even when source_signature no longer hashes BPM.
