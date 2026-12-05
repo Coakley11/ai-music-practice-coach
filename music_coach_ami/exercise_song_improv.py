@@ -264,15 +264,23 @@ def _derive(parent: GeneratedExercise, concert: list[Any], op: str, summary: str
     ok_fill, fill_detail = _fill_check(concert, parent.meter, parent.bars)
     if not ok_fill:
         raise ValueError(f"durations do not fill the bars ({fill_detail})")
-    written = _written_from_concert(concert, parent)
-    core = _core_fields(concert, parent.meter)
+    extra = dict(extra)
+    prov_update = extra.pop("_prov", None) or {}
+    new_context = extra.pop("_context", None)
+    written_key = extra.pop("_written_key", None)
     prov = copy.deepcopy(parent.provenance)
+    prov.update(prov_update)
+    cmap = dict(prov.get("chord_map") or {})
+    written = sph.exact_written_events(concert, int(prov["offset"]), chord_fn=lambda c: cmap.get(c, c))
+    core = _core_fields(concert, parent.meter)
     prov["concert_events"], prov["written_events"] = serialize(concert), serialize(written)
     prov["ops"] = [*list(prov.get("ops") or []), op]
     n = core["n"]
     child = replace(
         parent, id="ex-" + _sha({"m": core["midi"], "r": [(r["on"], r["dur"]) for r in core["rhythm_events"]], "c": core["chords"],
                                  "ops": prov["ops"], "p": parent.id}),
+        context=new_context or parent.context,
+        tonic=(prov.get("key") or {}).get("tonic") or parent.tonic,
         notes=core["notes"], midi=core["midi"], rhythm_events=core["rhythm_events"], chords=core["chords"],
         chord_assignment=core["chord_assignment"], chord_roles=core["chord_roles"], articulation=[""] * n, dynamics=[""] * n,
         accents=[False] * n, slur_groups=[0] * n, provenance=prov, parent_id=parent.id,
@@ -282,7 +290,7 @@ def _derive(parent: GeneratedExercise, concert: list[Any], op: str, summary: str
                     "info": {"offset": prov["offset"]}},
     )
     child.written = {**dict(parent.written), "notes": [_clean(e.spelled) for e in written if not _is_rest(e)],
-                     "midi": [_midi(e) for e in written if not _is_rest(e)]}
+                     "midi": [_midi(e) for e in written if not _is_rest(e)], **({"key": written_key} if written_key else {})}
     return child
 
 
@@ -449,7 +457,141 @@ def op_descending(ex: GeneratedExercise) -> tuple[list[Any], str, dict[str, Any]
                 f"{[e for e in out if not _is_rest(e)][-1].octave} (contour inverted, re-fitted to the same chords)", {}
 
 
-OPS = {"sixteenths": op_sixteenths, "start_third": op_start_third, "new_notes": op_new_notes, "descending": op_descending}
+def op_easier(ex: GeneratedExercise) -> tuple[list[Any], str, dict[str, Any]]:
+    """M2 (owner 2026-12-05) "make it easier": fewer, longer notes - two eighths that fill a beat become one quarter, two sixteenths
+    that fill half a beat become one eighth - keeping the note that falls ON the beat (a chord tone) and every bar line."""
+    events = _concert(ex)
+    out: list[Any] = []
+    merged = i = 0
+    while i < len(events):
+        e = events[i]
+        nxt = events[i + 1] if i + 1 < len(events) else None
+        if nxt is not None and not _is_rest(e) and not _is_rest(nxt):
+            on, on2 = _onset_frac(e), _onset_frac(nxt)
+            if e.duration == "eighth" and nxt.duration == "eighth" and on.denominator == 1 and on2 == on + Fraction(1, 2):
+                out.append(replace(e, duration="quarter"))
+                merged += 1
+                i += 2
+                continue
+            if e.duration == "sixteenth" and nxt.duration == "sixteenth" and (on * 2).denominator == 1 and on2 == on + Fraction(1, 4):
+                out.append(replace(e, duration="eighth"))
+                merged += 1
+                i += 2
+                continue
+        out.append(e)
+        i += 1
+    if not merged:
+        raise Refused("it is already in long notes - there are no pairs of short notes inside a beat to join")
+    return out, (f"{merged} pair{'s' if merged != 1 else ''} of short notes became one longer note each (the note on the beat kept), "
+                 "so there is less to play"), {"merged": merged}
+
+
+def op_chromatic(ex: GeneratedExercise) -> tuple[list[Any], str, dict[str, Any]]:
+    """M2 "add chromatic approach notes": the note just BEFORE each chord change (an off-beat note) becomes a half step below - or
+    above, if below is already taken - the first note of the new chord, so the line leans into each change. Rhythm unchanged."""
+    key, (lo, hi) = _key(ex), _bounds(ex)
+    events = _concert(ex)
+    idx = [i for i, e in enumerate(events) if not _is_rest(e)]
+    added = 0
+    first_of_chord = {i for k, i in enumerate(idx) if k == 0 or events[idx[k - 1]].chord != events[i].chord}
+    for a, b in zip(idx, idx[1:]):
+        before, target = events[a], events[b]
+        if b != a + 1 or before.chord == target.chord or a in first_of_chord:
+            continue
+        t = _midi(target)
+        for m in (t - 1, t + 1):
+            if lo <= m <= hi and m != _midi(before) and m % 12 not in _chord_tones(target.chord) | {t % 12}:
+                events[a] = _place(before, m, before.chord, key, role="approach")
+                added += 1
+                break
+    if not added:
+        raise Refused("every chord change is reached from that chord's own first note or a rest, so there is no note free to become a "
+                      "chromatic approach without losing a chord's arrival")
+    return events, (f"{added} chromatic approach note{'s' if added != 1 else ''}: the note before each chord change is now a half step "
+                    "from the first note of the new chord"), {"approaches": added}
+
+
+_LETTERS = "CDEFGAB"
+
+
+def _written_chord(concert_chord: str, offset: int) -> str:
+    """The chord as the player reads it, spelled fresh from concert pitch (a major sixth up for alto: concert Em7 -> C#m7)."""
+    from ami_backing_exercise import transpose_chord
+
+    semis = offset % 12
+    return transpose_chord(concert_chord, round(semis * 7 / 12) % 7, semis) if _clean(concert_chord) else concert_chord
+
+
+def op_transpose(ex: GeneratedExercise, op: dict[str, Any]) -> tuple[list[Any], str, dict[str, Any]]:
+    """M2 "transpose this exercise to E flat": the line AND its chords move together - the song played in another key. Spelled for
+    the new key, kept in the instrument's range (whole octaves only), written part derived from the new concert line."""
+    from ami_backing_exercise import _shift_note, transpose_chord
+    from music_coach_ami import imported_transform as tx
+
+    key, (lo, hi) = _key(ex), _bounds(ex)
+    src = key.tonic
+    src_pc = sph.pc_of(src)
+    minor = "minor" in key.tonality
+    if op["kind"] == "key":
+        target = tx.parse_tonic(op["tonic"])
+        semis = (sph.pc_of(target) - src_pc) % 12
+        semis = semis - 12 if semis > 6 else semis
+    else:
+        semis = int(op["semis"])
+    if semis % 12 == 0 and op["kind"] == "key":
+        raise Refused(f"it is already in {src}")
+    new_tonic = tx.readable_tonic((src_pc + semis) % 12, "minor" if minor else "major")
+    letters = (_LETTERS.index(new_tonic[0]) - _LETTERS.index(src[0])) % 7
+    new_key = sph.KeyScale(tonic=new_tonic, tonality=key.tonality, source=key.source)
+
+    def mv_chord(c: str) -> str:
+        return transpose_chord(c, letters, semis) if _clean(c) else c
+
+    events = _concert(ex)
+    ms = [_midi(e) + semis for e in events if not _is_rest(e)]
+    other = -12 if semis > 0 else 12              # the same key the other way round (down a fourth -> up a fifth) before octaves
+    playable = sph.playable_written_range(ex.context.notation_instrument or ex.context.instrument)
+    off = int(ex.provenance["offset"])
+    windows = [((lo, hi), "")] + ([((playable[0] - off, playable[1] - off), "full")] if playable else [])
+    octave, wide = None, ""
+    for (wl, wh), label in windows:
+        fits = [o for o in (0, other, -other, -24, 24) if ms and wl <= min(ms) + o and max(ms) + o <= wh]
+        if fits:
+            octave, wide = fits[0], label
+            break
+    if octave is None:
+        raise Refused(f"in {new_tonic} this line no longer fits the instrument's written range, moved up or down")
+    out = []
+    for e in events:
+        nc = mv_chord(e.chord)
+        if _is_rest(e):
+            out.append(replace(e, chord=nc))
+            continue
+        out.append(_place(replace(e, chord=nc), _midi(e) + semis + octave, nc, new_key, role=_clean(getattr(e, "tone_role", ""))))
+    prov = ex.provenance
+    shift = lambda n: _shift_note(n, letters, semis) if _clean(n) else n   # noqa: E731
+    token = new_tonic + ("m" if minor else "")
+    upd = {"key": {"tonic": new_tonic, "tonality": key.tonality, "source": key.source}, "practice_concert_key": token,
+           "chord_map": {mv_chord(c): _written_chord(mv_chord(c), int(prov["offset"])) for c in dict(prov.get("chord_map") or {})},
+           "title": re.sub(r"Written in [A-G][#b]?", "Written in " + shift(_clean(prov.get("written_tonic"))), _clean(prov.get("title")))
+           if _clean(prov.get("written_tonic")) else _clean(prov.get("title")),
+           "timeline_concert": [mv_chord(c) for c in prov.get("timeline_concert") or []],
+           "written_tonic": shift(_clean(prov.get("written_tonic"))),
+           "written_reference_key": (shift(_clean(prov.get("written_reference_key"))[:2].rstrip("m"))
+                                     + ("m" if _clean(prov.get("written_reference_key")).endswith("m") else ""))
+           if _clean(prov.get("written_reference_key")) else "",
+           "written_scale_spelling": [shift(n) for n in prov.get("written_scale_spelling") or []]}
+    wk = _clean(getattr(ex.context, "written_key", "") or "")
+    new_wk = (shift(wk.rstrip("m")) + ("m" if wk.endswith("m") else "")) if wk else ""
+    ctx = replace(ex.context, concert_key=token, written_key=new_wk or getattr(ex.context, "written_key", ""))
+    what = (f"the line and its chords moved together to {new_tonic} {'minor' if minor else 'major'} (concert)"
+            + f", {'up' if semis + octave > 0 else 'down'} {abs(semis + octave)} semitones" 
+            + (" - it now uses the instrument's full range, beyond the comfortable register it was written in" if wide else ""))
+    return out, what, {"semitones": semis, "_prov": upd, "_context": ctx, "_written_key": new_wk or None}
+
+
+OPS = {"sixteenths": op_sixteenths, "start_third": op_start_third, "new_notes": op_new_notes, "descending": op_descending,
+       "easier": op_easier, "chromatic": op_chromatic}
 
 
 def explain(ex: GeneratedExercise) -> list[str]:
@@ -505,19 +647,22 @@ _ASK_OP = [
     ("sixteenths", re.compile(r"\b(?:more|use|add|with)\b.*\bsixteenths?(?:\s+notes?)?\b|\bsixteenth[- ]notes?\b", re.I)),
     ("harder", re.compile(r"\b(?:harder|more\s+(?:difficult|challenging|advanced)|make\s+(?:it|this)\s+(?:more\s+)?(?:difficult|advanced|challenging))\b", re.I)),
     ("descending", re.compile(r"\bdescend(?:ing)?\b|\bgo(?:es)?\s+down\b|\bdownward\b", re.I)),
+    ("easier", re.compile(r"\b(?:easier|simpler|less\s+(?:difficult|busy)|simplify)\b", re.I)),
+    ("chromatic", re.compile(r"\bchromatic\s+approach\w*\b|\b(?:add|use|with)\s+(?:some\s+)?chromatic(?:ism|\s+notes?)?\b", re.I)),
+    ("new_notes", re.compile(r"\b(?:another|a\s+new|a\s+different|one\s+more)\s+variation\b|\bvary\s+(?:it|this)\b", re.I)),
 ]
 _UNSUPPORTED = [
     ("swap in a different motif", re.compile(r"\b(?:different|another|new)\s+motif\b", re.I)),
     ("carry it into the next section", re.compile(r"\bnext\s+section\b|\bthrough\s+the\s+next\b", re.I)),
     ("use triplets", re.compile(r"\btriplets?\b", re.I)),
-    ("make an easier version", re.compile(r"\beasier|simpler|less\s+(?:difficult|busy)\b", re.I)),
-    ("add chromatic approaches", re.compile(r"\bchromatic\b|\benclosures?\b", re.I)),
+    ("add enclosures", re.compile(r"\benclosures?\b", re.I)),
     ("change its rhythm that way", re.compile(r"\bdifferent\s+rhythm\b|\bchange\s+the\s+rhythm\b|\bsyncopat\w*\b", re.I)),
-    ("move it to another key or register", re.compile(r"\bmove\s+it\b|\btranspose\b|\bhigher\b|\blower\b|\boctave\b", re.I)),
+    ("move it to another register", re.compile(r"\bhigher\b|\blower\b|\boctave\b", re.I)),
     ("make it ascend", re.compile(r"\bascend(?:ing)?\b", re.I)),
 ]
-SUPPORTED_TEXT = ("make it harder (busier rhythm), use more sixteenth notes, start each phrase on the third, keep the rhythm and change the "
-                  "notes, make it descending, explain why the notes fit, undo, redo")
+SUPPORTED_TEXT = ("make it harder (busier rhythm) or easier (fewer, longer notes), use more sixteenth notes, add chromatic approach notes, "
+                  "start each phrase on the third, keep the rhythm and change the notes (another variation), make it descending, "
+                  "transpose it to another key (the chords move with it), explain why the notes fit, undo, redo")
 
 
 def parse(question: str) -> tuple[str, str]:
@@ -528,6 +673,8 @@ def parse(question: str) -> tuple[str, str]:
     for what, rx in _UNSUPPORTED[:1]:
         if rx.search(q):
             return "", what
+    if re.search(r"\b(?:another|a\s+new|a\s+different|one\s+more)\s+variation\b|\bvary\s+(?:it|this)\b", q, re.I):
+        return "new_notes", ""
     if _GENERATE.search(q) and not re.search(r"\bmake\s+(?:it|this)\b", q, re.I):
         return "", ""
     if re.search(r"\b(?:slower|faster|tempo|bpm)\b", q, re.I):
@@ -542,6 +689,20 @@ def parse(question: str) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------------------------------------------------------- handling
+def _parse_move(question: str) -> dict[str, Any] | None:
+    """A transposition of the working improvisation ("transpose this exercise to E-flat major", "move it up a whole step"), or None."""
+    q = _clean(question)
+    if not re.search(r"\b(?:transpose|move|shift|put|take)\b|\bin(?:to)?\s+the\s+key\s+of\b", q, re.I):
+        return None
+    from music_coach_ami import imported_ops as ops
+
+    try:
+        op = ops.parse(re.sub(r"\b([A-Ga-g])[\s-]flat\b", r"\1b", re.sub(r"\b([A-Ga-g])[\s-]sharp\b", r"\1#", q)))
+    except Exception:
+        return None
+    return op if op and op.get("kind") in ("key", "interval", "key_set") else None
+
+
 def applicable_ops(ex: GeneratedExercise) -> list[str]:
     """Ops that would actually change THIS line (used to offer only executable suggestions)."""
     out = []
@@ -563,8 +724,12 @@ def handle(question: str, session_ref: Any) -> Any:
     if ver is None or not is_song_improv(ver.get("exercise")):
         return None
     op, unsupported = parse(question)
+    move = None
     if not op and not unsupported:
-        return None
+        move = _parse_move(question)
+        if move is None:
+            return None
+        op = "transpose"
     parent = GeneratedExercise.from_dict(copy.deepcopy(ver["exercise"]))
     tempo = int(ver.get("tempo_bpm") or parent.tempo_bpm or 96)
     base = {"exercise_revision_kind": "song_improvisation", "utterance": question, "song_improv_op": op}
@@ -577,9 +742,14 @@ def handle(question: str, session_ref: Any) -> Any:
         return _response(f"**Why these notes fit — {parent.provenance.get('title') or 'your improvisation'}** (over {section}, concert pitch)",
                          explain(parent), next_action="Ask for a change, or undo / redo.",
                          diag={**base, "exercise_explanation": True, "generated_exercise_id": parent.id})
-    fn = OPS["sixteenths" if op == "harder" else op]
     try:
-        concert, summary, extra = fn(parent)
+        if op == "transpose":
+            if move.get("kind") == "key_set":
+                raise Refused("twelve keys at once is Key Cycling's job on Backing - open this exercise there with Practice with Backing "
+                              "and turn Key Cycling on (the line and the chords move together, key by key)")
+            concert, summary, extra = op_transpose(parent, move)
+        else:
+            concert, summary, extra = OPS["sixteenths" if op == "harder" else op](parent)
         child = _derive(parent, concert, op, summary, extra)
         abc = render(child, bpm=tempo)
     except Exception as exc:
@@ -591,9 +761,11 @@ def handle(question: str, session_ref: Any) -> Any:
     h = cs.history(session_ref)
     lead = {"harder": "**A harder version** — busier rhythm", "sixteenths": "**More sixteenth notes**",
             "start_third": "**Each phrase now starts on the third**", "new_notes": "**Same rhythm, new notes**",
-            "descending": "**Descending version**"}[op]
-    steps = [f"Changed: {summary}.", f"Kept: the section ({section}), the chords, the bar lines" +
-             ("" if op in ("sixteenths", "harder") else ", every note's rhythm") + ".",
+            "descending": "**Descending version**", "easier": "**An easier version** — fewer, longer notes",
+            "chromatic": "**With chromatic approach notes**", "transpose": "**Transposed**"}[op]
+    steps = [f"Changed: {summary}.", f"Kept: the section ({section}), " + ("the chord progression (moved with the line), " if op == "transpose"
+                                                                          else "the chords, ") + "the bar lines" +
+             ("" if op in ("sixteenths", "harder", "easier") else ", every note's rhythm") + ".",
              f"Version {h['cursor'] + 1} of {h['versions']} — say “undo” to go back exactly."]
     diag = {**base, "generated_exercise_id": child.id, "generated_exercise": child.to_dict(), "last_exercise_stored": True,
             "version_index": h["cursor"] + 1, "version_count": h["versions"], "can_undo": h["can_undo"], "can_redo": h["can_redo"]}
