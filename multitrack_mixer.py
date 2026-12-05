@@ -118,15 +118,15 @@ def download_contents(
         audible = r["id"] in heard
         if r["included"] and not audible:
             if r["id"] == BACKING_ID:
-                notes.append("The backing track is in the download, but you have it "
+                notes.append("The backing track is in your finished recording, but you have it "
                              + ("muted" if backing and backing.get("mute") else "silenced by Solo") + " while listening.")
             else:
-                notes.append(f"{r['name']} is in the download, but Solo on the backing track silences it while you listen.")
+                notes.append(f"{r['name']} is in your finished recording, but Solo on the backing track silences it while you listen.")
         elif audible and not r["included"]:
             if r["id"] == BACKING_ID:
-                notes.append("You hear the backing track, but this download leaves it out.")
+                notes.append("You hear the backing track, but your finished recording leaves it out.")
             else:
-                notes.append(f"You hear {r['name']}, but the download leaves it out.")
+                notes.append(f"You hear {r['name']}, but your finished recording leaves it out.")
     return rows, notes
 
 

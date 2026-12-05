@@ -273,7 +273,7 @@ class LegacyMetadataSafety(unittest.TestCase):
 
 
 class HandoffEntryPoint(unittest.TestCase):
-    """The real entry point used by Send to Upload Analysis and by audio reload."""
+    """The real entry point used by Send to AI Coaching and by audio reload."""
 
     def _send(self, row, session=None):
         from media_multitrack_export_catalog import (

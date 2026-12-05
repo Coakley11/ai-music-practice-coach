@@ -295,7 +295,7 @@ def resolution_message(res: Mapping[str, Any], session_state: Mapping[str, Any] 
     if status == STATUS_MATCHED and not res.get("is_current"):
         slots = (res.get("slots_by_fp") or {}).get(res.get("fp")) or []
         return "info", (
-            f"The download uses the backing track {_slot_list(slots, session_state)} "
+            f"Your finished recording uses the backing track {_slot_list(slots, session_state)} "
             f"{'was' if len(slots) == 1 else 'were'} recorded with, not the one you made since. Anything you "
             "record now uses the new one."
         )
@@ -304,13 +304,13 @@ def resolution_message(res: Mapping[str, Any], session_state: Mapping[str, Any] 
         return "error", (
             f"{_slot_list(slots, session_state)} {'was' if len(slots) == 1 else 'were'} recorded with a backing "
             "track that is no longer available (it was never saved in a project, or the app restarted). We won't "
-            "swap in a different one. Choose Without backing track to download the instruments on their own, or "
+            "swap in a different one. Choose Without backing track to use the instruments on their own, or "
             "record again."
         )
     if status == STATUS_CONFLICT:
         return "warning", (
             "Your instruments were recorded with different versions of the backing track. Choose which one "
-            "goes in the download, so nothing is mixed with the wrong one."
+            "goes in your finished recording, so nothing is mixed with the wrong one."
         )
     return "", ""
 

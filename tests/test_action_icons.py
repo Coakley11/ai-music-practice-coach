@@ -30,7 +30,7 @@ class TestActionIconMap(unittest.TestCase):
 
 class TestButtonsUseTheMap(unittest.TestCase):
     CASES = (
-                ("streamlit_music_practice_app.py", "download", "Download mixed recording"),
+                ("streamlit_music_practice_app.py", "download", "Download recording"),
         ("streamlit_music_practice_app.py", "delete", "Clear all recordings"),
         ("streamlit_music_practice_app.py", "accept", "Keep take"),
         ("streamlit_music_practice_app.py", "upload", "Use a recording file instead"),
