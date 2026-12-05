@@ -182,5 +182,36 @@ class TheDownload(unittest.TestCase):
         self.assertEqual(notes, [])
 
 
+
+class LeavingNoBackingTrack(unittest.TestCase):
+    """12-05 browser finding: switching from "No backing track" back to a song crashed the page.
+
+    The earlier backing choices are given back by writing their session values, and Streamlit refuses that once
+    the widget showing the value has been drawn in the same run. So the give-back must come before Step 2's
+    "Hear the backing track while recording" checkbox and Step 5's With / Without choice.
+    """
+
+    def test_choices_are_given_back_before_their_widgets_are_drawn(self):
+        from pathlib import Path
+
+        src = (Path(__file__).resolve().parents[1] / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+        give_back = src.find("_mt_restore_after_free(st.session_state")
+        self.assertGreater(give_back, 0, "the early give-back call is missing")
+        for widget_key in ('key="mt_use_backing_monitor"', 'key="include_backing_mix"'):
+            drawn = src.find(widget_key)
+            self.assertGreater(drawn, 0, widget_key)
+            self.assertLess(give_back, drawn, f"{widget_key} is drawn before the choices are given back")
+
+    def test_leaving_gives_the_choices_back_once(self):
+        from multitrack_mixer_state import remember_transport_choices, restore_choices_after_free_layering
+
+        ss = {"include_backing_mix": True, "mt_use_backing_monitor": True, "mt_loop_backing": True}
+        remember_transport_choices(ss)
+        restore_choices_after_free_layering(ss, free_layering=True)
+        ss.update(include_backing_mix=False, mt_use_backing_monitor=False, mt_loop_backing=False)  # the guard
+        self.assertTrue(restore_choices_after_free_layering(ss, free_layering=False))
+        self.assertEqual((ss["include_backing_mix"], ss["mt_use_backing_monitor"]), (True, True))
+        self.assertFalse(restore_choices_after_free_layering(ss, free_layering=False), "a second call does nothing")
+
 if __name__ == "__main__":
     unittest.main()

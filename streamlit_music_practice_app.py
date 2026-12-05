@@ -31098,6 +31098,21 @@ elif _studio_page == "multitrack":
                 field_label_fn=render_multitrack_field_label,
             )
 
+        # Leaving "No backing track" gives back the musician's earlier backing choices (MT-2 D7). This must run
+        # before Step 2 draws "Hear the backing track while recording": Streamlit refuses to change the value of
+        # a widget already drawn in this run (12-05: run later, it crashed the page). Later calls are no-ops.
+        try:
+            from multitrack_mixer_state import restore_choices_after_free_layering as _mt_restore_after_free
+            from multitrack_session_persistence import (
+                apply_multitrack_free_layering_guard as _mt_free_guard,
+                multitrack_is_free_layering_mode as _mt_is_free_mode,
+            )
+
+            _mt_restore_after_free(st.session_state, free_layering=_mt_is_free_mode(st.session_state))
+            _mt_free_guard(st.session_state)
+        except ImportError:
+            pass
+
         monitor_wav = st.session_state.get("multitrack_backing_music_wav")
         backing_load_error = str(st.session_state.get("_mt_backing_load_error") or "").strip()
         backing_playback_status = str(st.session_state.get("_mt_backing_playback_status") or "").strip()
