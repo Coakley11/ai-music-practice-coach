@@ -224,7 +224,7 @@ def _save_action(st_obj: Any, session_state: Any, *, save_mode: str, song_title:
 
                 name = default_project_name(session_state, song_title=own_title)
             except Exception:
-                name = "Multitrack session"
+                name = "My project"
         ok, item_key, err = save_multitrack_session_with_notes(
             session_state,
             project_name=name,

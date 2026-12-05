@@ -31459,10 +31459,8 @@ elif _studio_page == "multitrack":
                                                 key=f"mt_asset_skip_{slot}",
                                                 use_container_width=True,
                                                 help=(
-                                                    "Leaves that layer out of what plays while you "
-                                                    "record. The take is measured against what "
-                                                    "actually played, so it stays honest about what "
-                                                    "you heard."
+                                                    "You won't hear that instrument while you record. "
+                                                    "Everything else plays as usual."
                                                 ),
                                             ):
                                                 exclude_monitor(st.session_state, _mt_bad_slot)
@@ -31844,8 +31842,8 @@ elif _studio_page == "multitrack":
                                 )
                             except Exception:
                                 st.caption(
-                                    "Positive starts the layer later than bar 1. Negative "
-                                    "starts further into the recording."
+                                    "Move right if this recording sounds early; move left "
+                                    "if it sounds late."
                                 )
                             _render_mt_placement_choice(slot)
 
@@ -31881,17 +31879,15 @@ elif _studio_page == "multitrack":
                         # A layer restored from a project saved before this existed has no record
                         # either way, and says nothing rather than guessing about it.
                         try:
-                            from multitrack_live_recorder import (
-                                sync_state,
-                                take_timing,
-                                timing_caption,
-                            )
+                            from multitrack_instruments import plain_timing_note
+                            from multitrack_live_recorder import take_timing
 
                             _mt_take_timing = take_timing(st.session_state, slot)
-                            _mt_timing_line = timing_caption(_mt_take_timing)
+                            # The measured numbers (timing_caption) are listed in Technical details.
+                            _mt_tlevel, _mt_timing_line = plain_timing_note(_mt_take_timing)
                             if _mt_timing_line:
-                                if sync_state(_mt_take_timing)["synchronized"]:
-                                    # Measured and lined up: a detail, kept with Fine-tune timing.
+                                if _mt_tlevel == "ok":
+                                    # Lined up: a short note beside Fine-tune timing.
                                     if _mt_is_active:
                                         _c2_time.caption(_mt_timing_line)
                                 else:

@@ -222,6 +222,34 @@ def confirm_remove(container: Any, session_state: MutableMapping[str, Any], slot
     return False
 
 
+def plain_timing_note(timing: Any) -> tuple[str, str]:
+    """(level, text) about whether this take lines up with the backing, in a musician's words.
+
+    ``multitrack_live_recorder.timing_caption`` is shared with Composition and stays as it is; the
+    measured numbers it gives go to Technical details. ``level`` is "ok", "warn" or "" (say nothing:
+    a project saved before timing was measured).
+    """
+    if not timing:
+        return ("", "")
+    try:
+        from multitrack_live_recorder import SOURCE_BASIC_RECORDER, SOURCE_UPLOAD, sync_state
+
+        verdict = sync_state(timing)
+    except Exception:
+        return ("", "")
+    if verdict.get("synchronized"):
+        return ("ok", "Lined up with the backing automatically.")
+    source = verdict.get("source")
+    if source == SOURCE_UPLOAD:
+        return ("warn", "This is a recording file, so it isn't lined up automatically. If it sounds early "
+                        "or late, use **Fine-tune timing** in More options.")
+    if source == SOURCE_BASIC_RECORDER:
+        return ("warn", "This take was made with the simple recorder (no count-in), so it isn't lined up "
+                        "automatically. Use **Fine-tune timing** in More options, or record it again.")
+    return ("warn", "We couldn't line this take up automatically. Record it again, or use "
+                    "**Fine-tune timing** in More options.")
+
+
 MAX_INSTRUMENTS = 6
 
 __all__ = [
@@ -237,6 +265,7 @@ __all__ = [
     "free_slots",
     "instrument_for_practice",
     "numbered_names",
+    "plain_timing_note",
     "remove_instrument",
     "short_name",
     "sync_editor",

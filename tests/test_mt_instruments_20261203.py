@@ -94,5 +94,40 @@ class Editors(unittest.TestCase):
         self.assertEqual(mi.instrument_for_practice(""), "Guitar")
 
 
+class TimingNote(unittest.TestCase):
+    """The line under a take says, in a musician's words, whether it lines up with the backing."""
+
+    JARGON = ("clock", "Align control", "compatibility", "NOT time-aligned", "kHz", "layer")
+
+    def _note(self, source):
+        from multitrack_live_recorder import record_unsynchronized_take, take_timing
+
+        state: dict = {}
+        record_unsynchronized_take(state, "Guitar", source=source)
+        return mi.plain_timing_note(take_timing(state, "Guitar"))
+
+    def test_an_older_project_with_no_timing_says_nothing(self):
+        self.assertEqual(mi.plain_timing_note({}), ("", ""))
+        self.assertEqual(mi.plain_timing_note(None), ("", ""))
+
+    def test_unmeasured_takes_warn_and_point_at_fine_tune_timing(self):
+        from multitrack_live_recorder import SOURCE_BASIC_RECORDER, SOURCE_UPLOAD
+
+        for source in (SOURCE_UPLOAD, SOURCE_BASIC_RECORDER):
+            level, text = self._note(source)
+            self.assertEqual(level, "warn", source)
+            self.assertIn("Fine-tune timing", text)
+            for word in self.JARGON:
+                self.assertNotIn(word, text, (source, word))
+
+    def test_a_lined_up_take_says_so_briefly(self):
+        from unittest import mock
+
+        with mock.patch("multitrack_live_recorder.sync_state", return_value={"synchronized": True}):
+            level, text = mi.plain_timing_note({"source": "shared-clock"})
+        self.assertEqual(level, "ok")
+        self.assertEqual(text, "Lined up with the backing automatically.")
+
+
 if __name__ == "__main__":
     unittest.main()

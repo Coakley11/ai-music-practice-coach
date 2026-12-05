@@ -128,8 +128,8 @@ def clear_all_warning(session_state: Mapping[str, Any]) -> dict[str, Any]:
         else:
             # Restored automatically (refresh / restart): nothing in this session confirms it matches the saved
             # version, so say "may" rather than claim changes that might not exist.
-            lines.append(f"**{_project_name(session_state)} may have changes that are not saved** - this "
-                         "session cannot confirm it still matches the saved version. Clearing loses any such "
+            lines.append(f"**{_project_name(session_state)} may have changes that are not saved** - we "
+                         "can't tell whether it still matches the saved version. Clearing loses any such "
                          "changes.")
         lines.append("The last saved version of the project is kept. To keep the changes too, "
                      "press Cancel and use **Save project** first.")

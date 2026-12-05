@@ -43,15 +43,15 @@ from media_upload_catalog import (
 def _format_save_error(err: str) -> str:
     code = str(err or "").strip()
     mapping = {
-        "cloud_disabled": "Cloud storage is disabled.",
+        "cloud_disabled": "Saving to your account isn't available right now.",
         "no_analysis_result": "No analysis result in session — analyze a take first.",
         "analysis_failed": "The last analysis failed — run a successful analysis before saving.",
         "analysis_not_serializable": "Could not serialize the analysis result for cloud save.",
         "missing_title": "Title is required.",
-        "missing_item_key": "Internal save key missing.",
-        "cloud_write_skipped": "Cloud rejected the save (missing title, key, or app scope).",
-        "no_layers_or_mix": "Add at least one layer or create a mix before saving.",
-        "build_failed": "Could not build the save payload.",
+        "missing_item_key": "Something went wrong while saving. Please try again.",
+        "cloud_write_skipped": "Your account didn't accept the save. Check the project name and try again.",
+        "no_layers_or_mix": "Record at least one instrument before saving.",
+        "build_failed": "The project couldn't be prepared for saving. Please try again.",
     }
     return mapping.get(code, code or "Unknown save error.")
 
@@ -507,7 +507,7 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
                     own_title = ""
             ss["mt_history_save_name"] = own_title or default_project_name(ss, song_title=song_title)
         if active_catalog_id:
-            editing_title = str(ss.get("mt_history_save_name") or "Multitrack session").strip()
+            editing_title = str(ss.get("mt_history_save_name") or "My project").strip()
             st_obj.caption(f"Open project: **{editing_title}**")
 
         project_name = st_obj.text_input(

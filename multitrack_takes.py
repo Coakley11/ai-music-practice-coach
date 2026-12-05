@@ -198,7 +198,7 @@ def save_layer_take(session_state: MutableMapping[str, Any], slot: str, *, st: A
     try:
         from multitrack_draft_store import mark_draft_saved, read_draft, write_draft
     except ImportError:
-        return {"ok": False, "where": "session_only", "error": "the layer store is not available", "bytes": len(data)}
+        return {"ok": False, "where": "session_only", "error": "this device couldn't keep the recording", "bytes": len(data)}
     fail = {"ok": False, "where": "session_only", "bytes": len(data)}
     try:
         kept, _meta, _why = read_draft(session_state, slot, st=st)
