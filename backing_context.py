@@ -3454,12 +3454,40 @@ def _karaoke_entry_loops(session: dict[str, Any], song_loops: int) -> int | None
         return int(song_loops)
 
 
+# Settings-owner family (backing_play_session._backing_owner_family) per Backing source kind.
+_OWNER_FAMILY_BY_SOURCE = {
+    "entry_jam": "entry_jam",
+    "custom_progression": "custom",
+    "regular_song": "catalog",
+    "mission": "mission",
+}
+
+
 def _activation_keeps_live_tempo(session: dict[str, Any], ctx: "BackingContext") -> bool:
     """Backing state v2: may an activation keep the live tempo instead of the source's own?
 
     For a generated jam with a launch id: only when the live play session or the saved settings belong to THIS jam
-    (re-opening it keeps the musician's tempo). Other sources keep the previous behaviour."""
-    if str(getattr(ctx, "source", "") or "") != "entry_jam":
+    (re-opening it keeps the musician's tempo). For any other source: never a play session that belongs to a
+    different KIND of source (a jam's sealed tempo kept by a Custom song after "Return to Custom Song", 12-05)."""
+    source = str(getattr(ctx, "source", "") or "")
+    if source != "entry_jam":
+        try:
+            from backing_play_session import PLAY_SESSION_OWNER_FIELD, get_backing_play_session
+
+            ps_owner = str((get_backing_play_session(session) or {}).get(PLAY_SESSION_OWNER_FIELD) or "").strip()
+        except Exception:  # noqa: BLE001
+            ps_owner = ""
+        want = _OWNER_FAMILY_BY_SOURCE.get(source)
+        if ps_owner and want:
+            try:
+                from backing_play_session import _backing_owner_family
+
+                have = _backing_owner_family({}, ps_owner)  # classify the owner string alone, not the live context
+            except Exception:  # noqa: BLE001
+                have = ""
+            have = {"cpl": "custom"}.get(have, have)
+            if have and have != want:
+                return False
         return True
     gid = str(getattr(ctx, "generation_id", "") or "").strip()
     if not gid:
