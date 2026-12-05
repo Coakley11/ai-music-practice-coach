@@ -17,6 +17,16 @@ BACKING_TRANSPORT_PREPARED_RUN_KEY = "_backing_transport_prepared_for_run"
 BACKING_PRESENTATION_SESSION_ID_KEY = "_backing_presentation_session_id"
 
 
+def _session_key_names(session: Any) -> list[str]:
+    """Key names without Streamlit rebuilding every value (see session_key_names.py)."""
+    try:
+        from session_key_names import session_key_names
+
+        return session_key_names(session)
+    except ImportError:
+        return list(session.keys())
+
+
 def backing_presentation_is_initialized(session: dict, source_id: str) -> bool:
     """Whether Play has initialized the visible experience for this source."""
     source_id = str(source_id or "").strip()
@@ -1028,7 +1038,7 @@ def _rendered_bpm_from_session(session: dict[str, Any], *, sync_id: str = "") ->
                 return owned, normalize_backing_bpm(session[owned])
         except Exception:
             pass
-    for key in list(session.keys()):
+    for key in _session_key_names(session):
         if str(key).startswith("backing_track_bpm::"):
             return str(key), normalize_backing_bpm(session.get(key))
     if "backing_track_bpm" in session:

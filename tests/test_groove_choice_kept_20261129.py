@@ -174,8 +174,12 @@ def test_a_tempo_change_never_changes_the_chosen_feel(window):
 
 def test_the_feel_control_has_its_own_callback():
     src = APP.read_text(encoding="utf-8")
-    i = src.index('key="backing_groove_style",')
-    assert "on_change=_on_backing_feel_change" in src[i:i + 160]
+    # One Feel widget per Backing owner (2026-12-05); its callback hands the value to the Feel's own callback.
+    i = src.index("key=_feel_wkey,")
+    assert "on_change=_on_backing_feel_widget_change" in src[i:i + 160]
+    w = src.index("def _on_backing_feel_widget_change")
+    assert 'st.session_state["backing_groove_style"] = st.session_state.get(_wkey)' in src[w:w + 300]
+    assert "_on_backing_feel_change()" in src[w:w + 300]
     j = src.index("def _on_backing_feel_change")
     feel_cb = src[j:src.index("\ndef ", j + 10)]  # the whole callback (v2 added the field-scoped edit note to it)
     assert '_backing_feel_control_edit' in feel_cb and "_on_backing_filter_change()" in feel_cb

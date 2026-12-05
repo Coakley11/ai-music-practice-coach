@@ -31,7 +31,7 @@ GUARDED_KEYS = frozenset({
     "backing_time_signature",
     "backing_time_signature_override",
 })
-GUARDED_PREFIXES = ("backing_track_bpm::",)
+GUARDED_PREFIXES = ("backing_track_bpm::", "backing_groove_style::")
 
 _STATS_KEY = "_backing_widget_noop_writes_skipped"
 

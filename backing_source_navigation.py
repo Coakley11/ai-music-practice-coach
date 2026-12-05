@@ -42,6 +42,11 @@ BACKING_RESTORE_ANCHOR_KEY = "_backing_restore_anchor_source"
 BACKING_RESTORE_EPOCH_KEY = "_backing_restore_epoch"
 
 
+
+class _SkipDebugTrace(Exception):
+    """Developer trace switched off (see backing_debug_traces)."""
+
+
 def karaoke_singing_catalog_pick(session: dict[str, Any]) -> str:
     """Now Singing Catalog pick when Karaoke must own Backing on its own, else "".
 
@@ -3619,6 +3624,11 @@ def hydrate_backing_source_for_page(session: dict[str, Any], *, st_like: Any | N
             pass
     trace_backing_hydrate_phase(session, "03_hydrate_entry")
     try:
+        from backing_debug_traces import backing_debug_traces_enabled
+
+        if not backing_debug_traces_enabled():
+            raise _SkipDebugTrace
+
         import json
         from pathlib import Path
 
@@ -3736,6 +3746,11 @@ def hydrate_backing_source_for_page(session: dict[str, Any], *, st_like: Any | N
                 session["active_catalog_pick_key"] = selected_pick_snapshot
         initialize_active_source_backing_after_restore_miss(session, st_like=st_like)
         try:
+            from backing_debug_traces import backing_debug_traces_enabled
+
+            if not backing_debug_traces_enabled():
+                raise _SkipDebugTrace
+
             import json
             from pathlib import Path
 

@@ -68,6 +68,16 @@ def _mint_launch_id(session: dict[str, Any]) -> str:
     return launch_id
 
 
+def _session_key_names(session: Any) -> list[str]:
+    """Key names without Streamlit rebuilding every value (see session_key_names; ~48% of a Backing rerun, 12-05)."""
+    try:
+        from session_key_names import session_key_names
+
+        return session_key_names(session)
+    except ImportError:
+        return list(session.keys())
+
+
 def resolve_backing_source_identity(session: dict[str, Any]) -> str:
     """Stable source identity for the active Backing play session (no editable knobs)."""
     try:
@@ -144,7 +154,7 @@ def _foreign_catalog_leftover_bpms(session: dict[str, Any]) -> set[int]:
     out: set[int] = set()
     # Iterate keys, not items(): Streamlit's items() materialises every value
     # through widget-id resolution + presenters, and this runs many times a run.
-    for key in list(session.keys()):
+    for key in _session_key_names(session):
         if not str(key).startswith("backing_track_bpm::"):
             continue
         if not _bpm_widget_key_is_foreign(session, str(key)):
@@ -653,7 +663,7 @@ def _seed_source_bpm_slider_keys(session: dict[str, Any], bpm: int) -> None:
         domain = int(session.get("backing_track_bpm") or 0)
     except (TypeError, ValueError):
         domain = 0
-    for key in list(session.keys()):
+    for key in _session_key_names(session):
         if str(key).startswith("backing_track_bpm::"):
             try:
                 val = int(session.get(key) or 0)
@@ -754,7 +764,7 @@ def _live_slider_bpm(session: dict[str, Any], *, sync_id: str = "") -> int:
     except Exception:
         pass
     by_key: dict[str, int] = {}
-    for key in list(session.keys()):
+    for key in _session_key_names(session):
         if not str(key).startswith("backing_track_bpm::"):
             continue
         if _bpm_widget_key_is_foreign(session, str(key)):
@@ -940,6 +950,10 @@ def trace_bpm_write(
     extra: dict[str, Any] | None = None,
 ) -> None:
     """Log one Current-BPM mutation for Pass 8 (110→96 hunter)."""
+    from backing_debug_traces import backing_debug_traces_enabled
+
+    if not backing_debug_traces_enabled():
+        return
     try:
         old_i = int(old or 0)
     except (TypeError, ValueError):
@@ -983,6 +997,10 @@ def trace_bpm_write(
 
 def trace_backing_bpm(session: dict[str, Any], *, phase: str, extra: dict[str, Any] | None = None) -> None:
     """Append one live BPM lifecycle snapshot for Pass 8 diagnosis."""
+    from backing_debug_traces import backing_debug_traces_enabled
+
+    if not backing_debug_traces_enabled():
+        return
     try:
         from pathlib import Path
         import json
@@ -990,7 +1008,7 @@ def trace_backing_bpm(session: dict[str, Any], *, phase: str, extra: dict[str, A
 
         keys = {
             str(k): session.get(k)
-            for k in list(session.keys())
+            for k in _session_key_names(session)
             if str(k).startswith("backing_track_bpm")
         }
         payload = {
@@ -1474,7 +1492,7 @@ def _apply_backing_play_session_to_widgets_raw(session: dict[str, Any]) -> None:
                 session[key] = bpm
                 written = True
             if override > 0:
-                for key in list(session.keys()):
+                for key in _session_key_names(session):
                     if not str(key).startswith("backing_track_bpm::"):
                         continue
                     if _bpm_widget_key_is_foreign(session, str(key)):
@@ -1976,6 +1994,13 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
     """
     # A different active song since Backing last looked: its temporary settings start fresh (user spec 2026-11-19).
     follow_active_song_activation(session)
+    try:
+        # A different Backing source (a jam -> a Custom song ...): the previous source's playback ends (2026-12-05).
+        from backing_source_switch import end_previous_source_playback
+
+        end_previous_source_playback(session, where="sync_play_session")
+    except Exception:  # noqa: BLE001
+        pass
     ps = get_backing_play_session(session)
     launch_id = _ctx_launch_id(session)
     identity = resolve_backing_source_identity(session)
@@ -2097,7 +2122,7 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
         live_domain = 0
     source_guess = int((_source_defaults_from_session(session) or {}).get("bpm") or 0)
     had_leftover_keys = False
-    for key in list(session.keys()):
+    for key in _session_key_names(session):
         if not str(key).startswith("backing_track_bpm::"):
             continue
         try:
