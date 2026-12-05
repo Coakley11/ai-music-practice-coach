@@ -29464,6 +29464,17 @@ elif _studio_page == "analysis":
                 )
                 if _export_handoff_ready and _export_handoff_label:
                     st.success(_export_handoff_label)
+                    try:
+                        from media_multitrack_export_catalog import multitrack_handoff_not_kept_note, multitrack_handoff_summary
+
+                        _mt_from = multitrack_handoff_summary(st.session_state)
+                        if _mt_from:
+                            st.caption(_mt_from)
+                        _mt_not_kept = multitrack_handoff_not_kept_note(st.session_state)
+                        if _mt_not_kept:
+                            st.info(_mt_not_kept)
+                    except Exception:
+                        pass
                     st.markdown("**Preview**")
                     st.audio(_handoff_prepared.getvalue(), format="audio/wav")
                     _capture_expander = st.expander("Replace with a different file", expanded=False)
@@ -29913,6 +29924,17 @@ elif _studio_page == "analysis":
                     )
                     if _mt_handoff_tracks and _mt_handoff_label:
                         st.success(_mt_handoff_label)
+                        try:
+                            from media_multitrack_export_catalog import multitrack_handoff_not_kept_note, multitrack_handoff_summary
+
+                            _mt_from = multitrack_handoff_summary(st.session_state)
+                            if _mt_from:
+                                st.caption(_mt_from)
+                            _mt_not_kept = multitrack_handoff_not_kept_note(st.session_state)
+                            if _mt_not_kept:
+                                st.info(_mt_not_kept)
+                        except Exception:
+                            pass
                         st.markdown("**Preview**")
                         st.audio(_mt_handoff_tracks[0]["bytes"], format="audio/wav")
                         _mt_key_conflict = str(
@@ -32355,9 +32377,11 @@ elif _studio_page == "multitrack":
                     use_container_width=True,
                     key="mt_send_coaching_btn",
                     disabled=_mt_finish_off,
-                    help="Opens Upload Analysis with this recording loaded, ready for AI coaching. "
-                         "Your project stays here.",
+                    help="Opens Upload Analysis with this recording loaded. You start the analysis there.",
                 )
+            st.caption("Send to AI Coaching opens Upload Analysis with this recording loaded. Nothing is analysed "
+                       "until you start it there. Your recordings and mix stay here, and a copy of the mix is kept "
+                       "in Saved mixes.")
             if _mt_block:
                 st.warning(_mt_block)
             if _mt_send_clicked and not _mt_finish_off:

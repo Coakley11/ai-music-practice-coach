@@ -521,11 +521,9 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             # own song first while there ARE takes, so they are never filed under a song opened since
             # (with none, a leftover record of an earlier take must not name the project).
             try:
-                from multitrack_history import refresh_new_project_name
-                from multitrack_work_state import WORK_NONE, classify_work, recording_song_title
+                from multitrack_history import project_song_for_name, refresh_new_project_name
 
-                _own = recording_song_title(ss) if classify_work(ss) != WORK_NONE else ""
-                refresh_new_project_name(ss, song_title=_own or song_title)
+                refresh_new_project_name(ss, song_title=project_song_for_name(ss, song_title))
             except Exception:
                 pass
         if active_catalog_id:

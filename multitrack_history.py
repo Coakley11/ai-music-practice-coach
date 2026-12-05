@@ -117,6 +117,24 @@ def automatic_name_parts(name: str) -> tuple[str, str] | None:
     return (m.group("song"), m.group("date")) if m else None
 
 
+def project_song_for_name(session_state: dict[str, Any], page_song: str) -> str:
+    """The song a new project's automatic name should carry.
+
+    While there are takes, the song THEY were recorded for (never a song opened since); with no takes, the
+    song open now - a leftover record of an earlier, discarded take must not name it.
+    """
+    try:
+        from multitrack_work_state import WORK_NONE, classify_work, recording_song_title
+
+        if classify_work(session_state) != WORK_NONE:
+            own = str(recording_song_title(session_state) or "").strip()
+            if own:
+                return own
+    except Exception:
+        pass
+    return str(page_song or "").strip()
+
+
 def refresh_new_project_name(session_state: dict[str, Any], *, song_title: str) -> bool:
     """Give a NEW, unsaved project an automatic name for its own song and today (12-05 user report).
 

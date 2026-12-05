@@ -85,11 +85,77 @@ class Step4UsesItOnlyForNewProjects(unittest.TestCase):
     def test_the_refresh_is_inside_the_no_project_branch(self):
         block = self.src[self.src.index("if not active_catalog_id:\n            # A new project"):
                          self.src.index('st_obj.caption(f"Open project:')]
-        self.assertIn("refresh_new_project_name(", block)
-        self.assertIn("classify_work(ss) != WORK_NONE", block, "the takes' own song only while there are takes")
+        self.assertIn("refresh_new_project_name(ss, song_title=project_song_for_name(ss, song_title))", block)
 
     def test_it_runs_before_the_name_box_is_drawn(self):
         self.assertLess(self.src.index("refresh_new_project_name("), self.src.index('"Project name",'))
+
+
+class TheRecordingsOwnSong(unittest.TestCase):
+    """Automatic naming never names a project after a song its recordings were not made for."""
+
+    def _takes_for(self, song):
+        return {
+            "mt_tracks": {"Guitar": b"RIFF" + b"\0" * 4000},
+            "mt_activity_source_context": {"song": song, "source_type": "catalog", "source_id": song.lower()},
+        }
+
+    def test_with_takes_the_name_follows_the_song_they_were_recorded_for(self):
+        ss = self._takes_for("Let It Be")
+        self.assertEqual(mh.project_song_for_name(ss, "Blue Bossa"), "Let It Be")
+        ss["mt_history_save_name"] = f"Blue Bossa — {_today()} 07:00"     # seeded while Blue Bossa was open
+        mh.refresh_new_project_name(ss, song_title=mh.project_song_for_name(ss, "Blue Bossa"))
+        self.assertTrue(ss["mt_history_save_name"].startswith("Let It Be — "), ss["mt_history_save_name"])
+
+    def test_with_no_takes_a_leftover_record_of_an_old_take_is_ignored(self):
+        ss = {"mt_tracks": {"Guitar": None},
+              "mt_activity_source_context": {"song": "Blue Bossa", "source_type": "catalog", "source_id": "bb"}}
+        self.assertEqual(mh.project_song_for_name(ss, "Two Five One practice"), "Two Five One practice")
+
+    def test_no_takes_and_no_record_uses_the_open_song(self):
+        self.assertEqual(mh.project_song_for_name({}, "Gravity"), "Gravity")
+
+
+class UploadPageSummary(unittest.TestCase):
+    def _loaded(self, handoff_id="exp-1"):
+        import media_multitrack_export_catalog as c
+
+        return c, {
+            c.ANALYSIS_EXPORT_HANDOFF_ID_KEY: handoff_id,
+            c.ANALYSIS_EXPORT_IDENTITY_KEY: {"song_source_name": "Let It Be", "recording_concert_key_label": "C",
+                                             "bpm": 84, "instruments": ["Guitar", "Bb Clarinet"]},
+            c.ANALYSIS_EXPORT_HANDOFF_META_KEY: {"song_title": "Let It Be", "bpm": 84,
+                                                 "mix_settings": {"include_backing_in_mix": True, "reverb_applied": True}},
+        }
+
+    def test_the_musician_sees_what_came_over_before_starting(self):
+        c, ss = self._loaded()
+        line = c.multitrack_handoff_summary(ss)
+        for part in ("Let It Be", "recorded in C", "84 BPM", "Guitar, Bb Clarinet", "with backing track", "reverb added",
+                     "start the analysis when you are ready"):
+            self.assertIn(part, line)
+
+    def test_nothing_loaded_says_nothing(self):
+        import media_multitrack_export_catalog as c
+
+        self.assertEqual(c.multitrack_handoff_summary({}), "")
+        self.assertIsNone(c.multitrack_handoff_tempo({}))
+
+    def test_the_coach_gets_the_tempo_it_was_played_at(self):
+        c, ss = self._loaded()
+        self.assertEqual(c.multitrack_handoff_tempo(ss), 84)
+        src = (ROOT / "recording_analysis_context.py").read_text(encoding="utf-8")
+        i = src.index('snap["practice_bpm"] = song_ctx.get("bpm")')
+        self.assertIn("multitrack_handoff_tempo(session_state)", src[i:i + 600])
+
+    def test_a_recording_without_a_kept_copy_says_so_plainly(self):
+        c, ss = self._loaded("unsaved-0123456789ab")
+        note = c.multitrack_handoff_not_kept_note(ss)
+        self.assertIn("couldn't keep a copy", note)
+        self.assertIn("download it", note)
+        for word in ("export", "handoff", "session", "cache"):
+            self.assertNotIn(word, note.lower())
+        self.assertEqual(c.multitrack_handoff_not_kept_note(self._loaded("exp-1")[1]), "")
 
 
 class SendToAICoaching(unittest.TestCase):
@@ -127,6 +193,14 @@ class SendToAICoaching(unittest.TestCase):
         self.assertTrue(meta["export_id"].startswith("unsaved-"), "Upload Analysis needs an id to recognise it")
         self.assertEqual(ss["_mt_send_to_coaching_status"]["kept"], False)
 
+    def test_sending_never_saves_or_renames_a_project(self):
+        import inspect
+        import multitrack_export_ui as ui
+
+        body = inspect.getsource(ui.send_finished_mix_to_coaching)
+        self.assertNotIn("save_multitrack_session", body)
+        self.assertNotIn("mt_history_save_name", body)
+
     def test_nothing_to_send(self):
         import multitrack_export_ui as ui
 
@@ -159,6 +233,9 @@ class Step5Layout(unittest.TestCase):
     def test_both_actions_use_the_same_finished_mix(self):
         self.assertIn("data=_mt_download_data,", self.step5)
         self.assertIn("_mt_download_data(),", self.step5)
+
+    def test_it_says_nothing_is_analysed_until_the_musician_starts_it(self):
+        self.assertIn("Nothing is analysed", self.step5)
 
     def test_sending_opens_upload_analysis(self):
         self.assertIn('navigate_studio_page(st.session_state, "analysis")', self.step5)
