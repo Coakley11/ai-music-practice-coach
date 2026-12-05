@@ -1912,7 +1912,7 @@ def expire_backing_play_session_on_page_exit(
     previous_page: str,
     new_page: str,
 ) -> bool:
-    """Leaving Backing: the play session (BPM, repeats ...) is kept for the same song; Scope returns to Full Song.
+    """Leaving Backing: the play session (Feel, BPM, repeats ...) is kept for the same song; Scope returns to Full Song.
 
     Returns True when Backing was left. A song change ends the play session through follow_active_song_activation.
     """
@@ -1924,10 +1924,11 @@ def expire_backing_play_session_on_page_exit(
             # (unchanged behaviour).
             expire_backing_play_session(session)
         else:
-            # User rule 2026-11-30, every song and generated session alike (Catalog, Custom, Composition, Custom SBI,
-            # Style Jam, Jam Session Generator): the chosen BPM stays for the whole visit to this song; the Feel chosen
-            # on Backing and the Scope are for this visit to Backing, so they return to the source's own defaults.
-            reset_backing_groove_to_source_default(session, reason="backing_page_exit")
+            # User rule 2026-12-04 (replaces the 2026-11-30 Feel reset), every song and generated session alike
+            # (Catalog, Custom, Composition, Custom SBI, Style Jam, Jam Session Generator): a Feel or BPM the musician
+            # chose stays for this song - leaving Backing, or opening Composition / Lead Sheet / Multitrack / any other
+            # page, resets neither. Another song or a newly generated jam brings its own settings. Scope still returns
+            # to Full Song.
             reset_backing_scope_to_full_song(session, reason="backing_page_exit")
         return True
     return False

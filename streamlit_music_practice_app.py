@@ -16016,6 +16016,7 @@ def _render_backing_scope_controls(
             options=_scope_choices,
             key="backing_track_scope",
             on_change=_on_backing_playback_scope_switch,
+            persist_state="session",  # see backing_widget_write_guard: a re-mounted control keeps its value
         )
         st.markdown("</div>", unsafe_allow_html=True)
 
@@ -16077,6 +16078,7 @@ def _render_backing_scope_controls(
                     _loops_slider_val,
                     1,
                     key="backing_track_loops",
+                    persist_state="session",  # see backing_widget_write_guard
                     label_visibility="collapsed",
                     on_change=_on_backing_loops_slider_change,
                 )
@@ -16399,16 +16401,35 @@ def _render_backing_step2_playback_action(
 
         if slider_key not in st.session_state:
             st.session_state[slider_key] = int(widget_bpm)
+        # The slider's DEFAULT is the current tempo, not Streamlit's min (20): a phone layout can re-mount the
+        # slider in the browser without the server re-sending its value (same-value writes are skipped, see
+        # backing_widget_write_guard) and a re-mounted slider shows its default - it showed 20 and then sent 20
+        # back as the musician's edit (2026-12-04, 390 px). value= does not change the widget's identity.
+        try:
+            _bpm_default = int(st.session_state.get(slider_key, widget_bpm))
+        except (TypeError, ValueError):
+            _bpm_default = int(widget_bpm)
+        _bpm_default = max(BACKING_BPM_MIN, min(BACKING_BPM_MAX, _bpm_default))
         bpm = st.slider(
             "Quick BPM",
             min_value=BACKING_BPM_MIN,
             max_value=BACKING_BPM_MAX,
+            value=_bpm_default,
             step=1,
             key=slider_key,
             label_visibility="collapsed",
             help="Your tempo is kept until you change songs (20–180 BPM).",
             on_change=_on_bpm_slider_change,
+            # A re-mounted slider (Key Cycling on, a layout change) adopts the saved tempo instead of its
+            # default 20, without forcing a slider that is already live in the browser (2026-12-03).
+            persist_state="session",
         )
+        try:
+            from backing_track_state import note_backing_controls_drawn
+
+            note_backing_controls_drawn(st.session_state)  # whose controls the musician sees (and may touch)
+        except Exception:
+            pass
         try:
             live = int(st.session_state.get(slider_key) or 0)
         except (TypeError, ValueError):
@@ -16463,12 +16484,17 @@ def _render_backing_step2_playback_action(
                     unsafe_allow_html=True,
                 )
             else:
+                _feel_choices = list(GROOVE_STYLE_CHOICES)
+                _feel_now = st.session_state.get("backing_groove_style")
                 st.selectbox(
                     "Backing groove",
-                    list(GROOVE_STYLE_CHOICES),
+                    _feel_choices,
+                    # default = the current Feel, not "Auto" (same phone re-mount as the tempo slider, 2026-12-04)
+                    index=_feel_choices.index(_feel_now) if _feel_now in _feel_choices else 0,
                     key="backing_groove_style",
                     label_visibility="collapsed",
                     on_change=_on_backing_feel_change,
+                    persist_state="session",  # see backing_widget_write_guard
                 )
                 st.caption("How the backing sounds. The song keeps its own style.")
             st.markdown("</div>", unsafe_allow_html=True)
@@ -19311,6 +19337,17 @@ def _on_backing_filter_change() -> None:
             from backing_key_cycle import settings_change_is_remount_noise
 
             _kc_noise = _feel_click and settings_change_is_remount_noise(st.session_state)
+            try:
+                from streamlit.runtime.state.session_state_proxy import SessionStateProxy as _SSP
+
+                if getattr(_SSP, "_backing_noop_write_guard", False):
+                    # The "redrawn control reports a stale value after Play" this guard was for was Streamlit
+                    # forcing the browser back to a run-start value (a same-value write); the write guard removed
+                    # that. What remained were false positives: a musician correcting a stale Feel back to the
+                    # song's default within 8 s of Play was reverted, groove AND tempo (user, 2026-12-03).
+                    _kc_noise = False
+            except Exception:
+                pass
             if not _kc_noise:
                 # The musician's own edit. Undoing it put the previous groove / tempo back moments later.
                 st.session_state.pop("_kc_settings_applied_this_play", None)
