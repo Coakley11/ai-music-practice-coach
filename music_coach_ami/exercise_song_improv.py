@@ -261,10 +261,11 @@ def build_exercise(*, concert: Any, written: Any, abc_shown: str, ctx: Any, key:
 
 def _derive(parent: GeneratedExercise, concert: list[Any], op: str, summary: str, extra: dict[str, Any]) -> GeneratedExercise:
     """A new version from new concert events: written derived with the verified offset, everything re-checked."""
-    ok_fill, fill_detail = _fill_check(concert, parent.meter, parent.bars)
+    extra = dict(extra)
+    bars = int(extra.pop("_bars", 0) or parent.bars)
+    ok_fill, fill_detail = _fill_check(concert, parent.meter, bars)
     if not ok_fill:
         raise ValueError(f"durations do not fill the bars ({fill_detail})")
-    extra = dict(extra)
     prov_update = extra.pop("_prov", None) or {}
     new_context = extra.pop("_context", None)
     written_key = extra.pop("_written_key", None)
@@ -279,7 +280,7 @@ def _derive(parent: GeneratedExercise, concert: list[Any], op: str, summary: str
     child = replace(
         parent, id="ex-" + _sha({"m": core["midi"], "r": [(r["on"], r["dur"]) for r in core["rhythm_events"]], "c": core["chords"],
                                  "ops": prov["ops"], "p": parent.id}),
-        context=new_context or parent.context,
+        context=new_context or parent.context, bars=bars,
         tonic=(prov.get("key") or {}).get("tonic") or parent.tonic,
         notes=core["notes"], midi=core["midi"], rhythm_events=core["rhythm_events"], chords=core["chords"],
         chord_assignment=core["chord_assignment"], chord_roles=core["chord_roles"], articulation=[""] * n, dynamics=[""] * n,
@@ -511,6 +512,124 @@ def op_chromatic(ex: GeneratedExercise) -> tuple[list[Any], str, dict[str, Any]]
                     "from the first note of the new chord"), {"approaches": added}
 
 
+def _chord_at(token: str, beat: float, bpb: int) -> str:
+    parts = [p for p in _clean(token).split("|") if p]
+    return parts[min(len(parts) - 1, int(float(beat) * len(parts) / bpb))] if parts else ""
+
+
+def op_extend(ex: GeneratedExercise, want: int | None, chart: dict[str, Any]) -> tuple[list[Any], str, dict[str, Any]]:
+    """M2 (owner 2026-12-05): "extend this four-bar improvisation to eight bars", "turn this lick into a sixteen-bar solo".
+
+    MORE BARS of the song's real chart - not slower notes and not a slower tempo. The line stays inside its section (Backing loops one
+    section, or one exact passage). New bars reuse the line's own bars in turn, each moved so it sits on its new chord the way it sat on
+    its old one (a harmonic sequence), every note then fitted to the chord at its beat, each new bar voice-led from the last note
+    before it. A passage lick grows BACKWARDS so its own resolution stays last; a section line grows forwards and ends on a chord
+    tone of its last chord."""
+    from music_coach_ami.musical_idea_engine import _beats_per_bar
+
+    key, (lo, hi) = _key(ex), _bounds(ex)
+    meter = ex.meter or "4/4"
+    bpb = int(round(float(_beats_per_bar(meter))))
+    section = _clean(ex.provenance.get("section"))
+    tokens = list((chart.get("sections") or {}).get(section) or [])
+    if not tokens:
+        raise Refused(f"I need the song's verified chart for the {section or 'section'} to add bars over its chords, and it isn't loaded")
+    k = int(ex.bars)
+    passage = ex.provenance.get("passage") or None
+    first = int(passage["first_bar"]) if isinstance(passage, dict) and passage.get("first_bar") else 1
+    last = first + k - 1
+    want = int(want or min(len(tokens), max(2 * k, k + 2)))
+    if want <= k:
+        raise Refused(f"it already has {k} bar{'s' if k != 1 else ''}; ask for more than that (for example “extend it to {min(len(tokens), 2 * k)} bars”)")
+    note = ""
+    if passage:
+        start, end = max(1, last - want + 1), last
+        if last - want + 1 < 1:
+            note = f" (the {section} has only {last} bars up to the resolution, so it is {last} bars)"
+    else:
+        start, end = first, min(len(tokens), first + want - 1)
+        if first + want - 1 > len(tokens):
+            note = f" (the {section} has {len(tokens)} bars, so it stops there - a line stays inside one section so Backing loops it exactly)"
+    if end - start + 1 <= k:
+        raise Refused(f"the {section} has no more bars around this line to grow into")
+    events = _concert(ex)
+    by_bar: dict[int, list[Any]] = {}
+    for e in events:
+        by_bar.setdefault(int(e.bar_index), []).append(e)
+    out: list[Any] = []
+    prev_last = None
+    new_bars = [b for b in range(start, end + 1) if not first <= b <= last]
+
+    def build(bar: int, src_bar: int) -> list[Any]:
+        nonlocal prev_last
+        src = by_bar.get(src_bar - first, [])
+        token = tokens[bar - 1]
+        notes_in = [e for e in src if not _is_rest(e)]
+        if not notes_in:
+            return [replace(e, bar_index=bar - start, chord=_chord_at(token, e.beat, bpb)) for e in src]
+        src_chord = notes_in[0].chord
+        new_chord = _chord_at(token, notes_in[0].beat, bpb)
+        shift = (sph.pc_of(new_chord[:2] if new_chord[1:2] in ("#", "b") else new_chord[:1])
+                 - sph.pc_of(src_chord[:2] if src_chord[1:2] in ("#", "b") else src_chord[:1])) % 12
+        shift = shift - 12 if shift > 6 else shift
+        first_m = _midi(notes_in[0]) + shift
+        octave = 0
+        if prev_last is not None:
+            octave = min((-12, 0, 12), key=lambda o: abs(first_m + o - prev_last))
+        res, p = [], prev_last
+        for e in src:
+            chord = _chord_at(token, e.beat, bpb)
+            if _is_rest(e):
+                res.append(replace(e, bar_index=bar - start, chord=chord))
+                continue
+            m0 = _midi(e) + shift + octave
+            pcs = _allowed(replace(e, chord=chord), key, strong=_strong(e))
+            m = m0 if m0 % 12 in pcs and lo <= m0 <= hi else (_nearest(m0, pcs, lo, hi) or m0)
+            if not lo <= m <= hi:
+                m = _nearest(m0 - 12 if m0 > hi else m0 + 12, pcs, lo, hi) or max(lo, min(hi, m))
+            res.append(_place(replace(e, bar_index=bar - start, chord=chord), m, chord, key, role=_clean(e.tone_role)))
+            p = m
+        prev_last = p
+        return res
+
+    cycle = list(range(first, last + 1))
+    for i, bar in enumerate(range(start, end + 1)):
+        if first <= bar <= last:
+            for e in by_bar.get(bar - first, []):
+                out.append(replace(e, bar_index=bar - start))
+            ns = [e for e in by_bar.get(bar - first, []) if not _is_rest(e)]
+            prev_last = _midi(ns[-1]) if ns else prev_last
+        else:
+            if passage and bar < first:     # before the original: voice-lead INTO it - reuse its bars from the end backwards
+                src_bar = cycle[(len(cycle) - 1 - (first - 1 - bar)) % len(cycle)]
+            else:
+                src_bar = cycle[(bar - start - (0 if bar < first else first - start)) % len(cycle)]
+            out.extend(build(bar, src_bar))
+    if not passage:                         # forward growth: the last note settles on its chord's root or 3rd
+        idx = [i for i, e in enumerate(out) if not _is_rest(e)]
+        if idx:
+            e = out[idx[-1]]
+            roles = _chord_roles(e.chord)
+            targets = {pc for pc, r in roles.items() if r in ("1", "3")} or set(roles)
+            m = _nearest(_midi(e), targets, lo, hi)
+            if m is not None:
+                out[idx[-1]] = _place(e, m, e.chord, key, role="chord_tone")
+    n = end - start + 1
+    cmap = dict(ex.provenance.get("chord_map") or {})
+    for e in out:                           # chords the line never had before: the player's written name, spelled fresh
+        if _clean(e.chord) and e.chord not in cmap:
+            cmap[e.chord] = _written_chord(e.chord, int(ex.provenance["offset"]))
+    upd: dict[str, Any] = {"chord_map": cmap, "timeline_concert": [_chord_at(tokens[b - 1], 0, bpb) for b in range(start, end + 1)],
+                           "title": re.sub(r"^\s*\d+-Bar\b", f"{n}-Bar", _clean(ex.provenance.get("title")))}
+    if passage:
+        upd["passage"] = {**dict(passage), "first_bar": start, "last_bar": end, "tokens": tokens[start - 1:end],
+                          "label": f"{section} bars {start}–{end}"}
+    what = (f"{k} bars became {n} over {section}, bars {start}–{end} ({' | '.join(tokens[start - 1:end])}): the line's own bars, each moved "
+            f"onto its new chord and fitted beat by beat" + (", ending on the original resolution" if passage else
+                                                            ", ending on a chord tone") + note)
+    return out, what, {"bars_from": k, "bars_to": n, "_bars": n, "_prov": upd}
+
+
 _LETTERS = "CDEFGAB"
 
 
@@ -669,7 +788,8 @@ _UNSUPPORTED = [
 ]
 SUPPORTED_TEXT = ("make it harder (busier rhythm) or easier (fewer, longer notes), use more sixteenth notes, add chromatic approach notes, "
                   "start each phrase on the third, keep the rhythm and change the notes (another variation), make it descending, "
-                  "transpose it to another key (the chords move with it), explain why the notes fit, undo, redo")
+                  "transpose it to another key (the chords move with it), extend it into more bars of its section, explain why the notes "
+                  "fit, undo, redo")
 
 
 def parse(question: str) -> tuple[str, str]:
@@ -722,7 +842,7 @@ def applicable_ops(ex: GeneratedExercise) -> list[str]:
     return out
 
 
-def handle(question: str, session_ref: Any) -> Any:
+def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
     """A revision / explanation of the working song improvisation, or None (not one / the working exercise is something else)."""
     from music_coach_ami import conversation_state as cs
     from music_coach_ami.exercise_revision import _response
@@ -731,7 +851,13 @@ def handle(question: str, session_ref: Any) -> Any:
     if ver is None or not is_song_improv(ver.get("exercise")):
         return None
     op, unsupported = parse(question)
-    move = None
+    move = grow = None
+    if unsupported == "make this line longer" or not op and not unsupported:
+        from music_coach_ami import imported_ops as _ops
+
+        grow = _ops.parse_develop(_clean(question).lower())
+        if grow is not None and grow.get("kind") == "develop":
+            op, unsupported = "extend", ""
     if not op and not unsupported:
         move = _parse_move(question)
         if move is None:
@@ -754,7 +880,11 @@ def handle(question: str, session_ref: Any) -> Any:
                          explain(parent), next_action="Ask for a change, or undo / redo.",
                          diag={**base, "exercise_explanation": True, "generated_exercise_id": parent.id})
     try:
-        if op == "transpose":
+        if op == "extend":
+            from music_coach_ami import imported_ops as _ops
+
+            concert, summary, extra = op_extend(parent, grow.get("bars"), _ops.song_chart(session_ref, ami_ctx))
+        elif op == "transpose":
             if move.get("kind") == "key_set":
                 raise Refused("twelve keys at once is Key Cycling's job on Backing - open this exercise there with Practice with Backing "
                               "and turn Key Cycling on (the line and the chords move together, key by key)")
@@ -765,18 +895,21 @@ def handle(question: str, session_ref: Any) -> Any:
         abc = render(child, bpm=tempo)
     except Exception as exc:
         reason = str(exc) if isinstance(exc, Refused) else "the result could not be verified"
+        more = ([f"For a longer line over more of the song, ask for a new one - for example “Create a sixteen-bar improvisation over the "
+                 f"{section}”."] if op == "extend" else [])
         return _response(f"I can't make that change to this improvisation: {reason}. It is unchanged.",
-                         [f"What I can change on it now: {SUPPORTED_TEXT}."], next_action="Try another change, or undo / redo.",
+                         more + [f"What I can change on it now: {SUPPORTED_TEXT}."], next_action="Try another change, or undo / redo.",
                          diag={**base, "exercise_revision_failed": True, "exercise_revision_failure_reason": f"{type(exc).__name__}: {exc}"})
     cs.push_version(session_ref, child.to_dict(), tempo_bpm=tempo, abc=abc, sections=[abc], label=question, action=None, context=ver.get("context"))
     h = cs.history(session_ref)
     lead = {"harder": "**A harder version** — busier rhythm", "sixteenths": "**More sixteenth notes**",
             "start_third": "**Each phrase now starts on the third**", "new_notes": "**Same rhythm, new notes**",
             "descending": "**Descending version**", "easier": "**An easier version** — fewer, longer notes",
-            "chromatic": "**With chromatic approach notes**", "transpose": "**Transposed**"}[op]
+            "chromatic": "**With chromatic approach notes**", "transpose": "**Transposed**", "extend": "**Longer phrase**"}[op]
     steps = [f"Changed: {summary}.", f"Kept: the section ({section}), " + ("the chord progression (moved with the line), " if op == "transpose"
                                                                           else "the chords, ") + "the bar lines" +
-             ("" if op in ("sixteenths", "harder", "easier") else ", every note's rhythm") + ".",
+             ("" if op in ("sixteenths", "harder", "easier") else ", every note's rhythm") + "."
+             if op != "extend" else "Kept: every original note and rhythm (spelling may be re-chosen for the key); the new bars use the line's own rhythms.",
              f"Version {h['cursor'] + 1} of {h['versions']} — say “undo” to go back exactly."]
     diag = {**base, "generated_exercise_id": child.id, "generated_exercise": child.to_dict(), "last_exercise_stored": True,
             "version_index": h["cursor"] + 1, "version_count": h["versions"], "can_undo": h["can_undo"], "can_redo": h["can_redo"]}

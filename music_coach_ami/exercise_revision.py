@@ -687,7 +687,7 @@ def _interpreted_revision(question: str, session_ref: Any, ami_ctx: dict[str, An
     return _push_and_respond(out, base, ver, session_ref, question, bpm, extra_diag=meta, lead=lead)
 
 
-def _song_improv_revision(question: str, session_ref: Any) -> CoachResponse | None:
+def _song_improv_revision(question: str, session_ref: Any, ami_ctx: Any = None) -> CoachResponse | None:
     """Stage B: the working exercise is a stored song improvisation. Its own operations answer; any OTHER revision wording (accents,
     move it up, another one ...) is refused in words - never handed to an engine that would re-render it as a different exercise.
     Undo / redo / tempo keep their shared handling."""
@@ -696,7 +696,7 @@ def _song_improv_revision(question: str, session_ref: Any) -> CoachResponse | No
     ver = cs.current_version(session_ref)
     if ver is None or not si.is_song_improv(ver.get("exercise")):
         return None
-    answered = si.handle(question, session_ref)
+    answered = si.handle(question, session_ref, ami_ctx=ami_ctx)
     if answered is not None:
         return answered
     rev = parse_revision(question, has_exercise=True)
@@ -744,7 +744,7 @@ def handle_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | N
     imported = _imported_revision(question, session_ref, ami_ctx)
     if imported is not None:
         return imported, ""
-    improv = _song_improv_revision(question, session_ref)
+    improv = _song_improv_revision(question, session_ref, ami_ctx)
     if improv is not None:
         return improv, ""
     m1b = _m1b_revision(question, session_ref, ami_ctx)

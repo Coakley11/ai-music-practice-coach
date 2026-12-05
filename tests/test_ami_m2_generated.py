@@ -103,7 +103,7 @@ def test_a_longer_generated_line_is_refused_with_the_way_to_get_one():
     s, _ = _start()
     before = _ex(s)
     r = _ask(s, "Extend it to sixteen bars")
-    assert r.direct_answer.startswith("I can't make this line longer") and r.diagnostics.get("exercise_revision_failed")
+    assert "no more bars" in r.direct_answer and r.diagnostics.get("exercise_revision_failed")   # the 4-bar Bridge is already full
     assert any("Create a sixteen-bar improvisation over the" in x for x in r.practice_steps)
     assert _ex(s) == before
 
@@ -112,3 +112,67 @@ def test_a_mode_the_line_is_not_in_is_said_when_transposing():
     s, _ = _start()                                                   # Bridge Test: F major
     r = _ask(s, "Transpose this exercise to D minor")
     assert any("changing major to minor is not a transposition" in x for x in r.practice_steps), r.practice_steps[:1]
+
+
+RM_HEAD = ["Am7", "Am7", "Am7", "Am7", "Cm7", "Cm7", "Cm7", "Cm7|F7", "Bbmaj7", "Bbm7|Eb7", "Abmaj7", "Abm7|Db7", "Gbmaj7", "Gm7|C7",
+           "Fmaj7", "E7#9"]
+RM = {"instrument": "Alto Saxophone", "level": "Advanced", "bpm": 180, "display_key": "Am",
+      "active_song": {"title": "Recorda Me", "key": "Am", "default_key": "Am"}, "chart_sections": {"Head": RM_HEAD},
+      "chart_sections_key": "Am"}
+
+
+def _rm_session():
+    return {"_suite_auth_user_id": "u1", "_suite_active_workspace_id": "w1", "practice_key": "Am", "instrument": "Saxophone",
+            "selected_transposing_instrument": "Alto saxophone (Eb)", "level": "Advanced"}
+
+
+def _bar_midis(ex, bar):
+    return [_midi(e) for e in _concert(ex) if int(e["bar_index"]) == bar]
+
+
+def test_a_generated_line_grows_into_more_bars_of_the_real_chart():
+    s = _rm_session()
+    _ask(s, "Create a four-bar improvisation over the Head", RM)
+    before = _ex(s)
+    r = _ask(s, "Extend this four-bar improvisation to eight bars", RM)
+    assert r.direct_answer.startswith("**Longer phrase**"), r.direct_answer[:160]
+    after = _ex(s)
+    assert int(after["bars"]) == 8 and _fill(after)
+    for b in range(4):                                                     # the original bars: same notes, same rhythm
+        assert _bar_midis(after, b) == _bar_midis(before, b)
+    for e in _concert(after):                                              # every chord is the chart's chord at that bar
+        bar = int(e["bar_index"]) + 1
+        assert e["chord"] in RM_HEAD[bar - 1].split("|")
+    new_chords = {e["chord"] for e in _concert(after) if int(e["bar_index"]) >= 4}
+    cmap = after["provenance"]["chord_map"]
+    assert new_chords and all(cmap[c] != c for c in new_chords)           # written (alto) names, not concert names
+    last = [e for e in _concert(after) if not str(e["duration"]).startswith("rest")][-1]
+    root_third = {(_chord_pcs(last["chord"]) and sorted(_chord_pcs(last["chord"])))[0]}
+    assert _midi(last) % 12 in _chord_pcs(last["chord"])                  # ends on a chord tone
+    _ask(s, "Undo", RM)
+    assert int(_ex(s)["bars"]) == 4
+
+
+def test_a_passage_lick_grows_backwards_and_keeps_its_resolution_last():
+    s = _rm_session()
+    _ask(s, "Give me a lick over the ii-V-I in bar 12", RM)
+    before = _ex(s)
+    assert before["provenance"]["passage"]["first_bar"] == 12
+    r = _ask(s, "Extend it to eight bars", RM)
+    assert r.direct_answer.startswith("**Longer phrase**"), r.direct_answer[:160]
+    after = _ex(s)
+    p = after["provenance"]["passage"]
+    assert (p["first_bar"], p["last_bar"], int(after["bars"])) == (6, 13, 8) and p["tokens"] == RM_HEAD[5:13]
+    assert _bar_midis(after, 6) == _bar_midis(before, 0) and _bar_midis(after, 7) == _bar_midis(before, 1)
+    assert abe.practice_target(after)
+
+
+def test_longer_is_not_slower_and_no_room_is_said():
+    s = _rm_session()
+    _ask(s, "Give me a lick over the ii-V-I in bar 12", RM)
+    _ask(s, "Turn this lick into a sixteen-bar solo", RM)                  # 13 bars: the Head up to the resolution
+    assert int(_ex(s)["bars"]) == 13
+    r = _ask(s, "Make it longer", RM)
+    assert r.direct_answer.startswith("I can't make that change") and "no more bars" in r.direct_answer
+    r = _ask(s, "Make it slower", RM)
+    assert "BPM" in r.direct_answer and int(_ex(s)["bars"]) == 13
