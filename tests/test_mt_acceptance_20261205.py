@@ -242,5 +242,34 @@ class Step5Layout(unittest.TestCase):
         self.assertIn('navigate_studio_page(st.session_state, "analysis")', self.step5)
 
 
+
+class ReverbSurvivesTheTripToAICoaching(unittest.TestCase):
+    """Browser accept5 (12-05): reverb was on, Send to AI Coaching, back to Multitrack -> reverb off,
+    so sending the same mix again made a second saved copy. The backing choice already survived."""
+
+    def test_reverb_is_kept_like_the_backing_choice(self):
+        import studio_page_persistence as spp
+
+        ss = {"mt_mix_reverb_on": True, "mt_mix_reverb_amount": 0.4, "include_backing_mix": True}
+        spp.save_page_snapshot(ss, "multitrack")
+        # Streamlit drops the widget keys once Upload Analysis is drawn instead of Multitrack;
+        # the page transition then snapshots Multitrack again.
+        for key in ("mt_mix_reverb_on", "mt_mix_reverb_amount", "include_backing_mix"):
+            ss.pop(key)
+        spp.save_page_snapshot(ss, "multitrack")
+        spp.restore_page_snapshot(ss, "multitrack")
+        self.assertIs(ss.get("include_backing_mix"), True)
+        self.assertIs(ss.get("mt_mix_reverb_on"), True)
+        self.assertEqual(ss.get("mt_mix_reverb_amount"), 0.4)
+
+    def test_both_reverb_keys_are_multitrack_page_keys(self):
+        import studio_page_persistence as spp
+        from multitrack_audio_polish import REVERB_AMOUNT_KEY, REVERB_ENABLED_KEY
+
+        keys = spp._PAGE_LOCAL_KEYS["multitrack"]
+        self.assertIn(REVERB_ENABLED_KEY, keys)
+        self.assertIn(REVERB_AMOUNT_KEY, keys)
+
+
 if __name__ == "__main__":
     unittest.main()
