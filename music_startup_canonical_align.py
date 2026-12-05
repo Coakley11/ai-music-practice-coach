@@ -256,6 +256,22 @@ def align_authoritative_canonical_from_hydrated(
         "practice_workspace_state",
     ):
         block = payload.get(top_key)
+        if top_key == "backing_track_state" and isinstance(block, dict) and block:
+            # Backing state v2 (user, 2026-12-04): startup alignment is a RESTORE. It never copies another source's
+            # (or an older) Feel / tempo over the active record: it applied the previous jam's Bossa nova 135 over a
+            # newer Jazz swing edit mid-session. Same owner and a NEWER settings version (never a timestamp) only.
+            try:
+                from backing_track_state import BACKING_STATE_OWNER_FIELD, backing_payload_not_newer_than_local
+
+                cur_rec = session.get(top_key) if isinstance(session.get(top_key), dict) else {}
+                same_owner = str(block.get(BACKING_STATE_OWNER_FIELD) or "") == str(
+                    cur_rec.get(BACKING_STATE_OWNER_FIELD) or ""
+                )
+                if (cur_rec and not same_owner) or backing_payload_not_newer_than_local(session, payload):
+                    session["_backing_startup_align_skipped"] = "other_owner" if cur_rec and not same_owner else "not_newer"
+                    continue
+            except ImportError:
+                pass
         if isinstance(block, dict) and block:
             cur = session.get(top_key)
             if not isinstance(cur, dict):

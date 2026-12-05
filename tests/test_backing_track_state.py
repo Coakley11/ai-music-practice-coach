@@ -60,6 +60,18 @@ _SAMPLE = {
 
 _PHASE_C_PAUSED = "Phase C backing persistence paused for page-sync recovery"
 
+# Backing state v2 (user, 2026-12-04): a saved record drives the Feel / tempo / meter controls only when it is provably
+# the active source's own - a legacy record without an owner never does. These restores are the musician's own saved
+# settings, so their records carry the owner they were saved for.
+_OWNER = "pk::Pop::Song — Artist"
+_OWNED = {**_SAMPLE, "source_owner": _OWNER}
+
+
+def _live_owner(owner: str = _OWNER):
+    from unittest.mock import patch
+
+    return patch("backing_track_state.backing_state_owner", lambda _s: owner)
+
 
 class TestBackingTrackState(unittest.TestCase):
     def test_a_local_persist_prepare_preserves_edits(self) -> None:
@@ -76,7 +88,7 @@ class TestBackingTrackState(unittest.TestCase):
         self.assertTrue(is_backing_user_dirty(session))
 
     def test_a_prepare_seeds_from_canonical(self) -> None:
-        session = {"backing_track_state": {**_SAMPLE, "last_write_reason": "cloud"}}
+        session = {"backing_track_state": {**_OWNED, "last_write_reason": "cloud"}}
         prepare_backing_page(session)
         self.assertEqual(session["backing_track_bpm"], 108)
         self.assertEqual(session["backing_groove_style"], "Jazz swing")
@@ -85,7 +97,7 @@ class TestBackingTrackState(unittest.TestCase):
     def test_b_cross_device_cloud_restore(self) -> None:
         session: dict = {"backing_track_bpm": 100, "backing_groove_style": "Auto"}
         cloud = {
-            "backing_track_state": dict(_SAMPLE),
+            "backing_track_state": dict(_OWNED),
             "music_workspace_state": {"backing_filters": dict(_SAMPLE)},
         }
         self.assertTrue(apply_cloud_backing_state_if_allowed(session, cloud))
@@ -125,7 +137,7 @@ class TestBackingTrackState(unittest.TestCase):
             BACKING_DIRTY_KEY: True,
         }
         cloud = {
-            "backing_track_state": dict(_SAMPLE),
+            "backing_track_state": dict(_OWNED),
             "music_workspace_state": {"backing_filters": dict(_SAMPLE)},
         }
         self.assertTrue(apply_cloud_backing_state_if_allowed(session, cloud))
@@ -151,7 +163,7 @@ class TestBackingTrackState(unittest.TestCase):
         }
         flush_backing_edits(session, reason="backing_edit")
         cloud = {
-            "backing_track_state": dict(_SAMPLE),
+            "backing_track_state": dict(_OWNED),
             "music_workspace_state": {"backing_filters": dict(_SAMPLE)},
         }
         self.assertTrue(apply_cloud_backing_state_if_allowed(session, cloud))
@@ -175,7 +187,8 @@ class TestBackingTrackState(unittest.TestCase):
                 "backing_track_loops": 3,
             },
         }
-        apply_backing_source_state_from_ami(session, source)
+        with _live_owner():  # the Backing source the musician returns to
+            apply_backing_source_state_from_ami(session, source)
         self.assertEqual(session["backing_track_scope"], "Full song")
         self.assertEqual(session["backing_track_bpm"], 95)
         self.assertEqual(session["backing_groove_style"], "Bossa nova")
@@ -195,13 +208,14 @@ class TestBackingTrackState(unittest.TestCase):
     def test_autosave_preserves_canonical_bpm_without_dirty(self) -> None:
         session = {
             "backing_track_state": {
-                **_SAMPLE,
+                **_OWNED,
                 "last_write_reason": "backing_edit",
             },
             "backing_track_bpm": 100,
             "backing_groove_style": "Ballad",
         }
-        commit_backing_state_from_session(session, reason="autosave")
+        with _live_owner():
+            commit_backing_state_from_session(session, reason="autosave")
         self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 108)
         self.assertEqual(session["backing_track_bpm"], 108)
         self.assertEqual(session["backing_groove_style"], "Jazz swing")
@@ -222,7 +236,7 @@ class TestBackingTrackState(unittest.TestCase):
     def test_hard_refresh_playback_defaults_seed_from_canonical(self) -> None:
         from songs.playback_defaults import apply_backing_defaults_for_song, canonicalize_backing_defaults_for_song
 
-        session = {"backing_track_state": {**_SAMPLE, "last_write_reason": "cloud_restore"}}
+        session = {"backing_track_state": {**_OWNED, "last_write_reason": "cloud_restore"}}
         prepare_backing_page(session)
         st = MagicMock()
         st.session_state = session
@@ -310,7 +324,7 @@ class TestBackingTrackState(unittest.TestCase):
 
         session = {
             "backing_track_state": {
-                **_SAMPLE,
+                **_OWNED,
                 "last_write_reason": "cloud_restore",
             }
         }
@@ -381,7 +395,10 @@ class TestBackingTrackState(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertEqual(session["backing_track_state"]["backing_track_scope"], "Full song")
         self.assertEqual(session["backing_track_state"]["backing_track_loops"], 2)
-        self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 100)
+        # Backing state v2 (user, 2026-12-04): a post-render save persists the saved Feel / tempo; it never
+        # copies a control's value (100) over the record (108).
+        self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 108)
+        self.assertEqual(session["backing_track_state"]["backing_groove_style"], "Jazz swing")
 
     def test_backing_prepare_durable_before_playback_widgets(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
@@ -599,18 +616,22 @@ class TestBackingTrackState(unittest.TestCase):
 
     def test_prepare_does_not_clobber_seeded_widgets(self) -> None:
         session = {
-            "backing_track_state": {**_SAMPLE, "last_write_reason": "cloud"},
+            "backing_track_state": {**_OWNED, "last_write_reason": "cloud"},
             "backing_track_scope": "Full song",
             "backing_track_loops": 1,
             "backing_time_signature": "2/4",
             "backing_time_signature_override": True,
             BACKING_WIDGETS_SEEDED_KEY: True,
+            "_backing_user_edit_owner": _OWNER,  # the controls on screen were seeded for this very source
         }
-        prepare_backing_page(session)
+        with _live_owner():  # on the Backing page the active source is known
+            prepare_backing_page(session)
         self.assertEqual(session["backing_track_scope"], "Full song")
         self.assertEqual(session["backing_track_loops"], 1)
-        self.assertEqual(session["backing_time_signature"], "2/4")
-        self.assertTrue(session["backing_time_signature_override"])
+        # Backing state v2 (user, 2026-12-04): the meter shown is the saved record's (3/4); a meter change
+        # reaches the record through the meter control's own callback, never through a page reconcile.
+        self.assertEqual(session["backing_time_signature"], "3/4")
+        self.assertEqual(session["backing_track_state"]["backing_time_signature"], "3/4")
 
     def test_gather_reads_per_song_slider_bpm_key(self) -> None:
         session = {
@@ -692,7 +713,7 @@ class TestBackingTrackState(unittest.TestCase):
         sync_id = "pk::Pop::Song — Artist"
         slider_key = f"backing_track_bpm::{sync_id.replace(':', '_').replace('/', '_').replace(' ', '_')}"
         session = {
-            "backing_track_state": {**_SAMPLE, "backing_track_bpm": 130, "last_write_reason": "cloud"},
+            "backing_track_state": {**_OWNED, "backing_track_bpm": 130, "last_write_reason": "cloud"},
             "backing_track_bpm": 130,
             "backing_track_scope": "Single section",
             "backing_track_single_section": "Chorus",
@@ -701,18 +722,19 @@ class TestBackingTrackState(unittest.TestCase):
             slider_key: 100,
             BACKING_WIDGETS_SEEDED_KEY: True,
         }
-        trace = bind_backing_rendered_widgets_from_canonical(session, sync_id=sync_id, default_bpm=100)
-        self.assertEqual(session[slider_key], 100)
-        self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 100)
-        self.assertEqual(trace["backing_rendered_bpm"], 100)
-        self.assertFalse(trace["backing_widget_canonical_mismatch"])
-        self.assertTrue(is_backing_user_dirty(session))
+        with _live_owner():  # the song on the Backing page owns the saved record
+            trace = bind_backing_rendered_widgets_from_canonical(session, sync_id=sync_id, default_bpm=100)
+        # Backing state v2 (user, 2026-12-04): a stale slider is put back ON the saved record (130); it never
+        # overwrites it ("rendered widget wins" was the snap-back class). Only the musician's own edit changes it.
+        self.assertEqual(session["backing_track_state"]["backing_track_bpm"], 130)
+        self.assertEqual(session[slider_key], 130)
+        self.assertFalse(is_backing_user_dirty(session))
 
     def test_bind_restores_canonical_on_cloud_restore_mismatch(self) -> None:
         sync_id = "pk::Pop::Song — Artist"
         slider_key = f"backing_track_bpm::{sync_id.replace(':', '_').replace('/', '_').replace(' ', '_')}"
         session = {
-            "backing_track_state": {**_SAMPLE, "backing_track_bpm": 130, "last_write_reason": "cloud_restore"},
+            "backing_track_state": {**_OWNED, "backing_track_bpm": 130, "last_write_reason": "cloud_restore"},
             "backing_track_bpm": 130,
             "backing_track_scope": "Single section",
             "backing_track_single_section": "Chorus",
@@ -972,7 +994,8 @@ class TestBackingTrackState(unittest.TestCase):
             reason="stop",
         )
         self.assertEqual(session["backing_groove_style"], "Jazz swing")
-        self.assertEqual(session["backing_track_state"]["backing_groove_style"], "Rock groove")
+        # Backing state v2 (user, 2026-12-04): Stop persists; it never changes the saved Feel.
+        self.assertEqual(session["backing_track_state"]["backing_groove_style"], "Jazz swing")
 
     def test_flush_stop_does_not_mutate_widget_backed_filters(self) -> None:
         session = {

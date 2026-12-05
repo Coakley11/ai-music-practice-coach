@@ -131,7 +131,10 @@ def test_the_restore_skips_backing_settings_that_are_not_newer():
     i = src.index("def apply_music_disk_state(")
     body = src[i:src.index("\ndef ", i + 10)]
     assert 'if key == "backing_track_state" and _backing_payload_stale:' in body
-    assert "if _backing_payload_stale and key in BACKING_RESTORABLE_PLAIN_KEYS:" in body
+    # v2 (2026-12-04): the jam context and play session are skipped too, and the loose Feel / tempo / meter keys are
+    # never restored on their own (only through the active source's own record).
+    assert "if _backing_payload_stale and key in (BACKING_RESTORABLE_PLAIN_KEYS | _V2_SOURCE_STATE_KEYS):" in body
+    assert "if key in _V2_RECORD_ONLY_BACKING_KEYS:" in body
     for k in ("backing_groove_style", "backing_track_bpm", "backing_time_signature", "backing_track_loops"):
         assert k in bts.BACKING_RESTORABLE_PLAIN_KEYS
 
@@ -167,7 +170,9 @@ def test_a_style_jam_and_a_generator_jam_are_different_owners(jam):
     jam["ctx"] = _jam_ctx("Style Jam Mode", "Blues")
     style = bts.backing_state_owner({})
     assert gen != style
-    assert gen.startswith("entry_jam:") and "Jazz swing" in gen and "Blues groove" in style
+    # Backing state v2 (2026-12-04): a jam's owner is its INSTANCE (generation id), never its groove; these legacy
+    # contexts (no generation id) fall back to one owner per jam kind.
+    assert gen.startswith("entry_jam:") and style.startswith("entry_jam:")
 
 
 def test_every_launch_of_one_jam_stays_one_owner(jam):
@@ -345,6 +350,12 @@ def test_once_the_page_draws_the_new_sources_controls_saves_resume(jam_owner):
     s["backing_track_bpm"] = 128               # the musician's tempo on the Style Jam's own controls
     bts.note_backing_controls_drawn(s)
     assert not bts.backing_controls_are_foreign(s)
+    # v2 (2026-12-04): the tempo reaches the record through the slider's own edit (a page change only persists).
+    bts.note_backing_edit_fields(s, "backing_track_bpm")
+    bts.mark_backing_user_edit(s)
+    bts.flush_backing_edits(s, reason="backing_edit")
+    assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 128
+    assert s[bts.BACKING_STATE_KEY]["backing_groove_style"] == "Blues groove"
     bts.commit_backing_state_from_session(s, reason="page_change")
     assert s[bts.BACKING_STATE_KEY]["backing_track_bpm"] == 128
 

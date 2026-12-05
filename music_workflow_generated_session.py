@@ -276,6 +276,23 @@ def commit_style_jam_control_settings(session: dict[str, Any], owner: str = "") 
     return bool(result.ok)
 
 
+JAM_GENERATION_ID_KEY = "_backing_jam_generation_id"
+
+
+def mint_jam_generation_id(session: dict[str, Any]) -> str:
+    """A new immutable identity for the jam this Generate press creates (Backing state v2, user 2026-12-04).
+
+    Every generated jam is its own instance: a second Bossa Nova jam never shares settings with the first. The id
+    lives in the jam's workflow record (persisted with it) and is copied into its Backing context; Feel / BPM /
+    meter edits never change it."""
+    gid = uuid.uuid4().hex
+    try:
+        session[JAM_GENERATION_ID_KEY] = gid
+    except Exception:  # noqa: BLE001
+        pass
+    return gid
+
+
 def commit_style_jam_generation(
     session: dict[str, Any],
     *,
@@ -299,9 +316,11 @@ def commit_style_jam_generation(
     if ptr and ptr.workflow_owner == "style_jam" and not new_session:
         sid = ptr.workflow_session_id or sid
     session["_style_jam_workflow_session_id"] = sid
+    generation_id = mint_jam_generation_id(session)
     pt, pm = _tonic_mode_from_token(key_center)
 
     def _mut(b: WorkflowStateBlob) -> None:
+        b.generation_id = generation_id
         b.keys = KeyAuthority(
             original_tonic=pt,
             original_mode=pm,
@@ -329,6 +348,7 @@ def commit_style_jam_generation(
     blob = WorkflowStateBlob(
         workflow_owner="style_jam",
         workflow_session_id=sid,
+        generation_id=generation_id,
         keys=KeyAuthority(practice_tonic=pt, practice_mode=pm, original_tonic=pt, original_mode=pm),
         style=style_id,
         section_map=copy.deepcopy(section_map),
@@ -367,6 +387,7 @@ def commit_jam_session_generation(
         sid = str(uuid.uuid4())
         jam["id"] = sid
     session["_jam_session_generator_session_id"] = sid
+    generation_id = mint_jam_generation_id(session)
     pt, pm = _tonic_mode_from_token(key_center)
     sections = jam.get("sections") if isinstance(jam.get("sections"), dict) else {}
     jam = seal_jam_session_musical_context(jam, key_center=key_center, sections=sections)
@@ -386,6 +407,7 @@ def commit_jam_session_generation(
     play = _jam_play_settings_mutator(GENERATOR, own)
 
     def _mut(b: WorkflowStateBlob) -> None:
+        b.generation_id = generation_id
         b.keys = KeyAuthority(
             original_tonic=pt,
             original_mode=pm,
@@ -416,6 +438,7 @@ def commit_jam_session_generation(
     blob = WorkflowStateBlob(
         workflow_owner="jam_session_generator",
         workflow_session_id=sid,
+        generation_id=generation_id,
         keys=KeyAuthority(practice_tonic=pt, practice_mode=pm, original_tonic=pt, original_mode=pm),
         generated_session_id=sid,
         style=str(style or ""),

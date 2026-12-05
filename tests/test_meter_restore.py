@@ -42,7 +42,7 @@ from songs.meter_state import (
 CASES = [("3/4", "Piano Man"), ("6/8", "Perfect"), ("4/4", "Plain 4/4"), ("12/8", "Twelve Eight")]
 
 
-def _blob(meter: str | None, override: bool, loops: int = 1) -> dict:
+def _blob(meter: str | None, override: bool, loops: int = 1, owner: str = "") -> dict:
     blob = {
         "backing_track_scope": "Full song",
         "backing_track_loops": loops,
@@ -51,6 +51,9 @@ def _blob(meter: str | None, override: bool, loops: int = 1) -> dict:
     }
     if meter is not None:
         blob["backing_time_signature"] = meter
+    if owner:
+        # Backing state v2 (2026-12-04): a saved meter override restores only onto the song it was saved for.
+        blob["source_owner"] = owner
     return blob
 
 
@@ -128,7 +131,7 @@ class StaleSavedMeterLosesToSong(unittest.TestCase):
         # In the app the song-change reset is owned by canonicalize_backing_defaults_for_song.
         from songs.playback_defaults import canonicalize_backing_defaults_for_song
 
-        session = {BACKING_STATE_KEY: _blob("4/4", True), BACKING_RESTORED_KEY: True}
+        session = {BACKING_STATE_KEY: _blob("4/4", True, owner="cat::PM"), BACKING_RESTORED_KEY: True}
         st = _st(session)
         canonicalize_backing_defaults_for_song(  # first call after restore = same-song restore
             st, sync_id="cat::PM", active_song_bpm=88, active_song_groove="Pop groove", active_song_meter="3/4"
@@ -176,7 +179,7 @@ class StaleSavedMeterLosesToSong(unittest.TestCase):
                 self.assertEqual((a, o), (meter, False))
 
     def test_widget_rebind_keeps_explicit_override(self) -> None:
-        session = {BACKING_STATE_KEY: _blob("4/4", True), BACKING_RESTORED_KEY: True}
+        session = {BACKING_STATE_KEY: _blob("4/4", True, owner="cat::PM"), BACKING_RESTORED_KEY: True}
         bind_backing_rendered_widgets_from_canonical(
             session, sync_id="cat::PM", default_bpm=88, default_groove="Pop groove", default_meter="3/4"
         )

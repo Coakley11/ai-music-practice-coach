@@ -149,7 +149,7 @@ def test_without_persist_state_a_remounted_control_would_fall_back_to_its_defaul
 
 def test_every_backing_control_declares_persist_state():
     src = (pathlib.Path(__file__).resolve().parents[1] / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
-    for key in ('key="backing_track_scope"', 'key="backing_track_loops"', "key=slider_key", 'key="backing_groove_style"'):
+    for key in ('key="backing_track_scope"', 'key="backing_track_loops"', "            key=slider_key,", 'key="backing_groove_style"'):
         i = src.index(key)
         assert 'persist_state="session"' in src[i:i + 600], key
     disp = (pathlib.Path(__file__).resolve().parents[1] / "backing_display.py").read_text(encoding="utf-8")
@@ -192,7 +192,7 @@ def test_with_the_current_tempo_as_value_a_remounted_slider_shows_the_tempo():
 
 def test_the_backing_tempo_slider_and_feel_box_default_to_their_current_values():
     src = (pathlib.Path(__file__).resolve().parents[1] / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
-    i = src.index("key=slider_key,")
+    i = src.index("            key=slider_key,")  # the Quick BPM slider's own line
     assert "value=_bpm_default," in src[i - 300:i]
     j = src.index('key="backing_groove_style",\n                    label_visibility="collapsed",')
     assert "index=_feel_choices.index(_feel_now)" in src[j - 300:j]
