@@ -202,9 +202,34 @@ def test_only_imported_material_and_ordinary_words_are_not_taken():
     s = session()
     r = ask(s, "Save this exercise")
     assert "no exercise in this conversation" in r.direct_answer
-    r = ask(s, "Give me a lick over the ii-V-I in this song")
-    r = ask(s, "Save this exercise")
-    assert "imported melodies" in r.direct_answer
+    cs.push_version(s, {"id": "ex-drill", "engine": "scale_pattern", "engine_detail": "scale"}, tempo_bpm=96, abc="X:1\nK:C\nC4|]")
+    r = ask(s, "Save this exercise")                                      # a stored drill: neither an import nor a song improvisation
+    assert "improvisations AMI made over a song" in r.direct_answer
     for q in ("What is a ii-V-I?", "Give me a C major scale"):
         r = ask(s, q)
         assert not str((r.diagnostics if r else {}).get("ami_library") or "")
+
+
+def test_an_ami_generated_improvisation_saves_and_reopens_exactly_after_a_restart(tmp_path):
+    """M2 (owner 2026-12-05): "save it for later" for music AMI made, not only imports."""
+    s = session()
+    r = ask(s, "Give me a lick over the ii-V-I in this song")
+    assert r.diagnostics.get("generated_exercise"), "the lick should be a stored song improvisation"
+    ask(s, "Make it easier")
+    shown = cs.current_version(s)
+    r = ask(s, "Save this exercise")
+    assert r.direct_answer.startswith("**Saved:**") and "easier" in r.direct_answer
+    fresh = session()
+    r = ask(fresh, "Show my saved exercises")
+    assert "AMI improvisation" in r.practice_steps[0]
+    r = ask(fresh, "Open saved exercise 1")
+    assert r.direct_answer.endswith("exactly as saved.")
+    canon = lambda x: json.dumps(x, sort_keys=True, default=str)          # noqa: E731
+    assert canon(cs.current_version(fresh)["exercise"]) == canon(shown["exercise"]) and r.notation_abc == shown["abc"]
+    path = tmp_path / "workspaces" / "ariel" / lib.LOCAL_FILE               # a changed copy is refused, not opened
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rec = next(iter(data["items"].values()))
+    rec["sections"][0] = rec["sections"][0].replace("|", "||", 1)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    r = ask(session(), "Open saved exercise 1")
+    assert "can't be reopened exactly" in r.direct_answer

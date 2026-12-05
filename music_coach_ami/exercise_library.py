@@ -252,13 +252,45 @@ def _put(ws: str, rec: dict[str, Any], key: str) -> str:
     return STATUS_LOCAL
 
 
+_OP_WORDS = {"sixteenths": "more sixteenths", "harder": "harder", "start_third": "phrases on the third", "new_notes": "new notes",
+             "descending": "descending", "easier": "easier", "chromatic": "chromatic approaches", "transpose": "transposed"}
+
+
+def _is_generated(exd: Mapping[str, Any]) -> bool:
+    try:
+        from music_coach_ami.exercise_song_improv import is_song_improv
+
+        return bool(is_song_improv(dict(exd)))
+    except Exception:
+        return False
+
+
+def _save_generated(session: Any, exd: dict[str, Any], sections: list[str], title: str) -> dict[str, Any]:
+    """M2 (owner 2026-12-05 "save it for later"): an AMI-generated improvisation over a song, saved exactly as shown (it is its own
+    original - every earlier version stays in the conversation history)."""
+    ws, owner = _workspace(session), _owner(session)
+    prov = exd.get("provenance") or {}
+    ops = [o for o in prov.get("ops") or [] if o]
+    what = ", ".join(dict.fromkeys(_OP_WORDS.get(o, o) for o in ops))
+    base = _clean(prov.get("title")) or "AMI improvisation"
+    label = title or (f"{base} — {what}" if what else base)
+    key = f"gen-{hashlib.sha256((_clean(exd.get('id')) + fingerprint(exd, sections)).encode('utf-8')).hexdigest()[:16]}"
+    rec = _record(exd, sections, ws=ws, kind="generated", title=label, origin_key="", owner=owner)
+    rec["derived"] = what
+    return {"key": key, "status": _put(ws, rec, key), "title": label, "original_key": "", "kind": "generated"}
+
+
 def save(session: Any, version: Mapping[str, Any], *, title: str = "") -> dict[str, Any]:
-    """Save the current imported-melody version (and its original, once). Returns {key, status, title, original_key, ...}."""
+    """Save the current imported-melody version (and its original, once), or an AMI-generated improvisation over a song.
+    Returns {key, status, title, original_key, ...}."""
     from music_coach_ami import exercise_imported as ei
 
     exd = dict((version or {}).get("exercise") or {})
+    if _is_generated(exd):
+        return _save_generated(session, exd, list(version.get("sections") or [version.get("abc") or ""]), title)
     if not ei.is_imported(exd):
-        raise LibraryError("saving is available for imported melodies and the versions made from them")
+        raise LibraryError("saving is available for imported melodies (and the versions made from them) and for improvisations AMI "
+                           "made over a song")
     ws = _workspace(session)
     owner = _owner(session)
     sections = list(version.get("sections") or [version.get("abc") or ""])
@@ -315,7 +347,14 @@ def verify(rec: Mapping[str, Any]) -> list[str]:
     if fingerprint(exercise, sections) != _clean(rec.get("sha256")):
         problems.append("its contents no longer match the fingerprint taken when it was saved")
     try:
-        if ei.render_sections(exercise) != sections:
+        if _is_generated(exercise):
+            from music_coach_ami.exercise_model import GeneratedExercise
+            from music_coach_ami.exercise_song_improv import render
+
+            drawn = [render(GeneratedExercise.from_dict(copy.deepcopy(dict(exercise))), bpm=int(exercise.get("tempo_bpm") or 96))]
+        else:
+            drawn = ei.render_sections(exercise)
+        if drawn != sections:
             problems.append("re-drawing it from its stored notes does not give the notation that was saved")
     except Exception as exc:
         problems.append(f"its stored notes could not be drawn ({type(exc).__name__})")
@@ -389,7 +428,8 @@ def describe_items(items: list[dict[str, Any]]) -> list[str]:
     out = []
     for i, r in enumerate(items, 1):
         where = "in your account" if r.get("status") == STATUS_CLOUD else "on this server only"
-        out.append(f"{i}. **{r.get('title')}** — {'original' if r.get('kind') == 'original' else 'version'}"
+        kind = {"original": "original", "generated": "AMI improvisation"}.get(r.get("kind"), "version")
+        out.append(f"{i}. **{r.get('title')}** — {kind}"
                    + (f", for {r['song_title']}" if r.get("song_title") else "") + (f", {r['instrument']}" if r.get("instrument") else "")
                    + (f", {r['music_key']}" if r.get("music_key") else "") + f" · {where}")
     return out
@@ -412,7 +452,8 @@ def handle(question: str, session_ref: Any) -> Any:
                 from music_coach_ami import exercise_imported as ei
 
                 if not ei.is_imported(ver.get("exercise")):
-                    raise LibraryError("saving is available for imported melodies and the versions made from them")
+                    raise LibraryError("only an imported melody has a separate original to save - say “save this exercise” to save "
+                                       "this one as it is")
                 orig = _origin_exercise(ver["exercise"], session_ref)
                 ver = {"exercise": orig, "sections": ei.render_sections(orig)}
             res = save(session_ref, ver, title=name)
