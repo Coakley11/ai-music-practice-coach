@@ -619,5 +619,48 @@ class I_FailedAndInterruptedSaves(_Library):
         self.assertEqual(self.layers(self.reopen(one)), {PIANO: PIANO_TAKE})
 
 
+class J_ARestartDoesNotMakeAProjectLookChanged(_Library):
+    """A restart keeps only what is persisted: the page snapshot plus a few session keys."""
+
+    PERSISTED_SESSION_KEYS = ("mt_tracks", "mt_track_filenames", "mixed_track_wav", "_mt_work_stamp")
+
+    def restarted(self, ss: dict) -> dict:
+        from studio_page_persistence import save_page_snapshot
+
+        save_page_snapshot(ss, "multitrack")
+        snap = dict((ss.get("_studio_page_snapshots") or {}).get("multitrack") or {})
+        fresh = self.fresh()
+        fresh.update(snap)
+        for key in self.PERSISTED_SESSION_KEYS:
+            if key in ss:
+                fresh[key] = ss[key]
+        return fresh
+
+    def test_a_reopened_project_still_reads_saved_after_a_restart(self):
+        from multitrack_work_state import WORK_SAVED_PROJECT, classify_work
+
+        _ss, _one, two, _ = self.two_projects()
+        ss = self.reopen(two)
+        self.assertEqual(classify_work(ss), WORK_SAVED_PROJECT)
+        after = self.restarted(ss)
+        self.page_restores_layers(after)
+        self.assertEqual(classify_work(after), WORK_SAVED_PROJECT)
+
+    def test_unsaved_work_still_reads_changed_after_a_restart(self):
+        from multitrack_work_state import WORK_LOADED_CHANGED, classify_work
+
+        _ss, _one, two, _ = self.two_projects()
+        ss = self.reopen(two)
+        self.record(ss, SAX, SAX_TAKE_2)
+        after = self.restarted(ss)
+        self.page_restores_layers(after)
+        self.assertEqual(classify_work(after), WORK_LOADED_CHANGED)
+
+    def test_each_layers_instrument_and_take_marks_are_kept_with_the_page(self):
+        from studio_page_persistence import _PAGE_LOCAL_PREFIXES
+
+        for prefix in ("mt_layer_instrument_", "mt_take_saved_", "mt_take_nonce_"):
+            self.assertIn(prefix, _PAGE_LOCAL_PREFIXES["multitrack"])
+
 if __name__ == "__main__":
     unittest.main()
