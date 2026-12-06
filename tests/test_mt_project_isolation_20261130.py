@@ -451,11 +451,9 @@ class TheUnsavedWorkGuardStillAsksBeforeNewProject(unittest.TestCase):
         self.assertIn("request_start_new_project(ss, song_title=song_title)", block)
         # 12-05: the button goes through request_start_new_project, which asks before clearing.
         body = src[src.index("def request_start_new_project"):]
-        body = body[:body.index("
-def ", 10)]
+        body = body[:body.index("\ndef ", 10)]
         guard = body.index('_guard_mt_switch(ss, kind="new_project", apply=_start_new)')
-        direct = body.index("    _start_new()
-    return False")
+        direct = body.index("    _start_new()\n    return False")
         self.assertLess(guard, direct)
 
 
