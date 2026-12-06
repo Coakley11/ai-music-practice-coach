@@ -448,8 +448,14 @@ class TheUnsavedWorkGuardStillAsksBeforeNewProject(unittest.TestCase):
         src = (ROOT / "studio_history_ui.py").read_text(encoding="utf-8")
         start = src.index('key="mt_new_project_btn"')
         block = src[start:start + 1500]
-        guard = block.index('_guard_mt_switch(ss, kind="new_project", apply=_start_new)')
-        direct = block.index("                    _start_new()")
+        self.assertIn("request_start_new_project(ss, song_title=song_title)", block)
+        # 12-05: the button goes through request_start_new_project, which asks before clearing.
+        body = src[src.index("def request_start_new_project"):]
+        body = body[:body.index("
+def ", 10)]
+        guard = body.index('_guard_mt_switch(ss, kind="new_project", apply=_start_new)')
+        direct = body.index("    _start_new()
+    return False")
         self.assertLess(guard, direct)
 
 

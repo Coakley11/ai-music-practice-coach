@@ -29,6 +29,7 @@ from multitrack_switch_intent import (
     CHOICE_DISCARD,
     CHOICE_SAVE_AS_NEW,
     CHOICE_SAVE_CHANGES,
+    KIND_LOAD_PROJECT,
     KIND_PRACTICE_KEY,
     describe_pending,
     request_switch,
@@ -355,9 +356,10 @@ class EveryButtonHasAnIconAndTheSameValue(unittest.TestCase):
 
     def test_a_pressed_icon_button_still_answers_with_the_plain_value(self):
         state = blue_bossa_take(studio_page="multitrack")
-        ui.register_applier(state, KIND_PRACTICE_KEY,
+        # 12-05: a Practice Key change never asks any more; opening a project still does.
+        ui.register_applier(state, KIND_LOAD_PROJECT,
                             lambda: self.fail("applied on Cancel"))
-        request_switch(state, kind=KIND_PRACTICE_KEY, target="C",
+        request_switch(state, kind=KIND_LOAD_PROJECT, target="E",
                        revert={"display_key": "Bb"})
         seen = {}
 
@@ -398,10 +400,11 @@ class EveryButtonHasAnIconAndTheSameValue(unittest.TestCase):
 class TheAppAsksWhoOwnsTheKey(unittest.TestCase):
     """Source pins: the Practice Key callback compares owners before asking."""
 
-    def test_the_callback_resolves_the_widget_owner(self):
+    def test_the_practice_key_callbacks_no_longer_ask(self):
+        """User 12-05: the key changes freely; the owner check went with the question."""
         app = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
-        self.assertIn("_mt_pk_owner(st.session_state, _pk_widget_key)", app)
-        self.assertIn("owner=_pk_owner,", app)
+        self.assertNotIn("_mt_pk_owner(st.session_state, _pk_widget_key)", app)
+        self.assertIn("a Practice Key change never asks about Multitrack", app)
 
     def test_the_song_change_guard_is_still_in_place(self):
         """Leaving the recording's song is still protected; only key ownership changed."""
