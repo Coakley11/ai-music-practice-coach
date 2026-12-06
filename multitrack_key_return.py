@@ -140,9 +140,9 @@ def continue_in_recorded_key(session_state: Any, recorded_key: str) -> tuple[boo
                        f"{_words(key) or 'the recording key'} in the sidebar instead.")
     try:
         from multitrack_project_key_restore import (
-            KEY_NOTE_KEY,
             commit_project_practice_key,
             key_restored_note,
+            set_key_note,
         )
     except Exception:
         return False, "The Practice Key could not be changed here."
@@ -151,7 +151,7 @@ def continue_in_recorded_key(session_state: Any, recorded_key: str) -> tuple[boo
         return False, ("The Practice Key could not be changed here. Choose "
                        f"{_words(key)} in the sidebar instead.")
     try:
-        session_state[KEY_NOTE_KEY] = key_restored_note(applied)
+        set_key_note(session_state, key_restored_note(applied), applied)
     except Exception:
         pass
     return True, ""
@@ -170,9 +170,11 @@ def render_key_return_card(
     returns True when it asked rather than started. Returns True when the card rendered.
     """
     try:
-        from multitrack_project_key_restore import pop_key_note
+        from multitrack_project_key_restore import visible_key_note
 
-        note = pop_key_note(session_state)
+        # Stays while the key it names is still the Practice Key (up to a minute): the
+        # automatic rerun after opening a project used to take it away unread (12-06).
+        note = visible_key_note(session_state, current_key)
     except Exception:
         note = ""
     if note:

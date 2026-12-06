@@ -401,12 +401,56 @@ class BackOnMultitrackInAnotherKey(unittest.TestCase):
         self.assertTrue(any("Step 4" in i for i in st.infos))
         self.assertIn('expanded=bool(ss.get("_mt_open_library"))', HIST)
 
-    def test_the_restored_key_note_shows_once_at_the_top(self):
+    def test_a_note_from_older_code_shows_once_at_the_top(self):
         state = {"mt_tracks": {}, pkr.KEY_NOTE_KEY: "Practice Key changed to C major to match your recording."}
         st = FakeSt(state)
         kr.render_key_return_card(st, state, current_key="C", start_new=lambda: False)
         self.assertEqual(st.successes, ["Practice Key changed to C major to match your recording."])
         self.assertNotIn(pkr.KEY_NOTE_KEY, state)
+
+    NOTE = "Practice Key changed to C major to match your recording."
+
+    def test_the_note_survives_the_automatic_rerun_after_opening(self):
+        # 12-06 browser run: run 60 showed the note, run 61 started by itself and it was gone.
+        state = {"mt_tracks": {}}
+        pkr.set_key_note(state, self.NOTE, "C", now=1000.0)
+        for t in (1000.5, 1002.0, 1030.0):
+            st = FakeSt(state)
+            with mock.patch.object(pkr.time, "time", return_value=t):
+                kr.render_key_return_card(st, state, current_key="C", start_new=lambda: False)
+            self.assertEqual(st.successes, [self.NOTE], t)
+
+    def test_the_note_goes_when_the_key_changes(self):
+        state = {"mt_tracks": {}}
+        pkr.set_key_note(state, self.NOTE, "C", now=1000.0)
+        st = FakeSt(state)
+        with mock.patch.object(pkr.time, "time", return_value=1001.0):
+            kr.render_key_return_card(st, state, current_key="Bb", start_new=lambda: False)
+        self.assertEqual(st.successes, [])
+        self.assertNotIn(pkr.KEY_NOTE_KEY, state)
+        self.assertNotIn(pkr.KEY_NOTE_META_KEY, state)
+
+    def test_the_note_goes_after_a_minute(self):
+        state = {"mt_tracks": {}}
+        pkr.set_key_note(state, self.NOTE, "C", now=1000.0)
+        self.assertEqual(pkr.visible_key_note(state, "C", now=1000.0 + pkr.KEY_NOTE_SECONDS + 1), "")
+        self.assertNotIn(pkr.KEY_NOTE_KEY, state)
+
+    def test_an_enharmonic_spelling_counts_as_the_same_key(self):
+        state = {}
+        pkr.set_key_note(state, "Practice Key changed to B flat major to match your recording.", "Bb", now=5.0)
+        self.assertTrue(pkr.visible_key_note(state, "A#", now=6.0))
+
+    def test_opening_a_project_records_the_key_the_note_is_about(self):
+        row = {"multitrack_id": "mt-1", "title": "Tenor Madness take",
+               "activity_source_context": {"source_type": "catalog", "source_id": TENOR},
+               "tracks": [{"slot": SLOT, "recording_concert_key": "C"}]}
+        state = {}
+        with mock.patch.object(pkr, "commit_project_practice_key", return_value="C"), \
+                mock.patch("songs.practice_key_state.get_practice_concert_key", return_value="Bb"):
+            pkr.restore_practice_key_for_project(state, row)
+        self.assertEqual(state[pkr.KEY_NOTE_META_KEY]["key"], "C")
+        self.assertEqual(pkr.visible_key_note(state, "C"), self.NOTE)
 
     def test_the_card_sits_at_the_top_of_the_page(self):
         i = APP.index('render_multitrack_studio_panel_header(st, song_title=str(song or "Your song"))')

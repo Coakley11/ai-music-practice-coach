@@ -35,14 +35,19 @@ over one that did.
 from __future__ import annotations
 
 import os
+import time
 
 from typing import Any, Mapping
 
 __all__ = [
     "CONFIRM_KEY",
     "KEY_NOTE_KEY",
+    "KEY_NOTE_META_KEY",
+    "KEY_NOTE_SECONDS",
     "key_restored_note",
     "pop_key_note",
+    "set_key_note",
+    "visible_key_note",
     "RESTORED_DISPLAY_KEY",
     "RESTORED_DISPLAY_PICK",
     "consume_restored_display_key",
@@ -76,6 +81,11 @@ RESTORED_DISPLAY_PICK = "_mt_restore_display_pick"
 #: One short line for the Multitrack page after a project's key was restored (user 12-05):
 #: "Practice Key changed to C major to match your recording."
 KEY_NOTE_KEY = "_mt_key_note"
+#: Which key the note is about and when it was set, so it can stay on screen while it is true.
+KEY_NOTE_META_KEY = "_mt_key_note_meta"
+#: How long the note stays at most. Opening a project is followed at once by an automatic
+#: rerun, so a note shown on one render only was gone before anyone could read it (12-06).
+KEY_NOTE_SECONDS = 60.0
 
 
 def _key_words(token: str) -> str:
@@ -99,9 +109,58 @@ def key_restored_note(key: str, previous: str = "") -> str:
 
 def pop_key_note(session_state: Any) -> str:
     try:
+        session_state.pop(KEY_NOTE_META_KEY, None)
         return _text(session_state.pop(KEY_NOTE_KEY, ""))
     except Exception:
         return ""
+
+
+def set_key_note(session_state: Any, text: str, key: str, *, now: float | None = None) -> None:
+    """Leave the note for the Multitrack page, remembering which key it is about."""
+    _set(session_state, KEY_NOTE_KEY, _text(text))
+    _set(session_state, KEY_NOTE_META_KEY,
+         {"key": _text(key), "at": time.time() if now is None else float(now)})
+
+
+def _same_key(a: str, b: str) -> bool:
+    try:
+        from song_card_keys import same_key
+
+        return bool(same_key(a, b))
+    except Exception:
+        return _text(a) == _text(b)
+
+
+def visible_key_note(session_state: Any, current_key: str, *, now: float | None = None) -> str:
+    """The note to show on this render, or "".
+
+    It stays while it is still true - the Practice Key is still the key it names - for up to
+    KEY_NOTE_SECONDS, so the automatic rerun after opening a project does not take it away.
+    A change of key, or the time running out, removes it. A note with no record of its key
+    (set by older code) is shown once, as before.
+    """
+    text = ""
+    try:
+        text = _text(session_state.get(KEY_NOTE_KEY))
+        meta = session_state.get(KEY_NOTE_META_KEY)
+    except Exception:
+        return ""
+    if not text:
+        pop_key_note(session_state)
+        return ""
+    if not isinstance(meta, Mapping):
+        return pop_key_note(session_state)
+    key = _text(meta.get("key"))
+    try:
+        at = float(meta.get("at") or 0.0)
+    except (TypeError, ValueError):
+        at = 0.0
+    t = time.time() if now is None else float(now)
+    still_true = not key or not _text(current_key) or _same_key(key, current_key)
+    if still_true and 0.0 <= t - at <= KEY_NOTE_SECONDS:
+        return text
+    pop_key_note(session_state)
+    return ""
 
 
 def _text(value: Any) -> str:
@@ -419,7 +478,7 @@ def restore_practice_key_for_project(
         plan["applied"] = bool(applied)
         if applied:
             clear_key_confirmation(session_state)
-            _set(session_state, KEY_NOTE_KEY, key_restored_note(applied, previous))
+            set_key_note(session_state, key_restored_note(applied, previous), applied)
         stored = ""
         try:
             from songs.practice_key_state import get_practice_concert_key
