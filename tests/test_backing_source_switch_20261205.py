@@ -16,6 +16,8 @@ JAM2 = "entry_jam:gen-bossa-0002"
 STYLE_JAM = "entry_jam:gen-style-blues-0003"
 CUSTOM = "custom:custom::two-five-one"
 CUSTOM_FLICKER = "custom:custom::two-five-one::rev-7"
+CUSTOM2 = "custom:custom::misty-ballad"
+CUSTOM_NO_SONG = "custom:custom"
 CATALOG = "pk::Jazz\x1fBlue Bossa"
 CATALOG2 = "pk::Jazz\x1fFly Me to the Moon"
 
@@ -52,6 +54,7 @@ def _playing_take(session: dict) -> None:
         (CATALOG, CUSTOM),
         (CUSTOM, CATALOG),
         (CATALOG, CATALOG2),
+        (CUSTOM, CUSTOM2),  # two saved Custom songs are two owners (they used to compare equal)
     ],
 )
 def test_a_different_source_ends_the_previous_sources_playback(owner, first, second):
@@ -104,6 +107,25 @@ def test_the_same_custom_song_with_a_revision_string_flicker_keeps_playing(owner
     assert not sw.end_previous_source_playback(s)
     assert transport_intent(s) == PLAYING
     assert s.get("_backing_preserve_generated_wav") is True
+
+
+def test_a_custom_owner_without_a_song_id_is_the_same_visit(owner):
+    s: dict = {}
+    owner["now"] = CUSTOM
+    sw.end_previous_source_playback(s)
+    _playing_take(s)
+    owner["now"] = CUSTOM_NO_SONG
+    assert not sw.end_previous_source_playback(s)
+    assert transport_intent(s) == PLAYING
+
+
+def test_custom_owners_compare_by_their_song():
+    assert sw.custom_song_id(CUSTOM) == "two-five-one"
+    assert sw.custom_song_id(CUSTOM_FLICKER) == "two-five-one"
+    assert sw.custom_song_id(CUSTOM_NO_SONG) == "" and sw.custom_song_id("custom:custom::custom") == ""
+    assert sw.custom_song_id(JAM) == ""
+    assert not sw.same_backing_owner(CUSTOM, CUSTOM2)
+    assert sw.same_backing_owner(CUSTOM, CUSTOM_FLICKER) and sw.same_backing_owner(CUSTOM, CUSTOM_NO_SONG)
 
 
 def test_ordinary_reruns_of_the_playing_source_change_nothing(owner):
@@ -165,7 +187,7 @@ def test_a_stopped_previous_source_still_drops_its_mounted_take(owner):
 def test_each_source_has_its_own_feel_widget(owner):
     s: dict = {}
     keys = {}
-    for o in (JAM, JAM2, CUSTOM, CATALOG, CATALOG2, STYLE_JAM):
+    for o in (JAM, JAM2, CUSTOM, CUSTOM2, CATALOG, CATALOG2, STYLE_JAM):
         owner["now"] = o
         keys[o] = sw.backing_feel_widget_key(s)
     assert len(set(keys.values())) == len(keys)

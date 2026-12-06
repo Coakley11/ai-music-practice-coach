@@ -563,6 +563,33 @@ def persist_music_local_state(st: Any, **extra: Any) -> None:
                 pass
 
 
+def _restored_custom_song_bpm(session: Any, pick_key: str, active: dict[str, Any], catalog_guess: Any) -> int:
+    """A restored Custom song's tempo: its own saved Backing record, else the song's own tempo; never the Catalog
+    card guess, which knows nothing of a Custom song and answered 100 for every one (2026-12-06: Return to Custom
+    Song Backing after a jam showed the song's 120 on the slider but played 100)."""
+    try:
+        rec = session.get("backing_track_state") if hasattr(session, "get") else None
+        if isinstance(rec, dict):
+            owner = str(rec.get("source_owner") or "").strip()
+            song_id = str(active.get("id") or "").strip()
+            own = owner == f"custom:{pick_key}" or bool(song_id and owner.startswith("custom:") and owner.endswith("::" + song_id))
+            bpm = int(rec.get("backing_track_bpm") or 0) if own else 0
+            if 30 <= bpm <= 300:
+                return bpm
+    except (TypeError, ValueError):
+        pass
+    try:
+        bpm = int(active.get("bpm") or 0)
+        if 30 <= bpm <= 300:
+            return bpm
+    except (TypeError, ValueError):
+        pass
+    try:
+        return int(catalog_guess(active) or 100)
+    except Exception:  # noqa: BLE001
+        return 100
+
+
 def apply_saved_custom_pick_key_context(
     st: Any,
     pick_key: str,
@@ -750,7 +777,15 @@ def apply_saved_custom_pick_key_context(
         home_key = cpl_draft_written_key(active)
         title = str(selected.get("title") or active.get("name") or "Custom")
         artist = str(selected.get("artist") or "Custom progression")
-        _pid = playback_song_id(is_custom=True, song_title=title, song_artist=artist)
+        # The same playback id / sync id as choosing the song (commit_custom_active_song); without the song's name and
+        # revision every Custom song shared the sync id "cpl::custom" and its slider key.
+        _pid = playback_song_id(
+            is_custom=True,
+            song_title=title,
+            song_artist=artist,
+            custom_name=str(active.get("name", "") or ""),
+            custom_revision=str(active.get("id", "") or ""),
+        )
         _sync_id = active_song_sync_id(pick_key=pick_key, playback_song_id=_pid, is_custom=True)
         if same_custom_backing:
             # Refresh/reboot of the same Custom Backing visit is not a new song
@@ -772,7 +807,7 @@ def apply_saved_custom_pick_key_context(
                 original_key=home_key,
                 is_custom=True,
                 sync_id=_sync_id,
-                default_bpm=canonical_active_song_bpm(active),
+                default_bpm=_restored_custom_song_bpm(st.session_state, pick_key, active, canonical_active_song_bpm),
                 default_groove=default_groove_for_song(active, infer_fn=lambda _rec, _fb: "Auto"),
                 default_meter=get_song_default_meter(active),
                 display_key=display_key or home_key,
