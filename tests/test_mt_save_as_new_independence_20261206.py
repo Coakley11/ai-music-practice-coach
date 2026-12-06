@@ -275,7 +275,7 @@ class C_SettingsStayPerProject(_Library):
         self.assertFalse(a.get("mt_mix_reverb_on"))
         self.assertTrue(b.get("mt_mix_reverb_on"))
         self.assertAlmostEqual(float(b.get("mt_mix_reverb_amount")), 0.6)
-        self.assertNotIn("mt_mix_reverb_amount", a)
+        self.assertAlmostEqual(float(a.get("mt_mix_reverb_amount")), 0.25)
 
     def test_backing_mute(self):
         _ss, one, two, _ = self.two_projects()
@@ -287,8 +287,8 @@ class C_SettingsStayPerProject(_Library):
 
         ss, _one, _two, _ = self.two_projects()
         start_new_multitrack_project(ss, song_title="Tenor Madness")
-        self.assertNotIn("mt_mix_reverb_on", ss)
-        self.assertNotIn("mt_mix_reverb_amount", ss)
+        self.assertIs(ss["mt_mix_reverb_on"], False)            # SET off: a removed value comes back
+        self.assertAlmostEqual(ss["mt_mix_reverb_amount"], 0.25)
 
     def test_a_project_saved_before_reverb_was_kept_opens_dry(self):
         from multitrack_mixer_state import apply_multitrack_transport_fields
@@ -296,7 +296,7 @@ class C_SettingsStayPerProject(_Library):
         ss = {"mt_mix_reverb_on": True, "mt_mix_reverb_amount": 0.8}
         apply_multitrack_transport_fields(ss, {"mix_reverb_on": None, "mix_reverb_amount": None})
         self.assertFalse(ss["mt_mix_reverb_on"])
-        self.assertNotIn("mt_mix_reverb_amount", ss)
+        self.assertAlmostEqual(ss["mt_mix_reverb_amount"], 0.25)
 
 
 class D_ManyProjects(_Library):
@@ -673,7 +673,7 @@ class K_ReverbBelongsToItsProject(_Library):
         for key in ("multitrack_catalog_active_id", "_last_catalog_multitrack_id", "mt_hist_active_item"):
             ss.pop(key, None)
         self.assertTrue(reverb_follows_project(ss))
-        self.assertNotIn("mt_mix_reverb_on", ss)
+        self.assertIs(ss["mt_mix_reverb_on"], False)
 
     def test_opening_a_project_keeps_its_own_reverb(self):
         from multitrack_mixer_state import reverb_follows_project

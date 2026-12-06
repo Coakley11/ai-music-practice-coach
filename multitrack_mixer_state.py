@@ -231,10 +231,23 @@ def reverb_follows_project(session_state: Any) -> bool:
         return False
     if str(owner) == now:
         return False
-    session_state.pop("mt_mix_reverb_on", None)
-    session_state.pop("mt_mix_reverb_amount", None)
+    reset_reverb(session_state)
     claim_reverb_for_project(session_state, now)
     return True
+
+
+#: The Step 5 reverb control's own default amount.
+REVERB_DEFAULT_AMOUNT = 0.25
+
+
+def reset_reverb(session_state: Any) -> None:
+    """Reverb off, amount back to its default. SET, not removed: a removed checkbox value comes
+    straight back from the browser on the next run (12-06 browser run: a new project kept reverb)."""
+    try:
+        session_state["mt_mix_reverb_on"] = False
+        session_state["mt_mix_reverb_amount"] = REVERB_DEFAULT_AMOUNT
+    except Exception:
+        pass
 
 
 def _reverb_amount_or_none(value: Any) -> float | None:
@@ -262,10 +275,7 @@ def apply_multitrack_transport_fields(session_state: dict[str, Any], row: dict[s
     if str(row.get("multitrack_id") or ""):
         claim_reverb_for_project(session_state, str(row.get("multitrack_id")))
     amount = _reverb_amount_or_none(row.get("mix_reverb_amount"))
-    if amount is None:
-        session_state.pop("mt_mix_reverb_amount", None)
-    else:
-        session_state["mt_mix_reverb_amount"] = amount
+    session_state["mt_mix_reverb_amount"] = REVERB_DEFAULT_AMOUNT if amount is None else amount
     # A loaded project's settings ARE the musician's choices from here on (MT-2 D7).
     remember_transport_choices(session_state)
 
