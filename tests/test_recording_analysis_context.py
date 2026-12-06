@@ -508,7 +508,7 @@ class MultitrackStepLabelTests(unittest.TestCase):
         src = Path("streamlit_music_practice_app.py").read_text(encoding="utf-8")
         btn_idx = src.find('key="analysis_mt_btn"')
         self.assertGreater(btn_idx, 0, "Analyze ensemble button missing")
-        region = src[max(0, btn_idx - 3500) : btn_idx + 9000]
+        region = src[max(0, btn_idx - 5000) : btn_idx + 9000]  # Step 5 handoff code (12-05) sits between
         self.assertIn("### Step 2 — Capture audio", region)
         self.assertIn("Upload the target layer take", region)
         self.assertIn("Upload the ensemble mix (or stems)", region)
