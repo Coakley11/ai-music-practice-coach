@@ -54,13 +54,29 @@ def _owner(session: Any) -> str:
         return ""
 
 
+def custom_song_id(owner: Any) -> str:
+    """The saved Custom song an owner names: ``custom:custom::<song id>`` -> ``<song id>``; "" when the owner names
+    no particular song (a Custom visit before its song is known)."""
+    text = str(owner or "").strip()
+    if not text.startswith("custom:"):
+        return ""
+    rest = text.split(":", 1)[1]
+    if "::" not in rest:
+        return ""
+    song = rest.split("::", 1)[1].split("::", 1)[0].strip()
+    return "" if song.lower() in ("", "custom") else song
+
+
 def same_backing_owner(a: Any, b: Any) -> bool:
-    """One owner. A Custom song's pick / revision string flicker is the same song (as backing_state_owner_matches)."""
+    """One owner. Two Custom owners are the same song unless both name a song and the songs differ (an owner string
+    without a song id is the same visit flickering, never another song). Every saved Custom song used to compare
+    equal here - ``custom:custom::A`` and ``custom:custom::B`` both reduced to ``custom`` (2026-12-06 review)."""
     x, y = str(a or "").strip(), str(b or "").strip()
     if x == y:
         return True
     if x.startswith("custom:") and y.startswith("custom:"):
-        return x.split(":", 1)[1].split("::")[0] == y.split(":", 1)[1].split("::")[0]
+        sx, sy = custom_song_id(x), custom_song_id(y)
+        return not (sx and sy) or sx == sy
     return False
 
 
@@ -132,8 +148,9 @@ def backing_feel_widget_key(session: Any) -> str:
     """
     owner = _owner(session) or "none"
     safe = owner.replace(":", "_").replace("/", "_").replace(" ", "_")
-    if owner.startswith("custom:"):
-        safe = "custom_" + owner.split(":", 1)[1].split("::")[0].replace(":", "_").replace("/", "_").replace(" ", "_")
+    if owner.startswith("custom:"):  # one widget per saved Custom song, not one for every Custom song
+        song = custom_song_id(owner) or "visit"
+        safe = "custom_" + song.replace(":", "_").replace("/", "_").replace(" ", "_")
     return f"backing_groove_style::{safe}"
 
 
@@ -142,6 +159,7 @@ __all__ = (
     "SWITCH_LOG_KEY",
     "TRANSPORT_OWNER_KEY",
     "backing_feel_widget_key",
+    "custom_song_id",
     "end_previous_source_playback",
     "same_backing_owner",
     "stamp_transport_owner",
