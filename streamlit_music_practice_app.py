@@ -18534,43 +18534,8 @@ else:
             tok = str(
                 st.session_state.get(CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET) or ""
             ).strip()
-            # Multitrack protection for a Custom song (browser QA 2026-11-30: this control had no guard, so changing
-            # the Practice Key of a Custom song with an unsaved take on it never asked). Same rule as the Catalog
-            # control: only a recording owned by THIS Custom song (or one whose song cannot be named) holds the change.
-            _cpk_prior = str(st.session_state.get("_pk_custom_widget_rendered_prior") or "").strip()
-            if tok and _cpk_prior and tok != _cpk_prior:
-                try:
-                    from custom_progression_lab import cpl_active_from_session as _cpk_active
-                    from multitrack_switch_intent import KIND_PRACTICE_KEY, request_switch, switch_is_pending
-                    from multitrack_work_state import (
-                        owner_key as _cpk_owner_key,
-                        recording_owned_by as _cpk_owned_by,
-                        work_is_at_risk as _cpk_at_risk,
-                    )
-                    from songs.music_source import custom_pick_key_for as _cpk_pick_for
-
-                    if _cpk_at_risk(st.session_state):
-                        _cpk_pick = str(_cpk_pick_for(_cpk_active(st.session_state)) or "").strip()
-                        _cpk_owner = (_cpk_owner_key("custom", _cpk_pick),) if _cpk_pick else None
-                        if _cpk_owner is None or _cpk_owned_by(st.session_state, _cpk_owner):
-                            if switch_is_pending(st.session_state):
-                                st.session_state[CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET] = _cpk_prior
-                                return
-                            _cpk_asked = request_switch(
-                                st.session_state,
-                                kind=KIND_PRACTICE_KEY,
-                                target=tok,
-                                reason="practice_key_change",
-                                revert={CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET: _cpk_prior},
-                                owner=_cpk_owner,
-                            )
-                            if not _cpk_asked.get("allowed", True):
-                                # Held: the control goes back until the musician answers; after Save / Discard
-                                # they choose the key again (nothing is applied behind their back).
-                                st.session_state[CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET] = _cpk_prior
-                                return
-                except ImportError:
-                    pass
+            # 12-05 (user decision): a Practice Key change never asks about Multitrack. Recordings keep the key they
+            # were played in (mt_layer_recording_keys); the Multitrack page offers the choices when you come back.
             # Issue 69C: the third explicit control. A Custom progression can be
             # the song being sung, and it has its own Practice Key widget.
             _karaoke_retune_after_explicit_key_change(tok)
@@ -18721,11 +18686,6 @@ else:
             except Exception:
                 on_sidebar_practice_concert_key_change()
 
-        # The key the Custom control shows as it is drawn: the Multitrack guard's "previous key" (as for the Catalog
-        # control; on_change sees the widget already moved).
-        st.session_state["_pk_custom_widget_rendered_prior"] = str(
-            st.session_state.get(CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET) or ""
-        ).strip()
         if str(st.session_state.get("studio_page") or "").strip().lower() == "backing":
             # On Backing this widget renders on the card (see
             # _render_backing_card_practice_key); the sidebar keeps a slot for
@@ -18920,84 +18880,9 @@ else:
                         )
                 except Exception:
                     pass
-                # Issue 64: a Practice Key change must not step over an unsaved
-                # Multitrack take, and must never be allowed to re-point a layer that
-                # was recorded in another key. Streamlit has already moved the widget by
-                # the time this callback runs, so the previous key is captured here and
-                # written back if the musician cancels.
-                _pk_held_tok = str(st.session_state.get(_pk_widget_key) or "").strip()
-                if not st.session_state.pop("_mt_pk_guard_bypass", False):
-                    try:
-                        from multitrack_switch_intent import (
-                            KIND_PRACTICE_KEY,
-                            request_switch,
-                            switch_is_pending,
-                        )
-                        _pk_snap = st.session_state.get("_pk_widget_rendered_prior")
-                        _pk_snap_val = (
-                            str(_pk_snap.get("value") or "").strip()
-                            if isinstance(_pk_snap, dict) and _pk_snap.get("key") == _pk_widget_key
-                            else ""
-                        )
-                        _pk_prior = str(
-                            st.session_state.get("improv_mission_concert_key")
-                            or _pk_snap_val
-                            or (
-                                st.session_state.get("display_key")
-                                if _pk_widget_key != "display_key"
-                                else st.session_state.get("concert_key")
-                            )
-                            or st.session_state.get("concert_key")
-                            or ""
-                        ).strip()
-                        # Only a key change for the song the take was recorded for can
-                        # touch it. A Style Jam, a Custom SBI preview or another song
-                        # owns its own key; announcing that as a change to (say) an
-                        # unsaved Blue Bossa take was the bug. An owner that cannot be
-                        # named on either side keeps asking (fail closed).
-                        _pk_owner: Any = None
-                        _pk_owned = True
-                        if _pk_held_tok and _pk_prior and _pk_held_tok != _pk_prior:
-                            try:
-                                from multitrack_work_state import (
-                                    practice_key_owner as _mt_pk_owner,
-                                    recording_owned_by as _mt_owned_by,
-                                    work_is_at_risk as _mt_at_risk,
-                                )
-
-                                if _mt_at_risk(st.session_state):
-                                    _pk_owner = _mt_pk_owner(st.session_state, _pk_widget_key)
-                                    _pk_owned = _mt_owned_by(st.session_state, _pk_owner)
-                            except ImportError:
-                                _pk_owner, _pk_owned = None, True
-                        if (
-                            _pk_owned
-                            and _pk_held_tok
-                            and _pk_prior
-                            and _pk_held_tok != _pk_prior
-                        ):
-                            if switch_is_pending(st.session_state):
-                                st.session_state[_pk_widget_key] = _pk_prior
-                                return
-                            _pk_asked = request_switch(
-                                st.session_state,
-                                kind=KIND_PRACTICE_KEY,
-                                target=_pk_held_tok,
-                                reason="practice_key_change",
-                                revert={_pk_widget_key: _pk_prior},
-                                owner=_pk_owner,
-                            )
-                            if not _pk_asked.get("allowed", True):
-                                # The key to apply if the answer succeeds. The applier
-                                # itself is registered beside the widget each render, so
-                                # it always belongs to the current render rather than to
-                                # this one, whose closure will be stale by then.
-                                st.session_state["_mt_pk_held_target"] = _pk_held_tok
-                                # Put the control back until the question is answered.
-                                st.session_state[_pk_widget_key] = _pk_prior
-                                return
-                    except ImportError:
-                        pass
+                # 12-05 (user decision): ordinary Practice Key changes never ask about Multitrack. A recorded layer
+                # keeps its own key and the finished recording keeps the backing it was played with; the Multitrack
+                # page offers "continue in the recorded key / start new / open a saved project" when the keys differ.
                 if _pk_widget_key == "display_key_sbi_composition":
                     # Composition lane edit belongs to that Composition only.
                     from sbi_lane_practice_key import commit_composition_lane_practice_key
@@ -19206,13 +19091,6 @@ else:
             )
         except ImportError:
             pass
-        # The key the control shows as it is drawn: the Multitrack guard's "previous key" (user QA 2026-11-30). By
-        # the time the on_change callback runs Streamlit has already moved the widget, so for the plain sidebar
-        # control (widget key "display_key") the old code read the NEW key as the previous one and never asked.
-        st.session_state["_pk_widget_rendered_prior"] = {
-            "key": _pk_widget_key,
-            "value": str(st.session_state.get(_pk_widget_key) or "").strip(),
-        }
         if str(st.session_state.get("studio_page") or "").strip().lower() == "backing":
             # On Backing this widget renders on the card (see
             # _render_backing_card_practice_key); the sidebar keeps a slot for
@@ -19233,26 +19111,6 @@ else:
                 help="Concert pitch for charts and backing audio.",
                 on_change=_on_mission_or_global_pk_change,
             )
-        # Issue 64: how a held Practice Key change is finally applied. Registered here,
-        # every render, so the function the prompt calls is this render's commit path and
-        # not a closure left over from the render that was held.
-        try:
-            from multitrack_switch_intent import KIND_PRACTICE_KEY as _MT_KIND_PK
-            from multitrack_switch_prompt_ui import register_applier as _mt_register_applier
-
-            def _mt_apply_held_practice_key(_wk: str = _pk_widget_key) -> None:
-                _tok = str(st.session_state.pop("_mt_pk_held_target", "") or "").strip()
-                if not _tok:
-                    raise RuntimeError("No Practice Key change is waiting to be applied.")
-                st.session_state[_wk] = _tok
-                st.session_state["_mt_pk_guard_bypass"] = True
-                _on_mission_or_global_pk_change()
-
-            _mt_register_applier(
-                st.session_state, _MT_KIND_PK, _mt_apply_held_practice_key
-            )
-        except ImportError:
-            pass
         try:
             from sbi_active_catalog_practice_key import persist_sbi_active_sidebar_commit_before_render
 
@@ -31170,6 +31028,20 @@ elif _studio_page == "multitrack":
 
     with st.container(key="multitrack_studio_panel", border=False):
         render_multitrack_studio_panel_header(st, song_title=str(song or "Your song"))
+        # 12-05 (user decisions): the key a recording was made in, when it differs from the Practice Key now,
+        # with three choices; and the short note after opening a project restored its key.
+        try:
+            from multitrack_key_return import render_key_return_card
+            from studio_history_ui import request_start_new_project as _mt_request_new
+
+            render_key_return_card(
+                st,
+                st.session_state,
+                current_key=str(concert_key or ""),
+                start_new=lambda: _mt_request_new(st.session_state, song_title=str(song or "")),
+            )
+        except ImportError:
+            pass
 
         with st.container(key="multitrack_session_panel", border=False):
             (

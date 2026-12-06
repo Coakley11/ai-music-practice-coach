@@ -76,9 +76,10 @@ class EachKindOfWorkIsRecognised(unittest.TestCase):
         self.assertNotIn(WORK_STAMP_KEY, state)
         self.assertEqual(classify_work(state), WORK_LOADED_CHANGED)
 
-    def test_prepared_backing_alone_counts_as_work(self):
+    def test_prepared_backing_alone_is_not_unsaved_work(self):
+        """User 12-05: a backing track alone never asks; it is remade with one press."""
         state = session(mt_backing_prepared_at="2026-11-10T10:00:00+00:00")
-        self.assertNotEqual(classify_work(state), WORK_NONE)
+        self.assertEqual(classify_work(state), WORK_NONE)
 
 
 class TheFingerprintNoticesRealChanges(unittest.TestCase):

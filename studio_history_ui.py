@@ -441,11 +441,12 @@ def _guard_mt_switch(ss: Any, *, kind: str, apply: Callable[[], Any],
     return not asked.get("allowed", True)
 
 
-def start_new_project_clicked(ss: Any, *, song_title: str = "") -> bool:
-    """"Start a new project" was pressed. Runs as the button's callback, before any widget exists.
+def request_start_new_project(ss: Any, *, song_title: str = "") -> bool:
+    """Start an empty recording, asking first when unsaved work would be replaced.
 
-    Asks first when unsaved work would be replaced (the question shows on this run); otherwise starts
-    the empty project straight away. True when the question was raised.
+    The one start-new path: Step 4's button (through its click callback) and the key card's
+    "Start a new recording" both come here. True when the question was raised; False when the new
+    project was started straight away because nothing unsaved was at risk.
     """
     try:
         from multitrack_session_persistence import start_new_multitrack_project
@@ -458,12 +459,23 @@ def start_new_project_clicked(ss: Any, *, song_title: str = "") -> bool:
         start_new_multitrack_project(ss, song_title=song_title)
         ss[MT_FLASH_KEY] = "Started a new project. Your saved projects are unchanged."
 
-    # Issue 64: starting a new project clears the working layers, so an
-    # unsaved take is answered for before anything is cleared.
+    # Issue 64: starting a new project clears the working layers, so an unsaved take is
+    # answered for before anything is cleared (one short question, user 2026-12-05).
     if _guard_mt_switch(ss, kind="new_project", apply=_start_new):
         return True
     _start_new()
     return False
+
+
+def start_new_project_clicked(ss: Any, *, song_title: str = "") -> bool:
+    """Step 4's "Start a new project" button callback.
+
+    A callback runs at the start of the next run, BEFORE the Project name box exists. Done inline (after
+    the box was drawn), starting a new project reset that box's name, Streamlit refused it, and the error
+    was swallowed half way (12-06): the recordings were cleared but the old name stayed, no rerun came
+    and "Open a saved project" was not drawn.
+    """
+    return request_start_new_project(ss, song_title=song_title)
 
 
 #: What the musician typed into Project name / Notes, and for which project (a plain session value,
@@ -654,7 +666,9 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
                           on_click=start_new_project_clicked, args=(ss,), kwargs={"song_title": song_title})
 
 
-        with st_obj.expander("Open a saved project", expanded=False):
+        # "Open a saved project" on the key card (multitrack_key_return) opens this list.
+        with st_obj.expander("Open a saved project",
+                             expanded=bool(ss.get("_mt_open_library"))):
 
             banner = loaded_multitrack_project_banner(ss, st=st_obj)
             if banner:

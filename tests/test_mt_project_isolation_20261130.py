@@ -458,6 +458,12 @@ class TheUnsavedWorkGuardStillAsksBeforeNewProject(unittest.TestCase):
         src = (ROOT / "studio_history_ui.py").read_text(encoding="utf-8")
         start = src.index('key="mt_new_project_btn"')
         self.assertIn("on_click=start_new_project_clicked", src[start:start + 400])
+        # 12-05: the shared path asks before clearing.
+        body = src[src.index("def request_start_new_project"):]
+        body = body[:body.index("\ndef ", 10)]
+        guard = body.index('_guard_mt_switch(ss, kind="new_project", apply=_start_new)')
+        direct = body.index("    _start_new()\n    return False")
+        self.assertLess(guard, direct)
 
 
 if __name__ == "__main__":
