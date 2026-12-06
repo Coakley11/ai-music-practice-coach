@@ -662,5 +662,42 @@ class J_ARestartDoesNotMakeAProjectLookChanged(_Library):
         for prefix in ("mt_layer_instrument_", "mt_take_saved_", "mt_take_nonce_"):
             self.assertIn(prefix, _PAGE_LOCAL_PREFIXES["multitrack"])
 
+class K_ReverbBelongsToItsProject(_Library):
+    def test_a_project_reached_another_way_does_not_inherit_reverb(self):
+        from multitrack_mixer_state import reverb_follows_project
+
+        ss, _one, two, _ = self.two_projects()             # B is open with reverb on
+        self.assertFalse(reverb_follows_project(ss))
+        self.assertTrue(ss["mt_mix_reverb_on"])
+        # A new working project (e.g. after a song switch): no saved project open any more.
+        for key in ("multitrack_catalog_active_id", "_last_catalog_multitrack_id", "mt_hist_active_item"):
+            ss.pop(key, None)
+        self.assertTrue(reverb_follows_project(ss))
+        self.assertNotIn("mt_mix_reverb_on", ss)
+
+    def test_opening_a_project_keeps_its_own_reverb(self):
+        from multitrack_mixer_state import reverb_follows_project
+
+        _ss, _one, two, _ = self.two_projects()
+        b = self.reopen(two)
+        self.assertFalse(reverb_follows_project(b))
+        self.assertTrue(b["mt_mix_reverb_on"])
+
+    def test_saving_as_new_keeps_the_reverb_just_chosen(self):
+        from multitrack_mixer_state import reverb_follows_project
+
+        ss, _one, _two, _ = self.two_projects()            # the save moved the session to B
+        self.assertFalse(reverb_follows_project(ss))
+        self.assertTrue(ss["mt_mix_reverb_on"])
+
+    def test_after_a_restart_the_restored_reverb_is_kept(self):
+        from multitrack_mixer_state import REVERB_PROJECT_KEY, reverb_follows_project
+
+        ss, _one, _two, _ = self.two_projects()
+        ss.pop(REVERB_PROJECT_KEY, None)                    # not persisted: first sight
+        self.assertFalse(reverb_follows_project(ss))
+        self.assertTrue(ss["mt_mix_reverb_on"])
+
+
 if __name__ == "__main__":
     unittest.main()

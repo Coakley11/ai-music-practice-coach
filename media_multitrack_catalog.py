@@ -1286,6 +1286,12 @@ def save_multitrack_session_with_notes(
         session_state[_LAST_CATALOG_MULTITRACK_KEY] = mid
         session_state[_ACTIVE_CATALOG_MULTITRACK_KEY] = mid
         session_state["multitrack_catalog_active_id"] = mid
+        try:
+            from multitrack_mixer_state import claim_reverb_for_project
+
+            claim_reverb_for_project(session_state, mid)   # the reverb just saved is this project's
+        except ImportError:
+            pass
         if mid != active_mid:
             _refile_drafts_into_saved_project(
                 session_state, drafts_filed_under, existing_session if active_mid else None,

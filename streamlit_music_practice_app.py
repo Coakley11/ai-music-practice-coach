@@ -32366,6 +32366,13 @@ elif _studio_page == "multitrack":
                     st.warning("Every instrument is muted or left out. Unmute one in Listen and Mix first.")
 
             # Reverb first, so it is chosen before downloading or sending (user 12-05).
+            # 12-06: reverb belongs to its project - another project's setting is not carried in.
+            try:
+                from multitrack_mixer_state import reverb_follows_project
+
+                reverb_follows_project(st.session_state)
+            except Exception:
+                pass
             _rv_a, _rv_b = st.columns([1, 2])
             _rv_a.checkbox(
                 "Add a little reverb",

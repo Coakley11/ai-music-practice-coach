@@ -199,6 +199,44 @@ def gather_multitrack_transport_fields(session_state: dict[str, Any]) -> dict[st
     }
 
 
+#: Which project the reverb in the session belongs to (12-06). Reverb is a project setting: it must
+#: not follow the musician into another project, however that project was reached (a song switch
+#: as well as Start a new project / Open).
+REVERB_PROJECT_KEY = "_mt_reverb_project"
+
+
+def _working_project(session_state: Any) -> str:
+    try:
+        from multitrack_draft_store import draft_identity
+
+        return str(draft_identity(session_state).get("project") or "")
+    except Exception:
+        return ""
+
+
+def claim_reverb_for_project(session_state: Any, project: str = "") -> None:
+    """The reverb now in the session IS this project's (it was just opened or saved)."""
+    try:
+        session_state[REVERB_PROJECT_KEY] = str(project or _working_project(session_state))
+    except Exception:
+        pass
+
+
+def reverb_follows_project(session_state: Any) -> bool:
+    """Run before the reverb control. A different project's reverb is reset. True when reset."""
+    now = _working_project(session_state)
+    owner = session_state.get(REVERB_PROJECT_KEY)
+    if owner is None:
+        claim_reverb_for_project(session_state, now)      # first sight (e.g. after a restart): keep
+        return False
+    if str(owner) == now:
+        return False
+    session_state.pop("mt_mix_reverb_on", None)
+    session_state.pop("mt_mix_reverb_amount", None)
+    claim_reverb_for_project(session_state, now)
+    return True
+
+
 def _reverb_amount_or_none(value: Any) -> float | None:
     try:
         return None if value is None else max(0.0, min(1.0, float(value)))
@@ -221,6 +259,8 @@ def apply_multitrack_transport_fields(session_state: dict[str, Any], row: dict[s
     session_state["mt_backing_solo"] = bool(row.get("mixer_backing_solo", False))
     # The project's own reverb choice; one saved before reverb was kept opens dry.
     session_state["mt_mix_reverb_on"] = bool(row.get("mix_reverb_on") or False)
+    if str(row.get("multitrack_id") or ""):
+        claim_reverb_for_project(session_state, str(row.get("multitrack_id")))
     amount = _reverb_amount_or_none(row.get("mix_reverb_amount"))
     if amount is None:
         session_state.pop("mt_mix_reverb_amount", None)
