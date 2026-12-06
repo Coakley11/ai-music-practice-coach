@@ -31277,6 +31277,18 @@ elif _studio_page == "multitrack":
                 _mt_bar_sec = meter_timing(mt_bpm, mt_time_sig).bar_sec
                 _mt_count_in_sec = float(mt_count_in_bars) * _mt_bar_sec
                 _mt_layer_chords_ok = bool(_mt_concert_bars)
+                # 12-06 Voice lyrics: the part each of those bars belongs to (same order and range).
+                try:
+                    from multitrack_layer_chords import concert_bar_sections
+
+                    _mt_bar_sections = concert_bar_sections(
+                        st.session_state,
+                        chart_sections=sections,
+                        selected_sections=mt_selected_sections,
+                        section_names=section_names_from_song(song_data),
+                    )
+                except Exception:
+                    _mt_bar_sections = []
             except Exception:
                 _mt_layer_chords_ok = False
 
@@ -31575,6 +31587,47 @@ elif _studio_page == "multitrack":
                                                 st.caption(_mt_detail)
                                 except ImportError:
                                     pass
+
+                            # 12-06 Voice lyrics: under Record / Stop (they keep their place on a phone),
+                            # the song's lyrics with its concert chords, following the recording clock.
+                            try:
+                                from multitrack_layer_chords import layer_instrument as _vl_instrument
+                                from multitrack_voice_lyrics import (
+                                    is_voice_layer as _vl_is_voice,
+                                    lyrics_by_section as _vl_lyrics_by_section,
+                                    no_lyrics_message as _vl_no_lyrics,
+                                    voice_lyrics_panel_html as _vl_html,
+                                    voice_panel_model as _vl_model_of,
+                                )
+
+                                if _vl_is_voice(_vl_instrument(st.session_state, slot)):
+                                    _vl_model = _vl_model_of(
+                                        _mt_bar_sections,
+                                        _mt_concert_bars,
+                                        _vl_lyrics_by_section(section_lyrics, st.session_state),
+                                    )
+                                    if _vl_model["has_lyrics"]:
+                                        components.html(
+                                            _vl_html(
+                                                _vl_model,
+                                                bar_duration=_mt_bar_sec,
+                                                loops=mt_loops,
+                                                count_in_sec=_mt_count_in_sec,
+                                                key_label=f"Chords in concert key · {concert_key}",
+                                            ),
+                                            height=240,
+                                            scrolling=False,
+                                        )
+                                    else:
+                                        try:
+                                            from songs.music_source import custom_progression_is_active as _vl_custom
+
+                                            _vl_is_custom = bool(_vl_custom(st.session_state))
+                                        except Exception:
+                                            _vl_is_custom = False
+                                        st.caption(_vl_no_lyrics(_vl_is_custom))
+                            except Exception as _vl_err:
+                                st.session_state["_mt_voice_lyrics_error"] = str(_vl_err)[:200]
 
                             recorded = None
                             if not _mt_live_ok:

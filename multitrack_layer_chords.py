@@ -162,6 +162,52 @@ def project_chords_for_layer(
     return out
 
 
+def _ordered_sections(
+    session_state: Mapping[str, Any] | None,
+    chart_sections: Mapping[str, Sequence[str]] | None,
+    section_names: Sequence[str] | None,
+) -> tuple[list[tuple[str, Sequence[str]]], bool]:
+    """The song's parts in played order - concert sections when known (``unproject`` False), else the chart's."""
+    sections: Mapping[str, Sequence[str]] | None = None
+    if session_state is not None:
+        try:
+            from improvisation_motif import concert_song_sections_from_session
+
+            resolved = concert_song_sections_from_session(dict(session_state))
+            if isinstance(resolved, dict) and resolved:
+                sections = resolved
+        except Exception:
+            sections = None
+    unproject = sections is None
+    if sections is None:
+        sections = chart_sections or {}
+    try:
+        from songs.form import section_order
+
+        ordered = list(section_order(dict(sections), section_names=list(section_names) if section_names else None))
+    except Exception:
+        ordered = list(sections.items())
+    return ordered, unproject
+
+
+def concert_bar_sections(
+    session_state: Mapping[str, Any] | None,
+    *,
+    chart_sections: Mapping[str, Sequence[str]] | None = None,
+    selected_sections: Iterable[str] = (),
+    section_names: Sequence[str] | None = None,
+) -> list[str]:
+    """The part each bar of ``concert_bar_chords`` belongs to - same order, same range (Voice lyrics)."""
+    chosen = [str(n) for n in (selected_sections or []) if str(n).strip()]
+    ordered, _unproject = _ordered_sections(session_state, chart_sections, section_names)
+    out: list[str] = []
+    for name, chords in ordered:
+        if chosen and str(name) not in chosen:
+            continue
+        out.extend(str(name) for _ in (chords or []))
+    return out
+
+
 def concert_bar_chords(
     session_state: Mapping[str, Any] | None,
     *,
@@ -179,27 +225,7 @@ def concert_bar_chords(
     distance between the two keys.
     """
     chosen = [str(n) for n in (selected_sections or []) if str(n).strip()]
-    sections: Mapping[str, Sequence[str]] | None = None
-    if session_state is not None:
-        try:
-            from improvisation_motif import concert_song_sections_from_session
-
-            resolved = concert_song_sections_from_session(dict(session_state))
-            if isinstance(resolved, dict) and resolved:
-                sections = resolved
-        except Exception:
-            sections = None
-    unproject = sections is None
-    if sections is None:
-        sections = chart_sections or {}
-
-    ordered: list[tuple[str, Sequence[str]]] = []
-    try:
-        from songs.form import section_order
-
-        ordered = list(section_order(dict(sections), section_names=list(section_names) if section_names else None))
-    except Exception:
-        ordered = list(sections.items())
+    ordered, unproject = _ordered_sections(session_state, chart_sections, section_names)
 
     bars: list[str] = []
     for name, chords in ordered:
@@ -438,6 +464,7 @@ __all__ = [
     "WRITTEN_INSTRUMENTS",
     "chord_index_at",
     "concert_bar_chords",
+    "concert_bar_sections",
     "concert_sections_for_backing",
     "default_layer_instrument",
     "layer_chart_key",
