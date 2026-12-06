@@ -43,7 +43,9 @@ __all__ = [
     "WORK_STAMP_KEY",
     "classify_work",
     "describe_work",
+    "keep_saved_after_restore",
     "mark_project_saved",
+    "stamp_is_current",
     "owner_key",
     "practice_key_owner",
     "recording_owned_by",
@@ -194,6 +196,35 @@ def mark_project_saved(session_state: Any) -> str:
     except Exception:
         pass
     return stamp
+
+
+def stamp_is_current(session_state: Mapping[str, Any]) -> bool:
+    """The session still matches the last save or load."""
+    stamp = _text(session_state.get(WORK_STAMP_KEY))
+    return bool(stamp) and stamp == work_fingerprint(session_state)
+
+
+def keep_saved_after_restore(session_state: Any, was_current: bool, slots: Any) -> bool:
+    """Bringing a saved project's own layers back is not a change to it.
+
+    ``was_current``: ``stamp_is_current`` taken just BEFORE the page restored layers. If the session
+    matched its stamp then, and every layer holding audio now is a saved one, take the stamp again -
+    the only difference is the project's own saved audio and its saved marks coming back. A restored
+    unsaved take (a draft never saved) keeps it "changed". True when the stamp was taken again.
+    """
+    if not was_current:
+        return False
+    try:
+        from multitrack_takes import is_take_saved
+    except ImportError:
+        return False
+    tracks = session_state.get("mt_tracks")
+    tracks = tracks if isinstance(tracks, Mapping) else {}
+    for slot in slots or ():
+        if tracks.get(slot) and not is_take_saved(session_state, slot):
+            return False
+    mark_project_saved(session_state)
+    return True
 
 
 def classify_work(session_state: Mapping[str, Any]) -> str:

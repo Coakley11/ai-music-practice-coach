@@ -262,7 +262,9 @@ def reset_multitrack_working_session(session_state: dict[str, Any]) -> None:
             session_state.pop(key, None)
     # 2026-12-03: which instruments are on the page, which one is open, and the backing's own Mute / Solo
     # belong to the project being replaced (a loaded project brings its own back).
-    for key in ("mt_added_slots", "mt_active_slot", "mt_backing_mute", "mt_backing_solo"):
+    for key in ("mt_added_slots", "mt_active_slot", "mt_backing_mute", "mt_backing_solo",
+                # Step 5 reverb belongs to the project too (12-06); a loaded one brings its own.
+                "mt_mix_reverb_on", "mt_mix_reverb_amount"):
         session_state.pop(key, None)
     try:
         clear_multitrack_page_snapshot(session_state)

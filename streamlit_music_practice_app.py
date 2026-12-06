@@ -31100,6 +31100,14 @@ elif _studio_page == "multitrack":
     # Before adopt_restored_layers_as_saved, on purpose: it treats any audio with no recorded saved
     # state as a SAVED layer, and after a refresh nothing is recorded - so a restored draft would be
     # silently promoted. restore_drafts sets each slot's saved state from the file's own record.
+    # 12-06: whether the session still matched its last save / load BEFORE layers come back below -
+    # bringing a project's own saved layers back must not make it read as changed.
+    try:
+        from multitrack_work_state import stamp_is_current as _mt_stamp_is_current
+
+        _mt_stamp_was_current = _mt_stamp_is_current(st.session_state)
+    except Exception:
+        _mt_stamp_was_current = False
     try:
         from multitrack_draft_store import restore_drafts
 
@@ -31135,6 +31143,12 @@ elif _studio_page == "multitrack":
 
         adopt_restored_layers_as_saved(st.session_state, MT_SLOTS)
     except ImportError:
+        pass
+    try:
+        from multitrack_work_state import keep_saved_after_restore
+
+        keep_saved_after_restore(st.session_state, _mt_stamp_was_current, MT_SLOTS)
+    except Exception:
         pass
 
     _default_mt_time_sig = default_time_signature(song, sections)

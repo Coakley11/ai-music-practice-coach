@@ -192,7 +192,18 @@ def gather_multitrack_transport_fields(session_state: dict[str, Any]) -> dict[st
         "transport_include_backing_in_mix": bool(session_state.get("include_backing_mix", False)),
         "mixer_backing_mute": bool(session_state.get("mt_backing_mute", False)),
         "mixer_backing_solo": bool(session_state.get("mt_backing_solo", False)),
+        # Step 5 reverb is this project's own choice (12-06), not a setting that follows the
+        # musician from one project into the next.
+        "mix_reverb_on": bool(session_state.get("mt_mix_reverb_on", False)),
+        "mix_reverb_amount": _reverb_amount_or_none(session_state.get("mt_mix_reverb_amount")),
     }
+
+
+def _reverb_amount_or_none(value: Any) -> float | None:
+    try:
+        return None if value is None else max(0.0, min(1.0, float(value)))
+    except (TypeError, ValueError):
+        return None
 
 
 def apply_multitrack_transport_fields(session_state: dict[str, Any], row: dict[str, Any]) -> None:
@@ -208,6 +219,13 @@ def apply_multitrack_transport_fields(session_state: dict[str, Any], row: dict[s
     # never with whatever the previous project left behind.
     session_state["mt_backing_mute"] = bool(row.get("mixer_backing_mute", False))
     session_state["mt_backing_solo"] = bool(row.get("mixer_backing_solo", False))
+    # The project's own reverb choice; one saved before reverb was kept opens dry.
+    session_state["mt_mix_reverb_on"] = bool(row.get("mix_reverb_on") or False)
+    amount = _reverb_amount_or_none(row.get("mix_reverb_amount"))
+    if amount is None:
+        session_state.pop("mt_mix_reverb_amount", None)
+    else:
+        session_state["mt_mix_reverb_amount"] = amount
     # A loaded project's settings ARE the musician's choices from here on (MT-2 D7).
     remember_transport_choices(session_state)
 

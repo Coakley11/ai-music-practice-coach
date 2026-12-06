@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from media_persistence import (
     add_multitrack_session,
@@ -783,13 +783,87 @@ def _catalog_track_audio_missing(
     return bool(summary.get("has_audio"))
 
 
+def _saved_slot_audio_matcher(
+    previous_session: dict[str, Any] | None, *, st: Any | None = None
+) -> Callable[[str, bytes], bool]:
+    """True when ``data`` IS the previous project's own saved recording for ``slot``."""
+    prev = previous_session if isinstance(previous_session, dict) else {}
+    by_slot = {
+        str(t.get("slot") or ""): t for t in (prev.get("tracks") or []) if isinstance(t, dict)
+    }
+    ctx = {"workspace_id": str(prev.get("workspace_id") or ""), "multitrack_id": ""}
+
+    def _belongs(slot: str, data: bytes) -> bool:
+        track = by_slot.get(str(slot))
+        if not isinstance(track, dict):
+            return False                         # the project has no recording in that slot
+        try:
+            from media_storage import load_track_audio
+
+            saved, _err = load_track_audio(track, session=ctx, st=st)
+        except Exception:
+            saved = None
+        if not saved:
+            return True                          # cannot tell: leave it with that project
+        return bytes(saved) == bytes(data)
+
+    return _belongs
+
+
+def _refile_drafts_into_saved_project(
+    session_state: dict[str, Any],
+    previous_identity: dict[str, str] | None,
+    previous_session: dict[str, Any] | None,
+    *,
+    stored_slots: set[str] | None = None,
+    st: Any | None = None,
+) -> None:
+    """The takes were saved into a different project than the one their drafts are filed under."""
+    if not previous_identity:
+        return
+    try:
+        from multitrack_draft_store import refile_drafts_after_save
+
+        report = refile_drafts_after_save(
+            session_state,
+            previous_identity,
+            MULTITRACK_SLOTS,
+            belongs_to_previous=(
+                _saved_slot_audio_matcher(previous_session, st=st) if previous_session else None
+            ),
+            stored_slots=stored_slots,
+            st=st,
+        )
+        session_state["_mt_last_draft_refile"] = report
+    except Exception as exc:
+        session_state["_mt_last_draft_refile"] = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
+
+
+def _track_ref_is_own(track: dict[str, Any], multitrack_id: str) -> bool:
+    """The track's stored audio lives in THIS project's own folder (local or cloud)."""
+    mid = str(multitrack_id or "").strip()
+    if not mid:
+        return False
+    own = f"multitrack/{mid}/"
+    local = str(track.get("local_path") or "")
+    ref = str(track.get("storage_ref") or "")
+    return (bool(local) and own in local) or (bool(ref) and own in ref)
+
+
 def _persist_session_tracks(
     st: Any | None,
     session_state: dict[str, Any],
     multitrack_id: str,
     fields: dict[str, Any],
+    *,
+    shared_refs: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Upload each live layer blob to durable storage; update track refs on fields."""
+    """Upload each live layer blob to durable storage; update track refs on fields.
+
+    ``shared_refs``: files OTHER projects point at. A project saved as new before 12-06 could point
+    at its original's file; writing this project's take over that file would change the other
+    project, so such a take goes to a new file and the old one stays where it is.
+    """
     mid = str(multitrack_id or "").strip()
     ws = str(fields.get("workspace_id") or "daniel").strip()
     mt_tracks = session_state.get("mt_tracks") if isinstance(session_state.get("mt_tracks"), dict) else {}
@@ -803,6 +877,23 @@ def _persist_session_tracks(
         tid = str(track.get("track_id") or "").strip() or new_track_id()
         track["track_id"] = tid
         audio = resolve_multitrack_slot_bytes(session_state, slot)
+        inherited: tuple[Any, Any] | None = None
+        if not audio and _track_has_durable_ref(track) and not _track_ref_is_own(track, mid):
+            # Save as a new project with this layer not loaded in the session: the row would point
+            # at the ORIGINAL project's file, and re-recording that layer there would then change
+            # this project too. Give this project its own copy.
+            inherited = (track.get("local_path"), track.get("storage_ref"))
+            try:
+                from media_storage import load_track_audio
+
+                audio, _err = load_track_audio(
+                    track, session={"workspace_id": ws, "multitrack_id": ""}, st=st
+                )
+            except Exception:
+                audio = None
+            if audio:
+                track["local_path"] = None
+                track["storage_ref"] = None
         if not audio:
             summary = track.get("analysis_summary") if isinstance(track.get("analysis_summary"), dict) else {}
             if _track_has_durable_ref(track):
@@ -815,6 +906,9 @@ def _persist_session_tracks(
             updated_tracks.append(track)
             continue
         filename = str(filenames.get(slot) or f"{slot.replace(' ', '_').lower()}.wav")
+        if shared_refs and any(f"multitrack/{mid}/{tid}" in ref for ref in shared_refs):
+            tid = new_track_id()
+            track["track_id"] = tid
         store = persist_track_audio(
             st,
             mid,
@@ -827,6 +921,9 @@ def _persist_session_tracks(
             track["local_path"] = store.get("local_path")
         if store.get("storage_ref"):
             track["storage_ref"] = store.get("storage_ref")
+        if inherited and not track.get("local_path") and not track.get("storage_ref"):
+            # The copy could not be stored: keep pointing at the audio rather than losing it.
+            track["local_path"], track["storage_ref"] = inherited
         track["cloud_verified"] = bool(store.get("cloud_verified"))
         track["playback_status"] = store.get("playback_status") or PLAYBACK_METADATA_ONLY
         if store.get("storage_error"):
@@ -1105,7 +1202,16 @@ def save_multitrack_session_with_notes(
             pass
 
     active_mid = active_catalog_multitrack_id(session_state)
+    # Where this session's drafts are filed BEFORE the save: a save into another project takes
+    # them along (refile_drafts_after_save below).
+    try:
+        from multitrack_draft_store import draft_identity as _draft_identity
+
+        drafts_filed_under = _draft_identity(session_state)
+    except Exception:
+        drafts_filed_under = None
     existing_session: dict[str, Any] | None = None
+    shared_refs: set[str] = set()
     if active_mid:
         catalog = load_media_catalog(st=st)
         rows = catalog.get("multitrack_sessions") if isinstance(catalog.get("multitrack_sessions"), list) else []
@@ -1115,6 +1221,14 @@ def save_multitrack_session_with_notes(
                 break
         _merge_track_ids(fields, existing_session)
         _merge_backing_refs(fields, existing_session)
+        try:
+            from media_storage import multitrack_session_file_refs
+
+            for other in rows:
+                if isinstance(other, dict) and str(other.get("multitrack_id") or "") != active_mid:
+                    shared_refs |= multitrack_session_file_refs(migrate_multitrack_session(other))
+        except ImportError:
+            pass
 
     save_title = str(fields.get("title") or project_name or "").strip()
     existing_title = str(existing_session.get("title") or "").strip() if existing_session else ""
@@ -1135,7 +1249,10 @@ def save_multitrack_session_with_notes(
 
     mid = str(row.get("multitrack_id") or "")
     if mid:
-        fields = _persist_session_tracks(st, session_state, mid, dict(row))
+        fields = _persist_session_tracks(
+            st, session_state, mid, dict(row),
+            shared_refs=frozenset(shared_refs) if mid == active_mid else frozenset(),
+        )
         fields = _persist_session_backing(
             st,
             session_state,
@@ -1144,6 +1261,21 @@ def save_multitrack_session_with_notes(
             existing_session=existing_session if active_mid == mid else migrate_multitrack_session(dict(row)),
         )
         row = update_multitrack_session(st, mid, fields)
+        try:
+            from media_persistence import last_media_catalog_save_ok
+
+            catalog_stored = bool(row) and last_media_catalog_save_ok()
+        except ImportError:
+            catalog_stored = bool(row)
+        if not catalog_stored:
+            # The library did not take it: nothing moves, and the session stays on what it had open.
+            for key in (_LAST_CATALOG_MULTITRACK_KEY, _ACTIVE_CATALOG_MULTITRACK_KEY,
+                        "multitrack_catalog_active_id"):
+                if active_mid:
+                    session_state[key] = active_mid
+                else:
+                    session_state.pop(key, None)
+            return False, "", "catalog_save_failed"
         try:
             from multitrack_project_audio_restore import note_project_saved, record_project_save_status
 
@@ -1154,6 +1286,15 @@ def save_multitrack_session_with_notes(
         session_state[_LAST_CATALOG_MULTITRACK_KEY] = mid
         session_state[_ACTIVE_CATALOG_MULTITRACK_KEY] = mid
         session_state["multitrack_catalog_active_id"] = mid
+        if mid != active_mid:
+            _refile_drafts_into_saved_project(
+                session_state, drafts_filed_under, existing_session if active_mid else None,
+                stored_slots={
+                    str(t.get("slot") or "") for t in (fields.get("tracks") or [])
+                    if isinstance(t, dict) and _track_ref_is_own(t, mid)
+                },
+                st=st,
+            )
 
     legacy_ok, legacy_key, legacy_err = (False, "", "cloud_disabled")
     try:
@@ -1932,6 +2073,17 @@ def load_multitrack_project_from_catalog(
                 _stage("flush_current_page_snapshot")
             except Exception as exc:
                 _stage("flush_snapshot_error", error=str(exc))
+            # 12-06: the "this is what is saved" stamps above are taken before the project's audio is in
+            # the session (measured: the stamp held "Piano / Keys:0", the session the Piano take), so every
+            # reopened project read as changed and the next Open asked about changes it never had. Now
+            # the session IS the saved project: stamp it here.
+            try:
+                from multitrack_work_state import mark_project_saved
+
+                mark_project_saved(session_state)
+                _stage("work_stamp_after_load")
+            except Exception as exc:
+                _stage("work_stamp_after_load_error", error=str(exc))
         _stage("load_complete", ok=ok, message=msg)
         return ok, msg
     finally:
@@ -1946,6 +2098,20 @@ def delete_catalog_multitrack_session(multitrack_id: str, *, st: Any | None = No
     rows = catalog.get("multitrack_sessions") if isinstance(catalog.get("multitrack_sessions"), list) else []
     existing = next((r for r in rows if isinstance(r, dict) and str(r.get("multitrack_id") or "") == mid), None)
     if isinstance(existing, dict):
-        delete_multitrack_session_files(existing, st=st)
+        # Audio another saved project still points at is not this project's to delete.
+        in_use: set[str] = set()
+        for other in rows:
+            if not isinstance(other, dict) or str(other.get("multitrack_id") or "") == mid:
+                continue
+            try:
+                from media_storage import multitrack_session_file_refs
+
+                in_use |= multitrack_session_file_refs(migrate_multitrack_session(other))
+            except ImportError:
+                pass
+    # The row goes first and the files only once that is stored: an interrupted or failed delete
+    # can leave an unused file, never a project whose audio is gone.
     ok = delete_multitrack_session(st, mid)
+    if ok and isinstance(existing, dict):
+        delete_multitrack_session_files(existing, st=st, keep_refs=frozenset(in_use))
     return ok, "" if ok else "delete_failed"

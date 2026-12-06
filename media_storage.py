@@ -1729,25 +1729,55 @@ def delete_track_files(
     return {"local_error": local_err, "cloud_error": cloud_err}
 
 
-def delete_multitrack_session_files(session: dict[str, Any], *, st: Any | None = None) -> None:
+def multitrack_session_file_refs(session: dict[str, Any]) -> set[str]:
+    """Every stored file a project row points at (tracks, mix, backing and its versions)."""
+    refs: set[str] = set()
+    if not isinstance(session, dict) or session.get("deleted"):
+        return refs
+    for track in session.get("tracks") or []:
+        if isinstance(track, dict):
+            for key in ("local_path", "storage_ref"):
+                if str(track.get(key) or "").strip():
+                    refs.add(str(track.get(key)).strip())
+    for key in ("mix_storage_ref", "mix_local_path", "backing_storage_ref", "backing_local_path"):
+        if str(session.get(key) or "").strip():
+            refs.add(str(session.get(key)).strip())
+    versions = session.get("backing_versions") if isinstance(session.get("backing_versions"), dict) else {}
+    for v in versions.values():
+        if isinstance(v, dict):
+            for key in ("storage_ref", "local_path"):
+                if str(v.get(key) or "").strip():
+                    refs.add(str(v.get(key)).strip())
+    return refs
+
+
+def delete_multitrack_session_files(
+    session: dict[str, Any], *, st: Any | None = None, keep_refs: frozenset[str] = frozenset()
+) -> None:
+    """Delete a project's stored files - except any in ``keep_refs`` (another project uses them)."""
     from media_state import migrate_multitrack_session
 
     row = migrate_multitrack_session(session)
     ws = str(row.get("workspace_id") or "daniel").strip()
+    keep = {str(r).strip() for r in (keep_refs or ()) if str(r).strip()}
     for track in row.get("tracks") or []:
         if isinstance(track, dict):
-            delete_track_files(track, session_workspace=ws, st=st)
+            mine = dict(track)
+            for key in ("local_path", "storage_ref"):
+                if str(mine.get(key) or "").strip() in keep:
+                    mine[key] = ""
+            delete_track_files(mine, session_workspace=ws, st=st)
     mix_ref = str(row.get("mix_storage_ref") or "").strip()
-    if mix_ref:
+    if mix_ref and mix_ref not in keep:
         delete_recording_cloud(mix_ref)
     mix_local = str(row.get("mix_local_path") or "").strip()
-    if mix_local:
+    if mix_local and mix_local not in keep:
         delete_recording_local(ws, mix_local)
     backing_ref = str(row.get("backing_storage_ref") or "").strip()
-    if backing_ref:
+    if backing_ref and backing_ref not in keep:
         delete_recording_cloud(backing_ref)
     backing_local = str(row.get("backing_local_path") or "").strip()
-    if backing_local:
+    if backing_local and backing_local not in keep:
         delete_recording_local(ws, backing_local)
     # MT-2: the project's other stored backing versions - only files in THIS project's own folder,
     # so an explicit Delete project can never remove audio another project refers to.
@@ -1758,10 +1788,10 @@ def delete_multitrack_session_files(session: dict[str, Any], *, st: Any | None =
         if not isinstance(refs, dict) or not own_prefix:
             continue
         ref = str(refs.get("storage_ref") or "").strip()
-        if ref and ref != backing_ref and own_prefix in ref:
+        if ref and ref != backing_ref and own_prefix in ref and ref not in keep:
             delete_recording_cloud(ref)
         local = str(refs.get("local_path") or "").strip()
-        if local and local != backing_local and local.startswith(f"media{own_prefix}"):
+        if local and local != backing_local and local.startswith(f"media{own_prefix}") and local not in keep:
             delete_recording_local(ws, local)
 
 

@@ -441,6 +441,31 @@ def _guard_mt_switch(ss: Any, *, kind: str, apply: Callable[[], Any],
     return not asked.get("allowed", True)
 
 
+def start_new_project_clicked(ss: Any, *, song_title: str = "") -> bool:
+    """"Start a new project" was pressed. Runs as the button's callback, before any widget exists.
+
+    Asks first when unsaved work would be replaced (the question shows on this run); otherwise starts
+    the empty project straight away. True when the question was raised.
+    """
+    try:
+        from multitrack_session_persistence import start_new_multitrack_project
+    except ImportError:
+        ss[MT_FLASH_KEY] = "Could not reset workspace."
+        ss["_mt_flash_level"] = "error"
+        return False
+
+    def _start_new() -> None:
+        start_new_multitrack_project(ss, song_title=song_title)
+        ss[MT_FLASH_KEY] = "Started a new project. Your saved projects are unchanged."
+
+    # Issue 64: starting a new project clears the working layers, so an
+    # unsaved take is answered for before anything is cleared.
+    if _guard_mt_switch(ss, kind="new_project", apply=_start_new):
+        return True
+    _start_new()
+    return False
+
+
 #: What the musician typed into Project name / Notes, and for which project (a plain session value,
 #: not widget state - MT-2 D5/D7).
 _PROJECT_TEXT_KEY = "_mt_project_text_choices"
@@ -620,24 +645,13 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
             ):
                 _commit_and_save("new", "Saved as a new project")
         with save_cols[1]:
-            if st_obj.button(action_label("new", "Start a new project"), key="mt_new_project_btn", use_container_width=True,
-                             help="Starts empty. Your saved projects are not changed."):
-                try:
-                    from multitrack_session_persistence import start_new_multitrack_project
-
-                    def _start_new() -> None:
-                        start_new_multitrack_project(ss, song_title=song_title)
-                        ss[MT_FLASH_KEY] = "Started a new project. Your saved projects are unchanged."
-
-                    # Issue 64: starting a new project clears the working layers, so an
-                    # unsaved take is answered for before anything is cleared.
-                    if _guard_mt_switch(ss, kind="new_project", apply=_start_new):
-                        st_obj.rerun()
-                        return          # st.rerun() raises, but never rely on that here
-                    _start_new()
-                    st_obj.rerun()
-                except ImportError:
-                    st_obj.error("Could not reset workspace.")
+            # 12-06: as a click callback, which runs at the start of the next run - BEFORE the Project
+            # name box exists. Done inline (after the box was drawn), starting a new project reset that
+            # box's name, Streamlit refused it, and the error was swallowed half way: the recordings were
+            # cleared but the old name stayed, no rerun came and "Open a saved project" was not drawn.
+            st_obj.button(action_label("new", "Start a new project"), key="mt_new_project_btn", use_container_width=True,
+                          help="Starts empty. Your saved projects are not changed.",
+                          on_click=start_new_project_clicked, args=(ss,), kwargs={"song_title": song_title})
 
 
         with st_obj.expander("Open a saved project", expanded=False):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import json
 import os
 from typing import Any
@@ -243,6 +244,16 @@ def load_media_catalog(*, st: Any | None = None) -> dict[str, Any]:
     return merged
 
 
+#: The outcome of this thread's most recent catalog write. A Streamlit run is one thread, so a
+#: caller can ask whether the write it just made was stored without changing every signature.
+_LAST_SAVE = threading.local()
+
+
+def last_media_catalog_save_ok() -> bool:
+    """Whether this thread's most recent ``save_media_catalog`` was stored (True if none ran)."""
+    return bool(getattr(_LAST_SAVE, "ok", True))
+
+
 def save_media_catalog(catalog: dict[str, Any], *, st: Any | None = None) -> dict[str, Any]:
     """Persist catalog to local cache and cloud; merge with existing local and cloud rows first.
 
@@ -297,6 +308,7 @@ def save_media_catalog(catalog: dict[str, Any], *, st: Any | None = None) -> dic
         },
     )
 
+    _LAST_SAVE.ok = bool(overall_ok)
     if st is not None:
         try:
             ss = st.session_state if hasattr(st, "session_state") else st
