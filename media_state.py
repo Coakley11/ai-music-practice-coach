@@ -541,6 +541,8 @@ def migrate_multitrack_session(entry: dict[str, Any]) -> dict[str, Any]:
         # 2026-12-03 mixer: the backing's own Mute / Solo. Absent on older projects (read as off).
         "mixer_backing_mute": bool(out.get("mixer_backing_mute", False)),
         "mixer_backing_solo": bool(out.get("mixer_backing_solo", False)),
+        "mix_reverb_on": bool(out.get("mix_reverb_on", False)),
+        "mix_reverb_amount": out.get("mix_reverb_amount"),
         "analysis_summary": analysis,
         "notes": str(out.get("notes") or "").strip()[:2000],
         "linked_practice_session_id": str(out.get("linked_practice_session_id") or "").strip() or None,

@@ -2032,6 +2032,16 @@ def attach_selected_song_harmony_to_snapshot(
     snap["target_chords"] = list(analysis_chords)
     snap["display_key"] = recording_token
     snap["practice_bpm"] = song_ctx.get("bpm")
+    # A Multitrack recording was played at its backing's tempo, which may differ from the song's catalog
+    # tempo: coach it against what was played (12-05), as a Mission take is coached at its sealed tempo.
+    try:
+        from media_multitrack_export_catalog import multitrack_handoff_tempo
+
+        _mt_bpm = multitrack_handoff_tempo(session_state)
+        if _mt_bpm:
+            snap["practice_bpm"] = _mt_bpm
+    except Exception:
+        pass
     snap["time_signature"] = str(song_ctx.get("meter") or "")
 
     instruments = _as_list(snap.get("instruments"))

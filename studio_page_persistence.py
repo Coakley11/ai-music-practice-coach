@@ -249,6 +249,10 @@ _PAGE_LOCAL_KEYS: dict[str, frozenset[str]] = {
             "include_backing_mix",
             "mt_backing_mute",
             "mt_backing_solo",
+            # Step 5 reverb: kept across a trip to Upload Analysis and back, like the
+            # backing choice above (user 12-05: Send to AI Coaching must not change the mix).
+            "mt_mix_reverb_on",
+            "mt_mix_reverb_amount",
             "mt_added_slots",
             "mt_active_slot",
             "mt_backing_scope",
@@ -298,7 +302,11 @@ _PAGE_LOCAL_KEYS: dict[str, frozenset[str]] = {
 _PAGE_LOCAL_PREFIXES: dict[str, tuple[str, ...]] = {
     "practice": ("practice::", "exercise_variation::"),
     "backing": ("backing::", "_follow_", "follow_along::"),
-    "multitrack": ("mt_name_", "mt_vol_", "mt_delay_", "mt_mute_", "mt_solo_"),
+    # 12-06: + each layer's recorded instrument and its take marks (saved? which recorder
+    # generation?). All are part of "is this still the saved project?"; without them a restart
+    # made every restored project read as changed, and the next Open asked about changes it never had.
+    "multitrack": ("mt_name_", "mt_vol_", "mt_delay_", "mt_mute_", "mt_solo_", "mt_layer_instrument_",
+                   "mt_take_saved_", "mt_take_nonce_"),
     "log": ("practice_form",),
 }
 

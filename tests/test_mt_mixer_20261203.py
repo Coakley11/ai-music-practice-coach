@@ -155,7 +155,7 @@ class TheDownload(unittest.TestCase):
     def test_without_backing_says_so_and_notes_the_difference_from_what_is_heard(self):
         rows, notes = self.rows(self.G, self.C, include=False)
         self.assertEqual((rows[0]["included"], rows[0]["why"]), (False, "left out"))
-        self.assertEqual(notes, ["You hear the backing track, but this download leaves it out."])
+        self.assertEqual(notes, ["You hear the backing track, but your finished recording leaves it out."])
 
     def test_a_muted_instrument_is_left_out(self):
         rows, _ = self.rows(dict(self.G, mute=True), self.C)
@@ -165,16 +165,16 @@ class TheDownload(unittest.TestCase):
         rows, notes = self.rows(self.G, dict(self.C, solo=True))
         self.assertEqual([r["included"] for r in rows], [True, False, True])
         self.assertEqual(rows[1]["why"], "not soloed, left out")
-        self.assertEqual(notes, ["The backing track is in the download, but you have it silenced by Solo while listening."])
+        self.assertEqual(notes, ["The backing track is in your finished recording, but you have it silenced by Solo while listening."])
 
     def test_a_muted_backing_is_still_downloaded_when_with_is_chosen_and_that_is_said(self):
         _, notes = self.rows(self.G, backing=dict(self.BK, mute=True))
-        self.assertEqual(notes, ["The backing track is in the download, but you have it muted while listening."])
+        self.assertEqual(notes, ["The backing track is in your finished recording, but you have it muted while listening."])
 
     def test_backing_solo_silences_instruments_only_while_listening(self):
         rows, notes = self.rows(self.G, backing=dict(self.BK, solo=True))
         self.assertTrue(rows[1]["included"])
-        self.assertEqual(notes, ["Guitar is in the download, but Solo on the backing track silences it while you listen."])
+        self.assertEqual(notes, ["Guitar is in your finished recording, but Solo on the backing track silences it while you listen."])
 
     def test_no_backing_in_the_session(self):
         rows, notes = self.rows(self.G, backing=None, include=False)
