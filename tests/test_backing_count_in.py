@@ -47,7 +47,7 @@ def test_off_karaoke_and_key_cycling_get_no_count_in():
 
 
 def test_play_arms_it_and_resume_does_not():
-    play = COMPONENT[COMPONENT.index("} else if (args.enabled) {"):][:300]
+    play = COMPONENT[COMPONENT.index("} else if (args.enabled) {"):][:1500]  # responsive start comes first
     assert "armCountIn();" in play
     resume = COMPONENT[COMPONENT.index("function doResume(handled)"):][:500]
     # Only a Resume that restarts a changed selection from the top counts in.

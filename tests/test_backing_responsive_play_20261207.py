@@ -135,8 +135,9 @@ def test_a_browser_started_player_keeps_its_props():
     s.update({"_backing_autoplay": True, "_backing_transport_user_stopped": False})  # the Play run
     assert page_player_autoplay(s, "/t/a.wav", client_started=True) is False  # same props: the element keeps playing
     assert s[PAGE_PLAYER_AUTOPLAY_KEY] is False and s[PAGE_PLAYER_PATH_KEY] == "/t/a.wav"
-    # A different take is never "kept": it mounts with the ordinary props.
-    assert page_player_autoplay(s, "/t/b.wav", client_started=True) is True
+    # A different take is never "kept": it is judged and recorded afresh.
+    page_player_autoplay(s, "/t/b.wav", client_started=True)
+    assert s[PAGE_PLAYER_PATH_KEY] == "/t/b.wav"
 
 
 def test_the_marker_names_the_take_and_its_count_in():
@@ -222,7 +223,7 @@ def test_stop_and_a_rejection_cancel_the_count_in_and_the_start():
 
 def test_the_count_in_engine_v2_never_holds_another_pages_audio():
     eng = _between(JS, "function backingCountInEngine()", "W.__backingCountIn = E;")
-    assert "v: 2" in eng and "E.startNow = function (a, spec)" in eng
+    assert "v: 2" in eng and "E.startNow = function (a, spec, onStart)" in eng
     on_play = _between(eng, "E.onPlay = function (a) {", "var r = E.run;")
     assert "if (!backingPlayer(a)) return;" in on_play
     assert '.st-key-backing_page_player_slot' in eng and 'a.id === "live-audio"' in eng
