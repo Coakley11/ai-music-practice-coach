@@ -32,8 +32,15 @@ HOLIDAY_GENRE = "Holiday"
 JEWISH_GENRE = "Jewish"
 
 ARTWORK_CHRISTMAS = "christmas"
+ARTWORK_HOLIDAY = "holiday"
 ARTWORK_JEWISH = "jewish"
 ARTWORK_HOLIDAY_LOGO = "holiday_logo"
+
+# What marks a Holiday song as a CHRISTMAS song. Belonging to Holiday is
+# not enough - a New Year or Thanksgiving song must not inherit Christmas
+# imagery - so a song says so in its data, through a repertoire tag or its
+# title. Both are data, so a future Christmas song still needs no code.
+_CHRISTMAS_WORDS = ("christmas", "noel", "nativity")
 
 _ARTWORK_DIR = Path(__file__).resolve().parent / "static" / "artwork"
 
@@ -51,6 +58,7 @@ _GENRE_LOGOS: dict[str, str] = {
 # Short human labels, used for alt text.
 _ARTWORK_ALT: dict[str, str] = {
     ARTWORK_CHRISTMAS: "Christmas songs artwork",
+    ARTWORK_HOLIDAY: "Holiday artwork",
     ARTWORK_HOLIDAY_LOGO: "Holiday genre logo",
 }
 
@@ -84,6 +92,23 @@ def genre_logo_data_uri(genre: str) -> str:
     return artwork_data_uri(key) if key else ""
 
 
+def is_christmas_song(record: dict[str, Any] | None) -> bool:
+    """Whether a song is a CHRISTMAS song, as opposed to some other holiday.
+
+    Read from the song's own data - a ``Christmas`` repertoire tag or a
+    Christmas word in the title - so a song added later needs no code here.
+    An ``extensions["artwork"]`` override beats this outright.
+    """
+    if not record:
+        return False
+    ext = record.get("extensions") or {}
+    tags = [str(t).strip().lower() for t in (ext.get("repertoire_tags") or [])]
+    if any(word in tags for word in _CHRISTMAS_WORDS):
+        return True
+    title = str(record.get("title") or "").lower()
+    return any(word in title for word in _CHRISTMAS_WORDS)
+
+
 def song_artwork_key(record: dict[str, Any] | None) -> str:
     """Which artwork a song should display. Depends only on the song record.
 
@@ -91,8 +116,10 @@ def song_artwork_key(record: dict[str, Any] | None) -> str:
       1. an explicit ``extensions["artwork"]`` override;
       2. a Jewish holiday song keeps its existing Jewish treatment, even though
          it is also in Holiday;
-      3. anything else in the Holiday genre gets the Christmas artwork;
-      4. otherwise no image - the genre gradient/emoji treatment is used.
+      3. a Holiday song that is a CHRISTMAS song gets the Christmas artwork;
+      4. any other Holiday song gets the generic Holiday artwork - being in
+         Holiday never implies Christmas;
+      5. everything else: no image, and the song keeps its genre treatment.
     """
     if not record:
         return ""
@@ -108,14 +135,17 @@ def song_artwork_key(record: dict[str, Any] | None) -> str:
         return ""
     if JEWISH_GENRE in genres:
         return ARTWORK_JEWISH
-    return ARTWORK_CHRISTMAS
+    if is_christmas_song(record):
+        return ARTWORK_CHRISTMAS
+    return ARTWORK_HOLIDAY
 
 
 # artwork key -> the song_card_art "world" whose artwork file is used. Jewish
 # songs are absent on purpose: they already resolve to the `jewish` world
 # through their genre, so they keep the artwork they have always had.
 _ARTWORK_WORLD: dict[str, str] = {
-    ARTWORK_CHRISTMAS: "holiday",
+    ARTWORK_CHRISTMAS: "christmas",
+    ARTWORK_HOLIDAY: "holiday",
 }
 
 

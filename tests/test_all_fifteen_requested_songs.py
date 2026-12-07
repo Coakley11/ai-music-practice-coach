@@ -27,8 +27,10 @@ REQUESTED = {
     "Rockin' Around the Christmas Tree": ("Brenda Lee", "Ab", "4/4", 141, "sourced"),
     "Have Yourself a Merry Little Christmas": ("Judy Garland", "Gb", "4/4", 82, "sourced"),
     "The Christmas Song": ("Nat King Cole", "Db", "4/4", 68, "sourced"),
-    "Let It Snow! Let It Snow! Let It Snow!": ("Jazz Standard", "F", "4/4", 140, "sourced"),
-    "Winter Wonderland": ("Jazz Standard", "C", "4/4", 130, "sourced"),
+    # Credited to its writers: no single recording was referenced for the chart.
+    "Let It Snow! Let It Snow! Let It Snow!": ("Jule Styne & Sammy Cahn", "F", "4/4", 140, "sourced"),
+    # Credited to Dean Martin: his reading is the one the chart was sourced from.
+    "Winter Wonderland": ("Dean Martin", "C", "4/4", 130, "sourced"),
     "Jingle Bell Rock": ("Bobby Helms", "D", "4/4", 121, "sourced"),
     # Batch B - Kenny G
     "Forever in Love": ("Kenny G", "F", "4/4", 82, "sourced"),

@@ -11559,7 +11559,7 @@ def curated_song_records() -> list[dict[str, Any]]:
         # notes name the source of its chords and say what is ours. Status
         # stays practice_simplified; nothing here claims to be a transcription.
         # ------------------------------------------------------------------
-        _s("Let It Snow! Let It Snow! Let It Snow!", "Jazz Standard", "Jazz", "F", {
+        _s("Let It Snow! Let It Snow! Let It Snow!", "Jule Styne & Sammy Cahn", "Jazz", "F", {
             "Intro": ["F", "C7"],
             "A1": ["F", "F/A|Abdim", "Gm7|C7", "F", "Gm|D7", "Gm|Abdim", "Am7|D7", "Gm7|C7"],
             "A2": ["F", "F/A|Abdim", "Gm7|C7", "F", "Gm|D7", "Gm|Abdim", "Am7|D7", "Gm7|C7"],
@@ -11569,7 +11569,7 @@ def curated_song_records() -> list[dict[str, Any]]:
                 "F", "F/A|Abdim", "Gm7|C7", "F", "Gm|D7", "Gm|Abdim", "Am7|D7", "Gm7|C7",
                 "C", "C|F", "Em7|Dbdim", "Dm7|G7", "C|F", "Em7|Am7", "D7|G7", "C|C7",
             ],
-        }, composer="Jule Styne",
+        }, composer="Jule Styne & Sammy Cahn",
           section_order=["Intro", "A1", "A2", "Bridge", "A3", "Solo"],
           chart_versions=_levels(
               beginner={
@@ -11626,7 +11626,11 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "colours - the source listed chords without bar lines, so "
                   "every bar length here is an arrangement decision. The "
                   "bridge sits in the dominant key area, which is what makes "
-                  "the tune recognisable; keep it. Swing eighths throughout."
+                  "the tune recognisable; keep it. Swing eighths throughout. "
+                  "**Credited to its writers** - Jule Styne (music) and "
+                  "Sammy Cahn (lyrics), 1945 - because no single recording "
+                  "was referenced for this chart, so naming a performer "
+                  "would imply a reading it was not taken from."
               ),
               default_bpm=140,
               default_groove="Jazz swing",
@@ -11642,7 +11646,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               repertoire_tags=["Christmas", "Jazz Standard", "Medium Swing",
                                "Saxophone Friendly", "Practice Arrangement"],
           )),
-        _s("Winter Wonderland", "Jazz Standard", "Jazz", "C", {
+        _s("Winter Wonderland", "Dean Martin", "Jazz", "C", {
             "Verse 1": ["C", "G7", "G", "F", "Em", "Dm", "Am", "G7"],
             "Verse 2": ["C", "G7", "G", "F", "Em", "Dm", "Am", "G7"],
             "Bridge": ["E7", "A7", "E7", "A7", "E7", "G7", "C", "G7"],
@@ -11651,7 +11655,7 @@ def curated_song_records() -> list[dict[str, Any]]:
                 "C", "G7", "G", "F", "Em", "Dm", "Am", "G7",
                 "E7", "A7", "E7", "A7", "E7", "G7", "C", "G7",
             ],
-        }, composer="Felix Bernard",
+        }, composer="Felix Bernard & Richard B. Smith",
           section_order=["Verse 1", "Verse 2", "Bridge", "Verse 3", "Solo"],
           chart_versions=_levels(
               beginner={
@@ -11706,7 +11710,11 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "ordering, the sevenths added to the bridge dominants "
                   "(``E7``/``A7``) and the tier colours. The source listed no "
                   "bar lines. The verse's ``G7`` then ``G`` is the source's "
-                  "own reading and was kept rather than smoothed."
+                  "own reading and was kept rather than smoothed. "
+                  "**Credited to Dean Martin** because his reading is the "
+                  "one this chart was sourced from; the song was written "
+                  "in 1934 by Felix Bernard (music) and Richard B. Smith "
+                  "(lyrics)."
               ),
               default_bpm=130,
               default_groove="Jazz swing",

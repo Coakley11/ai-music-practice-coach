@@ -29,6 +29,9 @@ GENRES = ("pop", "rock", "jazz", "blues", "country", "soul", "funk", "jewish", "
 # Holiday is a catalog repertoire genre. Custom progressions and Compositions have no Holiday world of their
 # own (there is no custom_holiday.svg), so the source worlds keep the original nine.
 _SOURCE_STYLE_GENRES = tuple(g for g in GENRES if g != "holiday")
+# An artwork world that is not a genre of its own borrows another world's colours:
+# a Christmas song wears christmas.svg inside the Holiday colour family.
+_ART_FAMILY = {"christmas": "holiday"}
 _SOURCE_NAME = {CATALOG: "Catalog", CUSTOM: "Custom", COMPOSITION: "Composition"}
 # Every catalog genre has a style variation inside the Custom (green notebook) and Composition (navy and gold
 # manuscript) worlds: the genre's instruments on the source's own artwork, never the Catalog album art.
@@ -45,8 +48,10 @@ _PHONE_VIEW = {
     "jazz": "900,0,620,640", "pop": "900,0,620,640", "custom_blues": "800,120,720,520", "custom_pop": "880,40,620,600",
     "composition_blues": "740,60,690,580", "composition_classical": "740,40,700,600", "funk": "820,0,720,640",
     "blues": "800,60,720,580", "country": "900,80,700,786",
-    # Holiday keeps the saxophone and the wordmark in view, as the other genres keep their instrument.
-    "holiday": "0,0,820,700",
+    # Christmas keeps the saxophone and the wordmark in view, as the other genres keep their instrument.
+    "christmas": "0,0,820,700",
+    # Generic Holiday artwork is a centred logo, so a narrow card frames the logo itself.
+    "holiday": "520,0,560,640",
     # Custom Soul on a phone: the chord chart stays the subject; the small record and microphone at its right edge.
     "custom_soul": "800,40,700,740",
 }
@@ -153,7 +158,8 @@ def card_identity(source: str, style: str, *, artwork: str = "") -> CardIdentity
         # genre and its groove (song_artwork.artwork_world_for_song). A Christmas
         # song keeps its Jazz or Rock genre badge and wears the Holiday artwork.
         if artwork:
-            family = art = artwork
+            art = artwork
+            family = _ART_FAMILY.get(artwork, artwork)
     else:
         family = src
         art = f"{src}_{world}" if world in _STYLE_ART[src] else src

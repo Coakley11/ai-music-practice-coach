@@ -24,6 +24,7 @@ import pytest
 
 from song_artwork import (
     ARTWORK_CHRISTMAS,
+    ARTWORK_HOLIDAY,
     HOLIDAY_GENRE,
     artwork_world_for_song,
     genre_logo_data_uri,
@@ -205,7 +206,7 @@ class TestArtwork:
     def test_every_christmas_song_gets_the_christmas_artwork(self, by_title, title):
         rec = by_title[title]
         assert song_artwork_key(rec) == ARTWORK_CHRISTMAS
-        assert artwork_world_for_song(rec) == "holiday"
+        assert artwork_world_for_song(rec) == "christmas"
 
     @pytest.mark.parametrize("title", POP_SONGS)
     def test_the_pop_songs_keep_generic_artwork(self, by_title, title):
@@ -230,15 +231,37 @@ class TestArtwork:
         assert song_artwork_key(rec) == "jewish"
         assert artwork_world_for_song(rec) == "", "it keeps the jewish artwork world"
 
-    def test_a_future_christmas_song_needs_no_code_change(self):
-        """The whole point of the data-driven rule: Holiday genre, nothing else."""
+    @pytest.mark.parametrize(
+        "title,tags",
+        [
+            ("Silver Bells", ["Christmas"]),        # named by its repertoire tag
+            ("A Christmas Lullaby", []),            # named by its title
+        ],
+    )
+    def test_a_future_christmas_song_needs_no_code_change(self, title, tags):
+        """Data-driven: a Christmas tag or a Christmas title is enough."""
         rec = {
-            "title": "Silver Bells",
+            "title": title,
             "artist": "Anybody",
             "genre": "Jazz",
-            "extensions": {"additional_genres": [HOLIDAY_GENRE]},
+            "extensions": {"additional_genres": [HOLIDAY_GENRE], "repertoire_tags": tags},
         }
         assert song_artwork_key(rec) == ARTWORK_CHRISTMAS
+        assert artwork_world_for_song(rec) == "christmas"
+
+    @pytest.mark.parametrize("title,tags", [
+        ("Auld Lang Syne", ["Holiday", "New Year"]),
+        ("Over the River and Through the Wood", ["Holiday", "Thanksgiving"]),
+    ])
+    def test_a_holiday_song_that_is_not_christmas_gets_no_christmas_artwork(self, title, tags):
+        """Being in Holiday must never imply Christmas imagery."""
+        rec = {
+            "title": title,
+            "artist": "Traditional",
+            "genre": "Pop",
+            "extensions": {"additional_genres": [HOLIDAY_GENRE], "repertoire_tags": tags},
+        }
+        assert song_artwork_key(rec) == ARTWORK_HOLIDAY
         assert artwork_world_for_song(rec) == "holiday"
 
     def test_an_explicit_override_wins(self):
@@ -315,16 +338,19 @@ class TestArtwork:
 # ---------------------------------------------------------------------------
 
 class TestAssets:
-    def test_the_holiday_artwork_exists(self):
-        assert (REPO / "static" / "song_art" / "holiday.svg").is_file()
+    @pytest.mark.parametrize("name", ["holiday.svg", "christmas.svg"])
+    def test_the_artwork_exists(self, name):
+        assert (REPO / "static" / "song_art" / name).is_file()
 
     def test_it_uses_the_same_frame_as_the_other_artwork(self):
         """song_card_art crops one file into several views, so the canvas must match."""
         svg = (REPO / "static" / "song_art" / "holiday.svg").read_text(encoding="utf-8")
         jewish = (REPO / "static" / "song_art" / "jewish.svg").read_text(encoding="utf-8")
+        christmas = (REPO / "static" / "song_art" / "christmas.svg").read_text(encoding="utf-8")
         for token in ('viewBox="0 0 1600 1800"', 'preserveAspectRatio="xMaxYMin slice"'):
             assert token in jewish, "the reference artwork changed: %r" % token
             assert token in svg, "holiday.svg must use %r" % token
+            assert token in christmas, "christmas.svg must use %r" % token
 
     def test_the_genre_logo_loads(self):
         uri = genre_logo_data_uri(HOLIDAY_GENRE)
@@ -339,7 +365,8 @@ class TestAssets:
         URI inflates by 4/3; shipping them whole would repeat the 2.1 MB
         markdown re-parse that caused the phone playback delay."""
         budget = {
-            pathlib.Path("static/song_art/holiday.svg"): 260_000,
+            pathlib.Path("static/song_art/christmas.svg"): 260_000,
+            pathlib.Path("static/song_art/holiday.svg"): 90_000,
             pathlib.Path("static/artwork/holiday_logo_64.png"): 20_000,
             pathlib.Path("static/artwork/christmas_songs_320.jpg"): 60_000,
         }
@@ -356,8 +383,8 @@ class TestCardIdentity:
     def test_artwork_overrides_the_art_but_not_the_genre_badge(self):
         from song_card_art import card_identity
 
-        ident = card_identity("Catalog", "Jazz", artwork="holiday")
-        assert ident.art == "holiday", "the Christmas artwork is loaded"
+        ident = card_identity("Catalog", "Jazz", artwork="christmas")
+        assert ident.art == "christmas", "the Christmas artwork is loaded"
         assert ident.family == "holiday", "and the card wears the Holiday colours"
         assert ident.style_id == "jazz", "while the song is still a Jazz song"
         assert ident.style_name == "Jazz"
@@ -378,7 +405,8 @@ class TestCardIdentity:
     def test_the_phone_crop_keeps_the_instrument_in_view(self):
         from song_card_art import _PHONE_VIEW
 
-        assert "holiday" in _PHONE_VIEW, "a narrow card needs its own crop"
+        for world in ("holiday", "christmas"):
+            assert world in _PHONE_VIEW, "a narrow card needs its own crop: %s" % world
 
     def test_custom_and_composition_have_no_holiday_world(self):
         """There is no custom_holiday.svg, so Holiday must not leak into the
