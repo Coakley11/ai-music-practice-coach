@@ -2506,8 +2506,11 @@ def synthesize_chords_to_numpy(
         except Exception:
             take_instrumentation = None  # never let the planner break a take: the band plays as before
         if _sec_on and take_instrumentation is not None:
-            sec_bars = _sacc.build(take_instrumentation[0], chord_list, cycle_len, style=str(style),
-                                   pulses_per_bar=pulses_per_bar, upright=upright) or None
+            try:
+                sec_bars = _sacc.build(take_instrumentation[0], chord_list, cycle_len, style=str(style),
+                                       pulses_per_bar=pulses_per_bar, upright=upright) or None
+            except Exception:
+                sec_bars = None  # the band plays the bar as before
 
     for idx, event in enumerate(chord_list):
 
