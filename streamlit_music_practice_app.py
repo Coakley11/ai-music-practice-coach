@@ -4852,8 +4852,11 @@ def _backing_catalog_horns_for_take(*, card_kind: str, style: str, meter: str, s
 
         if not _ch.choice_on(st.session_state, sync_id):
             return ()
+        # The musician's wind family rides along as well (player=): the song's instrumentation plan keeps that family
+        # off the colour lines over the tune, and it is part of the take's identity (BE2 batch 2).
         return _ch.horns_for_take(
-            True, style, meter, genre=genre, space=_ch.musician_space(st.session_state.get("instrument"))
+            True, style, meter, genre=genre, space=_ch.musician_space(st.session_state.get("instrument")),
+            player=_ch.musician_player(st.session_state.get("instrument")),
         )
     except Exception:
         return ()

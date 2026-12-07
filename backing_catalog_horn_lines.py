@@ -53,6 +53,37 @@ TROMBONE = "trombone"
 LEAD_RANGE = {"trumpet": (62, 79, 70), "tenor": (53, 72, 62)}
 HARMONY_RANGE = {"tenor": (50, 72, 61), "trumpet": (60, 77, 68)}
 TROMBONE_RANGE = (46, 63, 55)  # recorded F2-G4 (staccato to F4); the trombone's singing middle under the tenor
+# BE2 batch 2 (2026-12-07): the song's instrumentation plan (backing_instrumentation_plan) chooses WHO plays each
+# section. The writer keeps three *seats* -- "trumpet" (the top part), "tenor" (the second) and "trombone" (the third)
+# -- and a phrase maps them to the winds its section plays (PhraseSpec.winds, highest register first); without a
+# mapping every seat is its own horn, exactly as before. Registers of the other winds (concert MIDI, low / high /
+# centre), inside each recorded range (backing_horns.HORNS):
+SEATS: tuple[str, str, str] = ("trumpet", "tenor", TROMBONE)
+WIND_LEAD_RANGE = {"alto": (56, 75, 65), "soprano": (63, 82, 72), "clarinet": (55, 79, 67), "flute": (67, 89, 78),
+                   "trombone": (48, 65, 56), "baritone": (40, 58, 48)}
+WIND_HARMONY_RANGE = {"alto": (53, 72, 62), "soprano": (60, 79, 69), "clarinet": (53, 76, 64), "flute": (64, 86, 75),
+                      "trombone": TROMBONE_RANGE, "baritone": (38, 56, 47)}
+# A countermelody keeps out of the tune's register (about C4-C5): the high woodwinds above it, the low winds below.
+COUNTER_RANGE = {"flute": (72, 88, 79), "soprano": (67, 82, 74), "clarinet": (64, 79, 71), "trumpet": (60, 74, 67),
+                 "alto": (55, 69, 62), "tenor": (50, 65, 57), "trombone": (46, 60, 53), "baritone": (38, 55, 46)}
+# Where each wind sits, for ordering a section's winds top first (the centre of its background register).
+REGISTER_ORDER = {"flute": 79, "soprano": 72, "trumpet": 68, "clarinet": 66, "alto": 63, "tenor": 61, "trombone": 55,
+                  "baritone": 46}
+
+
+def by_register(winds) -> tuple[str, ...]:
+    """The winds highest register first: the top part, then the second, then the third."""
+    return tuple(sorted(dict.fromkeys(winds), key=lambda w: (-REGISTER_ORDER.get(w, 60), w)))
+
+
+def lead_range_of(name: str) -> tuple[int, int, int]:
+    return LEAD_RANGE.get(name) or WIND_LEAD_RANGE.get(name) or LEAD_RANGE["trumpet"]
+
+
+def harmony_range_of(name: str) -> tuple[int, int, int]:
+    if name == TROMBONE:
+        return TROMBONE_RANGE
+    return HARMONY_RANGE.get(name) or WIND_HARMONY_RANGE.get(name) or HARMONY_RANGE["tenor"]
 SOFT_STYLES = ("Bossa nova", "Ballad")  # a relaxed groove: the trumpet in its warm middle
 
 _SEAT_SEC = {"trumpet": -0.004, "tenor": 0.006, "trombone": 0.008}
@@ -134,6 +165,30 @@ FUNK_RIFFS: tuple[Cell, ...] = (
     ((0.5, .25), (0.75, .25), (1, .5), (2, .25), (2.25, .25), (2.5, .5)),
 )
 PICKUPS: tuple[Cell, ...] = (((-1, .5), (-0.5, .5)), ((-1.5, .5), (-1, .5), (-0.5, .5)))
+
+# One wind's fill (BE2 batch 2): three to five notes in the phrase's last bar, ending on the "and" of 4 so the line
+# steps into the next downbeat (where it lands on the next chord's guide tone when the next phrase rests).
+WIND_FILLS: tuple[Cell, ...] = (
+    ((1.5, .5), (2, .5), (2.5, .5), (3, .5), (3.5, .5)),
+    ((2, .5), (2.5, .5), (3, .5), (3.5, .5)),
+    ((0.5, .5), (1, 1), (2.5, .5), (3, .5), (3.5, .5)),
+    ((2.5, .5), (3, .5), (3.5, .5)),
+)
+WIND_FILLS_TWO_BARS: tuple[Cell, ...] = (  # the last two bars: a held note, then the run
+    ((2.5, 1.5), (5, .5), (5.5, .5), (6, 1), (7.5, .5)),
+    ((3, 1), (4.5, .5), (5, 1), (6.5, .5), (7.5, .5)),
+)
+SOFT_WIND_FILLS: tuple[Cell, ...] = (  # Ballad / Bossa: longer notes
+    ((1, 1), (2, .5), (2.5, 1), (3.5, .5)),
+    ((2, 1), (3, .5), (3.5, .5)),
+    ((0.5, 1.5), (2, 1), (3, 1)),
+)
+FUNK_WIND_FILLS: tuple[Cell, ...] = (
+    ((2, .25), (2.25, .25), (2.5, .5), (3.25, .25), (3.5, .5)),
+    ((1.5, .25), (1.75, .25), (2, .5), (3, .25), (3.5, .5)),
+)
+LAND = (0.0, 1.0)  # the landing note on the next phrase's first beat (phrase beats after the fill's bar)
+LAND_BARS = 0.4  # how far into the next (resting) phrase a landing reaches, for the presence envelope
 
 
 # --- Harmony -----------------------------------------------------------------------------------------------------
@@ -467,6 +522,9 @@ class PhraseSpec:
     texture: str  # the plan's texture: the phrase's level class (backing_audio.horn_phrase_target_lu)
     figure: Figure
     dynamic: float = 0.0  # added to the velocity (style touch + the section's dynamic)
+    # The winds this phrase's section plays (backing_instrumentation_plan), highest register first: they sit in the
+    # top / second / third seats. () = the take's own horns (the trumpet + tenor section, as before).
+    winds: tuple[str, ...] = ()
 
 
 @dataclass
@@ -484,9 +542,12 @@ class _Pen:
     swing: float
     rng: random.Random
     style: str
-    parts_names: tuple[str, ...]
-    notes: dict[str, list[bh.HornNote]] = field(default_factory=dict)
-    last: dict[str, int] = field(default_factory=dict)
+    parts_names: tuple[str, ...]  # the seats in play
+    notes: dict[str, list[bh.HornNote]] = field(default_factory=dict)  # by instrument
+    last: dict[str, int] = field(default_factory=dict)  # by instrument
+    seats: dict[str, str] = field(default_factory=dict)  # seat -> instrument ({}: every seat is its own horn)
+    land_next: bool = False  # the next phrase rests: a fill may land on its first chord
+    landed: bool = False  # the phrase just written landed a note on the next phrase's first beat
     first: int = 0
     n_bars: int = 4
     velocity: float = 0.6
@@ -518,12 +579,20 @@ class _Pen:
         pos = whole + sw if abs(frac - 0.5) < 1e-6 else beat
         return bar.start_sec + pos * bar.beat_sec
 
+    def inst(self, seat: str) -> str:
+        """The instrument sitting in ``seat`` for this phrase."""
+        return self.seats.get(seat, seat)
+
+    def last_of(self, seat: str, default: int) -> int:
+        return self.last.get(self.inst(seat), default)
+
     # Playing ------------------------------------------------------------------------------------------------------
     def play(self, horn: str, events, pitches, *, part: int = 0, art: str | None = None, at: float = 0.0,
              hold_to: float | None = None, swell_last: float = 0.0, accent: float = 0.0) -> None:
         """``events`` placed at phrase beat ``at``; None pitches rest. The last note may be held to ``hold_to``."""
         if horn not in self.parts_names:
             return
+        horn = self.inst(horn)  # the seat's instrument from here on
         h = bh.horn(horn)
         limit = 4.0 * self.n_bars + 0.01
         n = len(events)
@@ -568,16 +637,30 @@ class _Pen:
         return (fig.lead,)
 
     def lead_range(self, horn: str) -> tuple[int, int, int]:
-        lo, hi, c = LEAD_RANGE.get(horn, LEAD_RANGE["trumpet"])
+        horn = self.inst(horn)
+        lo, hi, c = lead_range_of(horn)
         if horn == "trumpet" and self.style in SOFT_STYLES:
             return lo, hi - 4, c - 2  # a Bossa / Ballad trumpet stays in its warm middle
         return lo, hi, c
 
     def under_ranges(self, names: Sequence[str]) -> list[tuple[int, int, int]]:
-        out = []
+        return [harmony_range_of(self.inst(nm)) for nm in names[1:]]
+
+    def harmonise(self, lead, events, chord_of, names: Sequence[str], *, all_strong: bool = False) -> list:
+        """The parts under ``lead`` for the seats ``names[1:]``. A part that sits far below the one above it (a
+        baritone under a trumpet, an alto under a flute) is voiced an octave (or two) up, close under the part above,
+        and played down where its instrument sits: an open voicing, never a missing part. The trumpet / tenor /
+        trombone section keeps its own registers (no shift)."""
+        ranges, shifts = [], []
+        upper = self.lead_range(names[0])[2]
         for nm in names[1:]:
-            out.append(TROMBONE_RANGE if nm == TROMBONE else HARMONY_RANGE.get(nm, HARMONY_RANGE["tenor"]))
-        return out
+            lo, hi, c = harmony_range_of(self.inst(nm))
+            sh = 12 * max(0, (upper - c - 3) // 12)
+            ranges.append((lo + sh, hi + sh, c + sh))
+            shifts.append(sh)
+            upper = c + sh
+        lows = under(lead, events, chord_of, ranges, all_strong=all_strong)
+        return [[None if q is None else q - sh for q in ps] for ps, sh in zip(lows, shifts)]
 
     def section(self, names: Sequence[str], events, *, at: float = 0.0, contour: str = "arch", span: float = 5.0,
                 start: int | None = None, all_strong: bool = False, art: str | None = None, hold_to: float | None = None,
@@ -590,13 +673,13 @@ class _Pen:
             if start is None:
                 # Between where the horn left off and the middle of its register, room left for the contour.
                 off = {"down": 0.5, "up": -0.5, "arch": -0.3, "valley": 0.3}.get(contour, 0.0) * span
-                start = round(0.5 * (self.last.get(top, centre) + centre) + off)
+                start = round(0.5 * (self.last_of(top, centre) + centre) + off)
             st = min(hi - 3, max(lo + 3, int(start)))
             lead_pitches = line(events, chord_of, lo, hi, st, contour, span=span, all_strong=all_strong, rng=self.rng,
                                 allow_root=allow_root)
         self.play(top, events, lead_pitches, part=0, art=art, at=at, hold_to=hold_to, swell_last=swell_last, accent=accent)
         if len(names) > 1:
-            lows = under(lead_pitches, events, chord_of, self.under_ranges(names), all_strong=all_strong)
+            lows = self.harmonise(lead_pitches, events, chord_of, names, all_strong=all_strong)
             for k, (nm, ps) in enumerate(zip(names[1:], lows), start=1):
                 self.play(nm, events, ps, part=k, art=art, at=at, hold_to=hold_to, swell_last=swell_last, accent=accent)
         return lead_pitches
@@ -604,7 +687,7 @@ class _Pen:
     def riff_again(self, names: Sequence[str], events, pitches, src_at: float, at: float, **kw) -> list:
         """The riff written at ``src_at`` played again at ``at``, re-voiced to the chords there."""
         lo, hi, _c = self.lead_range(names[0])
-        near = next((p for p in pitches if p is not None), self.last.get(names[0], _c))
+        near = next((p for p in pitches if p is not None), self.last_of(names[0], _c))
         moved = revoice(pitches, events, lambda pb: self.chord_of(pb + src_at), lambda pb: self.chord_of(pb + at),
                         near, lo, hi, all_strong=kw.get("all_strong", False))
         return self.section(names, events, at=at, lead_pitches=moved, **kw)
@@ -640,7 +723,7 @@ def _write_phrase(pen: _Pen, spec: PhraseSpec) -> None:
     def tenor_fill(at: float) -> None:
         cell = _pick(rng, fills)
         pen.section(("tenor",), cell, at=at, contour=_contour(rng, ("down", "arch", "valley")), span=4.0,
-                    start=pen.last.get("tenor", LEAD_RANGE["tenor"][2] + 2))
+                    start=pen.last_of("tenor", pen.lead_range("tenor")[2] + 2))
 
     name = fig.name
     if name == "line":
@@ -671,7 +754,7 @@ def _write_phrase(pen: _Pen, spec: PhraseSpec) -> None:
         c = _contour(rng)
         pen.section(("tenor",), _pick(rng, lines, starts_by=0.5 if fig.pickup else None), contour=c, span=span)
         if n >= 3:
-            st = pen.last.get("tenor", 62) + 7
+            st = pen.last_of("tenor", 62) + 7
             two = n >= 4
             cell = _pick(rng, lines) if two else _pick(rng, answers)
             first_half = tuple(e for e in cell if e[0] < 4.0)
@@ -687,14 +770,14 @@ def _write_phrase(pen: _Pen, spec: PhraseSpec) -> None:
     elif name == "trade":
         pen.section(("trumpet",), TRADE[0], at=fill_bar, contour="arch", span=3.0)
         pen.section(("tenor",), TRADE[1], at=fill_bar, contour="down", span=3.0,
-                    start=pen.last.get("trumpet", 70) - 8)
+                    start=pen.last_of("trumpet", 70) - 8)
     elif name == "call_response":
         cells = BLUES_RIFFS if style == "Blues groove" else SWING_CALLS
         call = _pick(rng, cells)
         c = _contour(rng, ("up", "arch", "down"))
         first = pen.section(("trumpet",), call, contour=c, span=4.0)
         if n >= 2:
-            pen.section(("tenor",), call, at=4.0, contour=_TURN[c], span=4.0, start=pen.last.get("trumpet", 70) - 9)
+            pen.section(("tenor",), call, at=4.0, contour=_TURN[c], span=4.0, start=pen.last_of("trumpet", 70) - 9)
         if n >= 3:
             pen.riff_again(("trumpet",), call, first, 0.0, 8.0)
         if n >= 4:
@@ -750,6 +833,12 @@ def _write_phrase(pen: _Pen, spec: PhraseSpec) -> None:
             pen.section(names, ((0.0, 3.5),), contour="down", span=2.0, swell_last=-3.0)
     elif name == "moving_pad":
         _moving_pad(pen, spec, names)
+    elif name == "wind_fill":
+        _wind_fill(pen, spec)
+    elif name == "wind_response":
+        _wind_response(pen, spec)
+    elif name in ("counter", "wind_pad"):
+        _counter(pen, spec, sparse=name == "wind_pad")
     if fig.pickup and name != "moving_pad":
         _pickup(pen, spec, names)
 
@@ -781,7 +870,7 @@ def _moving_pad(pen: _Pen, spec: PhraseSpec, names: Sequence[str]) -> None:
     lead = who[0]
     lo, hi, centre = pen.lead_range(lead)
     events, pitches = [], []
-    prev = pen.last.get(lead, centre - 2)
+    prev = pen.last_of(lead, centre - 2)
     for s0, e0, chord in spans:
         info = chord_info(chord)
         if info is None:
@@ -816,7 +905,7 @@ def _moving_pad(pen: _Pen, spec: PhraseSpec, names: Sequence[str]) -> None:
             pitches.append(p)
         prev = pitches[-1]
     if len(who) > 1:
-        lows = under(pitches, events, pen.chord_of, pen.under_ranges(who), all_strong=True)
+        lows = pen.harmonise(pitches, events, pen.chord_of, who, all_strong=True)
         if staggered:
             # The tenor holds the whole phrase; the trumpet enters above it half-way through.
             pen.play("tenor", events, lows[0], part=1, art="sustain", swell_last=-3.0)
@@ -832,7 +921,99 @@ def _moving_pad(pen: _Pen, spec: PhraseSpec, names: Sequence[str]) -> None:
     if fill:
         cell = _pick(pen.rng, BALLAD_FILLS)
         pen.section(("tenor",), cell, at=4.0 * (n - 1), contour="down", span=3.0,
-                    start=pen.last.get("tenor", LEAD_RANGE["tenor"][2]))
+                    start=pen.last_of("tenor", pen.lead_range("tenor")[2]))
+
+
+# --- One wind (BE2 batch 2: the section's plan gives it a single instrument) ---------------------------------------
+
+
+def _wind_fill(pen: _Pen, spec: PhraseSpec) -> None:
+    """One wind's fill: 3-6 notes in the phrase's last bar (now and then its last two), the passing notes stepping
+    into a guide tone; when the next phrase rests the fill lands on the next chord's guide tone on its first beat."""
+    seat, n, rng, style = spec.figure.lead, spec.n_bars, pen.rng, pen.style
+    lo, hi, centre = pen.lead_range(seat)
+    two = n >= 4 and style not in SOFT_STYLES and style != "Funk groove" and rng.random() < 0.35
+    if two:
+        cell, at = _pick(rng, WIND_FILLS_TWO_BARS), 4.0 * (n - 2)
+    else:
+        cells = SOFT_WIND_FILLS if style in SOFT_STYLES else FUNK_WIND_FILLS if style == "Funk groove" else WIND_FILLS
+        cell, at = _pick(rng, cells), 4.0 * (n - 1)
+    land = pen.land_next and (pen.first + n) in pen.bars and bool(pen.bars[pen.first + n].chords)
+    if land:
+        cell = tuple(cell) + ((4.0 * n - at + LAND[0], LAND[1]),)
+    saved = pen.n_bars
+    if land:
+        pen.n_bars = n + 1  # the landing note sounds on the next (resting) phrase's first beat
+    try:
+        pen.section((seat,), cell, at=at, contour=_contour(rng, ("down", "up", "arch")), span=4.0,
+                    start=round(0.5 * (pen.last_of(seat, centre) + centre)))
+    finally:
+        pen.n_bars = saved
+    pen.landed = land
+
+
+def _wind_response(pen: _Pen, spec: PhraseSpec) -> None:
+    """One wind's answer in the gap at the end of the phrase: a one-bar answer, or (four bars, now and then) the
+    back half of a two-bar line from the middle of the third bar."""
+    seat, n, rng, style = spec.figure.lead, spec.n_bars, pen.rng, pen.style
+    lines, answers, _fills, _span = _lines_for(style)
+    if n >= 4 and rng.random() < 0.4:
+        cell = tuple((o - 2.0, ln) for o, ln in _pick(rng, lines) if o >= 2.0)
+        pen.section((seat,), cell, at=4.0 * (n - 2) + 2.0, contour=_contour(rng, ("down", "arch")), span=4.0)
+    else:
+        pen.section((seat,), _pick(rng, answers), at=4.0 * (n - 1), contour=_contour(rng, ("down", "arch")), span=4.0)
+
+
+def _counter(pen: _Pen, spec: PhraseSpec, *, sparse: bool = False) -> None:
+    """One wind's countermelody: long notes on each chord's guide tones (3rds / 7ths), moving by step where it can,
+    out of the tune's register (:data:`COUNTER_RANGE`); a breath before the phrase ends. ``sparse`` (a pad behind a
+    soloist): one note every two bars, entering after the phrase's first bar."""
+    seat, n = spec.figure.lead, spec.n_bars
+    inst = pen.inst(seat)
+    lo, hi, centre = COUNTER_RANGE.get(inst, pen.lead_range(seat))
+    end = 4.0 * n - 2.0  # a breath: the phrase's last two beats are left to the tune / the soloist
+    spans: list[list] = []
+    if sparse:
+        for b in range(1, n, 2):
+            bar = pen.bars.get(spec.first + b)
+            if bar is None or not bar.chords:
+                continue
+            s0 = 4.0 * b
+            spans.append([s0, min(end, s0 + 8.0), bar.chords[0][0]])
+    else:
+        for b in range(n):
+            bar = pen.bars.get(spec.first + b)
+            if bar is None:
+                continue
+            for chord, a, e in bar.chords:
+                s0, e0 = 4.0 * b + a, min(end, 4.0 * b + e)
+                if e0 - s0 < 0.5:
+                    continue
+                if spans and (spans[-1][2] == chord or s0 - spans[-1][0] < 2.0) and abs(spans[-1][1] - s0) < 1e-6:
+                    spans[-1][1] = e0  # a chord shorter than two beats does not move the counterline
+                else:
+                    spans.append([s0, e0, chord])
+    events, pitches = [], []
+    prev = pen.last_of(seat, centre)
+    prev = min(hi, max(lo, prev))
+    for s0, e0, chord in spans:
+        if e0 - s0 < 1.0:
+            continue
+        info = chord_info(chord)
+        if info is None:
+            continue
+        cands = [m for m in range(lo, hi + 1) if m % 12 in set(info.guides)] or \
+            [m for m in range(lo, hi + 1) if m % 12 in info.tones]
+        if not cands:
+            continue
+        # By step (a guide tone resolving a half or whole step) first, a held common tone next, a leap last.
+        p = min(cands, key=lambda m: (0.0 if 1 <= abs(m - prev) <= 2 else 1.0 if m == prev else 1.5 + abs(m - prev),
+                                      abs(m - centre), -m))
+        events.append((s0, e0 - s0))
+        pitches.append(p)
+        prev = p
+    if events:
+        pen.play(seat, events, pitches, part=0, art="sustain", swell_last=-3.0, accent=-0.04 if sparse else 0.0)
 
 
 def _pickup(pen: _Pen, spec: PhraseSpec, names: Sequence[str]) -> None:
@@ -842,7 +1023,7 @@ def _pickup(pen: _Pen, spec: PhraseSpec, names: Sequence[str]) -> None:
     first: dict[str, tuple[float, int]] = {}
     lim = pen.bars[spec.first].start_sec + 2.0 * pen.bars[spec.first].beat_sec
     for nm in names:
-        ns = [x for x in pen.notes.get(nm, ()) if pen.bars[spec.first].start_sec - 0.05 <= x.start_sec <= lim]
+        ns = [x for x in pen.notes.get(pen.inst(nm), ()) if pen.bars[spec.first].start_sec - 0.05 <= x.start_sec <= lim]
         if ns:
             x = min(ns, key=lambda x: x.start_sec)
             first[nm] = (x.start_sec, x.midi)
@@ -872,7 +1053,7 @@ def _pickup(pen: _Pen, spec: PhraseSpec, names: Sequence[str]) -> None:
         if nm not in first:
             continue
         gap = target - first[nm][1]
-        r_lo, r_hi, _rc = TROMBONE_RANGE if nm == TROMBONE else HARMONY_RANGE.get(nm, HARMONY_RANGE["tenor"])
+        r_lo, r_hi, _rc = harmony_range_of(pen.inst(nm))
         part: list[int | None] = []
         for j, p in enumerate(lead):
             t = p - gap
@@ -885,31 +1066,58 @@ def _pickup(pen: _Pen, spec: PhraseSpec, names: Sequence[str]) -> None:
     pen.first, pen.n_bars = saved
 
 
+def _label(spec: PhraseSpec) -> str:
+    """The figure's label; a planned phrase names its winds (``wind_fill@flute``, ``line+fill@trumpet+alto``)."""
+    fig = spec.figure
+    if not spec.winds:
+        return fig.label()
+    ws = by_register(spec.winds)[:3]
+    seats = dict(zip(SEATS, ws))
+    who = (seats.get(fig.lead, fig.lead),) if fig.parts <= 1 else ws[: max(2, min(fig.parts, len(ws)))]
+    bits = [fig.name] + (["pickup"] if fig.pickup else []) + (["fill"] if fig.fill else [])
+    return "+".join(bits) + "@" + "+".join(who)
+
+
 def write(bars: Sequence, specs: Sequence[PhraseSpec], *, style: str, swing: float = 0.5, seed: int = 0,
           horns: Sequence[str] = ("trumpet", "tenor"), trombone: bool = False) -> Written:
     """Each horn's notes for the song's phrases (``specs``, in order). ``bars`` are the take's
     :class:`backing_horn_arranger.ArrBar` (one per rendered bar). ``trombone``: the third part may play."""
     by_index = {b.index: b for b in bars}
     names = tuple(horns) + ((TROMBONE,) if trombone and TROMBONE not in horns else ())
+    # The take's own seats: the top / second horn (and the trombone's third part); a planned phrase re-seats them.
+    default_seats = dict(zip(SEATS, tuple(horns)[:2] + ((TROMBONE,) if TROMBONE in names else ())))
+    planned = any(s.winds for s in specs)
     pen = _Pen(by_index, float(swing), random.Random(zlib.crc32(f"catalog-horn-lines:{LINES_VERSION}:{style}:{int(seed)}".encode())),
-               str(style), names)
-    pen.notes = {nm: [] for nm in names}
-    for nm in names:
+               str(style), SEATS[: len(default_seats)])
+    # Only the instruments that play get a part (and so a render: each pack opens only when it is used).
+    present = sorted({w for s in specs for w in s.winds}) if planned else list(names)
+    pen.notes = {} if planned else {nm: [] for nm in names}
+    for nm in present:
         if nm == TROMBONE:
             pen.last[nm] = TROMBONE_RANGE[2]
         else:
-            pen.last[nm] = LEAD_RANGE.get(nm, LEAD_RANGE["tenor"])[2]
+            pen.last[nm] = (LEAD_RANGE.get(nm) or WIND_LEAD_RANGE.get(nm) or LEAD_RANGE["tenor"])[2]
     envelope: list[tuple[float, str]] = []
     counts: list[tuple[int, int]] = []
-    for spec in specs:
+    plays = [s.texture != "rest" and s.figure.name != "rest" for s in specs]
+    for k, spec in enumerate(specs):
         pen.first, pen.n_bars, pen.count = spec.first, spec.n_bars, 0
         pen.velocity = _BASE_VELOCITY + _TEXTURE_DYNAMIC.get(spec.texture, 0.0) + float(spec.dynamic)
+        if spec.winds:
+            ws = by_register(spec.winds)[:3]
+            pen.seats, pen.parts_names = dict(zip(SEATS, ws)), SEATS[: len(ws)]
+        else:
+            pen.seats, pen.parts_names = dict(default_seats), SEATS[: len(default_seats)]
+        pen.land_next = k + 1 < len(specs) and not plays[k + 1]
+        landed_before, pen.landed = pen.landed, False
         start = float(spec.first)
+        if landed_before and not plays[k] and envelope:
+            start = max(envelope[-1][0] + 0.25, spec.first + LAND_BARS)  # the landing note keeps the fill's level
         if spec.texture != "rest" and spec.figure.name != "rest" and spec.first in by_index:
             before = {nm: len(v) for nm, v in pen.notes.items()}
             _write_phrase(pen, spec)
             t0 = by_index[spec.first].start_sec
-            early = [x.start_sec for nm, v in pen.notes.items() for x in v[before[nm]:] if x.start_sec < t0 - 0.05]
+            early = [x.start_sec for nm, v in pen.notes.items() for x in v[before.get(nm, 0):] if x.start_sec < t0 - 0.05]
             if early and envelope:
                 bar_sec = by_index[spec.first].beat_sec * by_index[spec.first].beats
                 # The pickup's bar belongs to this phrase's level, not the rest before it.
@@ -921,7 +1129,7 @@ def write(bars: Sequence, specs: Sequence[PhraseSpec], *, style: str, swing: flo
         notes=notes,
         phrases=tuple((s.first, s.texture) for s in specs),
         envelope=tuple(envelope),
-        figures=tuple((s.first, s.figure.label() if s.texture != "rest" else "rest") for s in specs),
+        figures=tuple((s.first, _label(s) if s.texture != "rest" else "rest") for s in specs),
         counts=tuple(counts),
     )
 

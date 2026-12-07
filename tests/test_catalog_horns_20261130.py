@@ -292,7 +292,8 @@ def test_the_take_tag_is_unchanged_off_and_changes_on():
     assert on != before and on.startswith(before) and on.endswith(ch.take_tag(("trumpet", "tenor")))
     assert ch.take_tag(()) == "" and ch.take_tag(("tenor",)) == ""
     # Version 2 (2026-11-30): the phrases are written as horn-section phrases; a take made before is not replayed.
-    assert ch.CATALOG_HORNS_VERSION == 2
+    # Version 3 (BE2 batch 2, 2026-12-07): who plays each section comes from the song's instrumentation plan.
+    assert ch.CATALOG_HORNS_VERSION == 3
     assert f"+cathorns{ch.CATALOG_HORNS_VERSION}" in ch.take_tag(("trumpet", "tenor"))
 
 
@@ -689,10 +690,10 @@ def test_the_trombone_needs_its_pack(monkeypatch):
     cl, n = _events(JAZZ_AABA)
     monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: tuple(names) != (ch.TROMBONE,))
     _plan, arr = ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing")
-    assert not arr.trombone and "+cathorns2+" in ch.take_tag(("trumpet", "tenor"))
+    assert not arr.trombone and f"+cathorns{ch.CATALOG_HORNS_VERSION}+" in ch.take_tag(("trumpet", "tenor"))
     monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: True)
     _plan, arr = ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing")
-    assert arr.trombone and "+cathorns2tb+" in ch.take_tag(("trumpet", "tenor"))
+    assert arr.trombone and f"+cathorns{ch.CATALOG_HORNS_VERSION}tb+" in ch.take_tag(("trumpet", "tenor"))
     _plan, arr = ch.render_setup(("trumpet", "tenor"), *_events(BOSSA_SONG), style="Bossa nova")
     assert not arr.trombone  # a Bossa keeps two horns
 

@@ -27,6 +27,16 @@ Rests are guaranteed: the first phrase of a song and its intro (but for a short 
 horns never play more than :data:`StylePolicy.max_run` phrases in a row (two at most: never two choruses' worth
 of continuous playing), and at least :data:`StylePolicy.min_rest` of the bars rest. Solos leave the soloist room.
 
+**Who plays (BE2 batch 2, user 2026-12-07)**: "do not make all horn and woodwind instruments automatically play
+together; choose individual instruments and combinations according to the particular song and section". The song's
+instrumentation plan (:mod:`backing_instrumentation_plan`, :func:`section_winds`) picks, per section block, the winds
+that play there -- a harmonised duo or trio (top = the highest register, :func:`backing_catalog_horn_lines.by_register`),
+one wind's fill / countermelody / answer / pad, or nobody -- from the winds this server can play. The rule that joins
+it to this module's plan (:func:`combine_with_instrumentation`): **a phrase plays only when both agree it plays** --
+this module's plan (rests, ``max_run``, ``min_rest``, the musician's room, the solo rules) still decides *how much*
+the horns play, the instrumentation plan decides *who* plays and whether a section is a section passage or one
+wind's line. Combining only ever adds rests, so every rest guarantee above still holds.
+
 A Catalog song has no ``PerformancePlan`` (one would replace its level, mood and intensity and the song would
 sound different). The renderer gets a small stand-in (:class:`CatalogHornPlan`) that only answers the horn
 stage's questions, and a per-bar plan (:class:`CatalogHornArrangement`) in the shape the horn stage reads from
@@ -42,12 +52,16 @@ from typing import Any, Sequence
 
 # 2: the phrases that play are written as horn-section phrases (backing_catalog_horn_lines): harmonised lines, fills,
 #    call and response, riffs re-voiced to the changes, pickups, an ensemble passage; the trombone's third part.
-CATALOG_HORNS_VERSION = 2
+# 3: BE2 batch 2 -- who plays each section comes from the song's instrumentation plan (section_winds): duos / trios of
+#    the server's winds, single-wind fills, countermelodies, answers and pads; a phrase plays only when both plans
+#    agree (combine_with_instrumentation).
+CATALOG_HORNS_VERSION = 3
 # Seeds which phrases play and which rest (plan_textures): kept at 1, so the same phrases play as in version 1 (the
 # horns are not more present: only what those phrases play changed).
 PLAN_VERSION = 1
 HORN_SECTION: tuple[str, str] = ("trumpet", "tenor")  # top first: the Jazz quintet's front line
-HORN_SECTION_LABEL = "Trumpet + tenor sax"
+# The switch's label: the band is chosen per song and section from the recorded winds (BE2 batch 2).
+HORN_SECTION_LABEL = "Horns and woodwinds"
 # The recorded trombone (backing_horns.HORNS["trombone"], F2-G4) adds a third part under the tenor in ensemble and
 # harmonised passages of the grooves a three-horn front line belongs in; only while its pack is present. A Ballad or
 # a Bossa keeps the lighter two-horn sound.
@@ -204,13 +218,15 @@ def eligible(style: Any, time_signature: Any = "4/4", *, genre: Any = "", playab
 
 
 def horns_for_take(on: bool, style: Any, time_signature: Any = "4/4", *, genre: Any = "",
-                   playable: bool | None = None, space: str = "") -> tuple[str, ...]:
+                   playable: bool | None = None, space: str = "", player: str = "") -> tuple[str, ...]:
     """The horns a take renders with: :data:`HORN_SECTION` when the switch is on and the song is eligible, else
-    ``()`` (the take renders exactly as before). ``space`` (:func:`musician_space`) rides along as a last
-    ``"space=..."`` entry so the room left for the musician is part of the take's identity."""
+    ``()`` (the take renders exactly as before). ``space`` (:func:`musician_space`) rides along as a
+    ``"space=..."`` entry so the room left for the musician is part of the take's identity, and ``player``
+    (:func:`musician_player`) as ``"player=..."``. :data:`HORN_SECTION` is the gate (the section's recorded pair must
+    be playable); which winds actually play each section is the song's instrumentation plan (:func:`section_winds`)."""
     if not (on and eligible(style, time_signature, genre=genre, playable=playable)):
         return ()
-    return with_space(tuple(HORN_SECTION), space)
+    return with_space(tuple(HORN_SECTION), space, player)
 
 
 # --- Room for the musician (user 2026-12-07) -------------------------------------------------------------------
@@ -222,6 +238,10 @@ def horns_for_take(on: bool, style: Any, time_signature: Any = "4/4", *, genre: 
 SPACE_HORN = "horn"
 SPACE_MELODIC = "melodic"
 SPACE_PREFIX = "space="
+# The musician's wind family ("sax", "trumpet", "trombone", "clarinet", "flute": backing_instrumentation_plan
+# .musician_family) rides along as "player=..." so the instrumentation plan can keep that family off the colour lines
+# over the tune; it is part of the take's identity (take_tag).
+PLAYER_PREFIX = "player="
 _HORN_FAMILY = ("sax", "trumpet", "trombone", "clarinet", "flute", "flugel", "cornet", "piccolo", "oboe",
                 "bassoon", "french horn", "tuba", "euphonium")
 _MELODIC_FAMILY = ("violin", "viola", "cello", "voice", "vocal", "sing", "harmonica", "melodica")
@@ -240,23 +260,49 @@ def musician_space(instrument: Any) -> str:
     return ""
 
 
-def with_space(horns: Sequence[str], space: Any) -> tuple[str, ...]:
-    names = tuple(h for h in (horns or ()) if not str(h).startswith(SPACE_PREFIX))
+def musician_player(instrument: Any) -> str:
+    """The musician's wind family ('sax', 'trumpet', 'trombone', 'clarinet', 'flute'), '' for anyone else."""
+    import backing_instrumentation_plan as _ip
+
+    return _ip.musician_family(instrument)
+
+
+def _is_marker(h: Any) -> bool:
+    s = str(h)
+    return s.startswith(SPACE_PREFIX) or s.startswith(PLAYER_PREFIX)
+
+
+def with_space(horns: Sequence[str], space: Any, player: Any = "") -> tuple[str, ...]:
+    names = tuple(h for h in (horns or ()) if not _is_marker(h))
     sp = str(space or "").strip()
-    return names + ((SPACE_PREFIX + sp,) if names and sp in (SPACE_HORN, SPACE_MELODIC) else ())
+    pl = str(player or "").strip().lower()
+    return (names + ((SPACE_PREFIX + sp,) if names and sp in (SPACE_HORN, SPACE_MELODIC) else ())
+            + ((PLAYER_PREFIX + pl,) if names and pl in _WIND_PLAYERS else ()))
+
+
+_WIND_PLAYERS = ("sax", "trumpet", "trombone", "clarinet", "flute")
 
 
 def split_space(horns: Sequence[str]) -> tuple[tuple[str, ...], str]:
-    """``(horn names, space)`` from a take's horns tuple."""
+    """``(horn names, space)`` from a take's horns tuple (the player marker is dropped: :func:`split_player`)."""
     names: list[str] = []
     space = ""
     for h in horns or ():
         s = str(h)
         if s.startswith(SPACE_PREFIX):
             space = s[len(SPACE_PREFIX):]
-        else:
+        elif not s.startswith(PLAYER_PREFIX):
             names.append(s)
     return tuple(names), space
+
+
+def split_player(horns: Sequence[str]) -> str:
+    """The musician's wind family carried in a take's horns tuple ('' when none)."""
+    for h in horns or ():
+        s = str(h)
+        if s.startswith(PLAYER_PREFIX):
+            return s[len(PLAYER_PREFIX):]
+    return ""
 
 
 _BUSY_TEXTURES = ("riff", "call", "hits", "staggered", "pad")
@@ -300,7 +346,29 @@ def take_tag(horns: Sequence[str]) -> str:
 
     tb = "tb" if trombone_playable() else ""  # the third part plays (Jazz / Blues / Funk) only with its pack
     sp = {SPACE_HORN: "+roomh", SPACE_MELODIC: "+roomm"}.get(space, "")
-    return f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(names[0], names[1]) + sp
+    return f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(names[0], names[1]) + band_tag(split_player(horns)) + sp
+
+
+def band_tag(player: str = "", available: Sequence[str] | None = None) -> str:
+    """The instrumentation plan's part of the take's identity. A song's band (:func:`section_winds`) is a pure function
+    of the song (title, artist, chords, section labels, groove: already in the take's key), the planner's version, the
+    winds this server can play and the musician's wind family -- so those last three are digested here: a server with
+    another pack, a new planner or another player is a different band, a different take."""
+    import backing_instrumentation_plan as _ip
+
+    avail = ",".join(sorted(available_winds() if available is None else set(available)))
+    digest = zlib.crc32((avail + "|" + str(player or "")).encode("utf-8"))
+    return f"+inst{_ip.PLAN_VERSION}-{digest:08x}"
+
+
+def available_winds() -> frozenset[str]:
+    """Every wind (backing_horns.HORNS) whose recorded pack can play here (a file check: no pack is opened)."""
+    try:
+        import backing_horns as _bh
+
+        return frozenset(h for h in _bh.HORNS if _bh.available(h))
+    except Exception:
+        return frozenset()
 
 
 def trombone_playable() -> bool:
@@ -547,6 +615,85 @@ def plan_figures(phrases: Sequence[HornPhrase], textures: Sequence[str], style: 
     return out
 
 
+# --- Who plays each section (BE2 batch 2: backing_instrumentation_plan) ------------------------------------
+
+
+def block_labels(chord_list: Sequence[dict], cycle_len: int) -> list[tuple[tuple[int, int], str]]:
+    """``((loop, block), label)`` for every section block of the take, in order (one pass of the song after another,
+    so a second pass may get a different band than the first)."""
+    import backing_section_arrangement as sa
+
+    places = sa.build_plan(list(chord_list), max(1, int(cycle_len)))
+    out: list[tuple[tuple[int, int], str]] = []
+    for ev, p in zip(chord_list, places):
+        key = (int(p.loop), int(p.block))
+        if not out or out[-1][0] != key:
+            out.append((key, str(ev.get("section") or "") if isinstance(ev, dict) else ""))
+    return out
+
+
+def planner_instrument(space: str = "", player: str = "") -> str:
+    """What the instrumentation planner is told the musician plays: the wind family when known, else 'wind' for a
+    horn / woodwind player, 'voice' for another melody instrument, '' (the arrangement as written)."""
+    if player:
+        return str(player)
+    return {SPACE_HORN: "wind", SPACE_MELODIC: "voice"}.get(str(space or ""), "")
+
+
+def section_winds(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0, space: str = "",
+                  player: str = "", available: Sequence[str] = ()):
+    """``(SongPlan, {(loop, block): SectionPlan})``: the song's instrumentation plan over its section blocks."""
+    import backing_instrumentation_plan as _ip
+
+    blocks = block_labels(chord_list, cycle_len)
+    plan = _ip.plan_song([label for _k, label in blocks], style=str(style), song_id=int(seed or 0),
+                         instrument=planner_instrument(space, player), available=tuple(available or ()))
+    return plan, {k: sp for (k, _label), sp in zip(blocks, plan.sections)}
+
+
+# The single-wind figures (backing_catalog_horn_lines) for the planner's one-instrument parts, and the level class
+# (texture) each plays in: a fill or an answer is an answer; a countermelody or a pad is a bed.
+SINGLE_FIGURES = {"fill": "wind_fill", "countermelody": "counter", "response": "wind_response", "pad": "wind_pad"}
+SINGLE_TEXTURES = {"wind_fill": "response", "wind_response": "response", "counter": "solo_pad", "wind_pad": "solo_pad"}
+
+
+def combine_with_instrumentation(phrases: Sequence[HornPhrase], textures: Sequence[str], figures: Sequence,
+                                 by_block: dict) -> tuple[list[str], list, list[tuple[str, ...]]]:
+    """``(textures, figures, winds)`` per phrase: this module's plan joined to the instrumentation plan.
+
+    * Either plan rests -> the phrase rests (both must agree that it plays; only rests are ever added).
+    * Two or three winds -> the phrase's own figure, played by them (top = highest register); a section figure takes
+      as many parts as the section has winds.
+    * One wind -> that wind's fill / countermelody / answer / pad (:data:`SINGLE_FIGURES`), in the level class
+      :data:`SINGLE_TEXTURES` names.
+    * Under a solo, never two phrases running: the soloist gets every other phrase to themselves at least."""
+    from backing_catalog_horn_lines import Figure, by_register
+
+    out_t: list[str] = []
+    out_f: list = []
+    out_w: list[tuple[str, ...]] = []
+    for k, (ph, tex, fig) in enumerate(zip(phrases, textures, figures)):
+        sp = by_block.get((ph.loop, ph.block))
+        winds = by_register(sp.winds)[:3] if sp is not None else ()
+        solo_again = ph.group == SOLO and k > 0 and phrases[k - 1].group == SOLO and out_t[-1] != "rest"
+        if (tex == "rest" or getattr(fig, "name", "rest") == "rest" or not winds or sp.wind_part == "rest"
+                or solo_again):
+            out_t.append("rest")
+            out_f.append(Figure("rest"))
+            out_w.append(())
+        elif len(winds) >= 2:
+            parts = fig.parts if fig.parts <= 1 else len(winds)
+            out_t.append(tex)
+            out_f.append(replace(fig, parts=parts))
+            out_w.append(winds)
+        else:
+            name = SINGLE_FIGURES.get(sp.wind_part, "wind_fill")
+            out_t.append(SINGLE_TEXTURES[name])
+            out_f.append(Figure(name, lead="trumpet", parts=1))  # the top seat: the section's one wind
+            out_w.append(winds)
+    return out_t, out_f, out_w
+
+
 # --- What the renderer reads -------------------------------------------------------------------------------
 
 
@@ -582,10 +729,14 @@ class CatalogHornArrangement:
     figures: tuple = ()  # (first bar, backing_catalog_horn_lines.Figure) per phrase
     specs: tuple = ()  # backing_catalog_horn_lines.PhraseSpec per phrase: what write() plays
     trombone: bool = False  # the trombone's third part may play (its pack is present, a Jazz / Blues / Funk song)
+    instrumentation: Any = None  # the song's backing_instrumentation_plan.SongPlan (None: the fixed trumpet + tenor)
+    winds: tuple = ()  # (first bar, winds) per phrase: who plays it (() = rest / the take's own horns)
 
     def describe(self) -> list[str]:
         figs = dict(self.figures)
+        winds = dict(self.winds)
         return [f"bar {b + 1}: {t}" + (f" ({figs[b].label()})" if b in figs and t != "rest" else "")
+                + (f" [{'+'.join(winds[b])}]" if winds.get(b) and t != "rest" else "")
                 for b, t in self.phrases]
 
     def write(self, bars: Sequence, *, horns: Sequence[str] = HORN_SECTION, swing: float = 0.5, seed: int = 0):
@@ -597,9 +748,12 @@ class CatalogHornArrangement:
 
 
 def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0,
-                      trombone: bool = False, space: str = "") -> CatalogHornArrangement | None:
+                      trombone: bool = False, space: str = "", player: str = "",
+                      available: Sequence[str] | None = None) -> CatalogHornArrangement | None:
     """The song's horn plan: which phrases play (their level class) and what each plays. ``trombone``: the third part
-    may play (only for :data:`TROMBONE_STYLES`)."""
+    may play (only for :data:`TROMBONE_STYLES`). ``available`` (the winds this server can play): who plays each
+    section comes from the song's instrumentation plan (:func:`section_winds`, :func:`combine_with_instrumentation`);
+    None keeps the fixed trumpet + tenor section (version 2)."""
     pol = space_policy(policy(style), space)
     if pol is None or not chord_list:
         return None
@@ -609,6 +763,12 @@ def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str,
     textures = plan_textures(phrases, style, seed=seed, space=space)
     trombone = bool(trombone and style in TROMBONE_STYLES)
     figures = plan_figures(phrases, textures, style, seed=seed, trombone=trombone)
+    song_plan = None
+    winds: list[tuple[str, ...]] = [()] * len(phrases)
+    if available is not None:
+        song_plan, by_block = section_winds(chord_list, cycle_len, style=style, seed=seed, space=space, player=player,
+                                            available=available)
+        textures, figures, winds = combine_with_instrumentation(phrases, textures, figures, by_block)
     try:
         from backing_arrangement_plan import SOLO_PASS
     except ImportError:
@@ -622,23 +782,28 @@ def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str,
             bars.append(HornBar(index=i, role=role, horn_weights={tex: 1.0}, horn_dynamic=dyn))
     specs = tuple(
         PhraseSpec(first=ph.first_bar, n_bars=len(ph.bars), texture=tex, figure=fig,
-                   dynamic=float(pol.velocity + _GROUP_DYNAMIC.get(ph.group, 0.0)))
-        for ph, tex, fig in zip(phrases, textures, figures)
+                   dynamic=float(pol.velocity + _GROUP_DYNAMIC.get(ph.group, 0.0)), winds=tuple(w))
+        for ph, tex, fig, w in zip(phrases, textures, figures, winds)
     )
     return CatalogHornArrangement(
         style=str(style), bars=tuple(bars), phrases=tuple((ph.first_bar, t) for ph, t in zip(phrases, textures)),
         setups=pol.setups, extra_lu=pol.extra_lu,
         figures=tuple((ph.first_bar, f) for ph, f in zip(phrases, figures)), specs=specs, trombone=trombone,
+        instrumentation=song_plan, winds=tuple((ph.first_bar, tuple(w)) for ph, w in zip(phrases, winds)),
     )
 
 
 def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0):
     """``(plan, arrangement)`` for ``backing_audio._horn_background``, or None (no horns: render as before)."""
+    player = split_player(horns)
     horns, space = split_space(horns)
     if len(horns) < 2 or not style_supported(style) or not horns_playable(horns):
         return None
+    # Who plays each section: the song's instrumentation plan over every wind this server can play (BE2 batch 2).
+    # Only the winds it chooses are rendered, so only their packs are opened (backing_horns._pack, per instrument).
     arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
-                                    trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space)
+                                    trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space,
+                                    player=player, available=available_winds())
     if arrangement is None:
         return None
     return CatalogHornPlan(horns=horns), arrangement
@@ -671,10 +836,11 @@ def set_choice(session: Any, sync_id: Any, on: bool) -> None:
 
 
 HELP_TEXT = (
-    "Adds a recorded trumpet and tenor sax to the band (with a trombone in jazz, blues and funk ensemble "
-    "passages). They play harmonised phrases, fills, riffs and answers that suit the groove, rest between "
-    "phrases and lay out under solos, and leave extra room when you play a horn yourself. On for every song "
-    "that suits it; switch it off for this song here. Arrangement only: song, key and tempo stay the same."
+    "Adds recorded horns and woodwinds to the band, chosen for this song and each of its sections: a harmonised "
+    "duo or trio in some sections, a single trumpet, sax, clarinet or flute playing fills, countermelodies or "
+    "answers in others, and rests in between -- never everyone at once. They lay out or answer sparingly under "
+    "solos and leave extra room when you play a horn yourself. On for every song that suits it; switch it off "
+    "for this song here. Arrangement only: song, key and tempo stay the same."
 )
 
 # Style Jam's Horn section control (jam_generation_form): its values and the ensemble each one plays.
@@ -715,8 +881,15 @@ __all__ = (
     "SPACE_HORN",
     "SPACE_MELODIC",
     "musician_space",
+    "musician_player",
     "with_space",
     "split_space",
+    "split_player",
+    "band_tag",
+    "available_winds",
+    "block_labels",
+    "section_winds",
+    "combine_with_instrumentation",
     "space_policy",
     "build_arrangement",
     "choice_on",
