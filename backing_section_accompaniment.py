@@ -22,8 +22,8 @@ the parameters it already has:
 * **bass** -- :func:`adjust_texture` (``SectionTexture.bass`` two-feel / held roots, ``bass_density``) and
   :func:`adjust_grid` (a thinner first verse, a pushed note in a repeated chorus) where the bass voice supports it;
 * **guitar** -- :func:`rock_guitar_part`: the recorded Rock guitar's part per section (``backing_rock_guitar`` PARTS)
-  from the plan's ``guitar_texture``; :func:`guitar_texture_params` documents the acoustic / nylon / archtop patterns
-  for when their packs exist (plan-only today);
+  from the plan's ``guitar_texture``; :func:`guitar_texture_params` documents the acoustic / nylon / archtop patterns,
+  which ``backing_acoustic_guitar`` plays (``SectionBar.guitar`` / ``guitar_texture``) once their packs exist;
 * **dynamics** -- :attr:`SectionBar.dynamic`: an arc over the whole take (intro < verse < chorus, the last chorus /
   out-head the peak, solos lighter), a few percent at most: the textures carry the energy.
 
@@ -61,7 +61,17 @@ def renderer_tag() -> str:
         return ""
     import backing_instrumentation_plan as _ip
 
-    return f"+secarr{VERSION}.{_ip.PLAN_VERSION}"
+    # + the recorded acoustic / archtop guitars ('' while none of their packs is on the server: no take changes).
+    return f"+secarr{VERSION}.{_ip.PLAN_VERSION}" + _acoustic_tag()
+
+
+def _acoustic_tag() -> str:
+    try:
+        import backing_acoustic_guitar as _ag
+
+        return _ag.renderer_tag()
+    except Exception:
+        return ""
 
 
 def take_plan_tag(song_plan: Any) -> str:
@@ -111,6 +121,10 @@ class SectionBar:
     guitar_part: str = ""     # backing_rock_guitar part ("" = the guitarist's own)
     guitar_level: float = 1.0
     dynamic: float = 1.0      # x the bar's intensity (the song's arc)
+    # The plan's guitar and its texture for the section (backing_acoustic_guitar plays them when the guitar is
+    # acoustic_steel / acoustic_nylon / archtop_guitar and its pack is on the server).
+    guitar: str = ""
+    guitar_texture: str = ""
 
 
 # Piano by role: (density, full, voicing, register, velocity).
@@ -162,7 +176,7 @@ def rock_guitar_part(texture: str, role: str, repeat_index: int, *, final_chorus
 
 def guitar_texture_params(texture: str, instrument: str = "") -> dict[str, Any]:
     """What a guitarist plays for the planner's ``guitar_texture`` -- the contract the acoustic (steel / nylon) and
-    archtop guitars will use once their recorded packs exist (BE2 batch 4; plan-only until then).
+    archtop guitars use (``backing_acoustic_guitar``, which plays only once their recorded packs exist).
 
     Keys: ``pattern`` (strum / fingerpick / arpeggio / comp / chug / rest), ``subdivision`` (beats between strokes
     or notes), ``strings`` (how many strings a stroke sounds: 6 full, 3 the thin ones), ``accents`` (beats that lean),
@@ -298,7 +312,8 @@ def build(song_plan: Any, chord_list: Sequence[dict], cycle_len: int, *, style: 
         out.append(SectionBar(role=role, repeat_index=rep, block_bar=int(p.bar), block_bars=int(p.bars), piano=piano,
                               hats=hats, ghosts=ghosts, open_hat_and4=open4, fill=fill, bass=bass,
                               bass_density=bass_density, bass_push=push, bass_thin=thin, guitar_part=gpart,
-                              guitar_level=glevel, dynamic=float(dyn)))
+                              guitar_level=glevel, dynamic=float(dyn), guitar=str(sp.guitar or ""),
+                              guitar_texture=str(sp.guitar_texture or "")))
     return out
 
 

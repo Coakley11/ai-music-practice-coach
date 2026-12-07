@@ -41,6 +41,7 @@ import backing_bass_voice as _bv
 import backing_keys_voice as _kv
 import backing_pianist as _pn
 import backing_rock_guitar as _rg
+import backing_acoustic_guitar as _ag
 import backing_section_arrangement as _sa
 import backing_section_accompaniment as _sacc
 
@@ -1938,6 +1939,8 @@ _ROCK_RIDE_GAIN = 2.2
 _ROCK_FLOOR_GAIN = 0.55
 _ROCK_WASH_GAIN = 0.45  # a half-open hat on every stroke rings longer than a closed one: it plays softer
 _ROCK_KEYS_BEHIND_GUITAR = float(os.environ.get("MUSIC_GTR_KEYS_BEHIND") or 0.9)
+# The piano under a recorded acoustic / archtop guitar (backing_acoustic_guitar): a little less than behind the Rock guitar.
+_ACOUSTIC_KEYS_BEHIND_GUITAR = float(os.environ.get("MUSIC_ACGTR_KEYS_BEHIND") or 0.94)
 # The guitar's slot in the band: out of the bass's range, less low-mid mud, a dip where the piano's core
 # sits, presence and air so the band does not turn dark (the cab rolls the top off). Tunable for listening.
 _GTR_SLOT_PRESENCE_DB = float(os.environ.get("MUSIC_GTR_PRESENCE_DB") or 3.0)
@@ -2501,7 +2504,9 @@ def synthesize_chords_to_numpy(
         try:
             take_instrumentation = _ch.take_instrumentation(
                 horns if _horn_stage else (), chord_list, cycle_len, style=str(style), seed=_inst_seed,
-                extra_available=(("electric_guitar",) if guitar_part is not None else ()),
+                # + the recorded acoustic / archtop guitars whose packs are here (none: the plan is made as before).
+                extra_available=(("electric_guitar",) if guitar_part is not None else ())
+                + (_ag.available_instruments() if _sec_on else ()),
             )
         except Exception:
             take_instrumentation = None  # never let the planner break a take: the band plays as before
@@ -2511,6 +2516,15 @@ def synthesize_chords_to_numpy(
                                        pulses_per_bar=pulses_per_bar, upright=upright) or None
             except Exception:
                 sec_bars = None  # the band plays the bar as before
+    # The plan's acoustic / nylon / archtop guitar (backing_acoustic_guitar), only when the section-by-section
+    # accompaniment plays and that guitar's recorded pack is on the server; otherwise None and nothing changes.
+    acoustic_part = None
+    _acoustic_error = ""
+    if sec_bars is not None and take_instrumentation is not None and (plan is None or plan.plays("guitar")):
+        _ag_name = str(getattr(take_instrumentation[0], "band_guitar", "") or "")
+        if _ag_name in _ag.PACKS and _ag.plays(_ag_name):
+            acoustic_part = _ag.start_part(
+                _ag_name, len(audio), sr, str(song_groove_seed(song_title, song_artist) if song_title else _kit_song_seed or 0))
 
     for idx, event in enumerate(chord_list):
 
@@ -2702,6 +2716,25 @@ def synthesize_chords_to_numpy(
                 section_level=(_arr_bar.guitar_level if _arr_bar is not None
                                else (_sbar.guitar_level if _sbar is not None else 1.0)),
             )
+        if (acoustic_part is not None and not bar_is_no_chord and _sbar is not None
+                and _sbar.guitar == acoustic_part.instrument and _sbar.guitar_texture not in ("", "rest")):
+            try:
+                _ag_segs = [(s0, s1, c, tuple(chord_notes_for_guitar(c)) if c else ())
+                            for s0, s1, c in _sounding_segments(sounding_chord if bar_is_hit else chord, pulses_per_bar)]
+                _ag_next = None
+                if next_chord and not is_no_chord_token(str(next_chord)):
+                    _ag_nc = _sub_primary_chord(next_chord) if _sub_is_subdivided_bar(next_chord) else next_chord
+                    _ag_nc = _sub_hit_underlying_chord(_ag_nc) if _sub_is_hit_token(_ag_nc) else _ag_nc
+                    _ag_next = (str(_ag_nc), tuple(chord_notes_for_guitar(_ag_nc)))
+                _ag.add_bar(
+                    acoustic_part, texture=_sbar.guitar_texture, role=_sbar.role, repeat_index=_sbar.repeat_index,
+                    segments=_ag_segs, next_chord=_ag_next, bar_start=bar_start, pulse=pulse,
+                    beats_per_bar=pulses_per_bar, bar_index=idx, intensity=intensity, is_hit=bar_is_hit,
+                    swing=0.5 + swing_amt, section_level=_sbar.guitar_level,
+                )
+            except Exception as _ag_exc:  # never let the guitar break a take: it lays out from here
+                _acoustic_error = f"{type(_ag_exc).__name__}: {_ag_exc}"
+                acoustic_part = None
 
         def _pulse_chord(b_pos: float) -> str:
             if bar_is_hit:
@@ -3685,6 +3718,17 @@ def synthesize_chords_to_numpy(
         if _rhythm_rms > 1e-6 and _guitar_rms > 1e-6:
             keys_bus *= _ROCK_KEYS_BEHIND_GUITAR
             guitar_bus = guitar_bus * float(np.clip(_ROCK_GUITAR_BALANCE * _rhythm_rms / _guitar_rms, 0.05, 20.0))
+    if acoustic_part is not None:
+        # The acoustic / archtop guitar in its own slot, levelled against the rhythm section; the piano a touch behind it.
+        import backing_eq as _eq
+
+        _ac_bus = _eq.apply(acoustic_part.finish().astype(np.float64), sr, _ag.slot_eq(acoustic_part.instrument))
+        _ac_rms = float(np.sqrt(np.mean(_ac_bus ** 2)))
+        if _rhythm_rms > 1e-6 and _ac_rms > 1e-6:
+            keys_bus *= _ACOUSTIC_KEYS_BEHIND_GUITAR
+            _ac_bus = _ac_bus * float(np.clip(_ag.BALANCE.get(acoustic_part.instrument, 0.4) * _rhythm_rms / _ac_rms, 0.05, 20.0))
+            guitar_bus = _ac_bus if guitar_bus is None else guitar_bus + _ac_bus
+        del _ac_bus
     if plan is not None and not plan.plays("keys"):
         keys_bus[:] = 0.0  # a band without keys (a Rock trio): the comping lays out entirely
     _dv_stats = None
@@ -3741,6 +3785,10 @@ def synthesize_chords_to_numpy(
     )
     if sec_bars is not None:
         LAST_MIX_STATS["section_plan"] = _sacc.take_plan_tag(take_instrumentation[0])  # diagnostics: which plan played
+    if acoustic_part is not None:
+        LAST_MIX_STATS["acoustic_guitar"] = acoustic_part.instrument
+    if _acoustic_error:
+        LAST_MIX_STATS["acoustic_guitar_error"] = _acoustic_error
     if horns_bus is not None:
         LAST_MIX_STATS["horns_rms"] = float(np.sqrt(np.mean(horns_bus ** 2)))
         LAST_MIX_STATS.update(LAST_MIX_STATS_PENDING)

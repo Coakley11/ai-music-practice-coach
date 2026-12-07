@@ -110,8 +110,8 @@ PACKS = [
                      "Gossner & Simon Dalzell; sample cutting by Elan Hickler/Soundemote), "
                      "http://vis.versilstudios.net/vsco-community.html, CC0 1.0.",
          files_kept="susNV (non-vibrato) 10 notes, 1-2 layers + stac A4-C7 8 notes x 2-3 layers x 2 round robins (C4/E4 short "
-                    "notes play the sustain head); MIDI 60-96; one channel; vibrato sustain, expressive vibrato and the single "
-                    "v4 staccato layer left out"),
+                    "notes play the sustain head) + susvib (vibrato sustain) 10 notes, 1 layer, 13 files; MIDI 60-96; one "
+                    "channel; expressive vibrato and the single v4 staccato layer left out"),
     dict(pack="alto_sax", instrument="Alto saxophone (concert Db3-Ab5)", library="Weresax by Karoryfer Lecolds",
          source_url="https://github.com/sfzinstruments/karoryfer.weresax",
          source_commit="a4d756b21d2a573aca0d840cce7e71ba5effd4c6 (licence commit 8cdbcf4f06, 2022-11-04)",
@@ -150,7 +150,45 @@ PACKS = [
                      "16-bit FLAC, level and tuning offsets measured.",
          files_kept="bar_p, bar_m and bar_f (three takes, one layer; p missing at C2 and D2) every whole tone MIDI 36-68 "
                     "(A4 = 69 played from G#4); sustain only"),
+    # --- BE2 guitars (2026-12-07, tools/prepare_guitar_packs.py): facts and credit lines from licensing_manifest.json.
+    # A pack listed here but not built yet is skipped (it joins the table once its folder exists).
+    dict(pack="acoustic_guitar_steel", instrument="Steel-string acoustic guitar (E2-C6)",
+         library="Meta Steel Guitar (Meta Open Sound)",
+         source_url="https://github.com/facebookincubator/Meta-open-sound/tree/main/systems/instruments/meta-steel-guitar",
+         source_commit="514c926efecdb3c7812bf00eedf8e5c8d61dd681 (release meta-steel-guitar-v1.0.0, "
+                       "asset meta-open-sound-meta-steel-guitar-wav.zip)",
+         licence_file="LICENSE (Meta Steel Guitar's CC0 1.0 text)", **{**CC0_FREE, "conditions": (
+             "None. CC0 grants no trademark rights: Meta's name and logo are not used in a way that suggests endorsement.")},
+         credit_line="Optional (not required): Steel-string guitar samples from Meta Steel Guitar, Meta Open Sound "
+                     "(github.com/facebookincubator/Meta-open-sound), CC0 1.0.",
+         files_kept="23 zones every 2 semitones MIDI 40-84, one string per zone (first position: low E 40-44, A 46-48, "
+                    "D 50-54, G 56-58, B 60-62, high E 64-84), all 3 layers, 1 take; L+R summed; cut 4.0 s / 3.0 s"),
+    dict(pack="acoustic_guitar_nylon", instrument="Nylon-string (classical) guitar (E2-B5)",
+         library="Meta Nylon Guitar (Meta Open Sound)",
+         source_url="https://github.com/facebookincubator/Meta-open-sound/tree/main/systems/instruments/meta-nylon-guitar",
+         source_commit="514c926efecdb3c7812bf00eedf8e5c8d61dd681 (release meta-nylon-guitar-v1.0.0, "
+                       "asset meta-open-sound-meta-nylon-guitar-wav.zip)",
+         licence_file="LICENSE (Meta Nylon Guitar's CC0 1.0 text)", **{**CC0_FREE, "conditions": (
+             "None. CC0 grants no trademark rights: Meta's name and logo are not used in a way that suggests endorsement.")},
+         credit_line="Optional (not required): Nylon-string guitar samples from Meta Nylon Guitar, Meta Open Sound "
+                     "(github.com/facebookincubator/Meta-open-sound), CC0 1.0.",
+         files_kept="22 zones every 2 semitones MIDI 40-82 (B5 = 83 played from A#5), one string per zone (first position), "
+                    "layers Vel01Finger / Vel02Pick / Vel03Pick, 1 take; per-take tuning (high E string up to ~-37 cents)"),
+    dict(pack="archtop_guitar", instrument="Archtop jazz guitar, magnetic pickup (Db2-C6)",
+         library="Shinyguitar by Karoryfer Lecolds, played and mapped by D. Smolken",
+         source_url="https://github.com/sfzinstruments/karoryfer.shinyguitar",
+         source_commit="57243cca85277dbcc120ce17c6178032f93c80f3 (licence commit 2ccfc756c2, 2022-11-04)",
+         licence_file="LICENSE (Shinyguitar's CC0 1.0 text)", **{**CC0_FREE, "conditions": (
+             "None for the samples. The signature in Shinyguitar.bank.xml (not shipped) is a Sforzando GUI lock with no "
+             "licence effect.")},
+         credit_line="Optional (not required): Archtop guitar samples from Shinyguitar by Karoryfer Lecolds, played and "
+                     "mapped by D. Smolken (github.com/sfzinstruments/karoryfer.shinyguitar), CC0 1.0.",
+         files_kept="Pickup signal: 17 zones MIDI 37-84 (every 3 semitones), layers vl1/vl3/vl4 x rr1-rr2, plus 10 muted "
+                    "strokes (dead) and 5 release noises; cut 3.0 s"),
 ]
+
+# Packs whose prep tool exists but which a server may not have built yet (tools/prepare_guitar_packs.py).
+NOT_BUILT_OK = frozenset({"acoustic_guitar_steel", "acoustic_guitar_nylon", "archtop_guitar"})
 
 
 def measured(pack: str) -> dict:
@@ -172,6 +210,9 @@ def main() -> None:
     records = []
     for p in sorted(PACKS, key=lambda r: r["pack"]):
         if p["pack"] not in folders:
+            if p["pack"] in NOT_BUILT_OK:
+                print(f"{p['pack']}: not built yet, left out of the table")
+                continue
             raise SystemExit(f"{p['pack']}: no such folder")
         records.append({**p, **measured(p["pack"])})
     doc = {"generated_by": "tools/instrument_licenses.py", "note": "Rights answers are a plain reading of the licence "
