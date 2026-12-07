@@ -17,6 +17,7 @@ Nothing here writes song, key, instrument, level or source state.
 from __future__ import annotations
 
 import copy
+import re
 from fractions import Fraction
 from typing import Any, Mapping, MutableMapping
 
@@ -142,6 +143,14 @@ def _key_id(token: str) -> tuple[int, bool] | None:
         return None
 
 
+def key_label(token: str) -> str:
+    """'Bbm' -> 'B♭ minor', 'Eb' -> 'E♭ major' (the musician-facing name of a key token)."""
+    t = _clean(token)
+    minor = t.endswith("m") and not t.endswith("maj") and len(t) > 1
+    tonic = t[:-1] if minor else t
+    return (tonic[:1] + tonic[1:].replace("b", "♭").replace("#", "♯")) + (" minor" if minor else " major") if tonic else ""
+
+
 def same_key(a: str, b: str) -> bool:
     """Enharmonic-aware key equality (A#m == Bbm; Am != C)."""
     ka, kb = _key_id(a), _key_id(b)
@@ -185,6 +194,26 @@ def written_view_on(session: Mapping[str, Any]) -> bool:
         return not is_transposing_instrument(inst) or bool(chart_in_instrument_key(dict(session)))
     except Exception:
         return True
+
+
+def card_view(data: Mapping[str, Any], session: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The AMI card's staff in the chart view now on screen (owner 2026-12-07): Written Key Charts off -> the SAME stored version shown
+    at concert pitch, in its own sounding key (notes, chord symbols and key signature together). A display only: no new version, the
+    stored written answer is untouched. None when the stored staff is already the right one."""
+    action = data.get("practice_with_backing") if isinstance(data, Mapping) else None
+    if not isinstance(action, Mapping) or not action.get("exercise_id") or written_view_on(session):
+        return None
+    from music_coach_ami import conversation_state as cs
+
+    exd = cs.find_exercise(session, _clean(action.get("exercise_id")))
+    if not isinstance(exd, Mapping) or not practice_target(exd):
+        return None
+    if not is_adapted_import(exd) and not int((exd.get("provenance") or {}).get("offset") or 0):
+        return None                                   # a concert-pitch instrument: the stored staff is already concert
+    key = exercise_concert_key(exd)
+    view = project(exd, key, concert_view=True)
+    return {"sections": [view["abc"]], "caption": f"Shown at concert pitch, sounding in **{key_label(key)}** (Written Key Charts are "
+                                                 "off) - the notes, chords and Practice Key are unchanged."}
 
 
 def project(exd: Mapping[str, Any], concert_key: str, *, concert_view: bool = False) -> dict[str, Any]:
@@ -302,7 +331,8 @@ def project(exd: Mapping[str, Any], concert_key: str, *, concert_view: bool = Fa
         prov2 = {**prov2, "written_events": c_rows, "chord_map": {c: c for c in chord_map},
                  "written_tonic": tonic, "written_reference_key": target,
                  "written_tonality": prov.get("written_tonality") or (prov.get("key") or {}).get("tonality") or "",
-                 "written_scale_spelling": [], "clef": "bass" if c_midis and sorted(c_midis)[len(c_midis) // 2] < 57 else "treble"}
+                 "written_scale_spelling": [], "clef": "bass" if c_midis and sorted(c_midis)[len(c_midis) // 2] < 57 else "treble",
+                 "title": re.sub(r"\s+—\s+Written in .*$", "", _clean(prov.get("title"))) + f" — concert pitch, {key_label(target)}"}
         written = list(moved)
     view = replace(ex, provenance=prov2)
     abc = render(view, bpm=int(ex.tempo_bpm or 96))
@@ -445,7 +475,7 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
         note += (f"  \nPractice Key set to **{adopted.get('to')}** for this exercise (was {adopted.get('from') or 'not set'}) · "
                  "the song's Original Key is unchanged")
     if concert_view:
-        note += f"  \nShown at concert pitch, sounding in **{view['concert_key']}** (Written Key Charts are off)"
+        note += f"  \nShown at concert pitch, sounding in **{key_label(view['concert_key'])}** (Written Key Charts are off)"
     st.markdown(note)
     sync = None
     try:

@@ -189,3 +189,48 @@ def test_an_adapted_imported_lick_reads_the_key_in_the_same_frame(q, written, co
     else:
         assert "Practice Key with Backing: **C minor** (concert)" in steps, steps[:400]
     assert "sets the Practice Key to" in "\n".join(r.practice_steps)
+
+
+# ------------------------------------------------------------------- 12-07 refinements: the card follows the chart view
+def test_the_card_follows_written_and_concert_charts_without_a_new_version():
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    ex = _ex(s)
+    data = {"practice_with_backing": {"exercise_id": ex["id"]}}
+    versions = cs.history(s)["versions"]
+    assert abe.card_view(data, s) is None                                         # Written Key Charts on: the stored C minor staff
+    s["show_chart_in_instrument_key"] = False
+    view = abe.card_view(data, s)
+    abc = view["sections"][0]
+    assert "K:Bbm" in abc and "concert pitch, B♭ minor" in abc and "Written in" not in abc
+    assert "B♭ minor" in view["caption"]
+    chords = set(__import__("re").findall(r'"\^?([A-G][^"]*)"', abc))
+    concert_chords = {e["chord"] for e in ex["provenance"]["concert_events"] if e.get("chord")}
+    assert chords and chords <= concert_chords | {c.lstrip("^") for c in concert_chords}, (chords, concert_chords)
+    assert cs.history(s)["versions"] == versions and _ex(s) == ex                 # a display only
+    s.update(instrument="Piano")
+    assert abe.card_view(data, s) is None or "K:Bbm" in abe.card_view(data, s)["sections"][0]
+
+
+# ----------------------------------------------------------- 12-07 refinements: an explicit Practice Key command
+@pytest.mark.parametrize("q, token", [("Set the Practice Key to C minor now", "Cm"), ("Change my practice key to B-flat minor", "Bbm"),
+                                      ("Make E flat my Practice Key", "Eb"), ("set practice key to F#", "F#"),
+                                      ("Transpose this exercise to C minor Practice Key", ""), ("What is my Practice Key?", "")])
+def test_only_an_explicit_command_names_a_practice_key(q, token):
+    from music_coach_ami import practice_key_command as pkc
+
+    assert pkc.parse(q) == token
+
+
+def test_set_the_practice_key_now_commits_through_backing_and_transposing_does_not(monkeypatch):
+    calls = []
+    monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor Practice Key", HEAD_CTX)
+    assert calls == []                                                             # a transposition never touches the session key
+    r = _ask(s, "Set the Practice Key to C minor now", HEAD_CTX)
+    assert calls == ["Cm"] and r.diagnostics["practice_key_changed"] is True
+    assert r.direct_answer.startswith("**Practice Key set to C minor**")
+    assert "reads **D minor** written" in "\n".join(r.practice_steps)               # tenor: concert C minor reads D minor
