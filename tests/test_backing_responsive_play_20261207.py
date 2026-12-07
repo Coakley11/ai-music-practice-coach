@@ -203,14 +203,18 @@ def test_the_browser_start_needs_the_servers_go_and_an_idle_app():
     assert ".backing-page-player-intent[data-fast=\"1\"]" in cand and "appBusy()" in cand
     assert "args.cycle_active" in cand and "!a.paused" in cand
     start = _between(JS, "function startFast(f)", "function abandonFast(")
-    assert 'send("play", { take: f.take });' in start and "ci.startNow(f.el, spec)" in start
+    assert 'send("play", { take: f.take });' in start and "ci.startNow(f.el, spec, tellServer)" in start
+    # The server hears of the Play when the take starts (its page re-render blocked the count-in's timers).
+    assert start.index("const tellServer = function ()") < start.index("ci.startNow(f.el, spec, tellServer)")
+    eng = _between(JS, "function backingCountInEngine()", "W.__backingCountIn = E;")
+    assert "try { if (r.onStart) r.onStart(); } catch (e) {}" in eng and "E.run.onStart = onStart || null;" in eng
 
 
 def test_stop_and_a_rejection_cancel_the_count_in_and_the_start():
     stop = _between(JS, 'if (btn.dataset.state !== "stopped") {', "} else if (args.enabled) {")
     assert "ci.cancel()" in stop and "fastRun = null;" in stop and "silenceBackingAudio();" in stop
     msg = _between(JS, 'event.data.type !== "streamlit:render"', "render();")
-    assert "args.fast_reject === fastRun.token) abandonFast(true);" in msg
+    assert "fastRun.token && args.fast_reject && args.fast_reject === fastRun.token) abandonFast(true);" in msg
     assert 'String(args.transport || "") === "stopped") abandonFast(false);' in msg
     rend = _between(JS, "function render() {", "const playing = audiblePlaying();")
     assert "if (st0 && st0.el && !alive(st0.el)) ci0.cancel();" in rend  # a player that left the page

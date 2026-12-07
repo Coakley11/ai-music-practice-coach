@@ -584,7 +584,7 @@
         } catch (e) {}
         if (fastRun && !alive(fastRun.el)) fastRun = null;
         const playing = audiblePlaying();
-        if (playing && fastRun && args.consumed === fastRun.token) fastRun = null;  // started and confirmed
+        if (playing && fastRun && fastRun.token && args.consumed === fastRun.token) fastRun = null;  // started and confirmed
         if (playing) {
           notPlayingSince = 0;
           if (silenced.size()) { silenced.clear(); saveSilenced(); }
@@ -863,7 +863,10 @@
         };
         // The card's Play on a take that is already loaded: count in from this moment (no wait for a server
         // render to mount and start a player). No spec (count-in Off): the take starts at once.
-        E.startNow = function (a, spec) {
+        // ``onStart``: called the moment the take is asked to play (after the count-in). The card tells the server
+        // only then: the Play rerun re-renders the whole page, and arriving mid count-in it blocked this page's
+        // timers for 1-4.7 s, so the take started that late after the last click (browser run 2026-12-07).
+        E.startNow = function (a, spec, onStart) {
           E.cancel();
           if (!a) return;
           if (!spec || !(Number(spec.bars) > 0)) {
@@ -871,10 +874,12 @@
             var p = null;
             try { p = a.play(); } catch (e) {}
             if (p && p.catch) p.catch(function () {});
+            try { if (onStart) onStart(); } catch (e) {}
             return;
           }
           ac();
           start(a, spec);
+          if (E.run) E.run.onStart = onStart || null;
         };
         E.cancel = function () {
           var r = E.run;
@@ -911,6 +916,7 @@
             var done = function () { if (E.run === r) E.run = null; };
             var p = null;
             try { p = a.play(); } catch (e) {}
+            try { if (r.onStart) r.onStart(); } catch (e) {}
             if (p && p.then) p.then(done, done); else done();
             E.log.push({ at: Date.now(), waited_ms: (r.clicksAt || Date.now()) - r.heldAt, pulses: n, pulse_sec: s.pulse_sec,
                          ctx: r.ctx ? r.ctx.state : "none", late_ms: r.ctx ? Math.round((r.ctx.currentTime - r.end) * 1000) : null });
@@ -1030,14 +1036,24 @@
         try { f.el.dataset.autoplayNudged = "fast"; } catch (e) {}
         const ci = countIn();
         const spec = (f.ci && Number(f.ci.bars) > 0) ? Object.assign({}, f.ci, { take: f.take }) : null;
-        if (ci && ci.startNow) ci.startNow(f.el, spec);
-        else { try { f.el.currentTime = 0; } catch (e) {} const p = f.el.play(); if (p && p.catch) p.catch(function () {}); }
+        // The card shows Stop at once (a pending start); the server hears of the Play when the take starts, so its
+        // page re-render cannot delay the take after the count-in. A Stop or a song change during the count-in
+        // cancels it before the server ever hears of it.
+        const run = { take: f.take, token: "", el: f.el };
+        fastRun = run;
         pendingUntil = Date.now() + 120000;
-        send("play", { take: f.take });
-        pendingToken = SESSION + ":" + nonce;
-        fastRun = { take: f.take, token: pendingToken, el: f.el };
-        setLocal("playing", { sent: true });
+        pendingToken = "";
         savePending();
+        const tellServer = function () {
+          if (fastRun !== run) return;
+          send("play", { take: f.take });
+          pendingToken = SESSION + ":" + nonce;
+          run.token = pendingToken;
+          setLocal("playing", { sent: true });
+          savePending();
+        };
+        if (ci && ci.startNow) ci.startNow(f.el, spec, tellServer);
+        else { try { f.el.currentTime = 0; } catch (e) {} const p = f.el.play(); if (p && p.catch) p.catch(function () {}); tellServer(); }
       }
       function abandonFast(rearm) {
         // The server rejected the browser start (the take is no longer the selection's), or the element is gone.
@@ -1104,8 +1120,9 @@
         // Responsive playback: the server rejected the take this card started (no longer the selection's) --
         // silence it now; the server's own take counts in when it starts. A Play the server ended (another song
         // or source) cancels it too.
-        if (fastRun && args.fast_reject && args.fast_reject === fastRun.token) abandonFast(true);
-        else if (fastRun && args.consumed === fastRun.token && String(args.transport || "") === "stopped") abandonFast(false);
+        // (``token`` is set once the take starts and the server is told; before that nothing here can match.)
+        if (fastRun && fastRun.token && args.fast_reject && args.fast_reject === fastRun.token) abandonFast(true);
+        else if (fastRun && fastRun.token && args.consumed === fastRun.token && String(args.transport || "") === "stopped") abandonFast(false);
         // The destination's own render has arrived: its card replaces the overlay.
         const dest = currentDest();
         if (dest && args.now_singing && args.now_singing === dest.entry) clearDest();
