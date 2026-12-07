@@ -132,7 +132,10 @@ def test_practice_with_backing_sets_the_practice_key_to_the_exercise_sounding_ke
     _improv(s)
     _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
     out = abe.adopt_exercise_key(s, _ex(s))
-    assert calls == ["Bbm"] and out == {"from": "Am", "to": "Bbm", "changed": True}
+    assert calls == [] and out == {"from": "Am", "to": "Bbm", "changed": True, "queued": True}   # never mid-run (widget exists)
+    res = abe.apply_queued_practice_key(s)                                         # the next run, before any key control
+    assert calls == ["Bbm"] and res["changed"] is True and res["to"] == "Bbm" and abe.PK_QUEUE_KEY not in s
+    assert abe.apply_queued_practice_key(s) is None and calls == ["Bbm"]            # applied once
 
 
 def test_no_practice_key_write_when_the_exercise_is_already_in_it(monkeypatch):
@@ -231,6 +234,53 @@ def test_set_the_practice_key_now_commits_through_backing_and_transposing_does_n
     _ask(s, "Transpose this exercise to C minor Practice Key", HEAD_CTX)
     assert calls == []                                                             # a transposition never touches the session key
     r = _ask(s, "Set the Practice Key to C minor now", HEAD_CTX)
+    assert calls == [] and s[abe.PK_QUEUE_KEY]["token"] == "Cm"                      # queued; committed as the answer appears
+    abe.apply_queued_practice_key(s)
     assert calls == ["Cm"] and r.diagnostics["practice_key_changed"] is True
     assert r.direct_answer.startswith("**Practice Key set to C minor**")
     assert "reads **D minor** written" in "\n".join(r.practice_steps)               # tenor: concert C minor reads D minor
+
+
+def test_a_queued_key_is_dropped_when_the_song_changed(monkeypatch):
+    calls = []
+    monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
+    ident = iter(["song-a", "song-b"])
+    monkeypatch.setattr(abe, "_song_identity", lambda session: next(ident))
+    s = {}
+    abe.queue_practice_key(s, "Cm", reason="ami_command")
+    res = abe.apply_queued_practice_key(s)
+    assert calls == [] and res["changed"] is False and "song changed" in res["dropped"]
+
+
+class _ProxySession(__import__("collections").abc.MutableMapping):
+    """Like Streamlit's SessionStateProxy: a MutableMapping that is NOT a dict (browser run 12-07: a dict-only check read it as empty,
+    took the default saxophone - alto - for a tenor exercise, and the transposition failed)."""
+
+    def __init__(self, data):
+        self._d = dict(data)
+
+    def __getitem__(self, k):
+        return self._d[k]
+
+    def __setitem__(self, k, v):
+        self._d[k] = v
+
+    def __delitem__(self, k):
+        del self._d[k]
+
+    def __iter__(self):
+        return iter(self._d)
+
+    def __len__(self):
+        return len(self._d)
+
+
+@pytest.mark.parametrize("kind, concert, written", [("tenor", "Bbm", "C"), ("alto", "Ebm", "C")])
+def test_a_streamlit_like_session_keeps_the_selected_saxophone(kind, concert, written):
+    s = _ProxySession(_sess(kind, True))
+    _improv(s)
+    r = _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    p = _ex(s)["provenance"]
+    assert not r.diagnostics.get("exercise_revision_failed"), r.diagnostics.get("exercise_revision_failure_reason")
+    assert p["practice_concert_key"] == concert and p["written_tonic"] == written
+    assert "stays in the history" not in "\n".join(r.practice_steps)              # no phantom instrument switch

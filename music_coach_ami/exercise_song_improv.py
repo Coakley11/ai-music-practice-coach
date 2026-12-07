@@ -839,7 +839,9 @@ def _live_instrument(question: str, session_ref: Any, ami_ctx: Any) -> tuple[str
     from music_coach_ami.coach_instrument import resolve_coach_instrument
     from music_coach_ami.instrument_realization import notation_instrument_name
 
-    s = session_ref if isinstance(session_ref, dict) else {}
+    # The app's session is Streamlit's SessionStateProxy (a Mapping, not a dict); reading it as {} picked the default saxophone (alto) for
+    # a tenor exercise - browser run 2026-12-07 "pitch relationship for Alto Saxophone can't be verified".
+    s = session_ref if isinstance(session_ref, Mapping) else {}
     m = _FOR_INSTRUMENT.search(_clean(question))
     ctx_inst = _clean((ami_ctx or {}).get("instrument")) if isinstance(ami_ctx, Mapping) else ""
     inst = _clean(resolve_coach_instrument(s, question_entity=m.group(1) if m else "", ctx_instrument=ctx_inst))

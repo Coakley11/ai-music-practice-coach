@@ -170,18 +170,65 @@ def live_practice_key(session: Mapping[str, Any]) -> str:
     return _clean(session.get("display_key"))
 
 
+PK_QUEUE_KEY = "_ami_pending_practice_key"      # an AMI-requested Practice Key change, committed at the start of the next run
+PK_RESULT_KEY = "_ami_practice_key_result"
+
+
+def _song_identity(session: Mapping[str, Any]) -> str:
+    try:
+        from songs.music_source import resolve_active_song_identity
+
+        return _clean(resolve_active_song_identity(session))
+    except Exception:
+        return ""
+
+
+def queue_practice_key(session: MutableMapping[str, Any], token: str, *, reason: str) -> dict[str, Any]:
+    """Ask for a Practice Key change. It cannot be written from inside a run that has already drawn the Practice Key controls
+    (Streamlit refuses to change a widget's value after the widget exists - browser run 12-07: StreamlitAPIException), so it is
+    committed by ``apply_queued_practice_key`` at the start of the next run, before any key control is drawn - the same moment a
+    user's own change on a key control is committed."""
+    rec = {"token": _clean(token), "from": live_practice_key(session), "reason": reason, "song_identity": _song_identity(session)}
+    session[PK_QUEUE_KEY] = rec
+    session.pop(PK_RESULT_KEY, None)
+    return rec
+
+
+def apply_queued_practice_key(session: MutableMapping[str, Any]) -> dict[str, Any] | None:
+    """Commit a queued Practice Key change through Backing's own control (``commit_backing_practice_key`` - the same write as
+    choosing the key on Backing). Dropped if the song changed in between. Never writes the Original Key. Returns the result."""
+    rec = session.pop(PK_QUEUE_KEY, None)
+    if not isinstance(rec, dict) or not _clean(rec.get("token")):
+        return None
+    out = {"from": _clean(rec.get("from")), "to": _clean(rec.get("token")), "reason": rec.get("reason"), "changed": False}
+    if rec.get("song_identity") and _song_identity(session) not in ("", rec["song_identity"]):
+        out["dropped"] = "the song changed before the key could be set"
+    else:
+        try:
+            from backing_practice_key_control import commit_backing_practice_key
+
+            out["to"] = _clean(commit_backing_practice_key(session, out["to"])) or out["to"]
+            out["changed"] = True
+        except Exception as exc:
+            out["error"] = f"{type(exc).__name__}: {exc}"[:200]
+    session[PK_RESULT_KEY] = out
+    for key in (PENDING_KEY, ACTIVE_KEY):        # the Backing badge says what was set
+        if rec.get("reason") == "practice_with_backing" and isinstance(session.get(key), dict):
+            session[key]["practice_key"] = out
+    return out
+
+
 def adopt_exercise_key(session: MutableMapping[str, Any], exd: Mapping[str, Any]) -> dict[str, Any]:
     """Practice with Backing (owner 2026-12-07): the session Practice Key becomes the exercise's sounding key, through Backing's own
     Practice Key control (the same write as choosing it on Backing), so the accompaniment, chords, lead sheet, Key Cycling and the
-    exercise all agree. The song's Original Key is never written, and nothing restores the previous Practice Key afterwards."""
+    exercise all agree. The song's Original Key is never written, and nothing restores the previous Practice Key afterwards.
+    Queued here, committed at the start of the next run (see ``queue_practice_key``)."""
     want, live = exercise_concert_key(exd), live_practice_key(session)
     out = {"from": live, "to": want, "changed": False}
     if not want or same_key(want, live):
         return out
-    from backing_practice_key_control import commit_backing_practice_key
-
-    committed = _clean(commit_backing_practice_key(session, want)) or want
-    return {**out, "to": committed, "changed": True}
+    queue_practice_key(session, want, reason="practice_with_backing")
+    return {**out, "changed": True, "queued": True}
 
 
 def written_view_on(session: Mapping[str, Any]) -> bool:

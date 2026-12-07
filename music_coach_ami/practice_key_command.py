@@ -49,10 +49,9 @@ def handle(question: str, session_state: Any) -> Any:
     if abe.same_key(token, before):
         return _response(f"The Practice Key is already **{label}** (concert), so nothing changed.", [],
                          next_action="Ask for an exercise, or open Backing.", diag={**base, "practice_key_changed": False})
-    try:
-        from backing_practice_key_control import commit_backing_practice_key
-
-        committed = _clean(commit_backing_practice_key(session_state, token)) or token
+    try:   # committed through Backing's own control as this answer appears (the start of the next run, before any key control)
+        abe.queue_practice_key(session_state, token, reason="ami_command")
+        committed = token
     except Exception as exc:
         return _response(f"I couldn't change the Practice Key ({type(exc).__name__}), so it is still **{abe.key_label(before)}**.", [],
                          next_action="Change it on Backing's Practice Key control.",
