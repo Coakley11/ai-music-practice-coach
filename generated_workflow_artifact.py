@@ -180,7 +180,7 @@ def restore_generated_jam_from_backing_context(session: Any) -> bool:
             source_type="generated",
             play_intensity=str(snap.intensity or ""),
             play_level=str(snap.level or ""),
-            ensemble=str(snap.ensemble or "") if owner == "jam_session_generator" else "",
+            ensemble=_owner_ensemble(owner, snap.ensemble),
         )
         save_workflow_blob(session, blob, source="restore_generated_jam_from_backing_context")
         changed = True
@@ -244,7 +244,7 @@ def owner_jam_performance_settings(
             return {
                 "intensity": normalize_backing_play_intensity(str(src[0] or "")),
                 "level": level,
-                "ensemble": str(src[2] or "") if owner == "jam_session_generator" else "",
+                "ensemble": _owner_ensemble(owner, src[2]),
             }
 
     def _get(key: str) -> str:
@@ -257,8 +257,41 @@ def owner_jam_performance_settings(
     intensity = normalize_backing_play_intensity(raw_intensity)  # no Difficulty fallback
     level = _get(JAM_DIFFICULTY_KEY_FOR_OWNER.get(owner, "")) or str(fallback_level or "").strip()
     level = next((d for d in _JAM_DIFFICULTIES if d.lower() == level.lower()), "Intermediate")
-    ensemble = _get(JAM_ENSEMBLE_KEY) if owner == "jam_session_generator" else ""
+    if owner == "jam_session_generator":
+        ensemble = _get(JAM_ENSEMBLE_KEY)
+    elif owner == "style_jam":
+        ensemble = _style_jam_horn_ensemble(_get(STYLE_JAM_HORNS_KEY))
+    else:
+        ensemble = ""
     return {"intensity": intensity, "level": level, "ensemble": ensemble}
+
+
+# Style Jam's Horn section ("Off" / "On"): On plays the Jazz quintet's horns (backing_catalog_horns). Its record keeps
+# the ensemble it plays, as the Generator's does; Style Jam's band is otherwise its style's own ("").
+STYLE_JAM_HORNS_KEY = "improv_style_horns"
+
+
+def _style_jam_horn_ensemble(choice: Any) -> str:
+    try:
+        from backing_catalog_horns import style_jam_ensemble
+
+        return style_jam_ensemble(choice)
+    except Exception:
+        return ""
+
+
+def _owner_ensemble(owner: str, ensemble: Any) -> str:
+    """The ensemble a jam's record may name: the Generator any, Style Jam only its horn section."""
+    value = str(ensemble or "")
+    if owner == "jam_session_generator":
+        return value
+    if owner == "style_jam":
+        try:
+            from backing_catalog_horns import STYLE_JAM_HORN_ENSEMBLE
+        except ImportError:
+            return ""
+        return value if value == STYLE_JAM_HORN_ENSEMBLE else ""
+    return ""
 
 
 @dataclass

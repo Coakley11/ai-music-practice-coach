@@ -167,6 +167,14 @@ def _jam_play_settings_mutator(owner: str, vals: dict[str, Any]):
             b.play_intensity = str(vals["intensity"])
         if owner == GENERATOR and vals.get("ensemble"):
             b.ensemble = str(vals["ensemble"])
+        elif owner != GENERATOR and vals.get("horns"):
+            # Style Jam's Horn section: the Jazz quintet's horns when On (and playable), its own band when Off.
+            try:
+                from backing_catalog_horns import style_jam_ensemble
+
+                b.ensemble = style_jam_ensemble(vals["horns"])
+            except ImportError:
+                pass
 
     return _apply
 

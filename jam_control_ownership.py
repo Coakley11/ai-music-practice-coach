@@ -67,6 +67,8 @@ CONTROL_KEYS: dict[str, dict[str, str]] = {
         "intensity": "improv_groove",
         "level": "improv_difficulty",
         "bpm": "improv_style_bpm",
+        # Horn section "Off" / "On" (the jam's own; its record keeps it as the ensemble "Jazz quintet" or "").
+        "horns": "improv_style_horns",
     },
     GENERATOR: {
         "style": "improv_jam_style",
@@ -187,6 +189,7 @@ def _option(value: Any, options: tuple[str, ...] | list[str]) -> str:
 
 
 def _control_options() -> dict[str, tuple[str, ...]]:
+    from backing_catalog_horns import STYLE_JAM_HORN_CHOICES
     from improvisation_intelligence import DIFFICULTY_LEVELS, GROOVE_INTENSITY, MOOD_OPTIONS, STYLE_JAM_STYLES
 
     return {
@@ -195,6 +198,7 @@ def _control_options() -> dict[str, tuple[str, ...]]:
         "intensity": tuple(GROOVE_INTENSITY),
         "level": tuple(DIFFICULTY_LEVELS),
         "ensemble": jam_ensembles(),
+        "horns": tuple(STYLE_JAM_HORN_CHOICES),
     }
 
 
@@ -211,6 +215,10 @@ def record_control_values(blob: Any, owner: str) -> dict[str, Any]:
     }
     if owner == GENERATOR:
         out["ensemble"] = str(getattr(blob, "ensemble", "") or "")
+    elif owner == STYLE_JAM:
+        from backing_catalog_horns import style_jam_choice_for_ensemble
+
+        out["horns"] = style_jam_choice_for_ensemble(getattr(blob, "ensemble", ""))
     try:
         bpm = int(getattr(blob, "tempo_bpm", 0) or 0)
     except (TypeError, ValueError):

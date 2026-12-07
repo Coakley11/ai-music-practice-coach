@@ -214,7 +214,7 @@ _FORM_FIELDS = {
     "jam_session_generator": (("ensemble", "ensemble"), ("style", "style"), ("key", "key"), ("bpm", "bpm"),
                               ("mood", "mood"), ("intensity", "intensity"), ("difficulty", "level")),
     "style_jam": (("style", "style"), ("key", "key"), ("bpm", "bpm"), ("mood", "mood"), ("intensity", "intensity"),
-                  ("level", "level")),
+                  ("level", "level"), ("horns", "horns")),
 }
 
 

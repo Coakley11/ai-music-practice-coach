@@ -449,9 +449,12 @@ def arrange(
     seed: int = 0,
     phrase_weights: dict | None = None,
     phrase_dynamics: dict | None = None,
+    setups: bool = True,
 ) -> Arrangement:
     """The two horns' notes for the take, phrase by phrase (see the module doc). ``phrase_dynamics`` (the
-    arrangement plan's): bar index -> velocity offset for the phrase starting there (soft under a soloist)."""
+    arrangement plan's): bar index -> velocity offset for the phrase starting there (soft under a soloist).
+    ``setups=False`` (a Catalog song's Ballad / Bossa / swing backgrounds, backing_catalog_horns) leaves out the
+    shots and pickups at the end of a section: each phrase ends as its texture wrote it."""
     hi_h, lo_h = bh.horn(top), bh.horn(bottom)
     bars = [b for b in bars if b.chords]
     if not bars:
@@ -549,6 +552,8 @@ def arrange(
                     w.shots(bar, (pattern[0],), v, hold_last=True)
                 elif i % 2 == 0 or rng.random() < 0.5:
                     w.shots(bar, pattern, v)
+        if not setups:
+            continue
         # With a plan, a resting section stays at rest unless the horns come in on the next one.
         setup = phrase_weights is None or tex != "rest" or next_tex in ("riff", "hits", "pad")
         quiet = tex in ("rest", "solo_pad", "response")

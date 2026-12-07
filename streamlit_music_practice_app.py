@@ -4761,9 +4761,10 @@ def _on_backing_strings_change() -> None:
         pass
 
 
-def _backing_arrangement_tag(strings: bool | None = None, performance=None) -> str:
+def _backing_arrangement_tag(strings: bool | None = None, performance=None, horns=()) -> str:
     """The renderer identity of a take. A generated jam's performance plan is part of it, so a
-    different mood / intensity / difficulty / band is a different take, never a replayed one."""
+    different mood / intensity / difficulty / band is a different take, never a replayed one. A song's
+    Horn section (``horns``, backing_catalog_horns) is too; without it the tag is exactly as before."""
     if strings is None:
         strings = _backing_strings_on()
     from backing_audio import drum_renderer_tag
@@ -4772,9 +4773,84 @@ def _backing_arrangement_tag(strings: bool | None = None, performance=None) -> s
     from backing_pianist import piano_renderer_tag
     from backing_rock_guitar import guitar_renderer_tag
 
+    _horns_tag = ""
+    if horns:
+        from backing_catalog_horns import take_tag as _catalog_horns_tag
+
+        _horns_tag = _catalog_horns_tag(tuple(horns))
     return (_BACKING_RENDERER_TAG + drum_renderer_tag() + piano_renderer_tag() + bass_renderer_tag() + guitar_renderer_tag()
             + loudness_renderer_tag() + ("+strings" if strings else "")
-            + (performance.tag() if performance is not None else ""))
+            + (performance.tag() if performance is not None else "") + _horns_tag)
+
+
+def _backing_horn_section_widget_key(sync_id: Any) -> str:
+    import zlib as _zlib
+
+    return f"backing_horn_section_toggle_{_zlib.crc32(str(sync_id or '').encode('utf-8', 'replace')):08x}"
+
+
+def _on_backing_horn_section_change(sync_id: str, widget_key: str) -> None:
+    """The Horn section switch (a Catalog song's arrangement setting, like Strings): a new take is needed."""
+    from backing_card_commands import apply_pending_card_pause
+    import backing_catalog_horns as _ch
+
+    apply_pending_card_pause(st.session_state)
+    _ch.set_choice(st.session_state, sync_id, bool(st.session_state.get(widget_key, False)))
+    note_playback_settings_changed(st.session_state, reason="backing_horns")
+    try:
+        from backing_key_cycle import is_cycle_active
+
+        if is_cycle_active(st.session_state):
+            return  # the cycle's prefetch carries the choice: it sounds from the next prepared key pass
+    except Exception:
+        pass
+    try:
+        from songs.key_state import BACKING_NEEDS_REGEN, invalidate_backing_cache
+
+        invalidate_backing_cache(st)
+        st.session_state[BACKING_NEEDS_REGEN] = True
+    except Exception:
+        pass
+
+
+def _render_backing_horn_section_toggle(*, sync_id: str, style: str, meter: str, genre: str = "") -> None:
+    """The Horn section switch: only for a Catalog song whose groove takes horns, in 4/4, while both recorded
+    horns can play on this server. Off for every new song (the choice lasts for this song visit)."""
+    if not style:
+        return
+    try:
+        import backing_catalog_horns as _ch
+
+        if not _ch.eligible(style, meter, genre=genre):
+            return
+    except Exception:
+        return
+    _wk = _backing_horn_section_widget_key(sync_id)
+    st.toggle(
+        f"Horn section ({_ch.HORN_SECTION_LABEL.lower()})",
+        value=_ch.choice_on(st.session_state, sync_id),
+        key=_wk,
+        on_change=_on_backing_horn_section_change,
+        args=(str(sync_id or ""), _wk),
+        help=_ch.HELP_TEXT,
+    )
+
+
+def _backing_catalog_horns_for_take(*, card_kind: str, style: str, meter: str, sync_id: Any, genre: str = "") -> tuple[str, ...]:
+    """The horns this take plays (backing_catalog_horns): only a Catalog song with its Horn section on, an eligible
+    groove and meter, and both horns playable here; ``()`` for everything else (renders exactly as before)."""
+    if str(card_kind or "") != "song":
+        return ()
+    try:
+        if km.is_voice_mode(st.session_state) and km.is_karaoke_session_active(st.session_state):
+            return ()
+        import backing_catalog_horns as _ch
+
+        if not _ch.choice_on(st.session_state, sync_id):
+            return ()
+        return _ch.horns_for_take(True, style, meter, genre=genre)
+    except Exception:
+        return ()
 
 
 def _jam_performance_plan_for(ctx, style):
@@ -4803,6 +4879,7 @@ def _cached_backing_wav(
     musical_profile=None,
     strings: bool = False,
     performance=None,
+    horns=(),
 ) -> tuple[bytes, bool]:
     cached = _BACKING_WAV_CACHE.get(signature)
     if cached is not None:
@@ -4821,6 +4898,7 @@ def _cached_backing_wav(
         musical_profile=musical_profile,
         strings=strings,
         performance=performance,
+        **({"horns": tuple(horns)} if horns else {}),
     )
     _BACKING_WAV_CACHE[signature] = wav
     _evict_oldest(_BACKING_WAV_CACHE)
@@ -5055,6 +5133,7 @@ def _cached_backing_wav_nonblocking(
     take_request=None,
     install_when_done: bool = False,
     performance=None,
+    horns=(),
 ) -> tuple[bytes | None, str]:
     """Prefetch-only variant of ``_cached_backing_wav``: never blocks.
 
@@ -5098,6 +5177,7 @@ def _cached_backing_wav_nonblocking(
             musical_profile=musical_profile,
             strings=strings,
             performance=performance,
+            **({"horns": tuple(horns)} if horns else {}),
         )
         fut._backing_take_request = take_request
         _BACKING_WAV_FUTURES[signature] = fut
@@ -16182,8 +16262,11 @@ def _render_backing_step2_playback_action(
     locked_style: str = "",
     locked_meter: str = "",
     bpm_container: Any = None,
+    horn_section_style: str = "",
 ) -> tuple[int, bool]:
     """Unified tempo, playback scope, loops, and play controls.
+
+    ``horn_section_style`` (a Catalog song's groove; '' for every other source) offers the Horn section switch.
 
     ``bpm_container`` (the active song card's BPM column) hosts the one BPM
     control; without a card it stays in this panel.
@@ -16560,6 +16643,9 @@ def _render_backing_step2_playback_action(
                 help="Adds a soft string section under the piano. Arrangement only: "
                 "song, key and tempo stay the same.",
             )
+            _render_backing_horn_section_toggle(sync_id=str(song_id or ""), style=str(horn_section_style or ""),
+                                                meter=str(applied_meter or default_meter or "4/4"),
+                                                genre=str((song_data or {}).get("genre") or ""))
             from backing_count_in import count_in_enabled as _ci_enabled, set_count_in_enabled as _ci_set
 
             # The choice lives in a plain session key. The toggle has no key and starts from that choice, and only
@@ -24209,6 +24295,11 @@ elif _studio_page == "backing":
     # Backing Engine 2.0: a generated jam's band plays its own Mood / Groove intensity /
     # Difficulty / Ensemble. Songs get None and render exactly as before.
     _backing_performance = _jam_performance_plan_for(_creative_backing_ctx, resolved_groove)
+    # A Catalog song's Horn section (backing_catalog_horns): () unless switched on for this song visit.
+    _backing_catalog_horns = _backing_catalog_horns_for_take(
+        card_kind=_backing_card_kind, style=resolved_groove, meter=backing_time_signature, sync_id=_bpm_sync_id,
+        genre=str((song_data or {}).get("genre") or ""),
+    )
     _humanize_level = "Strong"
     _preserve_exact_timing = bool(st.session_state.get(BACKING_PRESERVE_EXACT_KEY, False))
     _humanize_song_data = song_data
@@ -24470,7 +24561,7 @@ elif _studio_page == "backing":
             int(_chord_n),
             int(_kc_short_bars),
             _backing_chord_digest(_backing_digest_sections, _audio_signature_key, selected_section_names),
-            _backing_arrangement_tag(performance=_backing_performance),
+            _backing_arrangement_tag(performance=_backing_performance, horns=_backing_catalog_horns),
             # Backing state v2 (user, 2026-12-04): a take belongs to the source that requested it. With the owner in
             # its identity a take built for an earlier song or jam can never stand in for the current source's.
             _backing_take_owner_tag,
@@ -24501,6 +24592,12 @@ elif _studio_page == "backing":
         locked_style=_locked_creative_style,
         locked_meter=_locked_creative_meter,
         bpm_container=(_backing_card_cols[1] if _backing_card_cols else None),
+        horn_section_style=(
+            resolved_groove
+            if _backing_card_kind == "song"
+            and not (km.is_voice_mode(st.session_state) and km.is_karaoke_session_active(st.session_state))
+            else ""
+        ),
     )
     if _play_clicked:
         # Lead sheet On (the card's toggle, or an Open lead sheet click): Play opens it for the take it makes.
@@ -24549,6 +24646,10 @@ elif _studio_page == "backing":
     except Exception:
         pass
     _backing_performance = _jam_performance_plan_for(_creative_backing_ctx, resolved_groove)
+    _backing_catalog_horns = _backing_catalog_horns_for_take(
+        card_kind=_backing_card_kind, style=resolved_groove, meter=backing_time_signature, sync_id=_bpm_sync_id,
+        genre=str((song_data or {}).get("genre") or ""),
+    )
     _status_bpm = int(bpm or 0)
     try:
         from backing_play_session import current_backing_play_bpm as _fill_play_bpm
@@ -25900,6 +26001,7 @@ elif _studio_page == "backing":
                             strings=_backing_strings_on(),
                             take_request=_take_request,
                             performance=_backing_performance,
+                            **({"horns": _backing_catalog_horns} if _backing_catalog_horns else {}),
                         )
                         if _wav_status in ("started", "pending") and _prior_wav_present:
                             # Only go async when there is already audio loaded: the
@@ -26602,6 +26704,7 @@ elif _studio_page == "backing":
                     "performance": _backing_performance,
                     "humanize_song": _humanize_song_data,
                     "strings": _backing_strings_on(),
+                    "horns": tuple(_backing_catalog_horns or ()),
                     "gen": arm_key_cycle_prefetch(st.session_state),
                     "take_request": capture_take_request(st.session_state, prefetch=True),
                 }
@@ -26743,7 +26846,7 @@ elif _studio_page == "backing":
                                 and _ck[9] == snap.get("preserve")
                                 and _ck[10] == snap.get("profile_sig")
                                 and _ck[-2] == _pf_digest
-                                and _ck[-1] == _backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance"))
+                                and _ck[-1] == _backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance"), tuple(snap.get("horns") or ()))
                             ):
                                 _have = True
                                 _hit_sig = _ck
@@ -27063,7 +27166,7 @@ elif _studio_page == "backing":
                         int(len(_ch or ())),
                         int(_pf_short),
                         _backing_chord_digest(_secs, tgt, snap["section_names"]),
-                        _backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance")),
+                        _backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance"), tuple(snap.get("horns") or ())),
                     )
                     def _kc_push_next_buffer() -> None:
                         try:
@@ -27180,6 +27283,7 @@ elif _studio_page == "backing":
                         take_request=snap.get("take_request"),
                         install_when_done=True,
                         performance=snap.get("performance"),
+                        **({"horns": tuple(snap.get("horns"))} if snap.get("horns") else {}),
                     )
                     if _wav_status in ("started", "pending"):
                         return
