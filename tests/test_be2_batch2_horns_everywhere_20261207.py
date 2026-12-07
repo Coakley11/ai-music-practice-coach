@@ -45,8 +45,11 @@ def test_a_horn_player_gets_more_rests_shorter_runs_and_a_lower_level():
     for style in ch.HORN_STYLES:
         pol = ch.policy(style)
         roomy = ch.space_policy(pol, ch.SPACE_HORN)
-        assert roomy.max_run == 1 and roomy.min_rest > pol.min_rest
-        assert roomy.extra_lu <= pol.extra_lu - 3.0 and roomy.velocity < pol.velocity
+        # 2026-12-07 rebalance: the style's own runs, a few more rests, about 2 LU lower, lighter writing.
+        assert roomy.max_run == pol.max_run and pol.min_rest < roomy.min_rest <= pol.min_rest + 0.05 + 1e-9
+        assert roomy.extra_lu == pytest.approx(pol.extra_lu - 2.0) and roomy.velocity < pol.velocity
+        assert not set(roomy.palettes[ch.MELODY]) & {"riff", "call", "hits", "staggered"}  # nothing busy over the tune
+        assert roomy.palettes[ch.MELODY].get("solo_pad", 0) > 0 and roomy.palettes[ch.MELODY].get("response", 0) > 0
         for group in (ch.MELODY, ch.SOLO):
             w0, w1 = pol.palettes[group], roomy.palettes[group]
             share = lambda w: w.get("rest", 0.0) / sum(w.values())  # noqa: E731
@@ -62,7 +65,7 @@ def test_with_a_horn_player_the_section_still_plays_but_leaves_room(style):
     phrases = ch.phrases_for(cl, n)
     plain = ch.plan_textures(phrases, style, seed=7)
     roomy = ch.plan_textures(phrases, style, seed=7, space=ch.SPACE_HORN)
-    assert ch.longest_run(roomy) <= 1 or len(phrases) <= 2
+    assert ch.longest_run(roomy) <= ch.policy(style).max_run or len(phrases) <= 2
     assert ch.rest_share(phrases, roomy) >= ch.rest_share(phrases, plain)
     assert ch.rest_share(phrases, roomy) >= ch.space_policy(ch.policy(style), ch.SPACE_HORN).min_rest - 1e-9 \
         or len(phrases) <= 2

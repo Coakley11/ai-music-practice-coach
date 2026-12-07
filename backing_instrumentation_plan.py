@@ -175,7 +175,9 @@ def musician_room(instrument: Any) -> dict[str, float]:
     (horns / woodwinds lower). A wind player gets the most; another melody instrument a little; others none."""
     fam = musician_family(instrument)
     if fam or str(instrument or "").strip().lower() in ("wind", "horn"):
-        return {"rest_bias": 0.35, "level_db": -3.0}
+        # Rebalanced 2026-12-07 (was 0.35 / -3 dB): the room comes from level, placement and lighter parts, not
+        # from removing whole sections (a tenor player still hears a musically interesting band).
+        return {"rest_bias": 0.12, "level_db": -2.0}
     low = str(instrument or "").lower()
     if any(k in low for k in ("violin", "viola", "cello", "voice", "vocal", "sing", "harmonica")):
         return {"rest_bias": 0.15, "level_db": -1.5}
@@ -258,13 +260,17 @@ def plan_song(
     colour_i = 0
     n_harm = 0
     # Lettered / unlabelled sections (neutral) that may be harmonised: every second one and the last one, in a horn-
-    # section idiom, for a musician who is not a wind player (a wind player carries the tune: no section over it).
+    # section idiom, for a musician who is not a wind player. A wind player carries the tune: no section over it --
+    # one wind answers in the gaps there instead (2026-12-07 rebalance: room, not silence).
     neutral_at = [i for i, r in enumerate(roles) if r == NEUTRAL]
     harmonised_neutral = set()
-    if INTERLUDE in pal.harmonised_roles and not wp:
+    if INTERLUDE in pal.harmonised_roles:
         harmonised_neutral = {i for k, i in enumerate(neutral_at) if k % 2 == 1}
         if len(neutral_at) >= 2:
             harmonised_neutral.add(neutral_at[-1])
+    answer_neutral = harmonised_neutral if wp else set()
+    if wp:
+        harmonised_neutral = set()
     seen_roles: dict[str, int] = {}
     for i, role in enumerate(roles):
         repeat_index = seen_roles.get(role, 0)
@@ -281,6 +287,11 @@ def plan_song(
         elif role == INTRO:
             if colours and rng.random() < 0.3:
                 winds, part = (colours[0],), FILL  # one pickup into the tune
+        elif i in answer_neutral and (section_horns or colours):
+            # A wind player's tune: one wind (not of the musician's family when another can) answers in its gaps or
+            # pads under it, where a pianist would hear the section harmonised.
+            pool = [w for w in section_horns + colours if _FAMILY_OF.get(w, "") != mfam] or list(section_horns + colours)
+            winds, part = (pool[colour_i % len(pool)],), (RESPONSE if rng.random() < 0.6 else PAD)
         elif ((role in pal.harmonised_roles or i in harmonised_neutral) and section_horns and horn_run < 2
               and rng.random() > busy_rest * 0.6 and not (wp and role == PRE)):  # a wind player carries the tune into the chorus: no riff over it
             winds, part = section_horns, (HARMONISED if role != PRE else RIFF)

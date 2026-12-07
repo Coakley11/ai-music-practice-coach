@@ -307,6 +307,7 @@ def split_player(horns: Sequence[str]) -> str:
 
 _BUSY_TEXTURES = ("riff", "call", "hits", "staggered", "pad")
 _ROOM_GROUPS = (MELODY, PRE, BRIDGE, SOLO)  # where the musician carries the tune or solos
+_OVER_THE_TUNE = ("riff", "call", "hits", "staggered")  # busy lines a wind player never gets over a verse / head
 
 
 def space_policy(pol: "StylePolicy | None", space: str) -> "StylePolicy | None":
@@ -314,8 +315,12 @@ def space_policy(pol: "StylePolicy | None", space: str) -> "StylePolicy | None":
     if pol is None or space not in (SPACE_HORN, SPACE_MELODIC):
         return pol
     horn = space == SPACE_HORN
-    busy_scale = 0.45 if horn else 0.75
-    rest_scale = 1.6 if horn else 1.25
+    # Rebalanced 2026-12-07 (user: "Do not make the horn accompaniment excessively sparse ... find an appropriate
+    # balance"): a wind player's room comes mainly from register, level, placement (answers in the gaps, pads under
+    # the tune) and lighter writing, not from removing phrases -- a tenor player hears ~70-85 % of a pianist's horn
+    # phrases (was ~30-60 %).
+    busy_scale = 0.7 if horn else 0.75
+    rest_scale = 1.15 if horn else 1.25
     palettes: dict[str, dict[str, float]] = {}
     for group, weights in pol.palettes.items():
         w = dict(weights)
@@ -323,6 +328,11 @@ def space_policy(pol: "StylePolicy | None", space: str) -> "StylePolicy | None":
             for tex in list(w):
                 if tex in _BUSY_TEXTURES:
                     w[tex] = w[tex] * busy_scale
+            if horn and group == MELODY:
+                # Over the tune itself never a riff, a call or shots: answers in its gaps and pads under it.
+                for tex in _OVER_THE_TUNE:
+                    w.pop(tex, None)
+                w["solo_pad"] = max(float(w.get("solo_pad", 0.0)), 1.0)
             w["rest"] = float(w.get("rest", 0.5)) * rest_scale + (1.0 if group == SOLO and horn else 0.0)
             if horn and group != SOLO:
                 w["response"] = max(float(w.get("response", 0.0)), 1.0)  # answers in the gaps, not over the line
@@ -330,10 +340,10 @@ def space_policy(pol: "StylePolicy | None", space: str) -> "StylePolicy | None":
     return replace(
         pol,
         palettes=palettes,
-        max_run=1 if horn else pol.max_run,
-        min_rest=min(0.75 if horn else 0.70, pol.min_rest + (0.15 if horn else 0.08)),
-        velocity=pol.velocity - (0.04 if horn else 0.02),
-        extra_lu=pol.extra_lu - (3.0 if horn else 1.5),
+        max_run=pol.max_run,  # the style's own (a solo never gets two phrases running: combine_with_instrumentation)
+        min_rest=min(0.70, pol.min_rest + (0.05 if horn else 0.08)),
+        velocity=pol.velocity - (0.03 if horn else 0.02),
+        extra_lu=pol.extra_lu - (2.0 if horn else 1.5),
     )
 
 
@@ -345,7 +355,9 @@ def take_tag(horns: Sequence[str]) -> str:
     from backing_horn_arranger import arranger_tag
 
     tb = "tb" if trombone_playable() else ""  # the third part plays (Jazz / Blues / Funk) only with its pack
-    sp = {SPACE_HORN: "+roomh", SPACE_MELODIC: "+roomm"}.get(space, "")
+    # roomh2: the 2026-12-07 rebalance (a wind player hears most of the band's phrases, written lighter): a take
+    # rendered with the sparser room is never replayed as this one. A pianist's take keeps its identity.
+    sp = {SPACE_HORN: "+roomh2", SPACE_MELODIC: "+roomm"}.get(space, "")
     return f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(names[0], names[1]) + band_tag(split_player(horns)) + sp
 
 

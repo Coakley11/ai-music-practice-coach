@@ -65,7 +65,7 @@ def test_a_tenor_player_gets_room_but_nothing_is_excluded():
     assert any(ip.TENOR in p.band_winds for p in tenor)  # the tenor can still be in the band
     for p in tenor:
         for s in p.sections:
-            assert s.level_db <= 0.5 - 3.0 + 1e-9  # lower than for a pianist
+            assert s.level_db <= 0.5 - 2.0 + 1e-9  # lower than for a pianist (2026-12-07 rebalance: -2 dB)
             if s.role in (ip.VERSE, ip.PRE, ip.NEUTRAL) and s.winds:
                 assert s.wind_part in (ip.FILL, ip.PAD, ip.RESPONSE)  # answers in the gaps, no line over the tune
 
@@ -148,3 +148,33 @@ def test_repeat_index_counts_each_roles_occurrences():
     got = [(s.role, s.repeat_index) for s in plan.sections]
     assert got[1] == (ip.VERSE, 0) and got[4] == (ip.VERSE, 1)
     assert got[3] == (ip.CHORUS, 0) and got[5] == (ip.CHORUS, 1) and got[8] == (ip.CHORUS, 2)
+
+
+def test_a_wind_players_room_is_balanced_not_silence():
+    """2026-12-07 rebalance: a tenor player keeps most of the band's wind sections (room from level / placement)."""
+    assert ip.musician_room("Tenor Saxophone") == {"rest_bias": 0.12, "level_db": -2.0}
+    for form, style in ((POP_FORM, "Funk groove"), (JAZZ_FORM, "Jazz swing")):
+        plain = [ip.plan_song(form, style=style, song_id=f"b{k}", available=ALL) for k in range(30)]
+        tenor = [ip.plan_song(form, style=style, song_id=f"b{k}", instrument="Tenor Saxophone", available=ALL)
+                 for k in range(30)]
+        playing = lambda plans: sum(bool(s.winds) for p in plans for s in p.sections)  # noqa: E731
+        assert playing(tenor) >= 0.7 * playing(plain), (style, playing(tenor), playing(plain))
+        assert playing(tenor) <= playing(plain)
+
+
+def test_lettered_sections_answer_a_wind_player_instead_of_resting():
+    form = ["A1", "A2", "B", "A3"]
+    for k in range(20):
+        plan = ip.plan_song(form, style="Jazz swing", song_id=f"l{k}", instrument="Tenor Saxophone", available=ALL)
+        for s in plan.sections:
+            assert s.wind_part != ip.HARMONISED  # no section over the tune
+        last = plan.sections[-1]
+        assert len(last.winds) == 1 and last.wind_part in (ip.RESPONSE, ip.PAD)
+        assert ip._FAMILY_OF.get(last.winds[0]) != "sax" or all(
+            ip._FAMILY_OF.get(w) == "sax" for w in plan.band_winds)
+
+
+def test_the_same_input_always_plans_the_same():
+    a = ip.plan_song(POP_FORM, style="Pop groove", song_id="same", instrument="Tenor Saxophone", available=ALL)
+    b = ip.plan_song(POP_FORM, style="Pop groove", song_id="same", instrument="Tenor Saxophone", available=ALL)
+    assert a == b and ip.plan_tag(a) == ip.plan_tag(b)

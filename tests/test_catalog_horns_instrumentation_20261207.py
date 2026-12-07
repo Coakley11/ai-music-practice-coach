@@ -194,6 +194,9 @@ def test_a_tenor_player_gets_room_and_every_wind_stays_possible():
             used_plain |= {x for _b, w in _playing(plain) for x in w}
             used_tenor |= {x for _b, w in _playing(tenor) for x in w}
     assert plays_tenor < plays_plain
+    # 2026-12-07 rebalance: room from level / placement / lighter writing, not silence -- at least ~70 % of a
+    # pianist's playing phrases.
+    assert plays_tenor >= 0.7 * plays_plain, (plays_tenor, plays_plain)
     assert "tenor" in used_tenor  # never excluded only because its range overlaps the musician's
     assert len(used_tenor) >= 6 and len(used_plain) >= 7
 
@@ -274,3 +277,13 @@ def test_a_single_wind_fill_renders(inst):
     assert set(w.notes) == {inst} and len(w.notes[inst]) >= 3
     y = bh.render_line(w.notes[inst], 22050, gain=1.0, seconds=2 * 4 * BEAT + 0.5, seed="fill", instrument=inst)
     assert y is not None and np.all(np.isfinite(y)) and float(np.max(np.abs(y))) > 1e-3
+
+
+@pytest.mark.parametrize("style", list(SONGS))
+def test_a_tenor_player_never_loses_every_wind_where_a_pianist_has_them(style):
+    """The Bossa / sax case: a song whose band plays for a pianist plays (lighter) for a tenor player too."""
+    for seed in range(1, 13):
+        _c, _n, plain = _arr(style, seed)
+        _c, _n, tenor = _arr(style, seed, player="sax", space=ch.SPACE_HORN)
+        if _playing(plain):
+            assert _playing(tenor), (style, seed)
