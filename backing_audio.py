@@ -3481,7 +3481,9 @@ def synthesize_chords_to_numpy(
                         song_seed=_kit_song_seed,
                         bar_index=idx,
                         fill_rate=float(plan.drums.fills) if plan is not None else 1.0,
-                        fill=(_arr_bar.fill if _arr_bar is not None else (_sbar.fill if _sbar is not None else "")),
+                        # The section plan's fill size (not for a jam drummer asked to leave space: their own rate).
+                        fill=(_arr_bar.fill if _arr_bar is not None else (
+                            _sbar.fill if _sbar is not None and (plan is None or float(plan.drums.fills) >= 1.0) else "")),
                         move_rate=(_arr_bar.move_rate if _arr_bar is not None else 1.0),
                     )
                 ),

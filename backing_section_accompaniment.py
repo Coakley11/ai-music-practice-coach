@@ -127,7 +127,7 @@ _PIANO = {
     sa.INTERLUDE: (1.05, True, "open", 1, 1.0),
     sa.SOLO: (0.6, False, "shell", -2, 0.88),
     sa.BREAKDOWN: (0.7, False, "close", -2, 0.9),
-    sa.OUTRO: (0.95, False, "open", 0, 0.98),
+    sa.OUTRO: (1.0, True, "open", 1, 1.0),  # the song's end stays full (the ending texture thins its last bars)
 }
 # A repeated section's voicing colour (odd repeats): the same ideas, another colour.
 _VOICING_REPEAT = {"close": "open", "open": "spread", "spread": "close", "shell": "shell"}
@@ -268,7 +268,7 @@ def build(song_plan: Any, chord_list: Sequence[dict], cycle_len: int, *, style: 
             nxt_key = keys[order[k] + 1] if order[k] + 1 < len(keys) else None
             if nxt_key is None:
                 fill = "ending"
-            elif sp.fill_into_next:
+            elif sp.fill_into_next or acc_roles[nxt_key] != role:  # (a lettered tune into its out head too)
                 nsp = by_key[nxt_key]
                 fill = _fill_size(role, rep, acc_roles[nxt_key], int(nsp.repeat_index), into_final=nxt_key == final_chorus)
         # Bass: develops through the song.

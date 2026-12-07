@@ -362,6 +362,7 @@ class Pianist:
         # this section has used, and the bar's voicing colour ("" = as always).
         self._sec_phrase = 0
         self._sec_recent: list[int] = []
+        self._sec_id: tuple | None = None
         self._voicing = ""
         self.floor, self.with_melody, self.without_melody = REGISTERS.get(style, _DEFAULT_REGISTER)
         if has_guitar:
@@ -696,8 +697,12 @@ class Pianist:
             if comp.keep_ceiling:
                 self.ceiling = self.with_melody  # the soloist's register stays free
             self._voicing = str(comp.voicing or "")
-            if int(comp.block_bar) == 0:
-                self.phrase_left = 0  # a new section starts its first phrase
+            sec_id = (comp.section_key, int(comp.variant))
+            if int(comp.block_bar) == 0 or sec_id != self._sec_id:
+                # A new section starts its first phrase (also when its first bar was a hit / N.C. bar the piano
+                # did not play).
+                self._sec_id = sec_id
+                self.phrase_left = 0
                 self._sec_phrase = 0
                 self._sec_recent = []
             if self.phrase_left <= 0:
