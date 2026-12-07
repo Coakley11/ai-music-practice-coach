@@ -358,7 +358,21 @@ def take_tag(horns: Sequence[str]) -> str:
     # roomh2: the 2026-12-07 rebalance (a wind player hears most of the band's phrases, written lighter): a take
     # rendered with the sparser room is never replayed as this one. A pianist's take keeps its identity.
     sp = {SPACE_HORN: "+roomh2", SPACE_MELODIC: "+roomm"}.get(space, "")
-    return f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(names[0], names[1]) + band_tag(split_player(horns)) + sp
+    # vib1: a wind on this server sings its long pad / countermelody notes with a recorded vibrato (the flute's
+    # susvib, backing_horns.choose_vibrato). '' while no pack has vibrato: no take changes.
+    vb = "+vib1" if vibrato_winds() else ""
+    return (f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(names[0], names[1]) + band_tag(split_player(horns))
+            + sp + vb)
+
+
+def vibrato_winds() -> frozenset[str]:
+    """The available winds whose pack has a recorded vibrato sustain."""
+    try:
+        import backing_horns as _bh
+
+        return frozenset(h for h in available_winds() if _bh.has_vibrato(h))
+    except Exception:
+        return frozenset()
 
 
 def band_tag(player: str = "", available: Sequence[str] | None = None) -> str:

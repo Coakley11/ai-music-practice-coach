@@ -158,7 +158,7 @@ class HornNote:
     dur_sec: float  # how long the note is held, before its release
     midi: int  # concert pitch
     velocity: float = 0.7
-    articulation: str | None = None  # "sustain" / "staccato"; None chooses by length
+    articulation: str | None = None  # "sustain" / "staccato" / "vibrato"; None chooses by length (never vibrato)
     voice: int = 0  # which player: each voice is monophonic and breathes on its own
     swell: float = 0.0  # dB the held note grows (> 0, a crescendo) or dies away (< 0) by its release; 0: steady
 
@@ -175,6 +175,84 @@ def clamp_to_range(midi: int, low: int = TENOR_LOW, high: int = TENOR_HIGH) -> i
 
 def choose_articulation(dur_sec: float) -> str:
     return "staccato" if float(dur_sec) <= STACCATO_MAX_SEC else "sustain"
+
+
+# --- Vibrato (BE2, user-approved 2026-12-07: selective use) ---------------------------------------------------------
+# A pack may carry a recorded vibrato sustain (``articulations.vibrato``: the flute's VSCO ``susvib``). It is never
+# chosen by length alone: :func:`choose_vibrato` marks only the long, soft notes of a pad or a countermelody in a
+# style where a singing vibrato belongs (ballads, bossa, a Jewish ballad, any slow tempo), never in fills, riffs,
+# answers, fast passages or Funk / Rock, and never every note of a phrase. A pack without vibrato plays exactly as
+# before (a "vibrato" note there is a plain sustain).
+VIBRATO_MIN_BEATS = 1.2  # a note held at least this many beats ...
+VIBRATO_MIN_SEC = 0.8  # ... and this long
+VIBRATO_MAX_VELOCITY = 0.72  # moderate to soft only
+VIBRATO_SHARE = 0.6  # at most this share of a phrase's notes (and never all of them)
+VIBRATO_KEEP = 0.8  # of the long notes that qualify, about this many sing (a deterministic roll by note and seed)
+VIBRATO_SLOW_BPM = 84.0  # at or under this tempo any style that is not excluded may use it
+VIBRATO_FAST_BEATS = 1.0  # a phrase whose notes are shorter than this (median, beats) is a fast passage: none
+VIBRATO_STYLES = ("ballad", "bossa")  # "Ballad", "Jewish ballad", "Bossa nova"
+VIBRATO_EXCLUDED_STYLES = ("funk", "rock", "soul", "r&b", "disco", "punk", "metal")
+# The writer's figures (backing_catalog_horn_lines) and the planner's parts that are pads / countermelodies.
+VIBRATO_PARTS = frozenset({"pad", "pads", "wind_pad", "moving_pad", "solo_pad", "counter", "countermelody"})
+
+
+def vibrato_allowed(style: str, part: str, bpm: float | None = None) -> bool:
+    """Whether a part of this style may use vibrato at all (the notes are chosen by :func:`choose_vibrato`)."""
+    s, p = str(style or "").lower(), str(part or "").lower()
+    if p not in VIBRATO_PARTS or any(w in s for w in VIBRATO_EXCLUDED_STYLES):
+        return False
+    if any(w in s for w in VIBRATO_STYLES):
+        return True
+    return bpm is not None and 0.0 < float(bpm) <= VIBRATO_SLOW_BPM
+
+
+def _vib_roll(seed, i: int) -> float:
+    import zlib
+
+    return (zlib.crc32(f"vibrato:{seed}:{int(i)}".encode("utf-8")) % 10000) / 10000.0
+
+
+def choose_vibrato(notes: Sequence[HornNote], *, style: str, part: str, beat_sec: float, seed=0) -> list[HornNote]:
+    """``notes`` (same order) with the ones that sing marked ``articulation="vibrato"``. Deterministic by note index and
+    ``seed``. Only held notes (sustain / unmarked) of at least ``VIBRATO_MIN_BEATS`` beats and ``VIBRATO_MIN_SEC`` at
+    velocity <= ``VIBRATO_MAX_VELOCITY``, in a phrase (per voice, up to a breath) that is not a fast passage; within a
+    phrase only its longer notes (at least the phrase's median length), at most ``VIBRATO_SHARE`` of them and never all
+    of the line's notes."""
+    out = list(notes)
+    beat = float(beat_sec or 0.0)
+    if not out or beat <= 0.0 or not vibrato_allowed(style, part, 60.0 / beat):
+        return out
+    min_sec = max(VIBRATO_MIN_SEC, VIBRATO_MIN_BEATS * beat)
+    by_voice: dict[int, list[int]] = {}
+    for i, n in enumerate(out):
+        by_voice.setdefault(int(n.voice), []).append(i)
+    chosen: set[int] = set()
+    for idxs in by_voice.values():
+        idxs = sorted(idxs, key=lambda i: out[i].start_sec)
+        phrases: list[list[int]] = [[]]
+        for k, i in enumerate(idxs):
+            if k and out[i].start_sec - (out[idxs[k - 1]].start_sec + out[idxs[k - 1]].dur_sec) >= BREATH_SEC - 1e-9:
+                phrases.append([])
+            phrases[-1].append(i)
+        for ph in phrases:
+            durs = sorted(out[i].dur_sec for i in ph)
+            median = durs[len(durs) // 2]
+            if median / beat < VIBRATO_FAST_BEATS:
+                continue  # a fast passage: straight tone
+            cands = [i for i in ph if out[i].articulation in (None, "sustain") and out[i].dur_sec >= min_sec
+                     and out[i].dur_sec >= median and out[i].velocity <= VIBRATO_MAX_VELOCITY]
+            cap = int(len(ph) * VIBRATO_SHARE) if len(ph) > 1 else 1
+            cands.sort(key=lambda i: (-out[i].dur_sec, i))  # the longest first
+            sung = 0
+            for i in cands:
+                if sung >= cap:
+                    break
+                if _vib_roll(seed, i) < VIBRATO_KEEP:  # some long notes stay straight
+                    chosen.add(i)
+                    sung += 1
+    if chosen and len(chosen) == len(out):
+        chosen.discard(min(chosen, key=lambda i: (out[i].dur_sec, i)))  # never every note
+    return [replace(n, articulation="vibrato") if i in chosen else n for i, n in enumerate(out)]
 
 
 def breathe(notes: Iterable[HornNote]) -> list[HornNote]:
@@ -211,15 +289,26 @@ def _pack(instrument: str = "tenor") -> dict[str, SampledInstrument]:
     """The sustained and staccato recordings, each as a SampledInstrument (decoded audio lives in the shared cache)."""
     folder = horn(instrument).pack
     sustain = SampledInstrument(folder)
-    short = (sustain.manifest.get("articulations") or {}).get("staccato")
-    if not short:
-        # A pack recorded without short notes (BE2 batch 2: the MTG and Weresax saxophones): a short note plays the
-        # head of the sustain recording with the staccato attack / release (render_line), as its README says.
-        return {"sustain": sustain, "staccato": sustain}
-    staccato = SampledInstrument(folder)
-    staccato.zones = sorted(short, key=lambda z: z["key"])
-    staccato._keys = np.array([z["key"] for z in staccato.zones])
-    return {"sustain": sustain, "staccato": staccato}
+    arts = sustain.manifest.get("articulations") or {}
+
+    def zoned(zones) -> SampledInstrument:
+        inst = SampledInstrument(folder)
+        inst.zones = sorted(zones, key=lambda z: z["key"])
+        inst._keys = np.array([z["key"] for z in inst.zones])
+        return inst
+
+    short = arts.get("staccato")
+    # A pack recorded without short notes (BE2 batch 2: the MTG and Weresax saxophones): a short note plays the
+    # head of the sustain recording with the staccato attack / release (render_line), as its README says.
+    out = {"sustain": sustain, "staccato": zoned(short) if short else sustain}
+    if arts.get("vibrato"):
+        out["vibrato"] = zoned(arts["vibrato"])  # a recorded vibrato sustain (choose_vibrato decides where it sings)
+    return out
+
+
+def has_vibrato(instrument: str = "tenor") -> bool:
+    """This horn can play and its pack has a recorded vibrato sustain."""
+    return available(instrument) and "vibrato" in _pack(horn(instrument).name)
 
 
 def pack_range(instrument: str = "tenor") -> tuple[int, int]:
@@ -331,7 +420,11 @@ def _add_note(
 ) -> None:
     h = h or HORNS["tenor"]
     art = note.articulation or choose_articulation(note.dur_sec)
-    inst = _pack(h.name)[art]
+    pack = _pack(h.name)
+    if art not in pack:
+        art = "sustain"  # a vibrato note on a pack without vibrato: the plain sustain, exactly as before
+    inst = pack[art]
+    base = "sustain" if art == "vibrato" else art  # a vibrato sustain starts, ends and sits in the mix as a sustain
     midi = clamp_to_range(note.midi, h.low, h.high)
     start = int(max(0.0, note.start_sec) * sr)
     if start >= len(bus):
@@ -339,14 +432,14 @@ def _add_note(
     zone = inst._zone(midi)
     if art == "staccato" and h.steady_attacks:
         zone = _steady_attack_zone(zone)
-    take = _take(inst, zone, note.velocity, seed, avoid, h.steady_layers and art == "sustain")
+    take = _take(inst, zone, note.velocity, seed, avoid, h.steady_layers and base == "sustain")
     layer_v = next(la["velocity"] for la in zone["layers"] if take in la["takes"])
     x = inst._audio(take["file"])
     ratio = 2.0 ** ((midi - zone["key"] - float(take.get("cents", 0.0)) / 100.0) / 12.0) * inst.sr / sr
     held_n = max(1, int(max(0.03, note.dur_sec) * sr))
-    release_n = max(2, int(h.release_sec[art] * sr))
+    release_n = max(2, int(h.release_sec[base] * sr))
     n = min(held_n + release_n, len(bus) - start)
-    if art == "staccato":
+    if base == "staccato":
         n = min(n, int((len(x) - 2) / ratio))  # a staccato note dies away inside its recording
         seg = _read(x, 0.0, n, ratio)
     else:
@@ -354,7 +447,7 @@ def _add_note(
     n = len(seg)
     if n < 4:
         return
-    attack_n = min(n // 2, max(2, int((h.attack_sec[art] if attack_sec is None else attack_sec) * sr)))
+    attack_n = min(n // 2, max(2, int((h.attack_sec[base] if attack_sec is None else attack_sec) * sr)))
     seg[:attack_n] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(attack_n, dtype=np.float32) / attack_n)
     rel_from = min(held_n, n - 2)
     if note.swell and rel_from > attack_n:
@@ -365,7 +458,7 @@ def _add_note(
     rel_n = n - rel_from
     seg[rel_from:] *= 0.5 + 0.5 * np.cos(np.pi * np.arange(1, rel_n + 1, dtype=np.float32) / rel_n)
     if h.level is not None:
-        seg *= np.float32(h.level[art])
+        seg *= np.float32(h.level[base])
     bus[start : start + n] += seg * float(take.get("gain", 1.0)) * _velocity_gain(note.velocity, layer_v)
 
 

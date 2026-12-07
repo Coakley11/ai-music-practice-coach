@@ -19,8 +19,13 @@ Concert pitch C4-C7 (MIDI 60-96), 10 notes (C, E and A of each octave: 60, 64, 6
   `gain`). Without them a short C4 would be the A4 staccato shifted down nine semitones. A flute sustain's attack is softer
   than a tongued staccato: listen to these.
 
-Left out: the vibrato sustains (`susvib`; the horn player knows only `sustain` and `staccato`, so using them would be a code
-change), the expressive vibrato swells (`expvib`), and the `v4` staccato layer, which exists only at C5 (one zone with a layer
+* `vib_<midi>_v1[_r2].flac` - `susvib` (sustain WITH vibrato), 10 notes (C4-C7), one layer `v1`, second takes at C5, E5 and
+  E6 (72, 76, 88): 13 files, `articulations.vibrato`, processed as the sustains and played at the loudness of the straight
+  soft sustain (user-approved 2026-12-07). It is used selectively: `backing_horns.choose_vibrato` gives it only to the long
+  (>= 1.2 beats and >= 0.8 s), soft notes of a pad or countermelody in a ballad, bossa or slow tune, never in fills, riffs,
+  answers, fast passages or Funk / Rock, and never to every note of a phrase.
+
+Left out: the expressive vibrato swells (`expvib`), and the `v4` staccato layer, which exists only at C5 (one zone with a layer
 no other zone has would change tone note by note).
 
 **Tuning:** sustains -0.3 to +0.1 cents, staccatos -2.6 to +5.0 cents; staccato `attack_cents` are kept (one take, `stac_76_v1_r2`,

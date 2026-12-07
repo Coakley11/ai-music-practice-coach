@@ -36,7 +36,8 @@ def _manifest(pack):
 
 
 def _zone_lists(m):
-    return [m["zones"]] + ([m["articulations"]["staccato"]] if (m.get("articulations") or {}).get("staccato") else [])
+    # The sustain zones and every articulation's (staccato; the flute's vibrato sustain once its pack has it).
+    return [m["zones"]] + [zones for zones in (m.get("articulations") or {}).values() if zones]
 
 
 def _takes(m):

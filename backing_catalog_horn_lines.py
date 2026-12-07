@@ -1078,6 +1078,18 @@ def _label(spec: PhraseSpec) -> str:
     return "+".join(bits) + "@" + "+".join(who)
 
 
+def _sing(pen: _Pen, spec: PhraseSpec, before: dict, beat_sec: float, seed: int) -> None:
+    """A wind whose pack has a recorded vibrato sustain (the flute) sings the long, soft notes of this phrase's pad or
+    countermelody with it (``backing_horns.choose_vibrato``: ballads, bossa, slow tempi only; never every note). A pack
+    without vibrato is not touched, so its phrase is written exactly as before."""
+    for nm, notes in pen.notes.items():
+        first = before.get(nm, 0)
+        if len(notes) <= first or not bh.has_vibrato(nm):
+            continue
+        notes[first:] = bh.choose_vibrato(notes[first:], style=pen.style, part=spec.figure.name, beat_sec=beat_sec,
+                                          seed=f"{int(seed)}:{spec.first}:{nm}")
+
+
 def write(bars: Sequence, specs: Sequence[PhraseSpec], *, style: str, swing: float = 0.5, seed: int = 0,
           horns: Sequence[str] = ("trumpet", "tenor"), trombone: bool = False) -> Written:
     """Each horn's notes for the song's phrases (``specs``, in order). ``bars`` are the take's
@@ -1116,6 +1128,7 @@ def write(bars: Sequence, specs: Sequence[PhraseSpec], *, style: str, swing: flo
         if spec.texture != "rest" and spec.figure.name != "rest" and spec.first in by_index:
             before = {nm: len(v) for nm, v in pen.notes.items()}
             _write_phrase(pen, spec)
+            _sing(pen, spec, before, by_index[spec.first].beat_sec, seed)
             t0 = by_index[spec.first].start_sec
             early = [x.start_sec for nm, v in pen.notes.items() for x in v[before.get(nm, 0):] if x.start_sec < t0 - 0.05]
             if early and envelope:

@@ -4,7 +4,7 @@ usage: python -I tools/prepare_wind_packs.py {clarinet|flute|alto_sax|soprano_sa
 
 STAGING_DIR holds the untouched downloads (never committed; see ``assets/instruments/INSTRUMENT_LICENSES.md``):
 
-* ``vsco2ce/Clarinet/{susLong,stac}`` and ``vsco2ce/Flute/{susNV,stac}`` - VS Chamber Orchestra 2 CE (CC0);
+* ``vsco2ce/Clarinet/{susLong,stac}`` and ``vsco2ce/Flute/{susNV,stac,susvib}`` - VS Chamber Orchestra 2 CE (CC0);
 * ``karoryfer-weresax/Samples/alto/<note>_<p|f>_rr1_cnd.wav`` - Weresax (CC0);
 * ``mtg-solosax/Samples/{sop,bar}_<p|m|f>_<NN>.flac`` and ``mtg-solosax/Data/*.txt`` - MTG Solo Saxophones
   (CC BY 4.0, from MTG's Freesound packs 20251 / 20253, CC BY 3.0).
@@ -26,6 +26,11 @@ What differs per library (``SPECS``):
 * flute: staccato was recorded from A4 (MIDI 69) up only; C4 and E4 (60, 64) get staccato zones that play the head of the
   non-vibrato sustain recording (the same FLAC, its own staccato ``gain``; ``derived_from: "sustain"``), so a low short note is
   not an A4 shifted down nine semitones. The ``v4`` staccato layer exists at one note only (C5) and is left out.
+  The vibrato sustains (``susvib``: 10 notes C4-C7, one layer ``v1``, second takes at C5, E5 and E6 -- 13 files) become
+  ``articulations.vibrato`` (``vib_<midi>_v1[_r2].flac``), processed as the sustains; their layer plays at the loudness
+  of the straight sustain's soft layer (``match_level``), so a note that sings sits where a straight one would.
+  ``backing_horns.choose_vibrato`` decides where it is used (long, soft pad / countermelody notes in ballads, bossa and
+  slow tempi; user-approved 2026-12-07).
 * alto_sax (Weresax): condenser mic only, rr1, p and f layers (genuine dynamics), every whole tone; no staccato recorded.
 * soprano_sax / baritone_sax (MTG): recorded at A = 442 with large per-take offsets, so pitch is searched over 0.8 semitone
   and stored per take (``cents``), cross-checked against kinwie's SFZ ``tune=``; the p / m / f files are not dynamics (they
@@ -62,6 +67,7 @@ from prepare_vsco_brass_pack import MAX_LAYER_SPREAD_DB, octave_ok  # noqa: E402
 
 SR = 44100
 FLAT = {"db": "C#", "eb": "D#", "gb": "F#", "ab": "G#", "bb": "A#"}
+PREFIX = {"sustain": "sus", "staccato": "stac", "vibrato": "vib"}
 
 SPECS = {
     "clarinet": dict(
@@ -78,10 +84,12 @@ SPECS = {
     ),
     "flute": dict(
         kind="vsco",
-        folders={"Flute/susNV": "sustain", "Flute/stac": "staccato"},
-        name=re.compile(r"LDFlute_(susNV|stac)_([A-G]#?)(\d)_v(\d)_(?:rr)?(\d+)\.wav$"),
+        folders={"Flute/susNV": "sustain", "Flute/stac": "staccato", "Flute/susvib": "vibrato"},
+        name=re.compile(r"LDFlute_(susNV|stac|susvib)_([A-G]#?)(\d)_v(\d)_(?:rr)?(\d+)\.wav$"),
         layers={("sustain", 1): 0.45, ("sustain", 3): 0.8,
-                ("staccato", 1): 0.3, ("staccato", 2): 0.55, ("staccato", 3): 0.85},
+                ("staccato", 1): 0.3, ("staccato", 2): 0.55, ("staccato", 3): 0.85,
+                ("vibrato", 1): 0.45},
+        match_level={("vibrato", 1): ("sustain", 1)},  # a vibrato note as loud as the straight soft sustain
         stand_in={("sustain", 2): 3},  # C6 and E6 were recorded v1 + v2: v2 is their loud layer
         remap={},
         derive_staccato_below=69,  # no staccato recorded under A4: those zones play the sustain head
@@ -232,7 +240,7 @@ def vsco_notes(spec: dict, staging: pathlib.Path) -> list[dict]:
         cents = checked(x, on, midi, short, spec["span"], p.name)
         n = dict(art=art, midi=midi, vl=vl, group=group, layer=spec["layers"][(art, group)], take=take, src=p.name, x=x,
                  on=on, rms=body_rms(x, SR, on, short), cents=cents)
-        n["file"] = f"{'sus' if art == 'sustain' else 'stac'}_{midi}_v{vl}" + (f"_r{take}" if take > 1 else "") + ".flac"
+        n["file"] = f"{PREFIX[art]}_{midi}_v{vl}" + (f"_r{take}" if take > 1 else "") + ".flac"
         if short:
             n["attack_cents"] = attack_cents(x, on, midi, cents)
         notes.append(n)
@@ -339,6 +347,9 @@ def main(instrument: str, staging_dir: str, out_dir: str) -> None:
         squeeze = min(1.0, MAX_LAYER_SPREAD_DB / spread) if spread > 0 else 1.0
         for k, d in db.items():
             target[k] = 10 ** ((top + (d - top) * squeeze) / 20)
+    for k, like in (spec.get("match_level") or {}).items():
+        if k in target and like in target:
+            target[k] = target[like]  # e.g. the flute's vibrato layer at the straight soft sustain's loudness
     for art in {k[0] for k in target}:
         by_velocity = sorted((spec_layer(spec, art, k[1]), v) for k, v in target.items() if k[0] == art)
         if [v for _vel, v in by_velocity] != sorted(v for _vel, v in by_velocity):
@@ -346,7 +357,7 @@ def main(instrument: str, staging_dir: str, out_dir: str) -> None:
     ref = max(target.values())
     rng = spec.get("range") or (min(n["midi"] for n in notes), max(n["midi"] for n in notes))
     manifest = {"sr": SR, "source": spec["source"], "range": [int(rng[0]), int(rng[1])], "zones": []}
-    zones = {"sustain": {}, "staccato": {}}
+    zones = {"sustain": {}, "staccato": {}, "vibrato": {}}
     order = sorted(notes, key=lambda n: (n["art"], n["midi"], str(n["vl"]), n["take"], bool(n.get("derived"))))
     for n in order:
         peak = float(np.abs(n["x"]).max())
@@ -362,10 +373,11 @@ def main(instrument: str, staging_dir: str, out_dir: str) -> None:
         zones[n["art"]].setdefault(n["midi"], {}).setdefault(n["layer"], []).append(take)
     for key in sorted(zones["sustain"]):
         manifest["zones"].append({"key": key, "layers": [{"velocity": v, "takes": zones["sustain"][key][v]} for v in sorted(zones["sustain"][key])]})
-    if zones["staccato"]:
-        manifest["articulations"] = {"staccato": [
-            {"key": key, "layers": [{"velocity": v, "takes": zones["staccato"][key][v]} for v in sorted(zones["staccato"][key])]}
-            for key in sorted(zones["staccato"])]}
+    for art in ("staccato", "vibrato"):
+        if zones[art]:
+            manifest.setdefault("articulations", {})[art] = [
+                {"key": key, "layers": [{"velocity": v, "takes": zones[art][key][v]} for v in sorted(zones[art][key])]}
+                for key in sorted(zones[art])]
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     print(f"channel {channel}")
     for n in order:
