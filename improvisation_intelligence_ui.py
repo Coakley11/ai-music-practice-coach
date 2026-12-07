@@ -2541,7 +2541,7 @@ def _render_style_jam_horn_section(st: Any, session_state: dict, form_keys: dict
     if style not in _ch.STYLE_JAM_HORN_STYLES or not _ch.horns_playable():
         return
     if session_state.get(key) not in _ch.STYLE_JAM_HORN_CHOICES:
-        session_state[key] = "Off"
+        session_state[key] = _ch.STYLE_JAM_HORN_DEFAULT  # BE2 batch 2: On unless the musician turns it off
     st.selectbox(
         "Horn section",
         list(_ch.STYLE_JAM_HORN_CHOICES),

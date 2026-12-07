@@ -116,8 +116,11 @@ def horn(instrument: "str | Horn" = "tenor") -> Horn:
 
 
 def enabled() -> bool:
-    """``MUSIC_HORNS`` is on and the tenor pack is present."""
-    raw = str(os.environ.get("MUSIC_HORNS") or "").strip().lower()
+    """``MUSIC_HORNS`` is on and the tenor pack is present. On by default since BE2 batch 2 (backing_sound_defaults);
+    a server turns the horns off with ``MUSIC_HORNS=0``."""
+    from backing_sound_defaults import sound_switch
+
+    raw = str(sound_switch("MUSIC_HORNS") or "").strip().lower()
     return raw in _ON and (HORN_PACK / "manifest.json").is_file()
 
 

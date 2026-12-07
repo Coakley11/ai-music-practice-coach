@@ -79,7 +79,8 @@ def test_a_pop_ballad_is_not_a_horn_song_but_a_jazz_ballad_is():
 
 
 def test_horns_need_the_switch_and_both_packs(monkeypatch):
-    monkeypatch.delenv("MUSIC_HORNS", raising=False)
+    # BE2 batch 2: MUSIC_HORNS is on by default (backing_sound_defaults); a server turns it off with "0".
+    monkeypatch.setenv("MUSIC_HORNS", "0")
     assert not ch.horns_playable()
     assert ch.horns_for_take(True, "Jazz swing", "4/4") == ()  # switch on, horns off on this server
     assert ch.horns_for_take(False, "Jazz swing", "4/4", playable=True) == ()
@@ -302,19 +303,20 @@ def test_the_app_passes_horns_only_when_they_play():
     assert src.count('_backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance"), '
                      'tuple(snap.get("horns") or ()))') == 2
     assert "_backing_arrangement_tag(performance=_backing_performance, horns=_backing_catalog_horns)" in src
-    # The switch is offered on the Backing page for a Catalog song only (not a jam, not a Karaoke Set).
-    assert 'if str(card_kind or "") != "song":' in src
+    # BE2 batch 2: offered for every song source (Catalog, Custom, Composition); not a jam, not a Karaoke Set.
+    assert 'if str(card_kind or "") not in ("song", "custom", "composition"):' in src
     assert "_render_backing_horn_section_toggle(sync_id=" in src
 
 
 def test_the_choice_lasts_for_one_song_visit():
+    # BE2 batch 2 (user 2026-12-07): on by default; switching it off lasts for this song visit.
     s: dict = {}
-    assert not ch.choice_on(s, "pk::Jazz\x1fFly Me")
-    ch.set_choice(s, "pk::Jazz\x1fFly Me", True)
-    assert ch.choice_on(s, "pk::Jazz\x1fFly Me")
-    assert not ch.choice_on(s, "pk::Jazz\x1fAll of Me")  # a new song starts with the horns off
+    assert ch.DEFAULT_ON and ch.choice_on(s, "pk::Jazz\x1fFly Me")
     ch.set_choice(s, "pk::Jazz\x1fFly Me", False)
     assert not ch.choice_on(s, "pk::Jazz\x1fFly Me")
+    assert ch.choice_on(s, "pk::Jazz\x1fAll of Me")  # a new song starts with the horns on
+    ch.set_choice(s, "pk::Jazz\x1fFly Me", True)
+    assert ch.choice_on(s, "pk::Jazz\x1fFly Me")
 
 
 # --- Style Jam ---------------------------------------------------------------------------------------------------
@@ -369,8 +371,9 @@ def test_style_jams_horn_section_reaches_its_performance_settings(monkeypatch):
     off = dict(on, improv_style_horns="Off")
     assert owner_jam_performance_settings(on, "style_jam")["ensemble"] == "Jazz quintet"
     assert owner_jam_performance_settings(off, "style_jam")["ensemble"] == ""
+    # BE2 batch 2: no choice made yet = the default On.
     assert owner_jam_performance_settings({k: v for k, v in on.items() if k != "improv_style_horns"},
-                                          "style_jam")["ensemble"] == ""
+                                          "style_jam")["ensemble"] == "Jazz quintet"
     # The Generator is unchanged: its own Ensemble control, never Style Jam's horns.
     gen = _live("_improv_jam_key_mounted_this_run", improv_ensemble="Jazz trio", improv_style_horns="On")
     assert owner_jam_performance_settings(gen, "jam_session_generator")["ensemble"] == "Jazz trio"

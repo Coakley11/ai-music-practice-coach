@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import random
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Sequence
 
 # 2: the phrases that play are written as horn-section phrases (backing_catalog_horn_lines): harmonised lines, fills,
@@ -204,21 +204,103 @@ def eligible(style: Any, time_signature: Any = "4/4", *, genre: Any = "", playab
 
 
 def horns_for_take(on: bool, style: Any, time_signature: Any = "4/4", *, genre: Any = "",
-                   playable: bool | None = None) -> tuple[str, ...]:
+                   playable: bool | None = None, space: str = "") -> tuple[str, ...]:
     """The horns a take renders with: :data:`HORN_SECTION` when the switch is on and the song is eligible, else
-    ``()`` (the take renders exactly as before)."""
-    return tuple(HORN_SECTION) if on and eligible(style, time_signature, genre=genre, playable=playable) else ()
+    ``()`` (the take renders exactly as before). ``space`` (:func:`musician_space`) rides along as a last
+    ``"space=..."`` entry so the room left for the musician is part of the take's identity."""
+    if not (on and eligible(style, time_signature, genre=genre, playable=playable)):
+        return ()
+    return with_space(tuple(HORN_SECTION), space)
+
+
+# --- Room for the musician (user 2026-12-07) -------------------------------------------------------------------
+# "When I am practicing tenor saxophone, accompanying horns should leave sufficient musical space for my playing. Do
+# not unnecessarily exclude instruments solely because their ranges overlap; use appropriate registers, volume,
+# phrasing and rests." Every horn still plays; for a horn / woodwind player the section rests more, never plays two
+# phrases running, leans to pads and answers in the gaps (fewer riffs / calls / shots over the tune), sits lower in
+# the mix and on a softer layer, and lays out under a solo. Another melody instrument gets a lighter version.
+SPACE_HORN = "horn"
+SPACE_MELODIC = "melodic"
+SPACE_PREFIX = "space="
+_HORN_FAMILY = ("sax", "trumpet", "trombone", "clarinet", "flute", "flugel", "cornet", "piccolo", "oboe",
+                "bassoon", "french horn", "tuba", "euphonium")
+_MELODIC_FAMILY = ("violin", "viola", "cello", "voice", "vocal", "sing", "harmonica", "melodica")
+
+
+def musician_space(instrument: Any) -> str:
+    """How much room the horns leave: :data:`SPACE_HORN` for a horn / woodwind player, :data:`SPACE_MELODIC` for
+    another melody instrument, '' for piano, guitar, bass, drums or none (the arrangement as written)."""
+    low = str(instrument or "").strip().lower()
+    if not low:
+        return ""
+    if any(k in low for k in _HORN_FAMILY):
+        return SPACE_HORN
+    if any(k in low for k in _MELODIC_FAMILY):
+        return SPACE_MELODIC
+    return ""
+
+
+def with_space(horns: Sequence[str], space: Any) -> tuple[str, ...]:
+    names = tuple(h for h in (horns or ()) if not str(h).startswith(SPACE_PREFIX))
+    sp = str(space or "").strip()
+    return names + ((SPACE_PREFIX + sp,) if names and sp in (SPACE_HORN, SPACE_MELODIC) else ())
+
+
+def split_space(horns: Sequence[str]) -> tuple[tuple[str, ...], str]:
+    """``(horn names, space)`` from a take's horns tuple."""
+    names: list[str] = []
+    space = ""
+    for h in horns or ():
+        s = str(h)
+        if s.startswith(SPACE_PREFIX):
+            space = s[len(SPACE_PREFIX):]
+        else:
+            names.append(s)
+    return tuple(names), space
+
+
+_BUSY_TEXTURES = ("riff", "call", "hits", "staggered", "pad")
+_ROOM_GROUPS = (MELODY, PRE, BRIDGE, SOLO)  # where the musician carries the tune or solos
+
+
+def space_policy(pol: "StylePolicy | None", space: str) -> "StylePolicy | None":
+    """The style's policy with the room :func:`musician_space` asks for (unchanged for '')."""
+    if pol is None or space not in (SPACE_HORN, SPACE_MELODIC):
+        return pol
+    horn = space == SPACE_HORN
+    busy_scale = 0.45 if horn else 0.75
+    rest_scale = 1.6 if horn else 1.25
+    palettes: dict[str, dict[str, float]] = {}
+    for group, weights in pol.palettes.items():
+        w = dict(weights)
+        if group in _ROOM_GROUPS:
+            for tex in list(w):
+                if tex in _BUSY_TEXTURES:
+                    w[tex] = w[tex] * busy_scale
+            w["rest"] = float(w.get("rest", 0.5)) * rest_scale + (1.0 if group == SOLO and horn else 0.0)
+            if horn and group != SOLO:
+                w["response"] = max(float(w.get("response", 0.0)), 1.0)  # answers in the gaps, not over the line
+        palettes[group] = w
+    return replace(
+        pol,
+        palettes=palettes,
+        max_run=1 if horn else pol.max_run,
+        min_rest=min(0.75 if horn else 0.70, pol.min_rest + (0.15 if horn else 0.08)),
+        velocity=pol.velocity - (0.04 if horn else 0.02),
+        extra_lu=pol.extra_lu - (3.0 if horn else 1.5),
+    )
 
 
 def take_tag(horns: Sequence[str]) -> str:
     """Part of the take's identity when the horns play ('' when they do not: the take keeps its old identity)."""
-    horns = tuple(horns or ())
-    if len(horns) < 2:
+    names, space = split_space(horns)
+    if len(names) < 2:
         return ""
     from backing_horn_arranger import arranger_tag
 
     tb = "tb" if trombone_playable() else ""  # the third part plays (Jazz / Blues / Funk) only with its pack
-    return f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(horns[0], horns[1])
+    sp = {SPACE_HORN: "+roomh", SPACE_MELODIC: "+roomm"}.get(space, "")
+    return f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(names[0], names[1]) + sp
 
 
 def trombone_playable() -> bool:
@@ -288,9 +370,10 @@ def _weighted(rng: random.Random, weights: dict[str, float]) -> str:
     return opts[-1][0]
 
 
-def plan_textures(phrases: Sequence[HornPhrase], style: str, *, seed: int = 0) -> list[str]:
-    """One texture per phrase (see the module doc). Deterministic for a song and seed."""
-    pol = policy(style)
+def plan_textures(phrases: Sequence[HornPhrase], style: str, *, seed: int = 0, space: str = "") -> list[str]:
+    """One texture per phrase (see the module doc). Deterministic for a song and seed. ``space``: the room left for
+    the musician (:func:`space_policy`)."""
+    pol = space_policy(policy(style), space)
     if pol is None:
         return ["rest"] * len(phrases)
     rng = random.Random(zlib.crc32(f"catalog-horns:{PLAN_VERSION}:{style}:{int(seed)}".encode()))
@@ -514,16 +597,16 @@ class CatalogHornArrangement:
 
 
 def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0,
-                      trombone: bool = False) -> CatalogHornArrangement | None:
+                      trombone: bool = False, space: str = "") -> CatalogHornArrangement | None:
     """The song's horn plan: which phrases play (their level class) and what each plays. ``trombone``: the third part
     may play (only for :data:`TROMBONE_STYLES`)."""
-    pol = policy(style)
+    pol = space_policy(policy(style), space)
     if pol is None or not chord_list:
         return None
     from backing_catalog_horn_lines import PhraseSpec
 
     phrases = phrases_for(chord_list, cycle_len)
-    textures = plan_textures(phrases, style, seed=seed)
+    textures = plan_textures(phrases, style, seed=seed, space=space)
     trombone = bool(trombone and style in TROMBONE_STYLES)
     figures = plan_figures(phrases, textures, style, seed=seed, trombone=trombone)
     try:
@@ -551,11 +634,11 @@ def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str,
 
 def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0):
     """``(plan, arrangement)`` for ``backing_audio._horn_background``, or None (no horns: render as before)."""
-    horns = tuple(horns or ())
+    horns, space = split_space(horns)
     if len(horns) < 2 or not style_supported(style) or not horns_playable(horns):
         return None
     arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
-                                    trombone=str(style) in TROMBONE_STYLES and trombone_playable())
+                                    trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space)
     if arrangement is None:
         return None
     return CatalogHornPlan(horns=horns), arrangement
@@ -566,13 +649,21 @@ def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: in
 CHOICE_KEY = "_backing_horn_section"  # {"sync_id": <song visit>, "on": bool}
 
 
+# BE2 batch 2 (user 2026-12-07: "the instruments actually enabled where appropriate, rather than indefinitely
+# remaining behind disabled feature switches"): every song that suits a horn section starts with it ON; the switch
+# turns it off for this song visit.
+DEFAULT_ON = True
+
+
 def choice_on(session: Any, sync_id: Any) -> bool:
-    """The musician switched the horns on for THIS song visit (a new song starts with them off)."""
+    """The Horn section plays for THIS song visit: the musician's own choice for it, else :data:`DEFAULT_ON`."""
     try:
         raw = session.get(CHOICE_KEY)
     except Exception:
-        return False
-    return bool(isinstance(raw, dict) and raw.get("on") and str(raw.get("sync_id") or "") == str(sync_id or ""))
+        return DEFAULT_ON
+    if isinstance(raw, dict) and str(raw.get("sync_id") or "") == str(sync_id or ""):
+        return bool(raw.get("on"))
+    return DEFAULT_ON
 
 
 def set_choice(session: Any, sync_id: Any, on: bool) -> None:
@@ -582,12 +673,13 @@ def set_choice(session: Any, sync_id: Any, on: bool) -> None:
 HELP_TEXT = (
     "Adds a recorded trumpet and tenor sax to the band (with a trombone in jazz, blues and funk ensemble "
     "passages). They play harmonised phrases, fills, riffs and answers that suit the groove, rest between "
-    "phrases and lay out under solos. Arrangement only: song, key and tempo stay the same. Resets when you "
-    "change song."
+    "phrases and lay out under solos, and leave extra room when you play a horn yourself. On for every song "
+    "that suits it; switch it off for this song here. Arrangement only: song, key and tempo stay the same."
 )
 
 # Style Jam's Horn section control (jam_generation_form): its values and the ensemble each one plays.
 STYLE_JAM_HORN_CHOICES: tuple[str, ...] = ("Off", "On")
+STYLE_JAM_HORN_DEFAULT = "On"  # BE2 batch 2 (2026-12-07): a Style Jam whose style takes horns starts with them
 STYLE_JAM_HORN_ENSEMBLE = "Jazz quintet"
 # Style Jam styles (improvisation_intelligence.STYLE_JAM_STYLES) whose band takes a horn section.
 STYLE_JAM_HORN_STYLES: tuple[str, ...] = ("Jazz Swing", "Blues", "Funk", "Bossa Nova", "Neo Soul")
@@ -596,7 +688,8 @@ STYLE_JAM_HORN_STYLES: tuple[str, ...] = ("Jazz Swing", "Blues", "Funk", "Bossa 
 def style_jam_ensemble(choice: Any, style: Any = "") -> str:
     """The ensemble a Style Jam plays with its Horn section choice: the Jazz quintet when On (and the horns can
     play, and the style takes horns when given), else '' (Style Jam's own band, as before)."""
-    if str(choice or "").strip().lower() != "on":
+    c = str(choice or "").strip().lower() or STYLE_JAM_HORN_DEFAULT.lower()  # no choice yet: the default
+    if c != "on":
         return ""
     if style and str(style) not in STYLE_JAM_HORN_STYLES:
         return ""
@@ -617,6 +710,14 @@ __all__ = (
     "HORN_SECTION_LABEL",
     "HORN_STYLES",
     "STYLE_JAM_HORN_CHOICES",
+    "STYLE_JAM_HORN_DEFAULT",
+    "DEFAULT_ON",
+    "SPACE_HORN",
+    "SPACE_MELODIC",
+    "musician_space",
+    "with_space",
+    "split_space",
+    "space_policy",
     "build_arrangement",
     "choice_on",
     "eligible",

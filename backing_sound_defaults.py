@@ -6,8 +6,8 @@ drum kit, Steinway pianist, recorded upright bass in Jazz swing, recorded Rock g
 loudness match; proven 2026-11-11, on Dev by Secrets since) the default. A server can still turn any of them off
 by setting it to "0" / "off" (an explicit value always wins; an unset or empty one takes the default).
 
-Experimental switches (horns, Latin grooves, Samba ensemble, band balance, arrangement plan) stay OFF by default
-here; each is its own later batch.
+Batch 2 (2026-12-07) adds the recorded horn section (MUSIC_HORNS). The other experimental switches (Latin grooves,
+Samba ensemble, band balance, arrangement plan) stay OFF by default here; each is its own later batch.
 """
 from __future__ import annotations
 
@@ -19,11 +19,12 @@ BASE_DEFAULTS: dict[str, str] = {
     "MUSIC_UPRIGHT_BASS": "recorded",
     "MUSIC_ROCK_GUITAR": "recorded",
     "MUSIC_BACKING_LOUDNESS": "match",
+    # BE2 batch 2 (user 2026-12-07): the recorded horn section (trumpet, tenor sax, trombone) for every source.
+    "MUSIC_HORNS": "1",
 }
 
 # Shown on the developer line; OFF unless the server sets them.
 EXPERIMENTAL_SWITCHES: tuple[str, ...] = (
-    "MUSIC_HORNS",
     "MUSIC_LATIN_GROOVES",
     "MUSIC_SAMBA_ENSEMBLE",
     "MUSIC_SAMBA_AUTHENTIC",

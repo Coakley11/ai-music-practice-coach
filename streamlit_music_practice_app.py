@@ -4814,8 +4814,9 @@ def _on_backing_horn_section_change(sync_id: str, widget_key: str) -> None:
 
 
 def _render_backing_horn_section_toggle(*, sync_id: str, style: str, meter: str, genre: str = "") -> None:
-    """The Horn section switch: only for a Catalog song whose groove takes horns, in 4/4, while both recorded
-    horns can play on this server. Off for every new song (the choice lasts for this song visit)."""
+    """The Horn section switch: for a Catalog, Custom or Composition song whose groove takes horns, in 4/4, while both
+    recorded horns can play on this server. On for every new song (BE2 batch 2); turning it off lasts for this song
+    visit."""
     if not style:
         return
     try:
@@ -4837,9 +4838,12 @@ def _render_backing_horn_section_toggle(*, sync_id: str, style: str, meter: str,
 
 
 def _backing_catalog_horns_for_take(*, card_kind: str, style: str, meter: str, sync_id: Any, genre: str = "") -> tuple[str, ...]:
-    """The horns this take plays (backing_catalog_horns): only a Catalog song with its Horn section on, an eligible
-    groove and meter, and both horns playable here; ``()`` for everything else (renders exactly as before)."""
-    if str(card_kind or "") != "song":
+    """The horns this take plays (backing_catalog_horns): a Catalog, Custom or Composition song (BE2 batch 2,
+    2026-12-07: every song source) with its Horn section on (the default), an eligible groove and meter, and both
+    horns playable here; ``()`` for everything else (renders exactly as before). Jams keep their own bands: a Style
+    Jam's Horn section control and the Generator's ensembles. The room left for the musician's own instrument
+    (backing_catalog_horns.musician_space) is part of the result, so it is part of the take's identity."""
+    if str(card_kind or "") not in ("song", "custom", "composition"):
         return ()
     try:
         if km.is_voice_mode(st.session_state) and km.is_karaoke_session_active(st.session_state):
@@ -4848,7 +4852,9 @@ def _backing_catalog_horns_for_take(*, card_kind: str, style: str, meter: str, s
 
         if not _ch.choice_on(st.session_state, sync_id):
             return ()
-        return _ch.horns_for_take(True, style, meter, genre=genre)
+        return _ch.horns_for_take(
+            True, style, meter, genre=genre, space=_ch.musician_space(st.session_state.get("instrument"))
+        )
     except Exception:
         return ()
 
@@ -24594,7 +24600,7 @@ elif _studio_page == "backing":
         bpm_container=(_backing_card_cols[1] if _backing_card_cols else None),
         horn_section_style=(
             resolved_groove
-            if _backing_card_kind == "song"
+            if _backing_card_kind in ("song", "custom", "composition")
             and not (km.is_voice_mode(st.session_state) and km.is_karaoke_session_active(st.session_state))
             else ""
         ),
