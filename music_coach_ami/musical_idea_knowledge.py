@@ -17,7 +17,13 @@ _SECTION_ALIASES: dict[str, tuple[str, ...]] = {
     "solo": ("solo", "instrumental"),
     "outro": ("outro", "ending", "coda"),
     "groove": ("groove",),
+    # Jazz chart vocabulary (owner 2026-12-07: "over the Head" silently built over the Intro).
+    "head": ("head",),
+    "interlude": ("interlude",),
+    "vamp": ("vamp",),
 }
+# Section words a request may name; one alternation shared by every pattern below.
+_NAMED_SECTIONS = r"intro|verse|chorus|pre[- ]?chorus|bridge|solo|outro|groove|head|interlude|vamp"
 # Lettered parts A–Z (and "part X" / "section X") — explicit requests must not silently fall back.
 for _letter in "abcdefghijklmnopqrstuvwxyz":
     _SECTION_ALIASES[_letter] = (
@@ -117,20 +123,35 @@ def format_section_display_label(section: str) -> str:
     return text
 
 
-def extract_requested_section(question: str) -> str:
-    """Pull an explicit chart section from natural wording (part B, verse, …)."""
+def _chart_section_named_in(low: str, chart_sections: dict[str, Any] | None) -> str:
+    """A section name of THIS chart said after "over / through / for / on / of / in (the)" ("over the Shout Chorus"), longest
+    name first so "Chorus 2" beats "Chorus". Single letters are left to the lettered-part patterns."""
+    names = sorted((str(k).strip() for k in (chart_sections or {}) if len(str(k).strip()) > 1), key=len, reverse=True)
+    for name in names:
+        if re.search(r"\b(?:over|through|for|on|of|in)\s+(?:the\s+)?" + re.escape(name.lower()) + r"\b", low):
+            return name.lower()
+    return ""
+
+
+def extract_requested_section(question: str, chart_sections: dict[str, Any] | None = None) -> str:
+    """Pull an explicit chart section from natural wording (part B, verse, the head, …). With ``chart_sections`` a section name
+    of that chart counts too, so a request is never quietly answered over a different section."""
     low = str(question or "").lower()
+    named = _NAMED_SECTIONS
     patterns = (
         r"\bover (?:the )?(?:part|section) ([a-z])\b",
         r"\b(?:for|on|practice) (?:the )?(?:part|section) ([a-z])\b",
         r"\b(?:part|section) ([a-z])\b",
         r"\b([a-z]) section\b",
         r"\bover (?:the )?([a-z])\b",
-        r"\b(?:practice|work on|loop) (?:the )?(intro|verse|chorus|pre[- ]?chorus|bridge|solo|outro|groove)\b",
-        r"\bover (?:the )?(intro|verse|chorus|pre[- ]?chorus|bridge|solo|outro|groove)\b",
-        r"\b(?:for|on|of) (?:the )?(intro|verse|chorus|pre[- ]?chorus|bridge|solo|outro|groove)\b",
-        r"\bthe (intro|verse|chorus|pre[- ]?chorus|bridge|solo|outro|groove)\b",
+        rf"\b(?:practice|work on|loop) (?:the )?({named})\b",
+        rf"\b(?:over|through) (?:the )?({named})\b",
+        rf"\b(?:for|on|of) (?:the )?({named})\b",
+        rf"\bthe ({named})\b",
     )
+    chart_named = _chart_section_named_in(low, chart_sections)
+    if chart_named:
+        return chart_named
     for pat in patterns:
         m = re.search(pat, low)
         if not m:
@@ -281,8 +302,8 @@ def resolve_practice_section_target(
     active_section: str = "",
 ) -> dict[str, Any]:
     """Explicit named section beats Full Song default, then active-section fallback."""
-    requested = extract_requested_section(question)
     sections = chart_sections if isinstance(chart_sections, dict) else {}
+    requested = extract_requested_section(question, sections)
     if requested:
         res = resolve_chart_section(
             requested,
@@ -547,7 +568,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         chart_sections = extra.get("chart_sections")
 
     q_text = req.raw_question or req.normalized_question
-    requested_section = extract_requested_section(q_text)
+    requested_section = extract_requested_section(q_text, chart_sections)
     section_resolve = resolve_chart_section(
         requested_section,
         chart_sections=chart_sections,
@@ -1023,6 +1044,12 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
             title = (
                 f"{title} — Written in {composition.tonic}{' minor' if sig_tonality else ''} for {notation_inst}"
             )
+    elif written_note and composition.tonic and composition.object_type != "pattern":
+        # An improvisation / lick / phrase is named for what it is and where it goes, never for the scale under it (owner
+        # 2026-12-07: "Natural Minor In F# (written)" for a 4-bar improvisation over a section was confusing).
+        minor = "minor" in str(composition.tonality or concert_tonality or "").lower()
+        title = (f"{idea.bars}-Bar {object_title}" + (f" Over {section_display}" if section_display else "")
+                 + f" — Written in {composition.tonic}{' minor' if minor else ''} for {notation_inst}")
     elif written_note and composition.tonic:
         ton_title = (composition.tonality or concert_tonality or label).replace("_", " ").title()
         title = f"{ton_title} In {composition.tonic} (written)"
