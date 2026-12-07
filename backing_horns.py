@@ -206,7 +206,7 @@ def breathe(notes: Iterable[HornNote]) -> list[HornNote]:
 # --- Playing ------------------------------------------------------------------------------------------
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=10)  # every wind a take can use (a funk take used five; decoded audio lives in the shared cache)
 def _pack(instrument: str = "tenor") -> dict[str, SampledInstrument]:
     """The sustained and staccato recordings, each as a SampledInstrument (decoded audio lives in the shared cache)."""
     folder = horn(instrument).pack
