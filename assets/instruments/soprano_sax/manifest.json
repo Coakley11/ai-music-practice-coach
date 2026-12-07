@@ -1,0 +1,452 @@
+{
+ "sr": 44100,
+ "source": "Soprano saxophone, \"Sax Soprano single notes\" by MTG (freesound.org/people/MTG/packs/20251, CC BY 3.0), mapped by kinwie in MTG Solo Saxophones (CC BY 4.0); edited",
+ "range": [
+  56,
+  88
+ ],
+ "zones": [
+  {
+   "key": 56,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_56_f.flac",
+       "cents": 17.1,
+       "gain": 0.3716,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_01.flac"
+      },
+      {
+       "file": "sus_56_p.flac",
+       "cents": 16.5,
+       "gain": 0.3564,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_01.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 58,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_58_f.flac",
+       "cents": 12.1,
+       "gain": 0.4253,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_03.flac"
+      },
+      {
+       "file": "sus_58_p.flac",
+       "cents": 15.7,
+       "gain": 0.3923,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_03.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 60,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_60_f.flac",
+       "cents": -1.7,
+       "gain": 0.3972,
+       "onset_sec": 0.0032,
+       "seconds": 2.503,
+       "source_file": "sop_f_05.flac"
+      },
+      {
+       "file": "sus_60_p.flac",
+       "cents": -0.0,
+       "gain": 0.393,
+       "onset_sec": 0.0017,
+       "seconds": 2.502,
+       "source_file": "sop_p_05.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 62,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_62_f.flac",
+       "cents": 11.8,
+       "gain": 0.3149,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_07.flac"
+      },
+      {
+       "file": "sus_62_p.flac",
+       "cents": 6.8,
+       "gain": 0.3044,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_07.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 64,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_64_f.flac",
+       "cents": 10.4,
+       "gain": 0.2995,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_09.flac"
+      },
+      {
+       "file": "sus_64_p.flac",
+       "cents": 9.5,
+       "gain": 0.308,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_09.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 66,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_66_f.flac",
+       "cents": 6.2,
+       "gain": 0.2628,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_11.flac"
+      },
+      {
+       "file": "sus_66_p.flac",
+       "cents": 5.3,
+       "gain": 0.2647,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_11.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 68,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_68_f.flac",
+       "cents": 15.3,
+       "gain": 0.3239,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_13.flac"
+      },
+      {
+       "file": "sus_68_p.flac",
+       "cents": 16.7,
+       "gain": 0.3749,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_13.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 70,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_70_f.flac",
+       "cents": 16.7,
+       "gain": 0.3262,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_15.flac"
+      },
+      {
+       "file": "sus_70_p.flac",
+       "cents": 15.3,
+       "gain": 0.3332,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_15.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 72,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_72_f.flac",
+       "cents": 19.1,
+       "gain": 0.2952,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_17.flac"
+      },
+      {
+       "file": "sus_72_p.flac",
+       "cents": 23.3,
+       "gain": 0.2671,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_17.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 74,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_74_f.flac",
+       "cents": 22.9,
+       "gain": 0.219,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_19.flac"
+      },
+      {
+       "file": "sus_74_p.flac",
+       "cents": 19.5,
+       "gain": 0.2159,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_19.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 76,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_76_f.flac",
+       "cents": 19.3,
+       "gain": 0.2121,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_21.flac"
+      },
+      {
+       "file": "sus_76_p.flac",
+       "cents": 16.1,
+       "gain": 0.2105,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_21.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 78,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_78_f.flac",
+       "cents": 16.1,
+       "gain": 0.1943,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_23.flac"
+      },
+      {
+       "file": "sus_78_p.flac",
+       "cents": 20.1,
+       "gain": 0.1858,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_23.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 80,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_80_f.flac",
+       "cents": 24.7,
+       "gain": 0.2522,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_25.flac"
+      },
+      {
+       "file": "sus_80_p.flac",
+       "cents": 25.5,
+       "gain": 0.2674,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_25.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 82,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_82_f.flac",
+       "cents": 29.3,
+       "gain": 0.2093,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_27.flac"
+      },
+      {
+       "file": "sus_82_p.flac",
+       "cents": 25.8,
+       "gain": 0.2473,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_27.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 84,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_84_f.flac",
+       "cents": 37.7,
+       "gain": 0.2346,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_29.flac"
+      },
+      {
+       "file": "sus_84_p.flac",
+       "cents": 35.2,
+       "gain": 0.2389,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_29.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 86,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_86_f.flac",
+       "cents": 36.4,
+       "gain": 0.2546,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_31.flac"
+      },
+      {
+       "file": "sus_86_p.flac",
+       "cents": 31.2,
+       "gain": 0.2674,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_31.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 88,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_88_f.flac",
+       "cents": 28.9,
+       "gain": 0.2323,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_f_33.flac"
+      },
+      {
+       "file": "sus_88_p.flac",
+       "cents": 14.1,
+       "gain": 0.337,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "sop_p_33.flac"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

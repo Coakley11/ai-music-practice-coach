@@ -1,0 +1,506 @@
+{
+ "sr": 44100,
+ "source": "Alto saxophone, Weresax by Karoryfer Lecolds (condenser mic), CC0",
+ "range": [
+  49,
+  80
+ ],
+ "zones": [
+  {
+   "key": 49,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_49_p.flac",
+       "cents": 0.1,
+       "gain": 0.1721,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "db2_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_49_f.flac",
+       "cents": 0.4,
+       "gain": 0.3146,
+       "onset_sec": 0.0034,
+       "seconds": 2.503,
+       "source_file": "db2_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 51,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_51_p.flac",
+       "cents": 0.1,
+       "gain": 0.183,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "eb2_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_51_f.flac",
+       "cents": 0.1,
+       "gain": 0.2762,
+       "onset_sec": 0.0011,
+       "seconds": 2.501,
+       "source_file": "eb2_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 53,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_53_p.flac",
+       "cents": 0.1,
+       "gain": 0.1692,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "f2_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_53_f.flac",
+       "cents": -0.1,
+       "gain": 0.2638,
+       "onset_sec": 0.0029,
+       "seconds": 2.503,
+       "source_file": "f2_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 55,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_55_p.flac",
+       "cents": 0.2,
+       "gain": 0.2193,
+       "onset_sec": 0.0029,
+       "seconds": 2.503,
+       "source_file": "g2_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_55_f.flac",
+       "cents": -0.1,
+       "gain": 0.3636,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "g2_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 57,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_57_p.flac",
+       "cents": -0.2,
+       "gain": 0.227,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "a2_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_57_f.flac",
+       "cents": 0.0,
+       "gain": 0.366,
+       "onset_sec": 0.001,
+       "seconds": 2.501,
+       "source_file": "a2_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 59,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_59_p.flac",
+       "cents": 0.1,
+       "gain": 0.213,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "b2_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_59_f.flac",
+       "cents": -0.2,
+       "gain": 0.4196,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "b2_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 61,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_61_p.flac",
+       "cents": -0.1,
+       "gain": 0.1764,
+       "onset_sec": 0.0023,
+       "seconds": 2.502,
+       "source_file": "db3_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_61_f.flac",
+       "cents": 0.1,
+       "gain": 0.3428,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "db3_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 63,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_63_p.flac",
+       "cents": -0.1,
+       "gain": 0.1668,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "eb3_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_63_f.flac",
+       "cents": -0.4,
+       "gain": 0.2559,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "eb3_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 65,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_65_p.flac",
+       "cents": 0.2,
+       "gain": 0.174,
+       "onset_sec": 0.0031,
+       "seconds": 2.503,
+       "source_file": "f3_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_65_f.flac",
+       "cents": 0.2,
+       "gain": 0.2434,
+       "onset_sec": 0.0018,
+       "seconds": 2.502,
+       "source_file": "f3_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 67,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_67_p.flac",
+       "cents": 0.2,
+       "gain": 0.217,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "g3_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_67_f.flac",
+       "cents": -0.1,
+       "gain": 0.4279,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "g3_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 69,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_69_p.flac",
+       "cents": -0.1,
+       "gain": 0.174,
+       "onset_sec": 0.0026,
+       "seconds": 2.503,
+       "source_file": "a3_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_69_f.flac",
+       "cents": 0.1,
+       "gain": 0.2263,
+       "onset_sec": 0.0007,
+       "seconds": 2.501,
+       "source_file": "a3_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 71,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_71_p.flac",
+       "cents": -0.1,
+       "gain": 0.2118,
+       "onset_sec": 0.0003,
+       "seconds": 2.5,
+       "source_file": "b3_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_71_f.flac",
+       "cents": -0.1,
+       "gain": 0.3127,
+       "onset_sec": 0.0002,
+       "seconds": 2.5,
+       "source_file": "b3_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 73,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_73_p.flac",
+       "cents": 0.1,
+       "gain": 0.1399,
+       "onset_sec": 0.0023,
+       "seconds": 2.502,
+       "source_file": "db4_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_73_f.flac",
+       "cents": -0.4,
+       "gain": 0.2743,
+       "onset_sec": 0.0002,
+       "seconds": 2.5,
+       "source_file": "db4_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 75,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_75_p.flac",
+       "cents": -0.3,
+       "gain": 0.1871,
+       "onset_sec": 0.0026,
+       "seconds": 2.503,
+       "source_file": "eb4_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_75_f.flac",
+       "cents": -0.5,
+       "gain": 0.2959,
+       "onset_sec": 0.0004,
+       "seconds": 2.5,
+       "source_file": "eb4_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 77,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_77_p.flac",
+       "cents": 0.1,
+       "gain": 0.1547,
+       "onset_sec": 0.0028,
+       "seconds": 2.503,
+       "source_file": "f4_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_77_f.flac",
+       "cents": -0.1,
+       "gain": 0.2781,
+       "onset_sec": 0.0035,
+       "seconds": 2.503,
+       "source_file": "f4_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 79,
+   "layers": [
+    {
+     "velocity": 0.45,
+     "takes": [
+      {
+       "file": "sus_79_p.flac",
+       "cents": 0.0,
+       "gain": 0.1421,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "g4_p_rr1_cnd.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.8,
+     "takes": [
+      {
+       "file": "sus_79_f.flac",
+       "cents": 0.4,
+       "gain": 0.1951,
+       "onset_sec": 0.0012,
+       "seconds": 2.501,
+       "source_file": "g4_f_rr1_cnd.wav"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

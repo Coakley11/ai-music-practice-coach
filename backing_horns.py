@@ -105,19 +105,22 @@ HORNS: dict[str, Horn] = {
                     steady_attacks=True),
     # BE2 batch 2 (user 2026-12-07): the other winds, each played only once its pack is on the server
     # (assets/instruments/<pack>; licences and credits in assets/instruments/INSTRUMENT_LICENSES.md). Concert ranges
-    # as recorded; backgrounds in each instrument's comfortable middle. Levels are measured once the packs exist.
+    # as recorded; backgrounds in each instrument's comfortable middle. Levels measured against the tenor's backgrounds
+    # (2026-12-07, four progressions, as for the brass): the saxophones are within 1.2 dB as packed and keep no trim; the
+    # clarinet's hits were 2.0 dB louder and the flute's pads / hits 3.3 / 6.3 dB quieter.
     # The saxophone packs have no recorded short notes: a short note plays the head of the sustain recording.
     "alto": Horn("alto", _INSTRUMENTS / "alto_sax", 49, 80, (55, 72, 63), ATTACK_SEC, RELEASE_SEC, label="alto sax"),
     "soprano": Horn("soprano", _INSTRUMENTS / "soprano_sax", 56, 88, (63, 82, 72), ATTACK_SEC, RELEASE_SEC,
                     label="soprano sax"),
     "baritone": Horn("baritone", _INSTRUMENTS / "baritone_sax", 36, 69, (38, 55, 46), ATTACK_SEC, RELEASE_SEC,
                      label="baritone sax"),
+    # The clarinet's loud staccatos start flat (VSCO, as the trumpet's): its short notes skip the scooping takes.
     "clarinet": Horn("clarinet", _INSTRUMENTS / "clarinet", 50, 89, (55, 79, 66),
                      {"sustain": 0.02, "staccato": 0.003}, {"sustain": 0.12, "staccato": 0.035}, steady_layers=True,
-                     label="clarinet"),
+                     label="clarinet", level={"sustain": 1.0, "staccato": 0.8}, steady_attacks=True),
     "flute": Horn("flute", _INSTRUMENTS / "flute", 60, 96, (67, 91, 79),
                   {"sustain": 0.03, "staccato": 0.004}, {"sustain": 0.14, "staccato": 0.04}, steady_layers=True,
-                  label="flute"),
+                  label="flute", level={"sustain": 1.47, "staccato": 2.06}),
 }
 
 

@@ -1,0 +1,572 @@
+{
+ "sr": 44100,
+ "source": "Baritone saxophone, \"Sax Baritone single notes\" by MTG (freesound.org/people/MTG/packs/20253, CC BY 3.0), mapped by kinwie in MTG Solo Saxophones (CC BY 4.0); edited",
+ "range": [
+  36,
+  69
+ ],
+ "zones": [
+  {
+   "key": 36,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_36_f.flac",
+       "cents": 10.7,
+       "gain": 0.5644,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_f_01.flac"
+      },
+      {
+       "file": "sus_36_m.flac",
+       "cents": 14.3,
+       "gain": 0.6002,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_m_01.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 38,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_38_f.flac",
+       "cents": -0.9,
+       "gain": 0.5331,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_f_03.flac"
+      },
+      {
+       "file": "sus_38_m.flac",
+       "cents": -2.3,
+       "gain": 0.5505,
+       "onset_sec": 0.004,
+       "seconds": 2.301,
+       "source_file": "bar_m_03.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 40,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_40_f.flac",
+       "cents": 0.7,
+       "gain": 0.4411,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_f_05.flac"
+      },
+      {
+       "file": "sus_40_m.flac",
+       "cents": 2.7,
+       "gain": 0.5351,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_m_05.flac"
+      },
+      {
+       "file": "sus_40_p.flac",
+       "cents": 3.1,
+       "gain": 0.4344,
+       "onset_sec": 0.0037,
+       "seconds": 2.478,
+       "source_file": "bar_p_05.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 42,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_42_f.flac",
+       "cents": -0.2,
+       "gain": 0.6573,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_f_07.flac"
+      },
+      {
+       "file": "sus_42_m.flac",
+       "cents": -1.8,
+       "gain": 0.6725,
+       "onset_sec": 0.004,
+       "seconds": 2.337,
+       "source_file": "bar_m_07.flac"
+      },
+      {
+       "file": "sus_42_p.flac",
+       "cents": 1.1,
+       "gain": 0.6068,
+       "onset_sec": 0.004,
+       "seconds": 2.431,
+       "source_file": "bar_p_07.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 44,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_44_f.flac",
+       "cents": -6.5,
+       "gain": 0.7774,
+       "onset_sec": 0.0006,
+       "seconds": 2.501,
+       "source_file": "bar_f_09.flac"
+      },
+      {
+       "file": "sus_44_m.flac",
+       "cents": -8.9,
+       "gain": 0.7653,
+       "onset_sec": 0.004,
+       "seconds": 2.243,
+       "source_file": "bar_m_09.flac"
+      },
+      {
+       "file": "sus_44_p.flac",
+       "cents": -4.1,
+       "gain": 0.719,
+       "onset_sec": 0.004,
+       "seconds": 2.481,
+       "source_file": "bar_p_09.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 46,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_46_f.flac",
+       "cents": -5.8,
+       "gain": 0.5689,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_f_11.flac"
+      },
+      {
+       "file": "sus_46_m.flac",
+       "cents": -10.0,
+       "gain": 0.5157,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_m_11.flac"
+      },
+      {
+       "file": "sus_46_p.flac",
+       "cents": -5.6,
+       "gain": 0.4369,
+       "onset_sec": 0.004,
+       "seconds": 2.307,
+       "source_file": "bar_p_11.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 48,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_48_f.flac",
+       "cents": -9.5,
+       "gain": 0.453,
+       "onset_sec": 0.004,
+       "seconds": 2.292,
+       "source_file": "bar_f_13.flac"
+      },
+      {
+       "file": "sus_48_m.flac",
+       "cents": -10.1,
+       "gain": 0.4266,
+       "onset_sec": 0.004,
+       "seconds": 2.379,
+       "source_file": "bar_m_13.flac"
+      },
+      {
+       "file": "sus_48_p.flac",
+       "cents": -9.3,
+       "gain": 0.3374,
+       "onset_sec": 0.004,
+       "seconds": 2.291,
+       "source_file": "bar_p_13.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 50,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_50_f.flac",
+       "cents": -14.7,
+       "gain": 0.4136,
+       "onset_sec": 0.004,
+       "seconds": 2.287,
+       "source_file": "bar_f_15.flac"
+      },
+      {
+       "file": "sus_50_m.flac",
+       "cents": -14.0,
+       "gain": 0.3636,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_m_15.flac"
+      },
+      {
+       "file": "sus_50_p.flac",
+       "cents": -10.3,
+       "gain": 0.3455,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_p_15.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 52,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_52_f.flac",
+       "cents": -19.8,
+       "gain": 0.3382,
+       "onset_sec": 0.004,
+       "seconds": 1.996,
+       "source_file": "bar_f_17.flac"
+      },
+      {
+       "file": "sus_52_m.flac",
+       "cents": -16.3,
+       "gain": 0.3135,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_m_17.flac"
+      },
+      {
+       "file": "sus_52_p.flac",
+       "cents": -16.6,
+       "gain": 0.2806,
+       "onset_sec": 0.004,
+       "seconds": 2.273,
+       "source_file": "bar_p_17.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 54,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_54_f.flac",
+       "cents": 10.4,
+       "gain": 0.5258,
+       "onset_sec": 0.004,
+       "seconds": 2.222,
+       "source_file": "bar_f_19.flac"
+      },
+      {
+       "file": "sus_54_m.flac",
+       "cents": 7.4,
+       "gain": 0.5787,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_m_19.flac"
+      },
+      {
+       "file": "sus_54_p.flac",
+       "cents": 12.1,
+       "gain": 0.4603,
+       "onset_sec": 0.0023,
+       "seconds": 2.38,
+       "source_file": "bar_p_19.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 56,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_56_f.flac",
+       "cents": 15.6,
+       "gain": 0.6064,
+       "onset_sec": 0.004,
+       "seconds": 2.091,
+       "source_file": "bar_f_21.flac"
+      },
+      {
+       "file": "sus_56_m.flac",
+       "cents": 17.0,
+       "gain": 0.424,
+       "onset_sec": 0.004,
+       "seconds": 2.216,
+       "source_file": "bar_m_21.flac"
+      },
+      {
+       "file": "sus_56_p.flac",
+       "cents": 12.6,
+       "gain": 0.3414,
+       "onset_sec": 0.0018,
+       "seconds": 2.286,
+       "source_file": "bar_p_21.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 58,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_58_f.flac",
+       "cents": 4.1,
+       "gain": 0.3528,
+       "onset_sec": 0.004,
+       "seconds": 2.164,
+       "source_file": "bar_f_23.flac"
+      },
+      {
+       "file": "sus_58_m.flac",
+       "cents": 2.6,
+       "gain": 0.3146,
+       "onset_sec": 0.004,
+       "seconds": 2.227,
+       "source_file": "bar_m_23.flac"
+      },
+      {
+       "file": "sus_58_p.flac",
+       "cents": 11.6,
+       "gain": 0.2307,
+       "onset_sec": 0.0036,
+       "seconds": 2.278,
+       "source_file": "bar_p_23.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 60,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_60_f.flac",
+       "cents": -5.8,
+       "gain": 0.4412,
+       "onset_sec": 0.004,
+       "seconds": 1.913,
+       "source_file": "bar_f_25.flac"
+      },
+      {
+       "file": "sus_60_m.flac",
+       "cents": -2.3,
+       "gain": 0.5379,
+       "onset_sec": 0.004,
+       "seconds": 1.992,
+       "source_file": "bar_m_25.flac"
+      },
+      {
+       "file": "sus_60_p.flac",
+       "cents": 11.6,
+       "gain": 0.3965,
+       "onset_sec": 0.004,
+       "seconds": 2.023,
+       "source_file": "bar_p_25.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 62,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_62_f.flac",
+       "cents": 8.5,
+       "gain": 0.2311,
+       "onset_sec": 0.004,
+       "seconds": 1.824,
+       "source_file": "bar_f_27.flac"
+      },
+      {
+       "file": "sus_62_m.flac",
+       "cents": 9.6,
+       "gain": 0.2327,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_m_27.flac"
+      },
+      {
+       "file": "sus_62_p.flac",
+       "cents": 14.6,
+       "gain": 0.2495,
+       "onset_sec": 0.004,
+       "seconds": 2.294,
+       "source_file": "bar_p_27.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 64,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_64_f.flac",
+       "cents": 22.9,
+       "gain": 0.2542,
+       "onset_sec": 0.004,
+       "seconds": 1.836,
+       "source_file": "bar_f_29.flac"
+      },
+      {
+       "file": "sus_64_m.flac",
+       "cents": 24.1,
+       "gain": 0.283,
+       "onset_sec": 0.004,
+       "seconds": 2.142,
+       "source_file": "bar_m_29.flac"
+      },
+      {
+       "file": "sus_64_p.flac",
+       "cents": 31.5,
+       "gain": 0.2501,
+       "onset_sec": 0.004,
+       "seconds": 2.078,
+       "source_file": "bar_p_29.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 66,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_66_f.flac",
+       "cents": 17.5,
+       "gain": 0.3602,
+       "onset_sec": 0.004,
+       "seconds": 1.758,
+       "source_file": "bar_f_31.flac"
+      },
+      {
+       "file": "sus_66_m.flac",
+       "cents": 21.0,
+       "gain": 0.3254,
+       "onset_sec": 0.004,
+       "seconds": 2.504,
+       "source_file": "bar_m_31.flac"
+      },
+      {
+       "file": "sus_66_p.flac",
+       "cents": 28.4,
+       "gain": 0.4069,
+       "onset_sec": 0.004,
+       "seconds": 1.984,
+       "source_file": "bar_p_31.flac"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 68,
+   "layers": [
+    {
+     "velocity": 0.7,
+     "takes": [
+      {
+       "file": "sus_68_f.flac",
+       "cents": 21.8,
+       "gain": 0.2845,
+       "onset_sec": 0.004,
+       "seconds": 1.637,
+       "source_file": "bar_f_33.flac"
+      },
+      {
+       "file": "sus_68_m.flac",
+       "cents": 21.3,
+       "gain": 0.3337,
+       "onset_sec": 0.004,
+       "seconds": 2.179,
+       "source_file": "bar_m_33.flac"
+      },
+      {
+       "file": "sus_68_p.flac",
+       "cents": 25.6,
+       "gain": 0.3341,
+       "onset_sec": 0.004,
+       "seconds": 2.106,
+       "source_file": "bar_p_33.flac"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
