@@ -106,6 +106,7 @@ _GENRE_TOKENS: tuple[str, ...] = (
     "classical",
     "folk",
     "jewish",
+    "holiday",
     "country",
     "latin",
 )
@@ -8039,6 +8040,12 @@ div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
 }
 .ui-active-song-card.genre-jewish {
   box-shadow: inset 4px 0 0 #ca8a04, 0 6px 24px rgba(37, 99, 235, 0.14);
+}
+.ui-backing-active-song.genre-holiday {
+  background: linear-gradient(135deg, #0b2a6b 0%, #1e3a8a 40%, #7f1d1d 75%, #b91c1c 100%);
+}
+.ui-active-song-card.genre-holiday {
+  box-shadow: inset 4px 0 0 #b91c1c, 0 6px 24px rgba(30, 58, 138, 0.16);
 }
 
 /* ---- Instrument-aware accent line on the active song card ---- */

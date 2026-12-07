@@ -25,11 +25,14 @@ ART_DIR = HERE / "static" / "song_art"
 ART_URL = "app/static/song_art"
 CHALLENGE_ICON = "\U0001F525"  # the session plan's challenge icon
 CATALOG, CUSTOM, COMPOSITION = "catalog", "custom", "composition"
-GENRES = ("pop", "rock", "jazz", "blues", "country", "soul", "funk", "jewish", "classical")
+GENRES = ("pop", "rock", "jazz", "blues", "country", "soul", "funk", "jewish", "classical", "holiday")
+# Holiday is a catalog repertoire genre. Custom progressions and Compositions have no Holiday world of their
+# own (there is no custom_holiday.svg), so the source worlds keep the original nine.
+_SOURCE_STYLE_GENRES = tuple(g for g in GENRES if g != "holiday")
 _SOURCE_NAME = {CATALOG: "Catalog", CUSTOM: "Custom", COMPOSITION: "Composition"}
 # Every catalog genre has a style variation inside the Custom (green notebook) and Composition (navy and gold
 # manuscript) worlds: the genre's instruments on the source's own artwork, never the Catalog album art.
-_STYLE_ART = {CUSTOM: GENRES, COMPOSITION: GENRES}
+_STYLE_ART = {CUSTOM: _SOURCE_STYLE_GENRES, COMPOSITION: _SOURCE_STYLE_GENRES}
 # Styles the source pages offer that have no artwork world of their own: the nearest world, real name kept.
 _WORLD_FOR_STYLE = {"bossa": "jazz", "bossa nova": "jazz", "folk": "country", "hip-hop": "funk", "hip hop": "funk",
                     "electronic": "pop", "soul/r&b": "soul", "r&b": "soul"}
@@ -42,6 +45,8 @@ _PHONE_VIEW = {
     "jazz": "900,0,620,640", "pop": "900,0,620,640", "custom_blues": "800,120,720,520", "custom_pop": "880,40,620,600",
     "composition_blues": "740,60,690,580", "composition_classical": "740,40,700,600", "funk": "820,0,720,640",
     "blues": "800,60,720,580", "country": "900,80,700,786",
+    # Holiday keeps the saxophone and the wordmark in view, as the other genres keep their instrument.
+    "holiday": "0,0,820,700",
     # Custom Soul on a phone: the chord chart stays the subject; the small record and microphone at its right edge.
     "custom_soul": "800,40,700,740",
 }
@@ -131,7 +136,7 @@ def style_world(style: str) -> tuple[str, str, str]:
     return world, name, logo
 
 
-def card_identity(source: str, style: str) -> CardIdentity:
+def card_identity(source: str, style: str, *, artwork: str = "") -> CardIdentity:
     """The artistic identity: three visually distinct families.
 
     Catalog songs wear their genre's full world. Custom progressions keep the green notebook world and
@@ -144,6 +149,11 @@ def card_identity(source: str, style: str) -> CardIdentity:
     world, name, logo = style_world(str(style or "Pop"))
     if src == CATALOG:
         family = art = world or "pop"
+        # `artwork` is the song's OWN artwork world, a third property beside its
+        # genre and its groove (song_artwork.artwork_world_for_song). A Christmas
+        # song keeps its Jazz or Rock genre badge and wears the Holiday artwork.
+        if artwork:
+            family = art = artwork
     else:
         family = src
         art = f"{src}_{world}" if world in _STYLE_ART[src] else src

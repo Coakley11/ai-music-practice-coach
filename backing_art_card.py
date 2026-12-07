@@ -81,12 +81,17 @@ def creative_identity(session: Any, ctx: Any) -> tuple[art.CardIdentity, str, st
         title, artist = facts["title"], facts["artist"]
         style = style or facts["style"]
     label = {"custom": "Custom", "composition": "Composition"}.get(source, "Catalog")
-    return art.card_identity(label, style), title or "Active song", artist
+    artwork = ""
+    if source == "catalog":
+        from song_artwork import artwork_world_for_song
+
+        artwork = artwork_world_for_song(None, title=title, pick_key=pick)
+    return art.card_identity(label, style, artwork=artwork), title or "Active song", artist
 
 
-def identity_for(kind: str, *, source_label: str = "", style: str = "") -> art.CardIdentity:
+def identity_for(kind: str, *, source_label: str = "", style: str = "", artwork: str = "") -> art.CardIdentity:
     source = {"custom": "Custom", "composition": "Composition"}.get(str(kind or ""), str(source_label or "Catalog"))
-    return art.card_identity(source, style)
+    return art.card_identity(source, style, artwork=artwork)
 
 
 def render_backing_art_head(
@@ -182,4 +187,9 @@ def catalog_card_facts(record: Mapping[str, Any], *, source_label: str = "", ses
         from song_identity_style import catalog_genre
 
         genre = catalog_genre(pick, title=title, record={"genre": genre}) or genre
-    return {"title": title, "artist": artist, "style": genre}
+    # The artwork world is resolved from the SONG, not from the groove, the
+    # tempo, the practice key or the instrument - none of which are read here.
+    from song_artwork import artwork_world_for_song
+
+    artwork = artwork_world_for_song(record, title=title, pick_key=pick)
+    return {"title": title, "artist": artist, "style": genre, "artwork": artwork}

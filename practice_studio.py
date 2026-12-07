@@ -166,6 +166,14 @@ def genre_visual_style(genre: str) -> dict[str, str]:
     g = (genre or "Pop").lower()
     # label, emoji, gradient, accent (border/selected ring), soft fill, ink (unselected text)
     styles: dict[str, tuple[str, str, str, str, str, str]] = {
+        "holiday": (
+            "Holiday",
+            "🎄",
+            "linear-gradient(145deg, #0b2a6b 0%, #1e3a8a 45%, #b91c1c 100%)",
+            "#b91c1c",
+            "#e8f0ff",
+            "#1e3a8a",
+        ),
         "jazz": (
             "Jazz",
             "🎷",
@@ -286,8 +294,24 @@ def genre_filter_label(genre: str) -> str:
     return name
 
 
+def genre_pill_label(genre: str) -> str:
+    """Label for a genre FILTER PILL.
+
+    Same as ``genre_filter_label`` except that a genre with its own logo image
+    drops the emoji, because ``genre_filter_pill_css`` paints the logo onto the
+    button. Plain-text contexts keep using ``genre_filter_label``.
+    """
+    from song_artwork import genre_logo_data_uri
+
+    if genre_logo_data_uri(genre):
+        style = genre_visual_style(genre)
+        return str(genre or style.get("label") or "Song").strip()
+    return genre_filter_label(genre)
+
+
 def genre_filter_pill_css(*, genres: list[str] | tuple[str, ...] | None = None) -> str:
     """Desktop + mobile CSS: distinct soft/selected colors per genre filter pill."""
+    from song_artwork import genre_logo_data_uri
     from songs.picker_session import genre_filter_widget_key
 
     known = list(
@@ -297,6 +321,7 @@ def genre_filter_pill_css(*, genres: list[str] | tuple[str, ...] | None = None) 
             "Rock",
             "Jazz",
             "Jewish",
+            "Holiday",
             "Blues",
             "Funk",
             "Classical",
@@ -371,6 +396,37 @@ def genre_filter_pill_css(*, genres: list[str] | tuple[str, ...] | None = None) 
 }}
 """.strip()
         )
+        logo = genre_logo_data_uri(genre)
+        if logo:
+            # A genre with its own logo image wears it where the other pills
+            # show an emoji (genre_pill_label drops the emoji for it). The
+            # selected pill keeps its gradient: a CSS gradient IS a background
+            # image, so both layers are listed, the logo first.
+            #
+            # The data URI is written ONCE into a custom property and referenced
+            # twice. Inlining it in both rules doubled the CSS this page writes
+            # on every rerun, and this app pays for large per-render markdown
+            # (the 2.1 MB re-parse behind the phone playback delay).
+            var = f"--genre-logo-{key}"
+            chunks.append(
+                f"""
+:root {{ {var}: url("{logo}"); }}
+{_btn_sel("secondary")} {{
+  background-image: var({var}) !important;
+  background-repeat: no-repeat !important;
+  background-position: 0.5rem center !important;
+  background-size: 1.2rem 1.2rem !important;
+  padding-left: 2.05rem !important;
+}}
+{_btn_sel("primary")} {{
+  background-image: var({var}), {gradient} !important;
+  background-repeat: no-repeat, no-repeat !important;
+  background-position: 0.5rem center, center !important;
+  background-size: 1.2rem 1.2rem, cover !important;
+  padding-left: 2.05rem !important;
+}}
+""".strip()
+            )
     return "\n".join(chunks)
 
 

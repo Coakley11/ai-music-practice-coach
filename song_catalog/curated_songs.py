@@ -11310,7 +11310,7 @@ def curated_song_records() -> list[dict[str, Any]]:
         # any published arrangement, and `chart_status` is left at the default
         # `practice_simplified` to say so.
         # ------------------------------------------------------------------
-        _s("If I Ain't Got You", "Alicia Keys", "Soul", "G", {
+        _s("If I Ain't Got You", "Alicia Keys", "Pop", "G", {
             "Intro": ["Cmaj7", "Bm7", "Am7", "Gmaj7"],
             "Verse": ["Gmaj7", "Em7", "Am7", "D7", "Gmaj7", "Em7", "Am7", "D7"],
             "Pre-Chorus": ["Gmaj7", "Am7", "Bm7", "Am7"],
@@ -11475,7 +11475,7 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "Flute Friendly", "Practice Arrangement",
               ],
           )),
-        _s("Endless Love", "Diana Ross & Lionel Richie", "Soul", "Bb", {
+        _s("Endless Love", "Diana Ross & Lionel Richie", "Pop", "Bb", {
             "Intro": ["Bb", "F"],
             "Verse": ["Bb", "Gm", "Eb", "F", "Bb", "Gm", "Eb", "F"],
             "Chorus": ["Eb", "F", "Bb", "Bb", "Eb", "F", "Gm", "F"],
@@ -11615,6 +11615,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               "Solo": ["16-bar solo chorus (A + Bridge) - loop for more"],
           },
           extensions=_ext(
+              additional_genres=["Holiday"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
                   "**Chords sourced** from a freely published jazz-standard "
@@ -11692,6 +11693,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               "Solo": ["16-bar solo chorus (verse + bridge) - loop for more"],
           },
           extensions=_ext(
+              additional_genres=["Holiday"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
                   "**Chords sourced** from a freely published chord page for "
@@ -11720,7 +11722,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               repertoire_tags=["Christmas", "Jazz Standard", "Medium Swing",
                                "Saxophone Friendly", "Practice Arrangement"],
           )),
-        _s("Jingle Bell Rock", "Bobby Helms", "Pop", "D", {
+        _s("Jingle Bell Rock", "Bobby Helms", "Rock", "D", {
             "Verse": ["D", "Bm7/D", "D6", "D#dim7", "Em7", "A7", "D", "A7"],
             "Pre-Chorus": ["Em7", "E7", "D", "A7"],
             "Chorus": ["D", "Bm7/D", "D", "D7", "G", "G", "A7", "D"],
@@ -11766,6 +11768,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               "Solo": ["16-bar solo chorus - loop for more"],
           },
           extensions=_ext(
+              additional_genres=["Holiday"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
                   "**Harmonic shape sourced** from an independent analysis of "
@@ -11844,6 +11847,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               "Solo": ["16-bar solo chorus (A + Bridge) - loop for more"],
           },
           extensions=_ext(
+              additional_genres=["Holiday"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
                   "**Harmonic shape sourced** from an independent analysis of "
@@ -11913,6 +11917,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               "Solo": ["16-bar solo chorus - loop for more"],
           },
           extensions=_ext(
+              additional_genres=["Holiday"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
                   "**Chorus shape sourced** from an independent analysis of the "
@@ -11939,7 +11944,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               repertoire_tags=["Christmas", "Rock and Roll", "Shuffle",
                                "Saxophone Friendly", "Practice Arrangement"],
           )),
-        _s("Forever in Love", "Kenny G", "Jazz", "F", {
+        _s("Forever in Love", "Kenny G", "Pop", "F", {
             "Intro": ["F", "Am", "Bb", "C"],
             "Theme": ["F", "Am", "Bb", "C", "F", "Am", "Bb", "C"],
             "Bridge": ["Bb", "C", "Dm", "Am", "Bb", "C", "F", "C"],
@@ -12071,6 +12076,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               "Solo": ["16-bar solo chorus (A + Bridge) - loop for more"],
           },
           extensions=_ext(
+              additional_genres=["Holiday"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
                   "**Chords sourced** from a complete free chord chart of this "
@@ -12151,6 +12157,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               "Solo": ["16-bar solo chorus (A + Bridge) - loop for more"],
           },
           extensions=_ext(
+              additional_genres=["Holiday"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
                   "**Chord shape sourced and triangulated three ways** - a free "
@@ -12179,7 +12186,7 @@ def curated_song_records() -> list[dict[str, Any]]:
                                "Saxophone Friendly", "Flute Friendly",
                                "Practice Arrangement"],
           )),
-        _s("Songbird", "Kenny G", "Jazz", "G", {
+        _s("Songbird", "Kenny G", "Pop", "G", {
             "Intro": ["G", "Bm", "C", "Am"],
             "Theme": ["G", "Bm", "C", "Am", "G", "Bm", "E", "Am"],
             "Bridge": ["C", "Bm", "Am", "E", "Am", "C", "G", "G"],
@@ -12251,7 +12258,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               repertoire_tags=["Smooth Jazz", "Instrumental", "Saxophone Friendly",
                                "Flute Friendly", "Practice Arrangement"],
           )),
-        _s("Silhouette", "Kenny G", "Jazz", "F", {
+        _s("Silhouette", "Kenny G", "Pop", "F", {
             "Intro": ["F", "Gm7", "Bb", "C"],
             "Theme": ["F", "Gm7", "Bb", "Am7", "F", "Gm7", "C", "F"],
             "Bridge": ["Bb", "Am7", "Gm7", "C", "Bb", "Am7", "Gm7", "C"],
@@ -12320,7 +12327,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               repertoire_tags=["Smooth Jazz", "Instrumental", "Saxophone Friendly",
                                "Practice Arrangement"],
           )),
-        _s("The Moment", "Kenny G", "Jazz", "Bb", {
+        _s("The Moment", "Kenny G", "Pop", "Bb", {
             "Intro": ["Bb", "Gm", "Eb", "F"],
             "Theme": ["Bb", "Gm", "Eb", "F", "Bb", "Gm", "Eb", "F"],
             "Bridge": ["Eb", "Dm", "Gm", "F", "Eb", "Dm", "Gm", "F"],
@@ -12388,7 +12395,7 @@ def curated_song_records() -> list[dict[str, Any]]:
               repertoire_tags=["Smooth Jazz", "Instrumental", "Saxophone Friendly",
                                "Practice Arrangement"],
           )),
-        _s("The Wedding Song", "Kenny G", "Jazz", "Eb", {
+        _s("The Wedding Song", "Kenny G", "Pop", "Eb", {
             "Intro": ["Eb", "Bb", "Ab", "Bb"],
             "Theme": ["Eb", "Bb", "Ab", "Fm", "Cm", "Eb", "Bb", "Ab"],
             "Bridge": ["Ab", "Eb", "Fm", "Bb", "Ab", "Cm", "Fm", "Bb"],
