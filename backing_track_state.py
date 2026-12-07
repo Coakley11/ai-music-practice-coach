@@ -198,6 +198,10 @@ BACKING_DEVICE_COMPARE_LABELS: tuple[str, ...] = (
 
 __all__ = (
     "SETTINGS_FIELDS",
+    "BACKING_FAST_START_KEY",
+    "backing_take_id",
+    "fast_start_allowed",
+    "fast_start_verdict",
     "own_settings_record",
     "project_own_settings_onto_controls",
     "note_backing_edit_fields",
@@ -1662,8 +1666,87 @@ def prepare_backing_transport_for_session(session: dict[str, Any]) -> None:
 PAGE_PLAYER_AUTOPLAY_KEY = "_backing_page_player_autoplay"
 PAGE_PLAYER_PATH_KEY = "_backing_page_player_path"
 
+# ---- Responsive playback (user 2026-12-07) -------------------------------------------------------------------------
+# When the take for the current selection is already loaded in the page player, the card's Play starts it in the
+# browser (count-in first) and tells the server afterwards. The server names each take, says when the loaded take
+# may be started that way, and rejects a start whose take is no longer the selection's.
+BACKING_FAST_START_KEY = "_backing_fast_start"
 
-def page_player_autoplay(session: dict[str, Any], wav_path: str) -> bool:
+
+def backing_take_id(signature: Any) -> str:
+    """A take's name: the digest its WAV is spilled under (songs.key_state.spill_backing_wav_to_disk)."""
+    if not signature:
+        return ""
+    import hashlib
+
+    return hashlib.sha1(repr(signature).encode("utf-8", errors="replace")).hexdigest()[:20]
+
+
+def fast_start_allowed(
+    *,
+    take_matches_selection: bool,
+    needs_regen: bool,
+    wav_on_disk: bool,
+    transport: str,
+    leadsheet_open: bool,
+    sheet_opens_on_play: bool,
+    karaoke_active: bool,
+    cycle_active: bool,
+) -> bool:
+    """May the card start the mounted page player itself on Play?
+
+    Only the plain page player of exactly the selection's take, idle, with nothing else that takes the audio over on
+    Play: the Lead Sheet (its own player is made on Play), Karaoke (its own countdown) and Key Cycling (its own
+    dual-buffer start) keep the server-driven start.
+    """
+    return bool(
+        take_matches_selection
+        and not needs_regen
+        and wav_on_disk
+        and str(transport or "stopped").strip().lower() in ("stopped", "ended", "")
+        and not leadsheet_open
+        and not sheet_opens_on_play
+        and not karaoke_active
+        and not cycle_active
+    )
+
+
+def page_player_marker_html(*, autoplay: bool, take: str = "", fast: bool = False,
+                            count_in: dict[str, Any] | None = None) -> str:
+    """The hidden marker after the page player: its autoplay intent (startMissedAutoplay), the take it holds
+    (``data-take``), whether Play may start it in the browser (``data-fast``) and the count-in for that take
+    (``data-ci``: bars / pulses / pulse_sec from the take's own tempo and meter)."""
+    import html as _html
+    import json as _json
+
+    attrs = ['data-autoplay="' + ("1" if autoplay else "0") + '"']
+    if take:
+        attrs.append('data-take="' + _html.escape(str(take), quote=True) + '"')
+        attrs.append('data-fast="' + ("1" if fast else "0") + '"')
+        if fast and count_in:
+            attrs.append('data-ci="' + _html.escape(_json.dumps(count_in, separators=(",", ":")), quote=True) + '"')
+    return '<span class="backing-page-player-intent" hidden ' + " ".join(attrs) + "></span>"
+
+
+def fast_start_verdict(session: dict[str, Any], requested_take: str) -> str:
+    """The server's answer to a browser-started Play: "" (an ordinary Play), "ok", or "reject".
+
+    "ok" only when the browser started exactly the take the server last made and no setting change is waiting to
+    rebuild it; otherwise the browser must silence it at once and wait for the take the server makes now.
+    """
+    want = str(requested_take or "").strip()
+    if not want:
+        return ""
+    try:
+        from songs.key_state import BACKING_NEEDS_REGEN
+    except Exception:  # pragma: no cover
+        BACKING_NEEDS_REGEN = "_backing_needs_regen"
+    if session.get(BACKING_NEEDS_REGEN):
+        return "reject"
+    return "ok" if want == backing_take_id(session.get("_last_backing_signature")) else "reject"
+
+
+def page_player_autoplay(session: dict[str, Any], wav_path: str, *, client_started: bool = False) -> bool:
     """Autoplay prop for the page st.audio player of ``wav_path``, recorded for the next run.
 
     While the same take keeps playing it is mounted with the props it already
@@ -1671,10 +1754,16 @@ def page_player_autoplay(session: dict[str, Any], wav_path: str) -> bool:
     rerun, and that prop change made Streamlit re-create the sounding player
     paused: opening or closing the Lead Sheet went silent until the other
     player loaded, or stayed silent. Stop and a new take still change the props.
+
+    ``client_started``: the browser already started this very player on the card's Play (responsive playback,
+    2026-12-07) -- it is mounted with exactly the props it had while waiting, or Streamlit would re-create the
+    sounding element at 0:00.
     """
     from backing_transport_intent import PAUSED, playback_allowed, transport_intent
 
     path = str(wav_path or "").strip()
+    if client_started and path and session.get(PAGE_PLAYER_PATH_KEY) == path:
+        return bool(session.get(PAGE_PLAYER_AUTOPLAY_KEY))
     autoplay = bool(session.get("_backing_autoplay", False)) and playback_allowed(session)
     # A paused take keeps its props too: flipping autoplay off would re-create
     # the element at 0:00 and lose the paused position. It only ever plays from

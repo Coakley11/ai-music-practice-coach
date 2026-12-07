@@ -74,11 +74,13 @@ def test_lead_sheet_player_is_hooked_before_it_can_autoplay():
 
 
 def test_setting_in_advanced_playback_settings():
-    toggle = APP[APP.index('"Count-in (2 bars)"') - 80:APP.index('"Count-in (2 bars)"') + 400]
-    assert "value=_ci_now" in toggle
+    # User 2026-12-07: Off / 1 bar / 2 bars (default 2 bars), still a key-less control written only on a change.
+    i = APP.index('_ci_pick = st.radio(')
+    control = APP[i:i + 800]
+    assert '"Count-in"' in control and "index=list(_ci_choices).index(_ci_now)" in control
     # No widget key and no on_change: a re-sent widget default can never switch the choice off.
-    assert "key=" not in toggle and "on_change" not in toggle
-    assert "if bool(_ci_pick) != _ci_now:" in toggle
+    assert "key=" not in control and "on_change" not in control
+    assert "if int(_ci_pick) != _ci_now:" in control
 
 
 def test_the_choice_survives_widget_cleanup():
@@ -91,4 +93,4 @@ def test_the_choice_survives_widget_cleanup():
     assert backing_count_in_for_card({**s, "backing_track_bpm": 100}, karaoke=False, cycle_active=False) is not None
     set_count_in_enabled(s, False)
     assert backing_count_in_for_card({**s, "backing_track_bpm": 100}, karaoke=False, cycle_active=False) is None
-    assert "_ci_set(st.session_state, bool(_ci_pick))" in APP
+    assert "_ci_set_bars(st.session_state, int(_ci_pick))" in APP

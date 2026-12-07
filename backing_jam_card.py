@@ -431,10 +431,12 @@ def backing_state_items(session: Mapping[str, Any], *, sheet_visible: bool, shee
     else:
         items.append(("\U0001F4D5", "Lead sheet stays closed on Play"))
     try:
-        from backing_count_in import COUNT_IN_SETTING_KEY
+        from backing_count_in import count_in_bars
 
-        if session.get(COUNT_IN_SETTING_KEY):
-            items.append(("⏱️", "Count-in on"))
+        # Read through the setting's own reader: it is on (2 bars) until the person changes it.
+        _ci = count_in_bars(session)
+        if _ci:
+            items.append(("⏱️", "Count-in " + ("1 bar" if _ci == 1 else f"{_ci} bars")))
     except Exception:
         pass
     scope = _text(session.get("backing_track_scope")) or "Full song"
