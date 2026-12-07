@@ -96,10 +96,10 @@ _PAGE_LOCAL_KEYS: dict[str, frozenset[str]] = {
             "ii_selected_chord",
             "ii_selected_section",
             "backing_track_bpm",
-            "backing_track_loops",
-            "backing_track_scope",
-            "backing_track_single_section",
-            "backing_track_multi_sections",
+            # Not page-local: Backing scope, loops and section choices are durable settings, saved with the
+            # song's Backing record (backing_track_state.BACKING_DURABLE_WIDGET_KEYS), and every snapshot restore
+            # strips them (strip_durable_backing_snapshot_keys). Keeping them here only stored stale copies in each
+            # Backing page snapshot (lost in the 2026-06-09 rollback cb0abc37; user approved removal 2026-12-07).
             "backing_groove_style",
             "backing_time_signature",
             "backing_time_signature_override",
