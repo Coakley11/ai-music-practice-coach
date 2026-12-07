@@ -995,9 +995,15 @@
         try { m = pdoc.querySelector('.backing-page-player-intent[data-fast="1"]'); } catch (e) { return null; }
         if (!m) return null;
         const take = String(m.getAttribute("data-take") || "");
-        const box = m.closest('[data-testid="stElementContainer"]');
-        const prev = box && box.previousElementSibling;
-        const a = prev && prev.querySelector("audio");
+        let a = null;
+        if (m.getAttribute("data-surface") === "sheet") {
+          // The open Lead Sheet's own player (its frame stays on this Play: the server keeps its props).
+          a = backingAudio().find(function (x) { return x && x.id === "live-audio" && x.hasAttribute("controls"); }) || null;
+        } else {
+          const box = m.closest('[data-testid="stElementContainer"]');
+          const prev = box && box.previousElementSibling;
+          a = prev && prev.querySelector("audio");
+        }
         if (!take || !a || !alive(a) || !a.paused || a.ended || a.muted || !srcOf(a)) return null;
         let ci = null;
         const raw = m.getAttribute("data-ci");
@@ -1010,6 +1016,7 @@
         try { pdoc = window.parent.document; } catch (e) { return; }
         try {
           const m = pdoc.querySelector('.backing-page-player-intent[data-fast="1"]');
+          if (m && m.getAttribute("data-surface") === "sheet") return;  // the sheet's player preloads itself
           const box = m && m.closest('[data-testid="stElementContainer"]');
           const prev = box && box.previousElementSibling;
           const a = prev && prev.querySelector("audio");

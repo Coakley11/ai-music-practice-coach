@@ -1692,27 +1692,30 @@ def fast_start_allowed(
     sheet_opens_on_play: bool,
     karaoke_active: bool,
     cycle_active: bool,
+    voice_surface: bool = False,
 ) -> bool:
-    """May the card start the mounted page player itself on Play?
+    """May the card start the loaded player itself on Play?
 
-    Only the plain page player of exactly the selection's take, idle, with nothing else that takes the audio over on
-    Play: the Lead Sheet (its own player is made on Play), Karaoke (its own countdown) and Key Cycling (its own
-    dual-buffer start) keep the server-driven start.
+    The player that holds exactly the selection's take, idle: the page player, or the open Lead Sheet's own player
+    (browser run 2026-12-07: a Catalog song plays through the open sheet, so the page-player-only start never ran).
+    Server-driven start stays for anything that swaps or owns the audio on Play: a closed sheet that Play would open
+    (its player is made on Play), Voice / Karaoke (their own surface and countdown) and Key Cycling (its own
+    dual-buffer start).
     """
     return bool(
         take_matches_selection
         and not needs_regen
         and wav_on_disk
         and str(transport or "stopped").strip().lower() in ("stopped", "ended", "")
-        and not leadsheet_open
-        and not sheet_opens_on_play
+        and not (sheet_opens_on_play and not leadsheet_open)
+        and not voice_surface
         and not karaoke_active
         and not cycle_active
     )
 
 
 def page_player_marker_html(*, autoplay: bool, take: str = "", fast: bool = False,
-                            count_in: dict[str, Any] | None = None) -> str:
+                            count_in: dict[str, Any] | None = None, surface: str = "page") -> str:
     """The hidden marker after the page player: its autoplay intent (startMissedAutoplay), the take it holds
     (``data-take``), whether Play may start it in the browser (``data-fast``) and the count-in for that take
     (``data-ci``: bars / pulses / pulse_sec from the take's own tempo and meter)."""
@@ -1720,6 +1723,8 @@ def page_player_marker_html(*, autoplay: bool, take: str = "", fast: bool = Fals
     import json as _json
 
     attrs = ['data-autoplay="' + ("1" if autoplay else "0") + '"']
+    if surface == "sheet":
+        attrs.append('data-surface="sheet"')  # the take is in the open Lead Sheet's player (live-audio)
     if take:
         attrs.append('data-take="' + _html.escape(str(take), quote=True) + '"')
         attrs.append('data-fast="' + ("1" if fast else "0") + '"')

@@ -27608,6 +27608,7 @@ elif _studio_page == "backing":
                             sheet_opens_on_play=bool(backing_lead_sheet_preference(st.session_state)),
                             karaoke_active=_fs_karaoke,
                             cycle_active=_fs_cycle,
+                            voice_surface=bool(_karaoke_needs_surface),
                         )
                         if _fast_ok:
                             _fast_ci = _fs_ci(st.session_state, karaoke=_fs_karaoke, cycle_active=_fs_cycle)
@@ -27658,6 +27659,51 @@ elif _studio_page == "backing":
                 st.caption(
                     "Audio ready — press **▶ Play Backing Track** on the song card."
                 )
+        elif _leadsheet_open and not _karaoke_needs_surface:
+            # Responsive playback (browser run 2026-12-07): the take sounds through the open Lead Sheet's own player.
+            # This marker names that take and says whether the card's Play may start the sheet's player in the
+            # browser; the sheet keeps its frame on that Play (see the Lead Sheet mount below).
+            try:
+                from pathlib import Path as _SfsPath
+                from backing_count_in import backing_count_in_for_card as _sfs_ci
+                from backing_key_cycle import is_cycle_active as _sfs_kc
+                from backing_track_state import (
+                    backing_take_id as _sfs_take_id,
+                    fast_start_allowed as _sfs_allowed,
+                    page_player_marker_html as _sfs_marker,
+                )
+                from backing_transport_intent import transport_intent as _sfs_intent
+
+                _sfs_karaoke = bool(km.is_karaoke_session_active(st.session_state))
+                _sfs_cycle = bool(_sfs_kc(st.session_state))
+                _sfs_path = str(st.session_state.get("_last_backing_wav_path") or "").strip()
+                _sfs_ok = _sfs_allowed(
+                    take_matches_selection=backing_signatures_equal(
+                        st.session_state.get("_last_backing_signature"), _current_backing_signature
+                    ),
+                    needs_regen=bool(st.session_state.get(BACKING_NEEDS_REGEN)),
+                    wav_on_disk=bool(_sfs_path) and _SfsPath(_sfs_path).is_file(),
+                    transport=_sfs_intent(st.session_state),
+                    leadsheet_open=True,
+                    sheet_opens_on_play=bool(backing_lead_sheet_preference(st.session_state)),
+                    karaoke_active=_sfs_karaoke,
+                    cycle_active=_sfs_cycle,
+                )
+                st.markdown(
+                    _sfs_marker(
+                        autoplay=False,
+                        take=_sfs_take_id(st.session_state.get("_last_backing_signature")),
+                        fast=_sfs_ok,
+                        count_in=(
+                            _sfs_ci(st.session_state, karaoke=_sfs_karaoke, cycle_active=_sfs_cycle)
+                            if _sfs_ok else None
+                        ),
+                        surface="sheet",
+                    ),
+                    unsafe_allow_html=True,
+                )
+            except Exception:
+                pass
 
     _stored_timeline = (
         st.session_state.get("_last_backing_timeline")
@@ -28502,6 +28548,35 @@ elif _studio_page == "backing":
                 _ls_tgen(st.session_state),
                 st.session_state.get("_karaoke_playback_generation", ""),
             )
+            # Responsive playback (2026-12-07): the card already started THIS sheet's player on Play. The new
+            # playback session keeps the take string the sheet was drawn with while stopped, so its props (autoplay
+            # off) and HTML stay the same and Streamlit keeps the sounding frame instead of re-creating it at 0:00.
+            # The alias lasts for this playback session only (the next Play / Stop makes a new take string).
+            try:
+                from backing_sheet_mount import RENDERED_TAKE as _LS_RENDERED
+                from backing_track_state import (
+                    BACKING_FAST_START_KEY as _LS_FS_KEY,
+                    backing_take_id as _ls_take_id,
+                )
+
+                _ls_alias = st.session_state.get("_ls_client_started_alias")
+                _ls_fs = st.session_state.get(_LS_FS_KEY)
+                if (
+                    isinstance(_ls_fs, dict)
+                    and _ls_fs.get("verdict") == "ok"
+                    and _ls_fs.get("take") == _ls_take_id(st.session_state.get("_last_backing_signature"))
+                    and st.session_state.get(_LS_RENDERED)
+                ):
+                    _ls_alias = {"take": _ls_take, "drawn": str(st.session_state.get(_LS_RENDERED))}
+                    st.session_state["_ls_client_started_alias"] = _ls_alias
+                    st.session_state.pop(_LS_FS_KEY, None)  # the browser start is complete
+                if isinstance(_ls_alias, dict):
+                    if _ls_alias.get("take") == _ls_take:
+                        _ls_take = str(_ls_alias.get("drawn") or _ls_take)
+                    else:
+                        st.session_state.pop("_ls_client_started_alias", None)
+            except Exception:
+                pass
         # The props stay as first drawn while this take is mounted (the one-shot
         # "sheet just opened" hand-off flag too: it flipped off on the next run and
         # re-created the player from 0:00). Reopening the sheet is a new mount.

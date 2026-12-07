@@ -105,12 +105,15 @@ BASE = dict(take_matches_selection=True, needs_regen=False, wav_on_disk=True, tr
 def test_the_loaded_take_of_the_selection_may_start_in_the_browser():
     assert fast_start_allowed(**BASE)
     assert fast_start_allowed(**{**BASE, "transport": "ended"})
+    # Browser run 2026-12-07: a Catalog song plays through the OPEN Lead Sheet -- its own loaded player starts too.
+    assert fast_start_allowed(**{**BASE, "leadsheet_open": True})
+    assert fast_start_allowed(**{**BASE, "leadsheet_open": True, "sheet_opens_on_play": True})
 
 
 @pytest.mark.parametrize("change", [
     {"take_matches_selection": False}, {"needs_regen": True}, {"wav_on_disk": False}, {"transport": "playing"},
-    {"transport": "paused"}, {"leadsheet_open": True}, {"sheet_opens_on_play": True}, {"karaoke_active": True},
-    {"cycle_active": True},
+    {"transport": "paused"}, {"sheet_opens_on_play": True}, {"karaoke_active": True},
+    {"cycle_active": True}, {"voice_surface": True},
 ])
 def test_anything_else_keeps_the_server_start(change):
     assert not fast_start_allowed(**{**BASE, **change})
@@ -144,6 +147,8 @@ def test_the_marker_names_the_take_and_its_count_in():
     assert 'data-ci="{&quot;bars&quot;:1,&quot;pulses&quot;:4,&quot;pulse_sec&quot;:0.43}"' in html
     slow = page_player_marker_html(autoplay=True, take="abc123", fast=False, count_in={"bars": 2})
     assert 'data-fast="0"' in slow and "data-ci" not in slow and 'data-autoplay="1"' in slow
+    sheet = page_player_marker_html(autoplay=False, take="abc123", fast=True, surface="sheet")
+    assert 'data-surface="sheet"' in sheet and "data-surface" not in html
 
 
 def test_the_pending_play_carries_the_take_only_for_play():
@@ -222,3 +227,16 @@ def test_the_count_in_engine_v2_never_holds_another_pages_audio():
 
 def test_the_card_says_what_it_is_doing():
     assert '"Preparing backing track…"' in JS and '"Loading backing track…"' in JS
+
+
+def test_the_open_lead_sheet_names_its_take_and_keeps_its_frame_on_a_browser_start():
+    assert "elif _leadsheet_open and not _karaoke_needs_surface:" in APP
+    i = APP.index("elif _leadsheet_open and not _karaoke_needs_surface:")
+    assert 'surface="sheet",' in APP[i:i + 2600] and "leadsheet_open=True," in APP[i:i + 2600]
+    j = APP.index("_ls_client_started_alias")
+    alias = APP[j - 1200:j + 1500]
+    assert '_ls_alias = {"take": _ls_take, "drawn": str(st.session_state.get(_LS_RENDERED))}' in alias
+    assert '_ls_take = str(_ls_alias.get("drawn") or _ls_take)' in alias
+    assert "st.session_state.pop(_LS_FS_KEY, None)" in alias
+    cand = _between(JS, "function fastCandidate()", "function preloadFastTake()")
+    assert 'm.getAttribute("data-surface") === "sheet"' in cand and 'x.id === "live-audio"' in cand
