@@ -93,7 +93,8 @@ def test_tenor_pack_is_untouched():
 # --- The switch -------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", [None, "", "0", "off"])
+# BE2 batch 2: MUSIC_HORNS is on by default (unset / empty = on); a server turns the horns off with "0" / "off".
+@pytest.mark.parametrize("value", ["0", "off"])
 def test_switch_off_no_brass_plays_or_loads(monkeypatch, value):
     if value is None:
         monkeypatch.delenv("MUSIC_HORNS", raising=False)

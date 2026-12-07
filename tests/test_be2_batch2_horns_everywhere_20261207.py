@@ -50,7 +50,7 @@ def test_a_horn_player_gets_more_rests_shorter_runs_and_a_lower_level():
         for group in (ch.MELODY, ch.SOLO):
             w0, w1 = pol.palettes[group], roomy.palettes[group]
             share = lambda w: w.get("rest", 0.0) / sum(w.values())  # noqa: E731
-            assert share(w1) > share(w0), (style, group)
+            assert share(w1) > share(w0) or share(w0) == 1.0, (style, group)  # a Ballad solo already only rests
         assert roomy.palettes[ch.CHORUS] == pol.palettes[ch.CHORUS]  # ensemble moments keep their writing
         assert ch.space_policy(pol, "") is pol
 

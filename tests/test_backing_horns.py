@@ -24,7 +24,8 @@ def horns_on(monkeypatch):
 # --- The switch -------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("value", [None, "", "0", "off", "false", "no", "maybe"])
+# BE2 batch 2: MUSIC_HORNS is on by default (unset / empty = on, test_on_by_default); explicit off values stay off.
+@pytest.mark.parametrize("value", ["0", "off", "false", "no", "maybe"])
 def test_switch_off_plays_nothing_and_loads_nothing(monkeypatch, value):
     if value is None:
         monkeypatch.delenv("MUSIC_HORNS", raising=False)
@@ -41,6 +42,15 @@ def test_switch_off_plays_nothing_and_loads_nothing(monkeypatch, value):
     assert after == before
 
 
+@pytest.mark.parametrize("value", [None, ""])
+def test_on_by_default(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("MUSIC_HORNS", raising=False)
+    else:
+        monkeypatch.setenv("MUSIC_HORNS", value)
+    assert bh.enabled() and bh.horns_renderer_tag() == "+horns-tenor1"
+
+
 @pytest.mark.parametrize("value", ["1", "on", "true", "tenor", "recorded"])
 def test_switch_on_values(monkeypatch, value):
     monkeypatch.setenv("MUSIC_HORNS", value)
@@ -52,7 +62,7 @@ def test_with_the_switch_off_no_ensemble_plays_horns(monkeypatch):
     """Off: the quartet still names its horn as not available; no ensemble claims horns."""
     import backing_performance_plan as pp
 
-    monkeypatch.delenv("MUSIC_HORNS", raising=False)
+    monkeypatch.setenv("MUSIC_HORNS", "0")  # on by default since BE2 batch 2: switched off explicitly here
     assert "horns" not in pp.RENDERABLE_ROLES
     assert "horns" in pp.ENSEMBLES["Jazz quartet"].missing
     assert all("horns" not in spec.roles for spec in pp.ENSEMBLES.values())
