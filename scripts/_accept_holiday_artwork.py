@@ -62,6 +62,9 @@ JEWISH_SONG = "Shalom Aleichem"
 POP_SONG = "Songbird"
 
 VIEWPORTS = (("1280", {"width": 1280, "height": 900}), ("390", {"width": 390, "height": 844}))
+# optional 2nd arg: run only one viewport, e.g. `... http://127.0.0.1:8733 390`
+if len(sys.argv) > 2:
+    VIEWPORTS = tuple(v for v in VIEWPORTS if v[0] == sys.argv[2])
 
 report: dict = {"url": URL, "viewports": {}}
 
@@ -72,6 +75,21 @@ def note(vp: str, key: str, value) -> None:
 
 
 def shot(page: Page, name: str) -> None:
+    page.screenshot(path=str(OUT / name), full_page=False)
+
+
+def shot_card(page: Page, name: str) -> None:
+    """Screenshot with the song card in frame.
+
+    Without this the viewport can sit anywhere down the page - the first 390
+    run produced a picture of the playback controls and called it the Backing
+    card.
+    """
+    page.evaluate(
+        """() => { const el = document.querySelector('.sc-frag-hero');
+                   if (el) el.scrollIntoView({block: 'start'}); }"""
+    )
+    page.wait_for_timeout(900)
     page.screenshot(path=str(OUT / name), full_page=False)
 
 
@@ -114,19 +132,79 @@ PILL_JS = """() => {
 }"""
 
 
-def open_songs(page: Page) -> None:
+def pill_grid_present(page: Page) -> bool:
+    return bool(page.evaluate(
+        """() => !!document.querySelector('[class*="genre_filter_pill_grid"]')"""
+    ))
+
+
+def open_songs(page: Page) -> bool:
+    """Open Songs and settle on the CATALOG library, not the Custom hub.
+
+    A custom progression left active in data/ makes the Songs page render the
+    Custom hub, which has no genre pills at all - that silently produced a
+    screenshot of the wrong page on the first run, so this now insists.
+    """
     expand_sidebar(page)
     expand_pages_nav(page)
     click_nav(page, "Songs") or click_button_has(page, r"Song Selection")
     wait_idle(page, 4000)
-    ensure_songs_catalog_source(page)
-    wait_idle(page, 1500)
+    for _ in range(4):
+        if pill_grid_present(page):
+            return True
+        # At 390 the sidebar is translated off-canvas (its Songs button sits at
+        # x=-300, y=-4077, and a 0x0 duplicate shares its key), so coordinate
+        # clicks land on nothing. Dispatch the DOM click at the widget itself.
+        click_nav(page, "Songs")
+        wait_idle(page, 2500)
+        if not pill_grid_present(page):
+            page.evaluate(
+                '''() => {
+                  const b = [...document.querySelectorAll(
+                    '[class*="st-key-sidebar_goto_song_selection"] button')];
+                  const t = b.find(x => x.getBoundingClientRect().width > 0) || b[0];
+                  if (t) t.click();
+                }'''
+            )
+        wait_idle(page, 4000)
+        ensure_songs_catalog_source(page)
+        wait_idle(page, 2500)
+        click_button_has(page, r"Use catalog song instead")
+        wait_idle(page, 2000)
+    return pill_grid_present(page)
 
 
 def select(page: Page, title: str) -> bool:
     ok = pick_active_song_from_dropdown(page, title)
     wait_idle(page, 4000)
     return bool(ok)
+
+
+def goto_backing(page: Page) -> bool:
+    """Navigate to Backing and PROVE it, via the card's own p-backing class.
+
+    click_nav returns True at 390 without actually navigating (the sidebar is
+    off-canvas), which silently left an earlier run measuring the Songs card
+    and calling it the Backing card.
+    """
+    for _ in range(4):
+        if page.evaluate("""() => !!document.querySelector('.sc-frag-hero.p-backing')"""):
+            return True
+        click_nav(page, "Backing")
+        wait_idle(page, 4000)
+        if page.evaluate("""() => !!document.querySelector('.sc-frag-hero.p-backing')"""):
+            return True
+        page.evaluate(
+            """() => {
+              const want = 'backing';
+              const b = [...document.querySelectorAll(
+                'section[data-testid="stSidebar"] button, button')]
+                .find(x => (x.innerText || '').trim().toLowerCase().endsWith(want));
+              if (b) b.click();
+            }"""
+        )
+        wait_idle(page, 5000)
+    return page.evaluate("""() => !!document.querySelector('.sc-frag-hero.p-backing')""")
 
 
 def hero(page: Page) -> dict | None:
@@ -148,7 +226,13 @@ def run_viewport(browser, vp_name: str, vp: dict) -> None:
     page = browser.new_page(viewport=vp)
     page.goto(URL, wait_until="domcontentloaded", timeout=120000)
     wait_idle(page, 4000)
-    open_songs(page)
+    on_catalog = open_songs(page)
+    note(vp_name, "catalog_library_reached", on_catalog)
+    if not on_catalog:
+        note(vp_name, "BLOCKER", "Songs page never showed the genre pill grid")
+        shot(page, f"00-blocker-no-pill-grid-{vp_name}.png")
+        page.close()
+        return
 
     # 1. the genre selector, with the Holiday logo on its pill
     click_button_has(page, r"Clear filters")
@@ -167,7 +251,9 @@ def run_viewport(browser, vp_name: str, vp: dict) -> None:
     note(vp_name, "holiday_pill_label_has_no_emoji", bool(hol and hol[0]["text"].strip() == "Holiday"))
 
     # 2. Holiday-filtered catalog
-    clicked = click_button_has(page, r"^Holiday$")
+    # Pills read like "🎷 Jazz"; Holiday has a logo image instead of an
+    # emoji, so match the NAME at the end rather than the whole label.
+    clicked = click_button_has(page, r"(^|\s)Holiday$")
     wait_idle(page, 3000)
     shot(page, f"02-holiday-filtered-{vp_name}.png")
     body = page.inner_text("body")
@@ -187,7 +273,7 @@ def run_viewport(browser, vp_name: str, vp: dict) -> None:
         h = hero(page)
         songs_art[title] = h["file"] if h else "NO-HERO"
         if title == "White Christmas":
-            shot(page, f"03-christmas-songs-card-{vp_name}.png")
+            shot_card(page, f"03-christmas-songs-card-{vp_name}.png")
             note(vp_name, "christmas_card_hero", h)
             note(vp_name, "christmas_title_overlap_fraction",
                  overlap(h.get("title") if h else None, h.get("hero") if h else None))
@@ -197,9 +283,11 @@ def run_viewport(browser, vp_name: str, vp: dict) -> None:
 
     # 4. Backing card, and artwork stability under musical changes
     select(page, "White Christmas")
-    if click_nav(page, "Backing"):
-        wait_idle(page, 5000)
-        shot(page, f"04-christmas-backing-card-{vp_name}.png")
+    on_backing = goto_backing(page)
+    note(vp_name, "backing_page_reached", on_backing)
+    if on_backing:
+        wait_idle(page, 3000)
+        shot_card(page, f"04-christmas-backing-card-{vp_name}.png")
         before = hero(page)
         note(vp_name, "backing_card_hero", before)
 
@@ -219,7 +307,7 @@ def run_viewport(browser, vp_name: str, vp: dict) -> None:
             wait_idle(page, 3500)
             h = hero(page)
             stability[label] = h["file"] if h else "NO-HERO"
-        shot(page, f"05-christmas-backing-after-changes-{vp_name}.png")
+        shot_card(page, f"05-christmas-backing-after-changes-{vp_name}.png")
         note(vp_name, "artwork_stability", stability)
         note(vp_name, "artwork_survived_all_changes",
              all(v == "christmas.svg" for v in stability.values()))
@@ -228,7 +316,7 @@ def run_viewport(browser, vp_name: str, vp: dict) -> None:
     # 5. Jewish card, for visual comparison
     if select(page, JEWISH_SONG):
         h = hero(page)
-        shot(page, f"06-jewish-card-{vp_name}.png")
+        shot_card(page, f"06-jewish-card-{vp_name}.png")
         note(vp_name, "jewish_card_art", h["file"] if h else None)
         note(vp_name, "jewish_title_overlap_fraction",
              overlap(h.get("title") if h else None, h.get("hero") if h else None))
@@ -236,7 +324,7 @@ def run_viewport(browser, vp_name: str, vp: dict) -> None:
     # 6. Kenny G under Pop
     if select(page, POP_SONG):
         h = hero(page)
-        shot(page, f"07-kennyg-pop-card-{vp_name}.png")
+        shot_card(page, f"07-kennyg-pop-card-{vp_name}.png")
         note(vp_name, "kennyg_card_art", h["file"] if h else None)
         note(vp_name, "kennyg_classes", h["classes"] if h else None)
 

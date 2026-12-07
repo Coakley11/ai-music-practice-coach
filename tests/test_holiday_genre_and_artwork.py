@@ -276,12 +276,12 @@ class TestArtwork:
         """The Backing card may hold only title/artist/genre, with no extensions."""
         rec = by_title["White Christmas"]
         thin = {"title": rec["title"], "artist": rec["artist"], "genre": rec["genre"]}
-        assert artwork_world_for_song(thin, title=thin["title"]) == "holiday"
+        assert artwork_world_for_song(thin, title=thin["title"]) == "christmas"
 
     def test_a_pick_key_alone_still_resolves(self, by_title):
         rec = by_title["The Christmas Song"]
         pk = format_pick_key(rec["genre"], f"{rec['title']} — {rec['artist']}")
-        assert artwork_world_for_song(None, pick_key=pk) == "holiday"
+        assert artwork_world_for_song(None, pick_key=pk) == "christmas"
 
     @pytest.mark.parametrize(
         "field,value",
@@ -296,13 +296,13 @@ class TestArtwork:
         rec = dict(by_title["White Christmas"])
         rec["extensions"] = dict(rec["extensions"] or {})
         rec["extensions"][field] = value
-        assert artwork_world_for_song(rec) == "holiday"
+        assert artwork_world_for_song(rec) == "christmas"
 
     def test_practice_key_cannot_change_the_artwork(self, by_title):
         rec = dict(by_title["Winter Wonderland"])
         for key in ("C", "F#", "Eb", "B"):
             rec["key"] = key
-            assert artwork_world_for_song(rec) == "holiday"
+            assert artwork_world_for_song(rec) == "christmas"
 
     def test_a_full_record_never_costs_a_catalog_lookup(self, by_title, monkeypatch):
         """Performance guard: this runs on every card render. A record that
@@ -455,3 +455,45 @@ class TestNoMusicalChange:
         for genre in ("Funk", "Pop", "Rock", "Jazz", HOLIDAY_GENRE):
             row["genre"] = genre
             assert default_groove_for_song(row, infer_fn=_never) == GROOVES[title]
+
+
+# ---------------------------------------------------------------------------
+# 7. The Browse list - the defect the browser caught
+# ---------------------------------------------------------------------------
+
+class TestBrowseResultsSeeEveryGenre:
+    """``compose_browse_results`` matched ``row["genre"]`` only.
+
+    Every genre that is ever a song's PRIMARY genre still worked, so Jazz, Pop,
+    Rock and Jewish all looked fine and the unit tests passed. Holiday is only
+    ever a SECONDARY membership, so tapping it returned "No songs match" in the
+    browser while the data layer said seven. Nothing short of driving the page
+    - or this test - would have found it.
+    """
+
+    def _browse(self, records, genre):
+        from songs.picker_session import compose_browse_results
+
+        return compose_browse_results(records, query="", genres=[genre])
+
+    def test_holiday_returns_the_seven(self, records):
+        rows = self._browse(records, HOLIDAY_GENRE)
+        assert {r["title"] for r in rows} == set(CHRISTMAS)
+
+    @pytest.mark.parametrize(
+        "genre,at_least", [("Jazz", 30), ("Pop", 50), ("Rock", 20), ("Jewish", 9)]
+    )
+    def test_the_primary_genres_are_unaffected(self, records, genre, at_least):
+        assert len(self._browse(records, genre)) >= at_least
+
+    def test_a_christmas_song_is_browsable_under_both_its_genres(self, records):
+        for genre in ("Jazz", HOLIDAY_GENRE):
+            titles = {r["title"] for r in self._browse(records, genre)}
+            assert "White Christmas" in titles, "missing under %s" % genre
+
+    def test_selecting_both_genres_still_lists_it_once(self, records):
+        from songs.picker_session import compose_browse_results
+
+        rows = compose_browse_results(records, query="", genres=["Jazz", HOLIDAY_GENRE])
+        keys = [(r["title"], r["artist"]) for r in rows]
+        assert keys.count(("White Christmas", "Bing Crosby")) == 1

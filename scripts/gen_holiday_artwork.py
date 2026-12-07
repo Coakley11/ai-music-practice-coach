@@ -48,8 +48,14 @@ LOGO_ART_PX = 448      # Holiday logo embedded in holiday.svg
 LOGO_COLORS = 128      # the logo is flat art: quantising cuts it ~7x
 PILL_PX = 64           # genre pill icon
 CARD_PX = 320          # rollback card background
-PHOTO_BAND = 700       # canvas height the Christmas photograph covers
-FADE = 150             # fade from the photograph into the gradient
+# The source row shown at the TOP of the hero band. The supplied art carries a
+# large "Christmas Songs" wordmark across its middle; framed on that, the card
+# showed the word Christmas twice and the wordmark competed with the song
+# title. The Jewish artwork - the agreed quality bar - has no competing text,
+# so the band starts below the wordmark and shows the saxophone, holly, gift
+# and lantern instead, leaving the song title the dominant text.
+CHRISTMAS_TOP_SRC = 720
+FADE = 140             # fade from the photograph into the gradient
 SEAM = "#1d3987"       # the gradient's colour at y = PHOTO_BAND
 
 # The Holiday gradient, shared by both artworks and by the card CSS.
@@ -89,18 +95,21 @@ def build_christmas_svg() -> str:
     covers the hero band only and fades into the gradient below.
     """
     photo = _jpeg_data_uri(SOURCE / "christmas_songs_source.png", CARD_HERO_PX)
+    k = 1600.0 / 1254.0                      # source scaled to the canvas width
+    img_y = -(CHRISTMAS_TOP_SRC * k)         # slide the chosen row up to y = 0
+    band = int(round(1600 + img_y))          # where the photograph runs out
     return f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 1800" preserveAspectRatio="xMaxYMin slice">
 <defs>
 <linearGradient id="bg" x1="0" y1="0" x2=".25" y2="1">{BG_STOPS}</linearGradient>
 <linearGradient id="seam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{SEAM}" stop-opacity="0"/><stop offset="1" stop-color="{SEAM}" stop-opacity="1"/></linearGradient>
 {GLOW}
-<clipPath id="band"><rect x="0" y="0" width="1600" height="{PHOTO_BAND}"/></clipPath>
+<clipPath id="band"><rect x="0" y="0" width="1600" height="{band}"/></clipPath>
 </defs>
 <rect width="1600" height="1800" fill="url(#bg)"/>
 <rect width="1600" height="1800" fill="url(#glow)"/>
 <g clip-path="url(#band)">
-<image x="0" y="0" width="1600" height="{PHOTO_BAND}" preserveAspectRatio="xMidYMid slice" xlink:href="{photo}"/>
-<rect x="0" y="{PHOTO_BAND - FADE}" width="1600" height="{FADE}" fill="url(#seam)"/>
+<image x="0" y="{img_y:.0f}" width="1600" height="1600" xlink:href="{photo}"/>
+<rect x="0" y="{band - FADE}" width="1600" height="{FADE}" fill="url(#seam)"/>
 </g>
 </svg>
 """

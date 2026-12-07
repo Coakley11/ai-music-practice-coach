@@ -49,7 +49,7 @@ _PHONE_VIEW = {
     "composition_blues": "740,60,690,580", "composition_classical": "740,40,700,600", "funk": "820,0,720,640",
     "blues": "800,60,720,580", "country": "900,80,700,786",
     # Christmas keeps the saxophone and the wordmark in view, as the other genres keep their instrument.
-    "christmas": "0,0,820,700",
+    "christmas": "0,0,820,680",
     # Generic Holiday artwork is a centred logo, so a narrow card frames the logo itself.
     "holiday": "520,0,560,640",
     # Custom Soul on a phone: the chord chart stays the subject; the small record and microphone at its right edge.
