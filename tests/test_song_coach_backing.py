@@ -117,7 +117,15 @@ def _spy_render(request):
         # spy above sees: hear its notes as piano too.
         with recorded_notes() as rec:
             loop = render_loop(request)
-        calls.extend((t, d, m, "piano") for t, d, m in rec)
+        # Notes struck together are its comping chords ("piano"); a note on its own is a line -- a fill walking into
+        # the next chord or a pickup -- which may pass between chord tones ("piano_line"; BE2 batch 1: an F7 -> C7
+        # fill's E on the swung "and" of 3 was a passing note of the line, not a wrong chord).
+        from tests.pianist_capture import chords as _struck
+
+        for t0, _d, ms in _struck(rec):
+            for t, d, m in rec:
+                if abs(t - t0) <= 0.08 and m in ms:
+                    calls.append((t, d, m, "piano" if len(ms) >= 2 else "piano_line"))
     finally:
         for p in patches:
             p.stop()
@@ -217,7 +225,7 @@ class TestArrangerNotes(unittest.TestCase):
             tol = 0.06
             with self.subTest(song=name):
                 bass = sorted((s, m) for s, d, m, w in notes if w in ("bass", "bass_upright"))
-                comp = [(s, m) for s, d, m, w in notes if w not in ("bass", "bass_upright")]
+                comp = [(s, m) for s, d, m, w in notes if w not in ("bass", "bass_upright", "piano_line")]
                 self.assertTrue(bass and comp)
                 for ev in loop.events:  # downbeat bass on every chord = its (slash) bass
                     if not ev.chord:
