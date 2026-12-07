@@ -213,6 +213,12 @@ def apply_card_command(
             return CardCommandOutcome(commit=True)
         # Idempotent per command: a retry completes the same session.
         begin_playback(session, reason="card_play", command=token)
+        try:
+            from backing_source_switch import stamp_transport_owner
+
+            stamp_transport_owner(session)  # this session belongs to the source on the card
+        except Exception:  # noqa: BLE001
+            pass
         _mark_handled(session, token)
         return CardCommandOutcome(play=True)
     if action == "stop":

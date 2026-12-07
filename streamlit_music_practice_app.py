@@ -16207,6 +16207,14 @@ def _render_backing_step2_playback_action(
         commit_card_command,
     )
 
+    # A different Backing source since the last draw: the previous source's playback, pending take and Lead Sheet
+    # end here, before this run's card command and before the panel, player and card render (user, 2026-12-05).
+    try:
+        from backing_source_switch import end_previous_source_playback
+
+        end_previous_source_playback(st.session_state, where="playback_controls")
+    except Exception:
+        pass
     # The pending card command, or a Play carried over the rerun below (the card's own value is gone
     # in the run after a rerun).
     _card_action, _card_token = card_command_for_this_run(st.session_state)
@@ -16524,14 +16532,32 @@ def _render_backing_step2_playback_action(
                 except Exception:
                     pass
                 _feel_now = st.session_state.get("backing_groove_style")
+                # One Feel widget per Backing owner (as the tempo slider): a browser still holding the previous
+                # source's Feel cannot send it back as this song's (2026-12-05, see backing_source_switch).
+                # "backing_groove_style" stays the Feel every reader uses; this widget only shows and edits it.
+                try:
+                    from backing_source_switch import backing_feel_widget_key
+
+                    _feel_wkey = backing_feel_widget_key(st.session_state)
+                except Exception:
+                    _feel_wkey = "backing_groove_style::none"
+                if _feel_now in _feel_choices and st.session_state.get(_feel_wkey) != _feel_now:
+                    # Only a real change is written (an unchanged write would force the browser back to the
+                    # run-start value, see backing_widget_write_guard).
+                    st.session_state[_feel_wkey] = _feel_now
+
+                def _on_backing_feel_widget_change(_wkey: str = _feel_wkey) -> None:
+                    st.session_state["backing_groove_style"] = st.session_state.get(_wkey)
+                    _on_backing_feel_change()
+
                 st.selectbox(
                     "Backing groove",
                     _feel_choices,
                     # default = the current Feel, not "Auto" (same phone re-mount as the tempo slider, 2026-12-04)
                     index=_feel_choices.index(_feel_now) if _feel_now in _feel_choices else 0,
-                    key="backing_groove_style",
+                    key=_feel_wkey,
                     label_visibility="collapsed",
-                    on_change=_on_backing_feel_change,
+                    on_change=_on_backing_feel_widget_change,
                     persist_state="session",  # see backing_widget_write_guard
                 )
                 st.caption("How the backing sounds. The song keeps its own style.")

@@ -125,9 +125,41 @@ def render_backing_art_chips(
         art.backing_chips_html(
             identity, groove=groove, meter=meter, written=written, written_label=written_label,
             written_instrument=written_instrument,
-        ),
+        )
+        + style_fallback_note_html(identity.style_name, groove),
         unsafe_allow_html=True,
     )
+
+
+# Styles whose own groove exists but is switched off here (MUSIC_LATIN_GROOVES): Backing plays a stand-in groove.
+_STAND_IN_STYLES = frozenset({"latin jazz", "samba"})
+
+
+def style_fallback_note(style: str, groove: str) -> str:
+    """One plain sentence when the song's style is Latin jazz / Samba but Backing plays a stand-in groove (user,
+    2026-12-05: never present Bossa nova as authentic Samba). "" otherwise - including when the musician chose
+    another Feel on purpose (the stand-in is not what plays then)."""
+    token = str(style or "").strip()
+    if token.lower() not in _STAND_IN_STYLES:
+        return ""
+    try:
+        from custom_progression_lab import cpl_style_audio_support
+
+        own, stand_in, _note = cpl_style_audio_support(token)
+    except Exception:  # noqa: BLE001
+        return ""
+    if own or not stand_in or str(groove or "").strip().lower() != stand_in.lower():
+        return ""
+    return f"{token} is this song's style. Its own {token} groove is not available yet, so Backing plays {stand_in}."
+
+
+def style_fallback_note_html(style: str, groove: str) -> str:
+    note = style_fallback_note(style, groove)
+    if not note:
+        return ""
+    import html as _html
+
+    return f'<p class="sc-mission-d bk-style-fallback" role="note">{_html.escape(note)}</p>'
 
 
 # What today's Backing record puts where an artist belongs when it has none.

@@ -46,6 +46,10 @@ def log_envelope_write(
     provenance: dict[str, Any] | None = None,
 ) -> None:
     """Append one JSON line for Mission/SBI envelope PK mutation tracing."""
+    from backing_debug_traces import backing_debug_traces_enabled
+
+    if not backing_debug_traces_enabled():
+        return
     try:
         import json
 
