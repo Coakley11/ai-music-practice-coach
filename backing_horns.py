@@ -103,6 +103,21 @@ HORNS: dict[str, Horn] = {
                     {"sustain": 0.015, "staccato": 0.002}, {"sustain": 0.10, "staccato": 0.035},
                     steady_layers=True, aligned_loops=True, label="trumpet", level={"sustain": 1.45, "staccato": 3.75},
                     steady_attacks=True),
+    # BE2 batch 2 (user 2026-12-07): the other winds, each played only once its pack is on the server
+    # (assets/instruments/<pack>; licences and credits in assets/instruments/INSTRUMENT_LICENSES.md). Concert ranges
+    # as recorded; backgrounds in each instrument's comfortable middle. Levels are measured once the packs exist.
+    # The saxophone packs have no recorded short notes: a short note plays the head of the sustain recording.
+    "alto": Horn("alto", _INSTRUMENTS / "alto_sax", 49, 80, (55, 72, 63), ATTACK_SEC, RELEASE_SEC, label="alto sax"),
+    "soprano": Horn("soprano", _INSTRUMENTS / "soprano_sax", 56, 88, (63, 82, 72), ATTACK_SEC, RELEASE_SEC,
+                    label="soprano sax"),
+    "baritone": Horn("baritone", _INSTRUMENTS / "baritone_sax", 36, 69, (38, 55, 46), ATTACK_SEC, RELEASE_SEC,
+                     label="baritone sax"),
+    "clarinet": Horn("clarinet", _INSTRUMENTS / "clarinet", 50, 89, (55, 79, 66),
+                     {"sustain": 0.02, "staccato": 0.003}, {"sustain": 0.12, "staccato": 0.035}, steady_layers=True,
+                     label="clarinet"),
+    "flute": Horn("flute", _INSTRUMENTS / "flute", 60, 96, (67, 91, 79),
+                  {"sustain": 0.03, "staccato": 0.004}, {"sustain": 0.14, "staccato": 0.04}, steady_layers=True,
+                  label="flute"),
 }
 
 
@@ -193,8 +208,13 @@ def _pack(instrument: str = "tenor") -> dict[str, SampledInstrument]:
     """The sustained and staccato recordings, each as a SampledInstrument (decoded audio lives in the shared cache)."""
     folder = horn(instrument).pack
     sustain = SampledInstrument(folder)
+    short = (sustain.manifest.get("articulations") or {}).get("staccato")
+    if not short:
+        # A pack recorded without short notes (BE2 batch 2: the MTG and Weresax saxophones): a short note plays the
+        # head of the sustain recording with the staccato attack / release (render_line), as its README says.
+        return {"sustain": sustain, "staccato": sustain}
     staccato = SampledInstrument(folder)
-    staccato.zones = sorted(staccato.manifest["articulations"]["staccato"], key=lambda z: z["key"])
+    staccato.zones = sorted(short, key=lambda z: z["key"])
     staccato._keys = np.array([z["key"] for z in staccato.zones])
     return {"sustain": sustain, "staccato": staccato}
 

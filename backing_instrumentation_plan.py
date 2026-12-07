@@ -36,9 +36,9 @@ from typing import Any, Iterable, Sequence
 
 PLAN_VERSION = 1
 
-# Instruments (pack names under assets/instruments, or planned packs).
+# Instruments: winds are backing_horns.HORNS keys; guitars are pack folder names under assets/instruments.
 TRUMPET, TROMBONE = "trumpet", "trombone"
-SOPRANO, ALTO, TENOR, BARI = "soprano_sax", "alto_sax", "tenor_sax", "baritone_sax"
+SOPRANO, ALTO, TENOR, BARI = "soprano", "alto", "tenor", "baritone"  # backing_horns.HORNS keys
 CLARINET, FLUTE = "clarinet", "flute"
 STEEL, NYLON, ARCHTOP, ELECTRIC = "acoustic_steel", "acoustic_nylon", "archtop_guitar", "electric_guitar"
 HORNS = (TRUMPET, TROMBONE, SOPRANO, ALTO, TENOR, BARI)
