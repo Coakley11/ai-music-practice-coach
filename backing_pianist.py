@@ -1,6 +1,6 @@
 """A pianist for the Backing track: decides what to play, bar by bar, like a person accompanying a band.
 
-Off by default: today's comping plays unless ``MUSIC_PIANO_V2`` is set, to ``varied`` for this playing on
+On by default since BE2 batch 1 (2026-12-05; "0" turns it off) - before that: today's comping plays unless ``MUSIC_PIANO_V2`` is set, to ``varied`` for this playing on
 the existing piano voice, or to ``recorded`` for this playing on a recorded Steinway.
 
 The pianist plays in phrases of uneven length. Each phrase has an idea, a rhythmic cell from the style's
@@ -14,6 +14,7 @@ suits the chord, or a passing note in a short figure that resolves onto a chord 
 from __future__ import annotations
 
 import os
+from backing_sound_defaults import sound_switch as _sound_switch  # BE2 batch 1 defaults
 import pathlib
 import zlib
 from dataclasses import dataclass, replace
@@ -54,7 +55,7 @@ NO_MELODY_ROLES = frozenset({"intro", "interlude", "solo", "outro"})
 
 
 def mode() -> str:
-    raw = str(os.environ.get("MUSIC_PIANO_V2") or "").strip().lower()
+    raw = str(_sound_switch("MUSIC_PIANO_V2") or "").strip().lower()
     if raw in {"", "0", "off", "false", "no"}:
         return ""
     if raw == "recorded" and (PIANO_PACK / "manifest.json").is_file():
@@ -68,7 +69,8 @@ def piano_renderer_tag() -> str:
     # pianist2: every change of harmony sounds on its first beat (2026-11-11).
     # pianist3: the pianist never starts the next chord before the chart does (2026-11-14 fix, integrated
     # 2026-11-27): a take rendered by the earlier pianist is never replayed as this one.
-    return f"+pianist3-{m}" if m else ""
+    # pianist4: in 3/4, 6/8 and 12/8 the answering chord lands on a pulse, not between two (2026-12-06).
+    return f"+pianist4-{m}" if m else ""
 
 
 @lru_cache(maxsize=1)
@@ -835,7 +837,10 @@ class Pianist:
                 continue
             h = self._h(chord)
             span = end - start
-            first = max(0.5, span * 0.9 if _roll(self.seed, "m", bar_index, i) < 0.4 else span * 0.45)
+            frac = 0.9 if _roll(self.seed, "m", bar_index, i) < 0.4 else 0.45
+            # The answer lands on a pulse of the meter: 6/8 put it at 2.7 or 5.4 eighths, between the eighth notes,
+            # every bar (2026-12-06, BE2 batch 1 review; the loop-wrap grid test caught it once the pianist was on).
+            first = max(0.5, float(round(start + span * frac)) - start)
             notes = self._chord_voicing(h, "C", (bar_index, i))
             hits.append(Hit(start, min(first, span), tuple(notes), 0.86 * (1.06 if full else 0.94), "chord"))
             if first < span and span - first >= 0.5:

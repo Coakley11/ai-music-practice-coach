@@ -39,8 +39,8 @@ def chroma(x: np.ndarray, sr: int, lo: float, hi: float) -> np.ndarray:
     return out
 
 
-def bass_pc(x: np.ndarray, sr: int) -> int:
-    c = chroma(x, sr, 35.0, 260.0)
+def bass_pc(x: np.ndarray, sr: int, hi: float = 260.0) -> int:
+    c = chroma(x, sr, 35.0, hi)
     return int(np.argmax(c)) if c.sum() > 0 else -1
 
 

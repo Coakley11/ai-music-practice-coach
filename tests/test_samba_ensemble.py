@@ -22,7 +22,7 @@ CHORDS = [{"chord": c, "section": "A", "bar_in_section": i, "section_bars": 8}
 def samba_on(monkeypatch):
     for k, v in (("MUSIC_LATIN_GROOVES", "1"), ("MUSIC_SAMBA_ENSEMBLE", "1"), ("MUSIC_DRUM_KIT_V2", "1")):
         monkeypatch.setenv(k, v)
-    monkeypatch.delenv("MUSIC_BACKING_LOUDNESS", raising=False)
+    monkeypatch.setenv("MUSIC_BACKING_LOUDNESS", "0")  # today's peak master (loudness match is on by default since BE2 batch 1)
 
 
 def _voices(strokes, prefix):

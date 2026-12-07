@@ -1,6 +1,7 @@
 """Loudness-matched master for Backing takes.
 
-Off by default: today's master stays until ``MUSIC_BACKING_LOUDNESS=match``. Nothing here runs otherwise.
+On by default since BE2 batch 1 (backing_sound_defaults): an unset server setting plays the loudness-matched master;
+``MUSIC_BACKING_LOUDNESS=0`` keeps the earlier peak master. Nothing here runs then.
 
 Today every take is scaled so its loudest sample sits at 0.86, so how loud a take *sounds* depends on how peaky
 it is. The recorded instruments' natural attacks made the full band up to 6.6 dB quieter than today's synthesized
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import math
 import os
+from backing_sound_defaults import sound_switch as _sound_switch  # BE2 batch 1 defaults
 
 import numpy as np
 from scipy.signal import lfilter
@@ -26,7 +28,7 @@ LAST_STATS: dict[str, float] = {}
 
 
 def loudness_mode() -> str:
-    raw = str(os.environ.get("MUSIC_BACKING_LOUDNESS") or "").strip().lower()
+    raw = str(_sound_switch("MUSIC_BACKING_LOUDNESS") or "").strip().lower()
     return "match" if raw in {"match", "1", "on", "true", "yes"} else ""
 
 

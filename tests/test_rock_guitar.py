@@ -38,13 +38,18 @@ def bar(part, chord="E5", *, chorus=False, tone="crunch", segments=None, index=1
                          phrase_end=phrase_end, section_end=section_end, bar_index=index, chorus=chorus)
 
 
-def test_off_by_default(monkeypatch):
-    monkeypatch.delenv("MUSIC_ROCK_GUITAR", raising=False)
-    assert not rg.enabled()
-    assert rg.guitar_renderer_tag() == ""
+def test_on_by_default(monkeypatch):
+    """On by default since BE2 batch 1 (2026-12-05); an unset or empty server setting plays the recorded sound and "0" turns it off."""
+    for unset in (None, ""):
+        if unset is None:
+            monkeypatch.delenv("MUSIC_ROCK_GUITAR", raising=False)
+        else:
+            monkeypatch.setenv("MUSIC_ROCK_GUITAR", unset)
+        assert rg.enabled()
+        assert rg.guitar_renderer_tag() != ""
 
 
-@pytest.mark.parametrize("value", ["", "0", "off", "false", "no"])
+@pytest.mark.parametrize("value", ["0", "off", "false", "no"])
 def test_off_values(monkeypatch, value):
     monkeypatch.setenv("MUSIC_ROCK_GUITAR", value)
     assert not rg.enabled()
@@ -341,7 +346,7 @@ def test_a_recording_never_repeats_the_same_take_in_a_row():
 
 
 def test_rock_differs_when_on_and_repeats_exactly(monkeypatch):
-    monkeypatch.delenv("MUSIC_ROCK_GUITAR", raising=False)
+    monkeypatch.setenv("MUSIC_ROCK_GUITAR", "0")
     today = render()
     monkeypatch.setenv("MUSIC_ROCK_GUITAR", "recorded")
     one, two = render(), render()
@@ -357,7 +362,7 @@ def test_songs_differ_with_the_same_chords(monkeypatch):
 
 @pytest.mark.parametrize("style", ["Pop groove", "Jazz swing", "Funk groove", "Blues groove"])
 def test_other_styles_are_untouched(monkeypatch, style):
-    monkeypatch.delenv("MUSIC_ROCK_GUITAR", raising=False)
+    monkeypatch.setenv("MUSIC_ROCK_GUITAR", "0")
     today = render(style)
     monkeypatch.setenv("MUSIC_ROCK_GUITAR", "recorded")
     assert np.array_equal(today, render(style))

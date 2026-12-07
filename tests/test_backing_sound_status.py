@@ -14,20 +14,49 @@ SWITCHES = ("MUSIC_DRUM_KIT_V2", "MUSIC_UPRIGHT_BASS", "MUSIC_PIANO_V2", "MUSIC_
 
 @pytest.fixture()
 def clean(monkeypatch):
-    for k in SWITCHES:
+    from backing_sound_defaults import EXPERIMENTAL_SWITCHES
+
+    for k in (*SWITCHES, *EXPERIMENTAL_SWITCHES):
         monkeypatch.delenv(k, raising=False)
     return monkeypatch
 
 
 def test_all_off_reads_todays_band(clean) -> None:
+    for k in SWITCHES:  # a server can still turn every recorded instrument off (BE2 batch 1: they default ON)
+        clean.setenv(k, "0")
     rows = dict(S.sound_engine_status())
     assert rows["Drums"] == "synthesized" and rows["Upright bass"] == "synthesized"
     assert rows["Piano"] == "synthesized" and rows["Rock guitar"] == "off"
     assert rows["Master"] == "peak-normalised"
-    assert S.switch_values() == {k: "" for k in SWITCHES}
+    assert S.switch_values() == {k: "0" for k in SWITCHES}
+
+
+def test_unset_switches_play_the_recorded_band(clean) -> None:
+    """BE2 batch 1 (2026-12-05): with nothing set, the five proven base switches are on."""
+    rows = dict(S.sound_engine_status())
+    assert rows["Drums"].startswith("recorded kit (")
+    assert rows["Upright bass"] == "recorded (Jazz swing)"
+    assert rows["Piano"] == "Steinway pianist"
+    assert rows["Rock guitar"] == "recorded (Rock groove)"
+    assert rows["Master"].startswith("loudness-matched (-22")
+    assert S.switch_values() == {"MUSIC_DRUM_KIT_V2": "1", "MUSIC_UPRIGHT_BASS": "recorded", "MUSIC_PIANO_V2": "recorded",
+                                 "MUSIC_ROCK_GUITAR": "recorded", "MUSIC_BACKING_LOUDNESS": "match"}
+    line = S.switches_line()
+    assert "DRUM_KIT_V2=1 (default)" in line and "HORNS=off (default)" in line and "BAND_BALANCE=off (default)" in line
+
+
+def test_the_server_setting_wins_over_the_default(clean) -> None:
+    clean.setenv("MUSIC_PIANO_V2", "off")
+    clean.setenv("MUSIC_HORNS", "1")
+    rows = dict(S.sound_engine_status())
+    assert rows["Piano"] == "synthesized" and rows["Drums"].startswith("recorded kit (")
+    line = S.switches_line()
+    assert "PIANO_V2=off (server)" in line and "HORNS=1 (server)" in line
 
 
 def test_each_switch_shows_on_its_own_row(clean) -> None:
+    for k in SWITCHES:
+        clean.setenv(k, "0")
     clean.setenv("MUSIC_DRUM_KIT_V2", "1")
     rows = dict(S.sound_engine_status())
     assert rows["Drums"].startswith("recorded kit (") and rows["Upright bass"] == "synthesized"

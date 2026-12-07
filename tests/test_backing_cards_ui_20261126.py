@@ -434,5 +434,6 @@ def test_the_default_switches_are_off_in_tests():
     import os
 
     for name in ("MUSIC_HORNS", "MUSIC_LATIN_GROOVES", "MUSIC_LATIN_PERCUSSION", "MUSIC_BAND_BALANCE", "MUSIC_SAMBA_ENSEMBLE",
-                 "MUSIC_SAMBA_AUTHENTIC", "MUSIC_ARRANGEMENT_PLAN", "MUSIC_ROCK_GUITAR"):
+                 "MUSIC_SAMBA_AUTHENTIC", "MUSIC_ARRANGEMENT_PLAN"):
         assert not os.environ.get(name), name
+    # MUSIC_ROCK_GUITAR is one of the five base sounds that are ON by default since BE2 batch 1 (backing_sound_defaults).

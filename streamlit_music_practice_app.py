@@ -16582,6 +16582,9 @@ def _render_backing_step2_playback_action(
                     from backing_sound_status import sound_engine_line
 
                     st.caption(f"Developer · Backing sound: {sound_engine_line()}")
+                    from backing_sound_status import switches_line
+
+                    st.caption(f"Developer · Sound switches: {switches_line()}")
                 except Exception as _sound_status_err:
                     st.caption(f"Developer · Backing sound: unavailable ({type(_sound_status_err).__name__})")
                 # Who last changed the Feel / tempo, for which source (user, 2026-11-30). No personal data.

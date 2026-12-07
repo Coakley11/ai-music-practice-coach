@@ -1,6 +1,6 @@
 """The recorded drum kit and the style-aware drummer built on it.
 
-Off by default: today's drum sound stays until ``MUSIC_DRUM_KIT_V2=1``. Nothing here runs otherwise.
+On by default since BE2 batch 1 (2026-12-05; "0" turns it off) - before that: today's drum sound stays until ``MUSIC_DRUM_KIT_V2=1``. Nothing here runs otherwise.
 
 Each hit is a recording from the pack in ``assets/drum_kit``, shaped for the style, at the level today's
 voice has at the same volume. A voice the pack lacks falls back to the synthesized one.
@@ -20,6 +20,7 @@ never follow a fixed interval. Each style has its own vocabulary:
 from __future__ import annotations
 
 import os
+from backing_sound_defaults import sound_switch as _sound_switch  # BE2 batch 1 defaults
 import zlib
 from dataclasses import dataclass, replace
 from functools import lru_cache
@@ -73,7 +74,7 @@ _TUNING: dict[str, dict[str, float]] = {
 
 
 def drum_kit_enabled() -> bool:
-    return str(os.environ.get("MUSIC_DRUM_KIT_V2") or "").strip().lower() in {"1", "true", "yes", "on"}
+    return str(_sound_switch("MUSIC_DRUM_KIT_V2") or "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _bp(x: np.ndarray, lo: float, hi: float, sr: int) -> np.ndarray:

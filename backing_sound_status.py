@@ -1,7 +1,8 @@
 """Which Backing sound each instrument is using in *this* server, for the developer line in Advanced settings.
 
-The recorded instruments are switched on by the server's environment (``MUSIC_DRUM_KIT_V2``, ``MUSIC_UPRIGHT_BASS``,
-``MUSIC_PIANO_V2``, ``MUSIC_ROCK_GUITAR``), so a deployed app can only be checked from inside it. Each entry is
+The recorded instruments are ON by default since BE2 batch 1 (2026-12-05, backing_sound_defaults); the server's
+environment (``MUSIC_DRUM_KIT_V2``, ``MUSIC_UPRIGHT_BASS``, ``MUSIC_PIANO_V2``, ``MUSIC_ROCK_GUITAR``) can turn each
+off with "0", so a deployed app can only be checked from inside it. Each entry is
 read from the instrument's own module, which also falls back when its sample pack is missing, so the line shows
 what actually plays, not merely what was asked for.
 """
@@ -59,5 +60,19 @@ def sound_engine_line() -> str:
 
 
 def switch_values() -> dict[str, str]:
-    """The raw switches as this server sees them ("" when unset)."""
-    return {k: str(os.environ.get(k) or "") for k in _SWITCHES}
+    """The base switches as this server plays them: its own setting, else this build's default (BE2 batch 1)."""
+    from backing_sound_defaults import sound_switch
+
+    return {k: str(sound_switch(k) or "") for k in _SWITCHES}
+
+
+def switches_line() -> str:
+    """Every Backing Engine 2.0 switch, its value and where it comes from ("default" = this build, "server" = the
+    app's environment / Secrets). The experimental ones are off unless the server sets them."""
+    from backing_sound_defaults import EXPERIMENTAL_SWITCHES, sound_switch, switch_source
+
+    parts = []
+    for k in (*_SWITCHES, *EXPERIMENTAL_SWITCHES):
+        v = str(sound_switch(k) or "").strip() or "off"
+        parts.append(f"{k.removeprefix('MUSIC_')}={v} ({switch_source(k)})")
+    return " · ".join(parts)

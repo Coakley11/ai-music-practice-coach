@@ -45,6 +45,7 @@ def test_streamed_loudness_of_silence_and_nothing():
 
 
 def test_on_with_the_recorded_kit_only(env):
+    env.setenv("MUSIC_DRUM_KIT_V2", "0")  # the kit is on by default since BE2 batch 1
     assert not dv.enabled()
     env.setenv("MUSIC_DRUM_KIT_V2", "1")
     assert dv.enabled() and dv.renderer_tag() == f"+dv{dv.VERSION}"

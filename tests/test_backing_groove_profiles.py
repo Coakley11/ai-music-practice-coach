@@ -167,8 +167,15 @@ class RenderTests(unittest.TestCase):
         self.assertAlmostEqual(len(slow) / len(fast), 120 / 96, delta=0.05)
 
     def test_strings_do_not_change_the_rhythm_section(self) -> None:
-        off, _ = _render(*SHALLOW, "Ballad", strings=False, layers=("rhythm",))
-        on, _ = _render(*SHALLOW, "Ballad", strings=True, layers=("rhythm",))
+        # The recorded kit's placement (backing_drum_voicing, on with the kit - the default since BE2 batch 1) levels
+        # the drums against every harmony part, strings included, on purpose; with it off, strings must not change a
+        # single hit or note of the rhythm section.
+        from unittest import mock
+        import os
+
+        with mock.patch.dict(os.environ, {"MUSIC_DRUM_VOICING": "0"}):
+            off, _ = _render(*SHALLOW, "Ballad", strings=False, layers=("rhythm",))
+            on, _ = _render(*SHALLOW, "Ballad", strings=True, layers=("rhythm",))
         self.assertTrue(np.array_equal(off, on))
 
 

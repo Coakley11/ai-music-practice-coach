@@ -1,6 +1,6 @@
 """Rock guitar played from a guitar recorded direct, through ``backing_guitar_amp``.
 
-Off by default: today's Rock sound plays unless ``MUSIC_ROCK_GUITAR=recorded``. A song gets one guitarist
+On by default since BE2 batch 1 (2026-12-05; "0" turns it off) - before that: today's Rock sound plays unless ``MUSIC_ROCK_GUITAR=recorded``. A song gets one guitarist
 with one part, chosen from its title, tempo and chords: driving palm mutes, a boogie, an open strum,
 clean picking that opens into big chords, syncopated stabs, or a single-note riff. The part stays out of
 the melody's range. ``backing_audio`` calls ``start_part``, then ``add_bar`` once a bar and ``finish`` once.
@@ -9,6 +9,7 @@ the melody's range. ``backing_audio`` calls ``start_part``, then ``add_bar`` onc
 from __future__ import annotations
 
 import os
+from backing_sound_defaults import sound_switch as _sound_switch  # BE2 batch 1 defaults
 import pathlib
 import zlib
 from dataclasses import dataclass, field, replace
@@ -40,7 +41,7 @@ _TAIL_SEC = 0.8
 
 
 def enabled() -> bool:
-    raw = str(os.environ.get("MUSIC_ROCK_GUITAR") or "").strip().lower()
+    raw = str(_sound_switch("MUSIC_ROCK_GUITAR") or "").strip().lower()
     return raw not in {"", "0", "off", "false", "no"} and (GUITAR_PACK / "manifest.json").is_file()
 
 
