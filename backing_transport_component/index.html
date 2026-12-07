@@ -1044,13 +1044,25 @@
         pendingUntil = Date.now() + 120000;
         pendingToken = "";
         savePending();
-        const tellServer = function () {
-          if (fastRun !== run) return;
+        const tellNow = function () {
+          if (fastRun !== run || run.token) return;
           send("play", { take: f.take });
           pendingToken = SESSION + ":" + nonce;
           run.token = pendingToken;
           setLocal("playing", { sent: true });
           savePending();
+        };
+        // Only once the take is audibly under way: starting a media element needs this page's main thread, and the
+        // Play rerun's re-render arriving at that moment held the start back 0.5-3 s (browser run 2026-12-07).
+        const tellServer = function () {
+          const t0 = Date.now();
+          (function wait() {
+            if (fastRun !== run || run.token) return;
+            let going = false;
+            try { going = !f.el.paused && f.el.currentTime > 0.15; } catch (e) {}
+            if (going || Date.now() - t0 > 4000) { tellNow(); return; }
+            setTimeout(wait, 40);
+          })();
         };
         if (ci && ci.startNow) ci.startNow(f.el, spec, tellServer);
         else { try { f.el.currentTime = 0; } catch (e) {} const p = f.el.play(); if (p && p.catch) p.catch(function () {}); tellServer(); }
