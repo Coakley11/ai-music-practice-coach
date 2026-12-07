@@ -29,6 +29,7 @@ _LOG_LIMIT = 12
 # rebuild markers a previous source's control or Play left behind.
 _CLEARED_KEYS = (
     "_backing_play_request",
+    "_backing_take_awaiting_mount",  # a Play's take waiting for its player (cached-take fix 2026-12-07)
     "_backing_preserve_generated_wav",
     "_backing_wav_building_signature",
     "_backing_rebuild_while_playing",

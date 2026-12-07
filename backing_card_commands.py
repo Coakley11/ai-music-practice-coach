@@ -227,6 +227,10 @@ def apply_card_command(
             return CardCommandOutcome(commit=True)
         # Idempotent per command: a retry completes the same session.
         begin_playback(session, reason="card_play", command=token)
+        # A Stop left by a source switch ends here, as Resume clears it: the Play run then does the switch's deferred
+        # first-run work (re-seeding, song id settling) BEFORE it installs its take, not on the mount run after
+        # (cached-take fix 2026-12-07).
+        session.pop("_backing_transport_user_stopped", None)
         try:
             from backing_source_switch import stamp_transport_owner
 
@@ -245,6 +249,7 @@ def apply_card_command(
         pause_playback(session, reason="card_pause")
         session[BACKING_AUTOPLAY_KEY] = False
         session.pop("_backing_play_request", None)
+        session.pop("_backing_take_awaiting_mount", None)
         session[BACKING_PLAY_FEEDBACK_KEY] = "Paused"
         _key_moved = False
         try:

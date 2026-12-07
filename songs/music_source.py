@@ -4776,6 +4776,7 @@ def note_active_source_change(st: Any, *, invalidate_backing) -> bool:
             session_state["_backing_autoplay"] = False
             session_state["_backing_transport_user_stopped"] = True
             session_state.pop("_backing_play_request", None)
+            session_state.pop("_backing_take_awaiting_mount", None)
             session_state.pop("_backing_wav_building_signature", None)
         reset_playback_song_tracking(st)
         if current_source == SOURCE_CATALOG and current_pick:

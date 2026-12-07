@@ -11438,6 +11438,7 @@ def _stop_backing_playback(*, karaoke_index_before: int | None = None) -> bool:
     """
     stop_playback(st.session_state, reason="stop")
     st.session_state.pop("_backing_play_request", None)
+    st.session_state.pop("_backing_take_awaiting_mount", None)
     st.session_state.pop("_backing_fast_start", None)  # responsive playback: a browser start is over too
     st.session_state.pop("_backing_preserve_generated_wav", None)
     st.session_state[BACKING_AUTOPLAY] = False
@@ -11508,6 +11509,7 @@ def _mark_backing_playback_ended() -> None:
     """
     stop_playback(st.session_state, reason="ended")
     st.session_state.pop("_backing_play_request", None)
+    st.session_state.pop("_backing_take_awaiting_mount", None)
     st.session_state[BACKING_AUTOPLAY] = False
     st.session_state[BACKING_TRANSPORT_STATUS] = "stopped"
     st.session_state[BACKING_PLAY_FEEDBACK_KEY] = "Playback finished"
@@ -23330,6 +23332,20 @@ elif _studio_page == "backing":
     _backing_presentation_open = backing_presentation_is_initialized(
         st.session_state, _bpm_sync_id
     )
+    try:
+        from songs.key_state import take_awaiting_mount as _awaiting_mount
+
+        if (
+            not _backing_presentation_open
+            and _awaiting_mount(st.session_state)
+            and transport_intent(st.session_state) == "playing"
+        ):
+            # A Play's take is installed and waiting for its player (cached-take fix 2026-12-07): the song id settled
+            # on this run after a return, so this is the same playback session -- open it here instead of cancelling.
+            initialize_backing_presentation(st.session_state, _bpm_sync_id)
+            _backing_presentation_open = True
+    except Exception:
+        pass
     if not _backing_presentation_open:
         # Navigation/song selection alone is setup, not an active playback
         # session. This also closes stale Lead Sheet state from another source.
@@ -25634,12 +25650,36 @@ elif _studio_page == "backing":
         and not _backing_audio_ready
         and backing_chords
     )
+    # Liveness (cached-take fix 2026-12-07): the intent is Play and this playback session's take is waiting for its
+    # player, but no take is ready (dropped between the install and the mount) -- make it again (the WAV cache makes
+    # that instant). At most twice per playback session, so a take that keeps vanishing cannot loop reruns.
+    _mount_liveness = False
+    try:
+        from songs.key_state import BACKING_TAKE_MOUNT_RETRIES as _MOUNT_RETRIES, take_awaiting_mount as _awaiting_mount2
+        from backing_transport_intent import transport_generation as _tgen_now
+
+        if (
+            _awaiting_mount2(st.session_state)
+            and playback_allowed(st.session_state)
+            and transport_intent(st.session_state) == "playing"
+            and not _backing_audio_ready
+            and backing_chords
+        ):
+            _retries = st.session_state.get(_MOUNT_RETRIES)
+            _gen_now = int(_tgen_now(st.session_state) or 0)
+            _n = int(_retries.get("n", 0)) if isinstance(_retries, dict) and _retries.get("gen") == _gen_now else 0
+            if _n < 2:
+                st.session_state[_MOUNT_RETRIES] = {"gen": _gen_now, "n": _n + 1}
+                _mount_liveness = True
+    except Exception:
+        _mount_liveness = False
     _play_needs_generate = bool(
         (_play_clicked and not _backing_audio_ready) or _async_wav_ready
         or (playback_allowed(st.session_state)
             and st.session_state.get("_backing_play_request")
             and st.session_state.get(BACKING_NEEDS_REGEN))
         or _rebuild_while_playing
+        or _mount_liveness
     )
     # Settings pending (BPM/feel/scope) must always rebuild on Play — even if a
     # sticky dual-buffer URL is still audibly playing the prior arrangement.
@@ -26489,6 +26529,9 @@ elif _studio_page == "backing":
                 )
                 if _karaoke_auto_gen or _play_needs_generate or _cycle_continue_play:
                     st.session_state["_backing_play_request"] = True
+                    from songs.key_state import arm_take_awaiting_mount as _arm_mount
+
+                    _arm_mount(st.session_state)  # protected until a player mounts it (cached-take fix 2026-12-07)
             # Keep Key cycling Off/On seeded across the post-generate remount.
             try:
                 from backing_key_cycle import is_cycle_active as _kc_reseed_active
@@ -26507,6 +26550,7 @@ elif _studio_page == "backing":
                 )
                 st.session_state[BACKING_AUTOPLAY] = False
                 st.session_state.pop("_backing_play_request", None)
+                st.session_state.pop("_backing_take_awaiting_mount", None)
                 try:
                     from songs.key_state import BACKING_NEEDS_REGEN
 
@@ -26607,6 +26651,7 @@ elif _studio_page == "backing":
         # silently for Play / Resume: settings never decide that audio plays.
         st.session_state[BACKING_AUTOPLAY] = False
         st.session_state.pop("_backing_play_request", None)
+        st.session_state.pop("_backing_take_awaiting_mount", None)
     _backing_presentation_open = backing_presentation_is_initialized(
         st.session_state, _bpm_sync_id
     )
@@ -27714,6 +27759,7 @@ elif _studio_page == "backing":
                     # The browser-started take is in place with its own props: the start is complete.
                     st.session_state.pop(_FS_KEY_MOUNT, None)
                     st.session_state.pop("_backing_play_request", None)
+                    st.session_state.pop("_backing_take_awaiting_mount", None)
                     try:
                         from music_activity import observe_backing_practice
                         observe_backing_practice(st)
@@ -27727,6 +27773,7 @@ elif _studio_page == "backing":
                         pass
                     # The take is mounted to play: the one-shot request is spent.
                     st.session_state.pop("_backing_play_request", None)
+                    st.session_state.pop("_backing_take_awaiting_mount", None)
                 if _mounted:
                     try:
                         from backing_key_cycle import (
@@ -28885,6 +28932,7 @@ elif _studio_page == "backing":
                 pass
             # The take is mounted to play: the one-shot request is spent.
             st.session_state.pop("_backing_play_request", None)
+            st.session_state.pop("_backing_take_awaiting_mount", None)
         st.markdown("</div>", unsafe_allow_html=True)
 
     # Melodies under the Lead Sheet (backing_melody_modes.py): Practice Melody and My Uploaded Melodies are two
