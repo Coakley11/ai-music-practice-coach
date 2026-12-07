@@ -24,7 +24,7 @@ def _render(style: str, monkeypatch: pytest.MonkeyPatch, on: bool) -> np.ndarray
     if on:
         monkeypatch.setenv("MUSIC_DRUM_KIT_V2", "1")
     else:
-        monkeypatch.delenv("MUSIC_DRUM_KIT_V2", raising=False)
+        monkeypatch.setenv("MUSIC_DRUM_KIT_V2", "0")
     prof = resolve_backing_musical_profile(style=style, tempo=BPM, level="Intermediate", time_signature="4/4")
     a, _ = ba.synthesize_chords_to_numpy(CHART, bpm=BPM, loops=1, sr=SR, style=style, level="Intermediate", musical_profile=prof)
     return np.asarray(a, dtype=np.float64)
@@ -42,8 +42,11 @@ def _song_hits(style: str, role: str, bars: int = 8, next_role: str = "chorus") 
     return hits
 
 
-def test_off_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_on_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On by default since BE2 batch 1 (2026-12-05); an unset or empty server setting plays the recorded sound and "0" turns it off."""
     monkeypatch.delenv("MUSIC_DRUM_KIT_V2", raising=False)
+    assert K.drum_kit_enabled() is True
+    monkeypatch.setenv("MUSIC_DRUM_KIT_V2", "0")
     assert K.drum_kit_enabled() is False
 
 
@@ -298,7 +301,7 @@ def test_a_song_uses_only_a_fraction_of_the_library(monkeypatch: pytest.MonkeyPa
 
 
 def test_saved_audio_is_named_for_the_drum_sound(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MUSIC_DRUM_KIT_V2", raising=False)
+    monkeypatch.setenv("MUSIC_DRUM_KIT_V2", "0")
     assert ba.drum_renderer_tag() == ""
     monkeypatch.setenv("MUSIC_DRUM_KIT_V2", "1")
     recorded = ba.drum_renderer_tag()

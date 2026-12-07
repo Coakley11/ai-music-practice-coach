@@ -1,6 +1,6 @@
 """Upright bass voice for the generated Backing track (numpy only).
 
-Off by default: today's Jazz bass plays unless ``MUSIC_UPRIGHT_BASS`` is set, to ``recorded``
+On by default since BE2 batch 1 (2026-12-05; "0" turns it off) - before that: today's Jazz bass plays unless ``MUSIC_UPRIGHT_BASS`` is set, to ``recorded``
 for the 1958 Rubner double bass in ``assets/instruments/double_bass`` or to ``model`` for the
 fallback below.
 
@@ -18,6 +18,7 @@ copy-and-add. ``backing_audio`` decides *when* notes play; this module decides
 from __future__ import annotations
 
 import os
+from backing_sound_defaults import sound_switch as _sound_switch  # BE2 batch 1 defaults
 import pathlib
 from functools import lru_cache
 
@@ -38,7 +39,7 @@ _RELEASE_SEC = 0.055
 
 def upright_mode() -> str:
     """"" (today's bass), "recorded" or "model". A missing pack falls back to the model."""
-    raw = str(os.environ.get("MUSIC_UPRIGHT_BASS") or "").strip().lower()
+    raw = str(_sound_switch("MUSIC_UPRIGHT_BASS") or "").strip().lower()
     if raw in {"", "0", "off", "false", "no"}:
         return ""
     if raw == "model" or not (DOUBLE_BASS_PACK / "manifest.json").is_file():

@@ -19,7 +19,7 @@ JAZZ = [{"chord": c, "section": "A", "bar_in_section": i, "section_bars": 8}
 @pytest.fixture
 def recorded_kit(monkeypatch):
     monkeypatch.setenv("MUSIC_DRUM_KIT_V2", "1")
-    monkeypatch.delenv("MUSIC_BACKING_LOUDNESS", raising=False)
+    monkeypatch.setenv("MUSIC_BACKING_LOUDNESS", "0")  # today's peak master (loudness match is on by default since BE2 batch 1)
 
 
 def _render(style, intensity="Medium", **kw):

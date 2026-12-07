@@ -47,13 +47,18 @@ def render(style="Jazz swing", chart=FORM, title="Piano Test", layers=None, bpm=
 # --- The switch. ------------------------------------------------------------------------------------------
 
 
-def test_off_by_default(monkeypatch):
-    monkeypatch.delenv("MUSIC_PIANO_V2", raising=False)
-    assert pn.mode() == ""
-    assert pn.piano_renderer_tag() == ""
+def test_on_by_default(monkeypatch):
+    """On by default since BE2 batch 1 (2026-12-05); an unset or empty server setting plays the recorded sound and "0" turns it off."""
+    for unset in (None, ""):
+        if unset is None:
+            monkeypatch.delenv("MUSIC_PIANO_V2", raising=False)
+        else:
+            monkeypatch.setenv("MUSIC_PIANO_V2", unset)
+        assert pn.mode() == "recorded"
+        assert pn.piano_renderer_tag() != ""
 
 
-@pytest.mark.parametrize("value", ["", "0", "off", "false", "no"])
+@pytest.mark.parametrize("value", ["0", "off", "false", "no"])
 def test_off_values(monkeypatch, value):
     monkeypatch.setenv("MUSIC_PIANO_V2", value)
     assert pn.mode() == ""
@@ -61,7 +66,7 @@ def test_off_values(monkeypatch, value):
 
 def test_saved_audio_from_each_version_is_kept_apart(monkeypatch):
     tags = set()
-    for value in ("", "varied", "recorded"):
+    for value in ("0", "varied", "recorded"):
         monkeypatch.setenv("MUSIC_PIANO_V2", value)
         tags.add(pn.piano_renderer_tag())
     assert len(tags) == 3
@@ -454,7 +459,7 @@ def test_with_a_guitar_the_piano_plays_above_it():
 
 @pytest.mark.parametrize("value", ["varied", "recorded"])
 def test_on_differs_and_repeats_exactly(monkeypatch, value):
-    monkeypatch.delenv("MUSIC_PIANO_V2", raising=False)
+    monkeypatch.setenv("MUSIC_PIANO_V2", "0")
     today = render()
     monkeypatch.setenv("MUSIC_PIANO_V2", value)
     a, b = render(), render()
@@ -466,7 +471,7 @@ def test_on_differs_and_repeats_exactly(monkeypatch, value):
 @pytest.mark.parametrize("value", ["varied", "recorded"])
 @pytest.mark.parametrize("style", STYLES[:7])
 def test_the_rhythm_section_is_untouched(monkeypatch, value, style):
-    monkeypatch.delenv("MUSIC_PIANO_V2", raising=False)
+    monkeypatch.setenv("MUSIC_PIANO_V2", "0")
     a = render(style, layers=("rhythm",))
     monkeypatch.setenv("MUSIC_PIANO_V2", value)
     b = render(style, layers=("rhythm",))
@@ -483,7 +488,7 @@ def test_the_keys_layer_sits_at_the_same_balance(monkeypatch):
 @pytest.mark.parametrize("style", ["Jazz swing", "Ballad", "Bossa nova", "Rock groove"])
 def test_the_recorded_piano_reaches_todays_balance_in_sparse_styles(monkeypatch, style):
     # Sparse playing on a decaying recording once needed more lift than the balance allows, leaving it 3-6 dB low.
-    monkeypatch.delenv("MUSIC_PIANO_V2", raising=False)
+    monkeypatch.setenv("MUSIC_PIANO_V2", "0")
     render(style, chart=sec("Verse 1", LOOP[:8]) + sec("Chorus", LOOP[8:16]))
     today = ba.LAST_MIX_STATS["keys_rms"] / ba.LAST_MIX_STATS["rhythm_rms"]
     monkeypatch.setenv("MUSIC_PIANO_V2", "recorded")
@@ -521,3 +526,13 @@ def test_a_song_costs_little_memory(monkeypatch):
     render()
     assert 0 < sc.SHARED.bytes < 20 * 1024 * 1024
     assert all(v.dtype == np.int16 for v in sc.SHARED._items.values())
+
+
+@pytest.mark.parametrize("pulses", [3, 6, 12])
+@pytest.mark.parametrize("style", ["Ballad", "Jazz swing", "Blues groove"])
+def test_in_other_meters_every_chord_lands_on_a_pulse(style, pulses):
+    """3/4, 6/8 and 12/8: the answering chord is struck on a pulse of the meter, never between two (2026-12-06:
+    6/8 placed it at 2.7 or 5.4 eighths in every bar - audibly late, and off the loop's beat grid)."""
+    for bar in play(style, LOOP[:16], pulses=pulses, seed="odd-meter"):
+        for h in bar:
+            assert abs(h.beat - round(h.beat)) < 1e-9, (style, pulses, h.beat)

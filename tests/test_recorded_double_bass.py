@@ -39,13 +39,18 @@ def recorded(monkeypatch):
     monkeypatch.setenv("MUSIC_UPRIGHT_BASS", "recorded")
 
 
-def test_off_by_default(monkeypatch):
-    monkeypatch.delenv("MUSIC_UPRIGHT_BASS", raising=False)
-    assert bv.upright_mode() == ""
-    assert bv.bass_renderer_tag() == ""
+def test_on_by_default(monkeypatch):
+    """On by default since BE2 batch 1 (2026-12-05); an unset or empty server setting plays the recorded sound and "0" turns it off."""
+    for unset in (None, ""):
+        if unset is None:
+            monkeypatch.delenv("MUSIC_UPRIGHT_BASS", raising=False)
+        else:
+            monkeypatch.setenv("MUSIC_UPRIGHT_BASS", unset)
+        assert bv.upright_mode() == "recorded"
+        assert bv.bass_renderer_tag() != ""
 
 
-@pytest.mark.parametrize("value", ["", "0", "off", "false", "no"])
+@pytest.mark.parametrize("value", ["0", "off", "false", "no"])
 def test_off_values(monkeypatch, value):
     monkeypatch.setenv("MUSIC_UPRIGHT_BASS", value)
     assert bv.upright_mode() == ""
@@ -53,7 +58,7 @@ def test_off_values(monkeypatch, value):
 
 def test_saved_audio_from_each_bass_is_kept_apart(monkeypatch):
     tags = set()
-    for value in ("", "model", "recorded"):
+    for value in ("0", "model", "recorded"):
         monkeypatch.setenv("MUSIC_UPRIGHT_BASS", value)
         tags.add(bv.bass_renderer_tag())
     assert len(tags) == 3
@@ -159,7 +164,7 @@ def test_a_song_costs_little_memory(recorded):
 
 
 def test_recorded_jazz_differs_from_today_and_repeats_exactly(monkeypatch):
-    monkeypatch.delenv("MUSIC_UPRIGHT_BASS", raising=False)
+    monkeypatch.setenv("MUSIC_UPRIGHT_BASS", "0")
     today = render()
     monkeypatch.setenv("MUSIC_UPRIGHT_BASS", "recorded")
     one, two = render(), render()
@@ -170,7 +175,7 @@ def test_recorded_jazz_differs_from_today_and_repeats_exactly(monkeypatch):
 
 @pytest.mark.parametrize("style", ["Pop groove", "Bossa nova", "Funk groove"])
 def test_other_styles_are_untouched(monkeypatch, style):
-    monkeypatch.delenv("MUSIC_UPRIGHT_BASS", raising=False)
+    monkeypatch.setenv("MUSIC_UPRIGHT_BASS", "0")
     today = render(style)
     monkeypatch.setenv("MUSIC_UPRIGHT_BASS", "recorded")
     assert np.array_equal(today, render(style))

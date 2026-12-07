@@ -110,8 +110,22 @@ def _spy_render(request):
         pass
     for p in patches:
         p.start()
+    from tests.pianist_capture import recorded_notes
+
     try:
-        loop = render_loop(request)
+        # The recorded pianist (on by default since BE2 batch 1) plays through its own sampled voice, which neither
+        # spy above sees: hear its notes as piano too.
+        with recorded_notes() as rec:
+            loop = render_loop(request)
+        # Notes struck together are its comping chords ("piano"); a note on its own is a line -- a fill walking into
+        # the next chord or a pickup -- which may pass between chord tones ("piano_line"; BE2 batch 1: an F7 -> C7
+        # fill's E on the swung "and" of 3 was a passing note of the line, not a wrong chord).
+        from tests.pianist_capture import chords as _struck
+
+        for t0, _d, ms in _struck(rec):
+            for t, d, m in rec:
+                if abs(t - t0) <= 0.08 and m in ms:
+                    calls.append((t, d, m, "piano" if len(ms) >= 2 else "piano_line"))
     finally:
         for p in patches:
             p.stop()
@@ -211,7 +225,7 @@ class TestArrangerNotes(unittest.TestCase):
             tol = 0.06
             with self.subTest(song=name):
                 bass = sorted((s, m) for s, d, m, w in notes if w in ("bass", "bass_upright"))
-                comp = [(s, m) for s, d, m, w in notes if w != "bass"]
+                comp = [(s, m) for s, d, m, w in notes if w not in ("bass", "bass_upright", "piano_line")]
                 self.assertTrue(bass and comp)
                 for ev in loop.events:  # downbeat bass on every chord = its (slash) bass
                     if not ev.chord:
@@ -289,7 +303,10 @@ class TestAudioSignal(unittest.TestCase):
             for ev in loop.events:
                 if ev.chord:
                     a = int(ev.start * sr)
-                    heard.append(A.bass_pc(x[a: a + int(0.9 * beat * sr)], sr) == ev.bass_pc)
+                    # Downbeat bass roots sit in C2..B2 (backing_audio BASS_ROOT_LOW); the recorded pianist (on by
+                    # default since BE2 batch 1) comps from about C3 up, inside the old 260 Hz band - a tenor-register
+                    # piano is not a wrong bass note. A wrong bass note still reads wrong below 135 Hz.
+                    heard.append(A.bass_pc(x[a: a + int(0.9 * beat * sr)], sr, hi=135.0) == ev.bass_pc)
             with self.subTest(song=name):
                 self.assertGreaterEqual(sum(heard) / len(heard), 0.85, heard)
 

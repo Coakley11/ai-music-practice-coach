@@ -261,7 +261,7 @@ def test_the_recorded_percussion_renders_with_and_without_the_plan(monkeypatch, 
 
     for k, v in (("MUSIC_LATIN_GROOVES", "1"), ("MUSIC_SAMBA_ENSEMBLE", "1"), ("MUSIC_DRUM_KIT_V2", "1")):
         monkeypatch.setenv(k, v)
-    monkeypatch.delenv("MUSIC_BACKING_LOUDNESS", raising=False)
+    monkeypatch.setenv("MUSIC_BACKING_LOUDNESS", "0")  # today's peak master (loudness match is on by default since BE2 batch 1)
     if plan_on:
         monkeypatch.setenv(ap.SWITCH, "1")
     else:

@@ -24,8 +24,11 @@ def _sine(amp, secs=5.0, hz=997.0):
     return amp * np.sin(2 * np.pi * hz * t)
 
 
-def test_off_by_default(monkeypatch) -> None:
+def test_on_by_default(monkeypatch) -> None:
+    """On by default since BE2 batch 1 (2026-12-05); an unset or empty server setting plays the recorded sound and "0" turns it off."""
     monkeypatch.delenv("MUSIC_BACKING_LOUDNESS", raising=False)
+    assert L.loudness_mode() == "match" and L.loudness_renderer_tag() != ""
+    monkeypatch.setenv("MUSIC_BACKING_LOUDNESS", "0")
     assert L.loudness_mode() == "" and L.loudness_renderer_tag() == ""
 
 
@@ -82,7 +85,7 @@ def _render(**kw):
 
 
 def test_full_mix_takes_follow_the_switch_and_layers_keep_todays_master(monkeypatch) -> None:
-    monkeypatch.delenv("MUSIC_BACKING_LOUDNESS", raising=False)
+    monkeypatch.setenv("MUSIC_BACKING_LOUDNESS", "0")
     today, sr = _render()
     assert float(np.max(np.abs(today))) == pytest.approx(0.86, abs=1e-6)
     monkeypatch.setenv("MUSIC_BACKING_LOUDNESS", "match")
