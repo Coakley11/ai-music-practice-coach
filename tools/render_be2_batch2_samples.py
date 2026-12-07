@@ -68,6 +68,25 @@ SONGS = {
                 ("Verse 2", 8, ["Am", "F", "C", "G"]), ("Chorus 2", 8, ["F", "G7", "C", "Am"]),
                 ("Bridge", 8, ["Dm7", "Em7", "Fmaj7", "G"]), ("Final Chorus", 8, ["F", "G7", "C", "Am"]),
                 ("Outro", 4, ["C", "G/B"])], 1),
+    # User 2026-12-07: Rock and Jewish music in the listening comparisons.
+    # Rock verse / chorus with a solo -- 72 bars at 120 = 2.4 min.
+    "rock": ("BE2 sample - rock", "Rock groove", 120,
+             [("Intro", 4, ["E5", "D5"]), ("Verse 1", 8, ["E5", "G5", "A5", "E5"]), ("Chorus", 8, ["A5", "B5", "E5", "E5"]),
+              ("Verse 2", 8, ["E5", "G5", "A5", "E5"]), ("Chorus", 8, ["A5", "B5", "E5", "E5"]),
+              ("Bridge", 8, ["C5", "D5", "A5", "B5"]), ("Solo", 12, ["E5", "G5", "A5", "E5"]),
+              ("Final Chorus", 8, ["A5", "B5", "E5", "E5"]), ("Outro", 8, ["E5", "D5"])], 1),
+    # A hora in D freygish (Ahava Rabbah): verse / chorus / instrumental -- 80 bars at 132 = 2.4 min.
+    "jewish_hora": ("BE2 sample - Jewish hora", "Jewish hora", 132,
+                    [("Intro", 4, ["D", "Cm"]), ("Verse 1", 8, ["D", "D", "Gm", "D"]), ("Chorus", 8, ["Gm", "Cm", "D", "D"]),
+                     ("Verse 2", 8, ["D", "D", "Gm", "D"]), ("Chorus", 8, ["Gm", "Cm", "D", "D"]),
+                     ("Interlude", 8, ["D", "Eb", "D", "Cm"]), ("Solo", 16, ["D", "Gm", "D", "D"]),
+                     ("Final Chorus", 12, ["Gm", "Cm", "D", "D"]), ("Outro", 8, ["D", "Cm"])], 1),
+    # A Jewish ballad (minor, slow) -- 52 bars at 70 = 3.0 min.
+    "jewish_ballad": ("BE2 sample - Jewish ballad", "Jewish ballad", 70,
+                      [("Intro", 4, ["Am", "E7"]), ("Verse 1", 8, ["Am", "Dm", "E7", "Am"]),
+                       ("Chorus 1", 8, ["F", "G", "C", "E7"]), ("Verse 2", 8, ["Am", "Dm", "E7", "Am"]),
+                       ("Chorus 2", 8, ["F", "G", "C", "E7"]), ("Bridge", 8, ["Dm", "Am", "Bb", "E7"]),
+                       ("Final Chorus", 8, ["F", "G", "C", "Am"])], 1),
 }
 PLAYERS = {"pianist": ("", ""), "tenor": ("horn", "sax")}  # musician -> (space, wind family)
 
