@@ -190,7 +190,8 @@ class PagePlayerAutoplayTests(unittest.TestCase):
         self.assertFalse(page_player_autoplay(session, ""))
 
     def test_page_player_mount_uses_the_stable_prop(self) -> None:
-        self.assertIn("_page_autoplay = page_player_autoplay(st.session_state, _wav_path)", _APP)
+        self.assertIn("_page_autoplay = page_player_autoplay(", _APP)
+        self.assertIn("st.session_state, _wav_path, client_started=_client_started", _APP)
         self.assertEqual(_APP.count("autoplay=_page_autoplay,"), 2)
         # Karaoke lyrics mount this same component with the Lead Sheet CLOSED, so the page
         # player stands down for either surface that owns the audio. Both gates read the one

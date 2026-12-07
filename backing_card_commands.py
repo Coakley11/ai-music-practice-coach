@@ -83,6 +83,20 @@ def pending_card_command(session: Any) -> tuple[str, str]:
     return action, token
 
 
+def pending_card_play_take(session: Any) -> str:
+    """The take a pending Play says the browser already started itself (responsive playback, 2026-12-07), or "".
+
+    Additive and optional like ``kc``: only a Play the card started from the mounted page player carries ``take``
+    (the server's name for that take); every other Play is the ordinary server-started one.
+    """
+    action, _token = card_command_for_this_run(session)
+    if action != "play":
+        return ""
+    raw = session.get(BACKING_CARD_TRANSPORT_KEY)
+    take = raw.get("take") if isinstance(raw, dict) else None
+    return str(take or "").strip()[:64]
+
+
 def pending_card_cycle_report(session: Any) -> dict[str, str]:
     """Key Cycling's optional ``kc`` field on the pending Pause, or {}.
 
@@ -312,4 +326,5 @@ __all__ = [
     "carry_card_play_over_rerun",
     "drop_carried_card_play",
     "pending_card_cycle_report",
+    "pending_card_play_take",
 ]

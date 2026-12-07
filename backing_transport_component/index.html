@@ -169,6 +169,8 @@
         try { window.parent.__backingTransportPending = pendingUntil ? { until: pendingUntil, token: pendingToken } : null; } catch (e) {}
       }
       let stoppingUntil = 0;
+      // Responsive playback: the take this card started itself on Play ({ take, token, el }), until it plays or is rejected.
+      var fastRun = null;
       let wasPlaying = false;
       // Tracks silenced by a Karaoke transition: never counted, nudged or allowed
       // to resume until the destination track plays. A silenced track is the
@@ -573,7 +575,16 @@
         noteSheetPosition();
         paintDest();
         silenced.prune();
+        // Responsive playback: a count-in or browser start whose player has left the page (another song, another
+        // page) is over -- nothing may start later from it.
+        try {
+          const ci0 = countIn();
+          const st0 = ci0 && ci0.state ? ci0.state() : null;
+          if (st0 && st0.el && !alive(st0.el)) ci0.cancel();
+        } catch (e) {}
+        if (fastRun && !alive(fastRun.el)) fastRun = null;
         const playing = audiblePlaying();
+        if (playing && fastRun && fastRun.token && args.consumed === fastRun.token) fastRun = null;  // started and confirmed
         if (playing) {
           notPlayingSince = 0;
           if (silenced.size()) { silenced.clear(); saveSilenced(); }
@@ -623,15 +634,17 @@
         setLabel(pz, state === "paused" ? LABEL_RESUME : LABEL_PAUSE);
         document.body.dataset.pair = showPz ? "1" : "";
         fitLabels();
-        hint.textContent = state === "starting" ? "Starting…" : state === "paused" ? "Paused" : "";
+        // Still being made by the server (or about to start): say so, never a silent wait (user 2026-12-07).
+        hint.textContent = state === "starting" ? "Preparing backing track…" : state === "paused" ? "Paused" : "";
         if (ciRun && state !== "paused") {
           if (ciRun.phase === "counting" && ciRun.beat > 0) {
             const b = ciRun.beat - 1;
             hint.textContent = "Count-in " + (Math.floor(b / ciRun.pulses) + 1) + "/" + ciRun.bars + " · " + ((b % ciRun.pulses) + 1);
           } else {
-            hint.textContent = "Count-in…";
+            hint.textContent = ciRun.phase === "loading" ? "Loading backing track…" : "Count-in…";
           }
         }
+        if (state === "stopped") preloadFastTake();
         // ``at``: a live card refreshes this every tick; a reader can tell a stale record (the card is gone).
         try { window.parent.__backingTransportState = { transport: intent, restart_on_resume: !!args.restart_on_resume, at: Date.now() }; } catch (e) {}
         const h = Math.ceil(document.getElementById("wrap").getBoundingClientRect().height) + 6;
@@ -814,10 +827,14 @@
       // ---- M3 count-in (backing_count_in.py). Runs in the page's own realm so it outlives a remount of
       // this control; the card's Play arms it, the first Backing player that starts from the top is held at
       // 0:00 until it can play, two bars of clicks sound, then the take starts. Resume never arms it.
+      // v2 (responsive playback, user 2026-12-07): startNow() counts in from the Play click itself on a take that is
+      // already loaded (no server round trip), and the count-in only ever holds a Backing player (the page player in
+      // its slot, the Lead Sheet's live-audio) -- never another page's audio such as a Multitrack take.
       function backingCountInEngine() {
         var W = window;
-        if (W.__backingCountIn && Number(W.__backingCountIn.v) >= 1) return;
-        var E = { v: 1, armed: null, run: null, log: [] };
+        if (W.__backingCountIn && Number(W.__backingCountIn.v) >= 2) return;
+        try { if (W.__backingCountIn && W.__backingCountIn.cancel) W.__backingCountIn.cancel(); } catch (e) {}
+        var E = { v: 2, armed: null, run: null, log: [] };
         var ctx = null;
         function ac() {
           try {
@@ -829,6 +846,11 @@
         function audible(a) {
           return !!(a && a.tagName === "AUDIO" && !a.muted && (a.id === "live-audio" ? a.hasAttribute("controls") : (a.currentSrc || a.src)));
         }
+        function backingPlayer(a) {
+          try {
+            return !!(a && (a.id === "live-audio" || (a.closest && a.closest(".st-key-backing_page_player_slot"))));
+          } catch (e) { return false; }
+        }
         E.prime = function () { ac(); };
         E.arm = function (spec) { if (!spec) { E.armed = null; return; } E.armed = Object.assign({ at: Date.now() }, spec); ac(); };
         E.disarm = function () { E.armed = null; };
@@ -836,7 +858,28 @@
         E.state = function () {
           var r = E.run;
           if (!r) return null;
-          return { phase: r.phase, beat: r.beat, total: r.total, pulses: r.spec.pulses, bars: r.spec.bars };
+          return { phase: r.phase, beat: r.beat, total: r.total, pulses: r.spec.pulses, bars: r.spec.bars,
+                   take: r.spec.take || "", el: r.el };
+        };
+        // The card's Play on a take that is already loaded: count in from this moment (no wait for a server
+        // render to mount and start a player). No spec (count-in Off): the take starts at once.
+        // ``onStart``: called the moment the take is asked to play (after the count-in). The card tells the server
+        // only then: the Play rerun re-renders the whole page, and arriving mid count-in it blocked this page's
+        // timers for 1-4.7 s, so the take started that late after the last click (browser run 2026-12-07).
+        E.startNow = function (a, spec, onStart) {
+          E.cancel();
+          if (!a) return;
+          if (!spec || !(Number(spec.bars) > 0)) {
+            try { if (a.currentTime > 0.005) a.currentTime = 0; } catch (e) {}
+            var p = null;
+            try { p = a.play(); } catch (e) {}
+            if (p && p.catch) p.catch(function () {});
+            try { if (onStart) onStart(); } catch (e) {}
+            return;
+          }
+          ac();
+          start(a, spec);
+          if (E.run) E.run.onStart = onStart || null;
         };
         E.cancel = function () {
           var r = E.run;
@@ -847,6 +890,7 @@
           r.nodes.forEach(function (n) { try { n.stop(); } catch (e) {} });
         };
         E.onPlay = function (a) {
+          if (!backingPlayer(a)) return;  // another page's audio (e.g. Multitrack) is never held or paused
           var r = E.run;
           if (r) {
             // Nothing else may start under the count-in (an autoplay nudge, a second player).
@@ -872,6 +916,7 @@
             var done = function () { if (E.run === r) E.run = null; };
             var p = null;
             try { p = a.play(); } catch (e) {}
+            try { if (r.onStart) r.onStart(); } catch (e) {}
             if (p && p.then) p.then(done, done); else done();
             E.log.push({ at: Date.now(), waited_ms: (r.clicksAt || Date.now()) - r.heldAt, pulses: n, pulse_sec: s.pulse_sec,
                          ctx: r.ctx ? r.ctx.state : "none", late_ms: r.ctx ? Math.round((r.ctx.currentTime - r.end) * 1000) : null });
@@ -916,16 +961,18 @@
         }
         E.watchDoc = function (d) {
           try {
-            if (!d || d.__backingCountInHooked) return;
-            d.__backingCountInHooked = true;
-            d.addEventListener("play", function (ev) { E.onPlay(ev.target); }, true);
+            // v2's own flag: a page still carrying v1's listener (an open tab across a deploy) gets v2's too, and
+            // the listener asks whichever engine is current.
+            if (!d || d.__backingCountInHooked2) return;
+            d.__backingCountInHooked2 = true;
+            d.addEventListener("play", function (ev) { var cur = W.__backingCountIn; if (cur && cur.onPlay) cur.onPlay(ev.target); }, true);
           } catch (e) {}
         };
         E.watchDoc(W.document);
         W.__backingCountIn = E;
       }
       try {
-        if (!(window.parent.__backingCountIn && Number(window.parent.__backingCountIn.v) >= 1)) {
+        if (!(window.parent.__backingCountIn && Number(window.parent.__backingCountIn.v) >= 2)) {
           const sc = window.parent.document.createElement("script");
           sc.textContent = "(" + backingCountInEngine.toString() + ")();";
           window.parent.document.head.appendChild(sc);
@@ -933,6 +980,103 @@
         }
       } catch (e) {}
       function countIn() { try { return window.parent.__backingCountIn || null; } catch (e) { return null; } }
+      // ---- Responsive playback (user 2026-12-07) --------------------------------------------------------------
+      // The server marks the page player it may hand to the card: data-take (the take it holds), data-fast="1"
+      // (exactly the selection's take, idle, plain page player) and data-ci (the count-in for that take's own
+      // tempo and meter). Play starts it here; the server judges the start and rejects a take that is no longer
+      // the selection's (args.fast_reject), which silences it at once.
+      function appBusy() {
+        // A rerun in flight (a setting just changed) may be making a different take: no browser start then.
+        try {
+          const w = window.parent.document.querySelector('[data-testid="stStatusWidget"]');
+          const t = w ? String(w.textContent || "").toLowerCase() : "";
+          return t.indexOf("running") >= 0 || t.indexOf("connecting") >= 0;
+        } catch (e) { return false; }
+      }
+      function fastCandidate() {
+        if (args.cycle_active || appBusy()) return null;
+        let pdoc = null;
+        try { pdoc = window.parent.document; } catch (e) { return null; }
+        let m = null;
+        try { m = pdoc.querySelector('.backing-page-player-intent[data-fast="1"]'); } catch (e) { return null; }
+        if (!m) return null;
+        const take = String(m.getAttribute("data-take") || "");
+        let a = null;
+        if (m.getAttribute("data-surface") === "sheet") {
+          // The open Lead Sheet's own player (its frame stays on this Play: the server keeps its props).
+          a = backingAudio().find(function (x) { return x && x.id === "live-audio" && x.hasAttribute("controls"); }) || null;
+        } else {
+          const box = m.closest('[data-testid="stElementContainer"]');
+          const prev = box && box.previousElementSibling;
+          a = prev && prev.querySelector("audio");
+        }
+        if (!take || !a || !alive(a) || !a.paused || a.ended || a.muted || !srcOf(a)) return null;
+        let ci = null;
+        const raw = m.getAttribute("data-ci");
+        if (raw) { try { ci = JSON.parse(raw); } catch (e) { ci = null; } }
+        return { el: a, take: take, ci: ci };
+      }
+      function preloadFastTake() {
+        // Buffer the loaded take while idle, so the count-in can start the moment Play is pressed.
+        let pdoc = null;
+        try { pdoc = window.parent.document; } catch (e) { return; }
+        try {
+          const m = pdoc.querySelector('.backing-page-player-intent[data-fast="1"]');
+          if (m && m.getAttribute("data-surface") === "sheet") return;  // the sheet's player preloads itself
+          const box = m && m.closest('[data-testid="stElementContainer"]');
+          const prev = box && box.previousElementSibling;
+          const a = prev && prev.querySelector("audio");
+          if (!a || !a.paused || a.dataset.fastPreload) return;
+          a.dataset.fastPreload = "1";
+          if (a.preload !== "auto") a.preload = "auto";
+          if (a.readyState < 3 && a.currentTime < 0.005) a.load();
+        } catch (e) {}
+      }
+      function startFast(f) {
+        try { f.el.dataset.autoplayNudged = "fast"; } catch (e) {}
+        const ci = countIn();
+        const spec = (f.ci && Number(f.ci.bars) > 0) ? Object.assign({}, f.ci, { take: f.take }) : null;
+        // The card shows Stop at once (a pending start); the server hears of the Play when the take starts, so its
+        // page re-render cannot delay the take after the count-in. A Stop or a song change during the count-in
+        // cancels it before the server ever hears of it.
+        const run = { take: f.take, token: "", el: f.el };
+        fastRun = run;
+        pendingUntil = Date.now() + 120000;
+        pendingToken = "";
+        savePending();
+        const tellNow = function () {
+          if (fastRun !== run || run.token) return;
+          send("play", { take: f.take });
+          pendingToken = SESSION + ":" + nonce;
+          run.token = pendingToken;
+          setLocal("playing", { sent: true });
+          savePending();
+        };
+        // Only once the take is audibly under way: starting a media element needs this page's main thread, and the
+        // Play rerun's re-render arriving at that moment held the start back 0.5-3 s (browser run 2026-12-07).
+        const tellServer = function () {
+          const t0 = Date.now();
+          (function wait() {
+            if (fastRun !== run || run.token) return;
+            let going = false;
+            try { going = !f.el.paused && f.el.currentTime > 0.15; } catch (e) {}
+            if (going || Date.now() - t0 > 4000) { tellNow(); return; }
+            setTimeout(wait, 40);
+          })();
+        };
+        if (ci && ci.startNow) ci.startNow(f.el, spec, tellServer);
+        else { try { f.el.currentTime = 0; } catch (e) {} const p = f.el.play(); if (p && p.catch) p.catch(function () {}); tellServer(); }
+      }
+      function abandonFast(rearm) {
+        // The server rejected the browser start (the take is no longer the selection's), or the element is gone.
+        const r = fastRun;
+        fastRun = null;
+        if (!r) return;
+        try { const ci = countIn(); if (ci) ci.cancel(); } catch (e) {}
+        try { r.el.dataset.autoplayNudged = "stopped"; r.el.pause(); r.el.currentTime = 0; } catch (e) {}
+        // The server makes the selection's take now and mounts it to play: it counts in when it starts.
+        if (rearm) armCountIn();
+      }
       function armCountIn() {
         const ci = countIn();
         if (!ci) return;
@@ -954,19 +1098,27 @@
           pendingUntil = 0;
           savePending();
           try { const ci = countIn(); if (ci) ci.cancel(); } catch (e) {}
+          fastRun = null;
           silenceBackingAudio();
           try { window.parent.__backingPausedTake = null; } catch (e) {}
           clearSheetPosition();
           send("stop");
           setLocal("stopped", { sent: true });
         } else if (args.enabled) {
-          // A fresh start: count in (never on Resume).
-          armCountIn();
-          pendingUntil = Date.now() + 120000;
-          send("play");
-          pendingToken = SESSION + ":" + nonce;
-          setLocal("playing", { sent: true });
-          savePending();
+          // Responsive playback (user 2026-12-07): the take for this selection is already loaded in the page
+          // player -- count in and start it from this click, then tell the server (no round trip before the music).
+          const fast = fastCandidate();
+          if (fast) {
+            startFast(fast);
+          } else {
+            // A fresh start the server prepares: count in when its player arrives (never on Resume).
+            armCountIn();
+            pendingUntil = Date.now() + 120000;
+            send("play");
+            pendingToken = SESSION + ":" + nonce;
+            setLocal("playing", { sent: true });
+            savePending();
+          }
         }
         render();
       });
@@ -977,6 +1129,12 @@
       window.addEventListener("message", function (event) {
         if (!event.data || event.data.type !== "streamlit:render") return;
         args = Object.assign(args, event.data.args || {});
+        // Responsive playback: the server rejected the take this card started (no longer the selection's) --
+        // silence it now; the server's own take counts in when it starts. A Play the server ended (another song
+        // or source) cancels it too.
+        // (``token`` is set once the take starts and the server is told; before that nothing here can match.)
+        if (fastRun && fastRun.token && args.fast_reject && args.fast_reject === fastRun.token) abandonFast(true);
+        else if (fastRun && fastRun.token && args.consumed === fastRun.token && String(args.transport || "") === "stopped") abandonFast(false);
         // The destination's own render has arrived: its card replaces the overlay.
         const dest = currentDest();
         if (dest && args.now_singing && args.now_singing === dest.entry) clearDest();
