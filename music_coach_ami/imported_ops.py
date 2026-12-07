@@ -462,8 +462,8 @@ def _move_adapted(op: Mapping[str, Any], state: dict[str, Any]) -> tuple[dict[st
         state.pop("song_move", None)
     shown = moved_song_key(plan, new)
     head = f"{what_move} — the line and {plan.get('song') or 'the song'}'s chords together, to {shown} (concert)"
-    notes.append(f"On Backing the exercise follows Backing's key (your Practice Key, {plan.get('song_key')}, or Key Cycling's key) - to "
-                 f"practice it in {shown} there, set the Practice Key to {shown} or let Key Cycling reach it.")
+    notes.append(f"Practice with Backing plays it in {shown}: it sets the Practice Key to {shown} for {plan.get('song') or 'the song'} "
+                 "(the song's saved Original Key is never changed), and Key Cycling starts from there.")
     return state, head, notes
 
 

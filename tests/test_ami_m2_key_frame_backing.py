@@ -1,0 +1,191 @@
+"""AMI M2 revision (owner 2026-12-07): the key in "transpose this to C minor" is read in the frame the player sees (Written Key Charts:
+the written key; Shape Key Charts: the guitar shape key with the capo kept; otherwise concert; "concert" / "Practice Key" always
+concert), and Practice with Backing makes the exercise's SOUNDING key the session Practice Key - never back to an unrelated key.
+Independent checks: expected keys are hand-computed from the instruments' published transpositions (tenor sounds a major ninth below
+written, alto a major sixth below) and the capo fret arithmetic."""
+
+from __future__ import annotations
+
+import pytest
+
+import ami_backing_exercise as abe
+from music_coach_ami import conversation_state as cs
+from music_coach_ami import key_request_frame as krf
+from tests.test_ami_m2_section_head_and_title import HEAD_CTX
+from tests.test_ami_song_improv_editable import _ask, _no_live_api, _session  # noqa: F401
+
+LETTER = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def _pc(name):
+    return (LETTER[name[0]] + name.count("#") - name.count("b")) % 12
+
+
+def _sess(kind="tenor", written=True, **extra):
+    s = _session(kind)
+    s.update(practice_key="Am", display_key="Am", show_chart_in_instrument_key=written, **extra)
+    return s
+
+
+def _ex(s):
+    return cs.current_version(s)["exercise"]
+
+
+def _improv(s, ctx=HEAD_CTX):
+    r = _ask(s, "Create a four-bar improvisation over the Head", ctx)
+    assert r.diagnostics.get("song_improv_exercise") is True, r.direct_answer[:200]
+    return _ex(s)
+
+
+# --------------------------------------------------------------------------------------------------------- the frame alone
+@pytest.mark.parametrize("kind, written, q, frame, concert", [
+    ("tenor", True, "Transpose this exercise to C minor", "written", "Bb"),        # C written on tenor sounds Bb
+    ("alto", True, "Transpose this exercise to C minor", "written", "Eb"),         # C written on alto sounds Eb
+    ("tenor", False, "Transpose this exercise to C minor", "concert", "C"),        # concert chart view
+    ("tenor", True, "Transpose this exercise to C minor Practice Key", "concert", "C"),
+    ("tenor", True, "Transpose it to concert C minor", "concert", "C"),
+    ("alto", False, "Transpose it to written C minor", "written", "Eb"),           # 'written' names its frame outright
+])
+def test_the_frame_follows_the_chart_view_unless_named(kind, written, q, frame, concert):
+    f = krf.frame_for(q, _sess(kind, written))
+    assert f.frame == frame
+    assert f.concert_pc(_pc("C")) == _pc(concert)
+
+
+def test_piano_is_always_concert():
+    s = {"instrument": "Piano", "display_key": "Am", "show_chart_in_instrument_key": True}
+    f = krf.frame_for("Transpose it to C minor", s)
+    assert f.frame == "concert" and f.concert_pc(0) == 0
+
+
+@pytest.mark.parametrize("shape_key, live, asked, concert", [
+    ("C", "Eb", "A", "C"),     # capo 3 (C shape sounding Eb): an A-shape key sounds C
+    ("G", "A", "E", "F#"),     # capo 2: E shape sounds F#
+    ("D", "D", "C", "C"),      # capo 0: shape = concert
+])
+def test_a_guitar_shape_key_sounds_up_by_the_capo(shape_key, live, asked, concert):
+    s = {"instrument": "Guitar", "guitar_capo_enabled": True, "guitar_capo_shape_key": shape_key, "display_key": live,
+         "practice_key": live}
+    f = krf.frame_for(f"Transpose this exercise to {asked}", s)
+    assert f.frame == "shape" and f.capo_fret == (_pc(live) - _pc(shape_key)) % 12
+    assert f.concert_pc(_pc(asked)) == _pc(concert)
+    assert krf.frame_for(f"Transpose this exercise to concert {asked}", s).frame == "concert"
+    assert krf.frame_for(f"Transpose this exercise to {asked}", {**s, "guitar_capo_enabled": False}).frame == "concert"
+
+
+# ------------------------------------------------------------------------------------------------------ the exercise itself
+def test_tenor_written_c_minor_sounds_b_flat_minor_and_says_both_keys():
+    s = _sess("tenor", True)
+    _improv(s)
+    r = _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    ex = _ex(s)
+    p = ex["provenance"]
+    assert p["practice_concert_key"] == "Bbm" and p["written_tonic"] == "C"
+    assert p["key_request"]["frame"] == "written" and p["key_request"]["instrument"].startswith("Tenor")
+    for c, w in zip(p["concert_events"], p["written_events"]):                    # written = concert + a major ninth
+        if c["spelled"] and not str(c["duration"]).startswith("rest"):
+            assert (_pc(w["spelled"]) - _pc(c["spelled"])) % 12 == 2
+    text = "\n".join(r.practice_steps)
+    assert "**C minor** written for Tenor Saxophone" in text and "Practice Key with Backing: **B♭ minor**" in text
+
+
+def test_tenor_c_minor_practice_key_means_concert_c_minor_written_d_minor():
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor Practice Key", HEAD_CTX)
+    p = _ex(s)["provenance"]
+    assert p["practice_concert_key"] == "Cm" and p["written_tonic"] == "D"
+
+
+def test_alto_written_c_minor_sounds_e_flat_minor():
+    s = _sess("alto", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    p = _ex(s)["provenance"]
+    assert p["practice_concert_key"] == "Ebm" and p["written_tonic"] == "C"
+
+
+def test_switching_tenor_to_piano_keeps_the_sounding_key_and_the_tenor_version():
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    tenor = _ex(s)
+    s.update(instrument="Piano", show_chart_in_instrument_key=False)
+    r = _ask(s, "Transpose this exercise to B♭ minor for piano", {**HEAD_CTX, "instrument": "Piano"})
+    piano = _ex(s)
+    assert piano["provenance"]["practice_concert_key"] == "Bbm" and int(piano["provenance"]["offset"]) == 0
+    assert piano["context"]["notation_instrument"] == "Piano" and "for Piano" in piano["provenance"]["title"]
+    assert piano["provenance"]["concert_events"] == tenor["provenance"]["concert_events"]          # the sounding line is canonical
+    assert "Tenor Saxophone version stays in the history" in "\n".join(r.practice_steps)
+    _ask(s, "Undo", {**HEAD_CTX, "instrument": "Piano"})
+    assert _ex(s) == tenor                                                                         # the tenor version, exactly
+    _ask(s, "Redo", {**HEAD_CTX, "instrument": "Piano"})
+    assert _ex(s) == piano
+
+
+# ----------------------------------------------------------------------------------------------------------------- Backing
+def test_practice_with_backing_sets_the_practice_key_to_the_exercise_sounding_key(monkeypatch):
+    calls = []
+    monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
+    monkeypatch.setattr(abe, "live_practice_key", lambda session: "Am")
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    out = abe.adopt_exercise_key(s, _ex(s))
+    assert calls == ["Bbm"] and out == {"from": "Am", "to": "Bbm", "changed": True}
+
+
+def test_no_practice_key_write_when_the_exercise_is_already_in_it(monkeypatch):
+    calls = []
+    monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
+    monkeypatch.setattr(abe, "live_practice_key", lambda session: "A#m")                # enharmonic of Bbm
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    assert abe.adopt_exercise_key(s, _ex(s))["changed"] is False and calls == []
+
+
+def test_backing_shows_the_written_line_or_the_concert_line_at_the_same_sounding_key():
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    ex = _ex(s)
+    written = abe.project(ex, "Bbm")
+    concert = abe.project(ex, "Bbm", concert_view=True)
+    assert written["semitones"] == 0 and concert["semitones"] == 0 and concert["concert_key"] == "Bbm"
+    assert "K:Cm" in written["abc"] and "K:Bbm" in concert["abc"]
+    assert concert["written_events"] == ex["provenance"]["concert_events"]                  # the page shows what sounds
+    assert written["written_events"] == ex["provenance"]["written_events"]
+    assert abe.written_view_on(s) is True and abe.written_view_on({**s, "show_chart_in_instrument_key": False}) is False
+    assert abe.written_view_on({"instrument": "Piano"}) is True
+
+
+def test_key_cycling_still_moves_the_exercise_from_its_own_key():
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    ex = _ex(s)
+    moved = abe.project(ex, "Cm")                                                            # Key Cycling's next key
+    assert moved["semitones"] == 2 and "K:Dm" in moved["abc"]
+    assert abe.exercise_concert_key(ex) == "Bbm" and abe.same_key("A#m", "Bbm") and not abe.same_key("Am", "C")
+
+
+# ------------------------------------------------------------------------------------------------- an adapted imported lick
+@pytest.mark.parametrize("q, written, concert", [("Transpose it to C minor", True, "Ebm"),          # alto written C = concert Eb
+                                                 ("Transpose it to concert C minor", True, "Cm"),
+                                                 ("Transpose it to C minor", False, "Cm")])
+def test_an_adapted_imported_lick_reads_the_key_in_the_same_frame(q, written, concert):
+    from tests.test_ami_imported_e3_adapt import FLUTE, accepted, ask
+
+    s, _ = accepted(session={**FLUTE, "instrument": "Saxophone", "selected_transposing_instrument": "Alto saxophone (Eb)",
+                             "show_chart_in_instrument_key": written, "display_key": "Am", "practice_key": "Am"})
+    ask(s, "Adapt this lick to the ii–V–I in the current song")
+    r = ask(s, q)
+    ex = _ex(s)
+    assert abe.exercise_concert_key(ex) == concert, r.direct_answer[:200]
+    steps = "\n".join(r.practice_steps)
+    if written and "concert" not in q:
+        assert "**C minor** written for Alto Saxophone" in steps and "**E♭ minor** (concert)" in steps, steps[:400]
+    else:
+        assert "Practice Key with Backing: **C minor** (concert)" in steps, steps[:400]
+    assert "sets the Practice Key to" in "\n".join(r.practice_steps)

@@ -152,7 +152,8 @@ def test_an_adapted_version_transposes_with_its_chords_from_the_original():
     assert len(ei.score_of(up2).measures) == len(ei.score_of(before).measures)   # same bars, same rhythm
     assert [n.duration for n in ei.score_of(up2).notes] == [n.duration for n in ei.score_of(before).notes]
     r = ask(s, "Transpose it to D minor")                                        # always from the original, not stacked
-    assert "to Dm (concert)" in r.direct_answer and "set the Practice Key" in " ".join(r.practice_steps + [r.direct_answer])
+    # 2026-12-07 (owner): Practice with Backing now SETS the Practice Key to the exercise's key (it no longer tells the player to)
+    assert "to Dm (concert)" in r.direct_answer and "sets the Practice Key to Dm" in " ".join(r.practice_steps + [r.direct_answer])
     dm = cs.current_version(s)["exercise"]
     r2 = ask(s, "Move it through the circle of fourths")                         # twelve keys = Key Cycling's job on Backing
     assert r2.direct_answer.startswith("I can't do that exactly") and "Key Cycling" in r2.direct_answer

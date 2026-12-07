@@ -28,7 +28,7 @@ import json
 import re
 from dataclasses import replace
 from fractions import Fraction
-from typing import Any
+from typing import Any, Mapping
 
 from music_coach_ami import scale_pattern_harmony as sph
 from music_coach_ami.exercise_model import ROUTE_LEGACY, ExerciseIntent, GeneratedExercise
@@ -708,7 +708,7 @@ def op_transpose(ex: GeneratedExercise, op: dict[str, Any]) -> tuple[list[Any], 
     new_wk = (shift(wk.rstrip("m")) + ("m" if wk.endswith("m") else "")) if wk else ""
     ctx = replace(ex.context, concert_key=token, written_key=new_wk or getattr(ex.context, "written_key", ""))
     what = (f"the line and its chords moved together to {new_tonic} {'minor' if minor else 'major'} (concert)"
-            + f", {'up' if semis + octave > 0 else 'down'} {abs(semis + octave)} semitones" 
+            + f", {'up' if semis + octave > 0 else 'down'} {abs(semis + octave)} semitone{'' if abs(semis + octave) == 1 else 's'}" 
             + (" - it now uses the instrument's full range, beyond the comfortable register it was written in" if wide else "")
             + mode_note)
     return out, what, {"semitones": semis, "_prov": upd, "_context": ctx, "_written_key": new_wk or None}
@@ -830,6 +830,72 @@ def _parse_move(question: str) -> dict[str, Any] | None:
     return op if op and op.get("kind") in ("key", "interval", "key_set") else None
 
 
+_FOR_INSTRUMENT = re.compile(r"\bfor\s+(?:the\s+|my\s+|an?\s+)?(piano|keys|guitar|bass|flute|trumpet|clarinet|violin|"
+                             r"(?:alto|tenor|soprano|bari(?:tone)?)\s*sax(?:ophone)?)\b", re.I)
+
+
+def _live_instrument(question: str, session_ref: Any, ami_ctx: Any) -> tuple[str, str]:
+    """(instrument, notation instrument) the player has now: named in the request ("for piano"), else the selected one."""
+    from music_coach_ami.coach_instrument import resolve_coach_instrument
+    from music_coach_ami.instrument_realization import notation_instrument_name
+
+    s = session_ref if isinstance(session_ref, dict) else {}
+    m = _FOR_INSTRUMENT.search(_clean(question))
+    ctx_inst = _clean((ami_ctx or {}).get("instrument")) if isinstance(ami_ctx, Mapping) else ""
+    inst = _clean(resolve_coach_instrument(s, question_entity=m.group(1) if m else "", ctx_instrument=ctx_inst))
+    if not inst:
+        return "", ""
+    notation = _clean(notation_instrument_name(inst, session_state=s))
+    return (inst.title() if inst.islower() else inst), (notation.title() if notation.islower() else notation)
+
+
+def _reinstrument(ex: GeneratedExercise, question: str, session_ref: Any, ami_ctx: Any) -> tuple[GeneratedExercise, str]:
+    """The same sounding line notated for the player's CURRENT instrument (owner 2026-12-07: tenor -> piano, then "B-flat minor for
+    piano" is a piano version; the tenor version stays in the history). Returns (exercise, note); the exercise unchanged and '' when
+    the instrument is the same."""
+    inst, notation = _live_instrument(question, session_ref, ami_ctx)
+    old = _clean(ex.context.notation_instrument or ex.context.instrument)
+    if not notation or notation.lower() == old.lower():
+        return ex, ""
+    from music_coach_ami import key_request_frame as krf
+    from music_coach_ami.exercise_followup import _rebound_context
+    from music_coach_ami.exercise_scale_pattern import projection_offset
+
+    prov = copy.deepcopy(ex.provenance)
+    concert_key = _clean(prov.get("practice_concert_key")) or _clean(ex.context.concert_key)
+    ctx = _rebound_context(ex.context, {"session_ref": session_ref, "instrument": inst, "notation_inst": notation}, concert_key=concert_key)
+    offset = projection_offset(notation, ctx)
+    key = _key(ex)
+    minor = "minor" in key.tonality
+    w_tonic = krf.readable(sph.pc_of(key.tonic) + offset, "minor" if minor else "major")
+    title = re.sub(r"\s+—\s+(?:Written in .*|for .*)$", "", _clean(prov.get("title")))
+    title += (f" — Written in {w_tonic}{' minor' if minor else ''} for {notation}" if offset % 12 else f" — for {notation}")
+    prov.update({"offset": offset, "chord_map": {c: _written_chord(c, offset) for c in dict(prov.get("chord_map") or {})},
+                 "written_tonic": w_tonic, "written_reference_key": w_tonic + ("m" if minor else ""),
+                 "written_scale_spelling": [], "clef": "", "register": "", "title": title,
+                 "written_events": serialize(sph.exact_written_events(_concert(ex), offset, chord_fn=lambda c: _written_chord(c, offset)))})
+    ctx = replace(ctx, written_key=(w_tonic + ("m" if minor else "")) if offset % 12 else "")
+    moved = replace(ex, context=ctx, provenance=prov)
+    moved.written = {**dict(ex.written), "semitones": offset, "key": ctx.written_key or concert_key}
+    return moved, f"Notated for {notation} now (it was {old}); the {old} version stays in the history"
+
+
+def _framed_move(move: dict[str, Any], question: str, session_ref: Any, ex: GeneratedExercise) -> tuple[dict[str, Any], str]:
+    """A key request read in the player's frame (owner 2026-12-07): with tenor Written Key Charts on, "C minor" is C minor WRITTEN, so
+    the line moves to B-flat minor concert. Returns the move in concert terms and the confirmation naming both keys ('' for an
+    interval move, which needs no frame)."""
+    if move.get("kind") != "key":
+        return move, ""
+    from music_coach_ami import key_request_frame as krf
+
+    frame = krf.frame_for(question, session_ref if isinstance(session_ref, Mapping) else {})
+    mode = "minor" if "minor" in _key(ex).tonality else "major"
+    concert = krf.concert_tonic(frame, move["tonic"], mode)
+    record = {**frame.to_dict(), "asked": move["tonic"], "asked_mode": move.get("mode") or mode, "concert_tonic": concert, "mode": mode}
+    note = krf.confirmation(frame, concert, mode, notation_instrument=_clean(ex.context.notation_instrument or ex.context.instrument))
+    return {**move, "tonic": concert, "frame": record}, note
+
+
 def applicable_ops(ex: GeneratedExercise) -> list[str]:
     """Ops that would actually change THIS line (used to offer only executable suggestions)."""
     out = []
@@ -852,6 +918,7 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
         return None
     op, unsupported = parse(question)
     move = grow = None
+    key_note = ""
     if unsupported == "make this line longer" or not op and not unsupported:
         from music_coach_ami import imported_ops as _ops
 
@@ -888,7 +955,19 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
             if move.get("kind") == "key_set":
                 raise Refused("twelve keys at once is Key Cycling's job on Backing - open this exercise there with Practice with Backing "
                               "and turn Key Cycling on (the line and the chords move together, key by key)")
-            concert, summary, extra = op_transpose(parent, move)
+            parent, inst_note = _reinstrument(parent, question, session_ref, ami_ctx)
+            move, key_note = _framed_move(move, question, session_ref, parent)
+            try:
+                concert, summary, extra = op_transpose(parent, move)
+            except Refused as exc:
+                if not inst_note or not str(exc).startswith("it is already in"):
+                    raise
+                concert, summary, extra = _concert(parent), f"the key stays {_key(parent).tonic} {_key(parent).tonality}", {
+                    "semitones": 0, "_context": parent.context}
+            if inst_note:
+                summary = summary + "; " + inst_note[0].lower() + inst_note[1:]
+            if key_note:
+                extra = {**extra, "_prov": {**dict(extra.get("_prov") or {}), "key_request": move.get("frame")}}
         else:
             concert, summary, extra = OPS["sixteenths" if op == "harder" else op](parent)
         child = _derive(parent, concert, op, summary, extra)
@@ -911,6 +990,8 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
              ("" if op in ("sixteenths", "harder", "easier") else ", every note's rhythm") + "."
              if op != "extend" else "Kept: every original note and rhythm (spelling may be re-chosen for the key); the new bars use the line's own rhythms.",
              f"Version {h['cursor'] + 1} of {h['versions']} — say “undo” to go back exactly."]
+    if key_note:
+        steps.insert(1, key_note + ".")
     diag = {**base, "generated_exercise_id": child.id, "generated_exercise": child.to_dict(), "last_exercise_stored": True,
             "version_index": h["cursor"] + 1, "version_count": h["versions"], "can_undo": h["can_undo"], "can_redo": h["can_redo"]}
     return _response(f"{lead} — built from the improvisation over {section}.", steps, next_action="Undo, redo, or ask for another change.",

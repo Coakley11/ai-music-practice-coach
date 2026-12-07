@@ -117,13 +117,84 @@ def _tonic(key: str) -> str:
     return k[:-1] if k.endswith("m") and len(k) > 1 else k
 
 
-def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
+def exercise_concert_key(exd: Mapping[str, Any] | None) -> str:
+    """The concert (sounding) key the exercise itself is in now - after any transposition the player asked for."""
+    if not isinstance(exd, Mapping):
+        return ""
+    prov = exd.get("provenance") or {}
+    if is_adapted_import(exd):
+        from music_coach_ami import imported_ops as ops
+
+        state = dict(prov.get("state") or {})
+        plan = state.get("adapt") or {}
+        return _clean(ops.moved_song_key(plan, int(state.get("song_move") or 0))) or _clean(plan.get("song_key"))
+    return _clean(prov.get("practice_concert_key")) or _clean((exd.get("context") or {}).get("concert_key"))
+
+
+def _key_id(token: str) -> tuple[int, bool] | None:
+    t = _clean(token)
+    if not t:
+        return None
+    minor = t.endswith("m") and not t.endswith("maj") and len(t) > 1
+    try:
+        return _pc(t[:-1] if minor else t) % 12, minor
+    except Exception:
+        return None
+
+
+def same_key(a: str, b: str) -> bool:
+    """Enharmonic-aware key equality (A#m == Bbm; Am != C)."""
+    ka, kb = _key_id(a), _key_id(b)
+    return ka is not None and ka == kb
+
+
+def live_practice_key(session: Mapping[str, Any]) -> str:
+    """The saved / live Practice (concert) Key - never Key Cycling's temporary key."""
+    try:
+        from music_coach_ami.chart_context_reader import resolve_live_coach_practice_key
+
+        key, _src = resolve_live_coach_practice_key(dict(session) if not isinstance(session, dict) else session)
+        if _clean(key):
+            return _clean(key)
+    except Exception:
+        pass
+    return _clean(session.get("display_key"))
+
+
+def adopt_exercise_key(session: MutableMapping[str, Any], exd: Mapping[str, Any]) -> dict[str, Any]:
+    """Practice with Backing (owner 2026-12-07): the session Practice Key becomes the exercise's sounding key, through Backing's own
+    Practice Key control (the same write as choosing it on Backing), so the accompaniment, chords, lead sheet, Key Cycling and the
+    exercise all agree. The song's Original Key is never written, and nothing restores the previous Practice Key afterwards."""
+    want, live = exercise_concert_key(exd), live_practice_key(session)
+    out = {"from": live, "to": want, "changed": False}
+    if not want or same_key(want, live):
+        return out
+    from backing_practice_key_control import commit_backing_practice_key
+
+    committed = _clean(commit_backing_practice_key(session, want)) or want
+    return {**out, "to": committed, "changed": True}
+
+
+def written_view_on(session: Mapping[str, Any]) -> bool:
+    """Show the exercise as the instrument reads it? A transposing instrument with Written Key Charts OFF reads it in concert pitch -
+    turning the charts off changes what is shown, never the sounding key."""
+    try:
+        from instrument_transposition import chart_in_instrument_key, is_transposing_instrument
+
+        inst = _clean(session.get("instrument"))
+        return not is_transposing_instrument(inst) or bool(chart_in_instrument_key(dict(session)))
+    except Exception:
+        return True
+
+
+def project(exd: Mapping[str, Any], concert_key: str, *, concert_view: bool = False) -> dict[str, Any]:
     """The stored exercise in ``concert_key`` (the Backing's current sounding key): written events, chords, ABC. Always from the
-    stored concert base; the written part is base + the instrument's verified offset, octave-shifted as a whole to stay playable."""
+    stored concert base; the written part is base + the instrument's verified offset, octave-shifted as a whole to stay playable.
+    ``concert_view``: the page shows the SOUNDING line (Written Key Charts off) - same notes, rhythm and bars, concert chord names."""
     if is_adapted_import(exd):        # Stage E4: realized from the imported ORIGINAL, adapted in the song's key, then moved
         from music_coach_ami.exercise_imported import project_for_backing
 
-        return project_for_backing(exd, concert_key)
+        return project_for_backing(exd, concert_key, concert_view=concert_view)
     from dataclasses import replace
 
     from music_coach_ami import scale_pattern_harmony as sph
@@ -223,6 +294,16 @@ def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
              "written_tonic": shift_key(prov.get("written_tonic") or ""),
              "written_reference_key": shift_key(prov.get("written_reference_key") or ""),
              "practice_concert_key": target}
+    if concert_view and int(prov.get("offset") or 0):
+        # The sounding line on the page: concert notes and chord names, the concert key signature, the clef its register needs.
+        c_rows = serialize(moved)
+        c_midis = [sph.midi_of(e.spelled, int(e.octave)) for e in moved if not _is_rest(e)]
+        tonic = _tonic(target)
+        prov2 = {**prov2, "written_events": c_rows, "chord_map": {c: c for c in chord_map},
+                 "written_tonic": tonic, "written_reference_key": target,
+                 "written_tonality": prov.get("written_tonality") or (prov.get("key") or {}).get("tonality") or "",
+                 "written_scale_spelling": [], "clef": "bass" if c_midis and sorted(c_midis)[len(c_midis) // 2] < 57 else "treble"}
+        written = list(moved)
     view = replace(ex, provenance=prov2)
     abc = render(view, bpm=int(ex.tempo_bpm or 96))
     return {"abc": abc, "concert_key": target, "semitones": semis, "octave_shift": shift,
@@ -344,8 +425,9 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
         return False
     exd = active.get("exercise") or {}
     key = sounding_key(session)
+    concert_view = not written_view_on(session)
     try:
-        view = project(exd, key)
+        view = project(exd, key, concert_view=concert_view)
     except Exception as exc:
         st.info(f"Your AMI exercise can't be shown in {key or 'this key'} ({exc}).")
         return False
@@ -355,8 +437,15 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
              f"{'–' + str(passage['last_bar']) if passage['last_bar'] > passage['first_bar'] else ''} of {passage['section']}"
              if isinstance(passage, dict) and passage.get("first_bar") else (active.get("section") or view["section"]))
     note = f"**AMI exercise — {title}** · looping **{where}**"
-    if view["semitones"]:
+    own = exercise_concert_key(exd)
+    if own and not same_key(own, view["concert_key"]):
         note += f" · moved to **{view['concert_key']}** (concert) with the backing"
+    adopted = active.get("practice_key") or {}
+    if adopted.get("changed"):
+        note += (f"  \nPractice Key set to **{adopted.get('to')}** for this exercise (was {adopted.get('from') or 'not set'}) · "
+                 "the song's Original Key is unchanged")
+    if concert_view:
+        note += f"  \nShown at concert pitch, sounding in **{view['concert_key']}** (Written Key Charts are off)"
     st.markdown(note)
     sync = None
     try:
@@ -403,7 +492,13 @@ def start_from_card(session: MutableMapping[str, Any], action: Mapping[str, Any]
         identity = resolve_active_song_identity(session)
     except Exception as exc:
         return False, f"Couldn't identify the active song ({type(exc).__name__})."
+    try:
+        adopted = adopt_exercise_key(session, exd)
+    except Exception as exc:
+        return False, f"Couldn't set the Practice Key to {exercise_concert_key(exd) or 'the exercise key'} ({type(exc).__name__})."
     begin_handoff(session, exercise=exd, song_identity=identity, tempo_bpm=int((ver or {}).get("tempo_bpm") or 0))
+    if isinstance(session.get(PENDING_KEY), dict):
+        session[PENDING_KEY]["practice_key"] = adopted
     try:
         from app_ui import navigate_studio_page
 
