@@ -42,6 +42,7 @@ import backing_keys_voice as _kv
 import backing_pianist as _pn
 import backing_rock_guitar as _rg
 import backing_section_arrangement as _sa
+import backing_section_accompaniment as _sacc
 
 try:
     from practice_studio import song_groove_seed
@@ -2255,7 +2256,9 @@ def drum_renderer_tag() -> str:
     # the recorded Latin percussionist ("" unless MUSIC_LATIN_GROOVES is on); the drum balance (MUSIC_BAND_BALANCE)
     # + the arrangement plan (MUSIC_ARRANGEMENT_PLAN): a planned take is never replayed as an unplanned one
     return (tag + _lp.renderer_tag() + _se.renderer_tag() + _bb.renderer_tag()  # + the Samba ensemble (MUSIC_SAMBA_ENSEMBLE)
-            + (f"+arrplan{_ap.PLAN_VERSION}" if _ap.enabled() else "") + _dv.renderer_tag())
+            + (f"+arrplan{_ap.PLAN_VERSION}" if _ap.enabled() else "") + _dv.renderer_tag()
+            # + the section-by-section accompaniment (MUSIC_SECTION_ARRANGEMENT, BE2 batch 2): "" when off
+            + _sacc.renderer_tag())
 
 
 def _with_drum_kit(render):
@@ -2482,6 +2485,29 @@ def synthesize_chords_to_numpy(
             repr((song_title, song_artist, style, [e.get("chord") for e in chord_list[:cycle_len]])).encode("utf-8", "replace"))
         arr_plan = _ap.build(chord_list, cycle_len, style=style, performance=plan, seed=_arr_seed)
     total_song_bars = len(chord_list)
+    # The song's instrumentation plan (backing_instrumentation_plan, BE2 batch 2), made ONCE per take, before any
+    # player renders: the Horn section below plays it (the same inputs it used to plan with itself: identical
+    # result), and with MUSIC_SECTION_ARRANGEMENT on the piano, drums, bass and guitar play each section's part of it
+    # (backing_section_accompaniment). Off and without horns: nothing is planned and the take renders as before.
+    _horn_stage = bool(horns) and plan is None and pulses_per_bar == 4
+    _sec_on = _sacc.enabled() and bool(chord_list)
+    take_instrumentation = None
+    sec_bars = None
+    if _horn_stage or _sec_on:
+        import backing_catalog_horns as _ch
+
+        _inst_seed = int(_kit_song_seed or 0) or zlib.crc32(
+            repr((song_title, song_artist, style, [e.get("chord") for e in chord_list[:cycle_len]])).encode("utf-8", "replace"))
+        try:
+            take_instrumentation = _ch.take_instrumentation(
+                horns if _horn_stage else (), chord_list, cycle_len, style=str(style), seed=_inst_seed,
+                extra_available=(("electric_guitar",) if guitar_part is not None else ()),
+            )
+        except Exception:
+            take_instrumentation = None  # never let the planner break a take: the band plays as before
+        if _sec_on and take_instrumentation is not None:
+            sec_bars = _sacc.build(take_instrumentation[0], chord_list, cycle_len, style=str(style),
+                                   pulses_per_bar=pulses_per_bar, upright=upright) or None
 
     for idx, event in enumerate(chord_list):
 
@@ -2598,13 +2624,22 @@ def synthesize_chords_to_numpy(
                        else _sa.bar_texture(style, section_plan[idx]))
         if plan is not None:
             section_tex = plan.texture(section_tex, role)  # the jam's groove intensity, around the form
+        # This section's part of the song's plan (MUSIC_SECTION_ARRANGEMENT; None when off: the bar as before).
+        _sbar = sec_bars[idx] if sec_bars is not None and idx < len(sec_bars) else None
+        _shaped_tex = section_tex  # the loudness is shaped from the texture the bar had before the plan's touches
+        if _sbar is not None:
+            section_tex = _sacc.adjust_texture(section_tex, _sbar)
         tex_bass = section_tex.bass if section_tex is not None else "groove"
         if section_tex is not None:
-            intensity = _sa.shape_intensity(
-                intensity / max(fade_mul, 1e-6), style, section_tex,
-                spread_scale=_bv.SECTION_SPREAD if upright_bus is not None else 1.0,
-            ) * fade_mul
+            if _shaped_tex is not None:
+                intensity = _sa.shape_intensity(
+                    intensity / max(fade_mul, 1e-6), style, _shaped_tex,
+                    spread_scale=_bv.SECTION_SPREAD if upright_bus is not None else 1.0,
+                ) * fade_mul
             bar_patterns = _sa.apply_to_grid(bar_patterns, section_tex, pulses_per_bar)
+        if _sbar is not None:
+            intensity *= _sbar.dynamic  # the song's arc (a few percent)
+            bar_patterns = _sacc.adjust_grid(bar_patterns, _sbar, pulses_per_bar)
         # The plan's Rock orchestration (MUSIC_ARRANGEMENT_PLAN): the section's kick / snare / cymbal / bass rhythm, what
         # the right hand plays and the band's dynamic for the section. None for other styles and with the plan off.
         _kit_part = _ap.kit_part(arr_plan, idx) if (arr_plan is not None and pulses_per_bar == 4) else None
@@ -2658,8 +2693,11 @@ def synthesize_chords_to_numpy(
                 guitar_part, sounding_chord if bar_is_hit else chord, _bossa_next_head(next_chord), role, section_tex,
                 int(event.get("bar_in_section", 0) or 0), bar_is_hit, section_edge, bar_start, pulse, bar, intensity,
                 idx + 1009 * loop_seed, segments=_sounding_segments(chord, pulses_per_bar), chord_notes=chord_notes_for_guitar,
-                section_part=(_arr_bar.guitar_part if _arr_bar is not None else ""),
-                section_level=(_arr_bar.guitar_level if _arr_bar is not None else 1.0),
+                # The arrangement plan's part when it names one, else this section's part of the song's plan.
+                section_part=(_arr_bar.guitar_part if _arr_bar is not None and (_arr_bar.guitar_part or _sbar is None)
+                              else (_sbar.guitar_part if _sbar is not None else "")),
+                section_level=(_arr_bar.guitar_level if _arr_bar is not None
+                               else (_sbar.guitar_level if _sbar is not None else 1.0)),
             )
 
         def _pulse_chord(b_pos: float) -> str:
@@ -2969,6 +3007,7 @@ def synthesize_chords_to_numpy(
                     bar_index=idx + 1009 * loop_seed,
                     pulses_per_bar=pulses_per_bar,
                     lift=bool(section_tex is not None and section_tex.pad),
+                    **({"comp": _sbar.piano} if _sbar is not None else {}),
                 )
                 pianist.perform(
                     keys_bus, sr, _played,
@@ -3442,7 +3481,7 @@ def synthesize_chords_to_numpy(
                         song_seed=_kit_song_seed,
                         bar_index=idx,
                         fill_rate=float(plan.drums.fills) if plan is not None else 1.0,
-                        fill=(_arr_bar.fill if _arr_bar is not None else ""),
+                        fill=(_arr_bar.fill if _arr_bar is not None else (_sbar.fill if _sbar is not None else "")),
                         move_rate=(_arr_bar.move_rate if _arr_bar is not None else 1.0),
                     )
                 ),
@@ -3661,7 +3700,8 @@ def synthesize_chords_to_numpy(
         import backing_catalog_horns as _ch
 
         _cat = _ch.render_setup(horns, chord_list, cycle_len, style=str(style), seed=int(_kit_song_seed or 0) or zlib.crc32(
-            repr((song_title, song_artist, style, [e.get("chord") for e in chord_list[:cycle_len]])).encode("utf-8", "replace")))
+            repr((song_title, song_artist, style, [e.get("chord") for e in chord_list[:cycle_len]])).encode("utf-8", "replace")),
+            instrumentation=take_instrumentation)  # the take's one plan (made before the band rendered)
         if _cat is not None:
             _horn_plan, _horn_arr = _cat
     horns_bus = _horn_background(_horn_plan, chord_list, bar, pulse, pulses_per_bar, sr, len(audio), _rhythm_rms,
@@ -3694,6 +3734,8 @@ def synthesize_chords_to_numpy(
         strings_rms=float(np.sqrt(np.mean(strings_bus ** 2))) if strings_bus is not None else 0.0,
         guitar_rms=float(np.sqrt(np.mean(guitar_bus ** 2))) if guitar_bus is not None else 0.0,
     )
+    if sec_bars is not None:
+        LAST_MIX_STATS["section_plan"] = _sacc.take_plan_tag(take_instrumentation[0])  # diagnostics: which plan played
     if horns_bus is not None:
         LAST_MIX_STATS["horns_rms"] = float(np.sqrt(np.mean(horns_bus ** 2)))
         LAST_MIX_STATS.update(LAST_MIX_STATS_PENDING)

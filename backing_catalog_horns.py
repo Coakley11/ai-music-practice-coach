@@ -663,6 +663,19 @@ def section_winds(chord_list: Sequence[dict], cycle_len: int, *, style: str, see
     return plan, {k: sp for (k, _label), sp in zip(blocks, plan.sections)}
 
 
+def take_instrumentation(horns: Sequence[str] | None, chord_list: Sequence[dict], cycle_len: int, *, style: str,
+                         seed: int = 0, extra_available: Sequence[str] = ()):
+    """``(SongPlan, {(loop, block): SectionPlan})`` for a take: the plan :func:`render_setup` would make (the same
+    style, seed, musician room / wind family from ``horns``' markers, and this server's winds), made once by the renderer
+    so the rhythm section plays it too. ``extra_available``: instruments the take plays beyond the winds (the recorded
+    Rock guitar) -- they only choose the plan's guitar / guitar_texture, never a wind (the winds and their parts stay
+    exactly what the Horn section alone would plan)."""
+    player = split_player(horns or ())
+    _names, space = split_space(horns or ())
+    return section_winds(chord_list, cycle_len, style=style, seed=seed, space=space, player=player,
+                         available=tuple(sorted(available_winds() | frozenset(extra_available or ()))))
+
+
 # The single-wind figures (backing_catalog_horn_lines) for the planner's one-instrument parts, and the level class
 # (texture) each plays in: a fill or an answer is an answer; a countermelody or a pad is a bed.
 SINGLE_FIGURES = {"fill": "wind_fill", "countermelody": "counter", "response": "wind_response", "pad": "wind_pad"}
@@ -761,11 +774,13 @@ class CatalogHornArrangement:
 
 def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0,
                       trombone: bool = False, space: str = "", player: str = "",
-                      available: Sequence[str] | None = None) -> CatalogHornArrangement | None:
+                      available: Sequence[str] | None = None, instrumentation: Any = None) -> CatalogHornArrangement | None:
     """The song's horn plan: which phrases play (their level class) and what each plays. ``trombone``: the third part
     may play (only for :data:`TROMBONE_STYLES`). ``available`` (the winds this server can play): who plays each
     section comes from the song's instrumentation plan (:func:`section_winds`, :func:`combine_with_instrumentation`);
-    None keeps the fixed trumpet + tenor section (version 2)."""
+    None keeps the fixed trumpet + tenor section (version 2). ``instrumentation``: the take's plan already made by
+    the renderer (``(SongPlan, {(loop, block): SectionPlan})`` from :func:`section_winds` with these same inputs), so
+    the band and the rhythm section play one plan; None plans here."""
     pol = space_policy(policy(style), space)
     if pol is None or not chord_list:
         return None
@@ -777,7 +792,10 @@ def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str,
     figures = plan_figures(phrases, textures, style, seed=seed, trombone=trombone)
     song_plan = None
     winds: list[tuple[str, ...]] = [()] * len(phrases)
-    if available is not None:
+    if instrumentation is not None:
+        song_plan, by_block = instrumentation
+        textures, figures, winds = combine_with_instrumentation(phrases, textures, figures, by_block)
+    elif available is not None:
         song_plan, by_block = section_winds(chord_list, cycle_len, style=style, seed=seed, space=space, player=player,
                                             available=available)
         textures, figures, winds = combine_with_instrumentation(phrases, textures, figures, by_block)
@@ -805,8 +823,11 @@ def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str,
     )
 
 
-def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0):
-    """``(plan, arrangement)`` for ``backing_audio._horn_background``, or None (no horns: render as before)."""
+def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0,
+                 instrumentation: Any = None):
+    """``(plan, arrangement)`` for ``backing_audio._horn_background``, or None (no horns: render as before).
+    ``instrumentation``: the take's plan from :func:`take_instrumentation` (made once, early in the render, and played
+    by the whole band); None plans it here, with the same inputs (identical result)."""
     player = split_player(horns)
     horns, space = split_space(horns)
     if len(horns) < 2 or not style_supported(style) or not horns_playable(horns):
@@ -815,7 +836,7 @@ def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: in
     # Only the winds it chooses are rendered, so only their packs are opened (backing_horns._pack, per instrument).
     arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
                                     trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space,
-                                    player=player, available=available_winds())
+                                    player=player, available=available_winds(), instrumentation=instrumentation)
     if arrangement is None:
         return None
     return CatalogHornPlan(horns=horns), arrangement
@@ -901,6 +922,7 @@ __all__ = (
     "available_winds",
     "block_labels",
     "section_winds",
+    "take_instrumentation",
     "combine_with_instrumentation",
     "space_policy",
     "build_arrangement",
