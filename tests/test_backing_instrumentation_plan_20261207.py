@@ -108,3 +108,43 @@ def test_drums_and_bass_vary_by_section_with_fills_into_changes():
 ])
 def test_groove_families(style, genre, family):
     assert ip.groove_family(style, genre) == family
+
+
+# --- Plan version 2 (wiring into the song Horn section) -------------------------------------------------------------
+AABA = ["A1", "A2", "B", "A3"]
+
+
+def test_lettered_sections_of_a_horn_idiom_are_harmonised_sometimes():
+    harmonised = 0
+    for k in range(20):
+        plan = ip.plan_song(AABA * 2, style="Jazz swing", song_id=f"std-{k}", available=ALL)
+        harmonised += sum(s.wind_part == ip.HARMONISED for s in plan.sections)
+        assert not plan.sections[0].wind_part == ip.HARMONISED  # the first A is never the section
+    assert harmonised >= 10
+    # Not over a wind player's tune, and not in a Ballad / Bossa (no horn-section idiom).
+    for k in range(20):
+        for inst, style in (("Alto Saxophone", "Jazz swing"), ("wind", "Jazz swing"), ("", "Bossa nova"), ("", "Ballad")):
+            plan = ip.plan_song(AABA, style=style, song_id=f"std-{k}", instrument=inst, available=ALL)
+            assert not any(s.wind_part == ip.HARMONISED for s in plan.sections if s.role == ip.NEUTRAL)
+
+
+def test_a_trio_band_enters_as_a_duo():
+    sizes = []
+    for k in range(30):
+        plan = ip.plan_song(POP_FORM, style="Funk groove", song_id=f"f{k}", available=ALL)
+        harm = [len(s.winds) for s in plan.sections if s.wind_part in (ip.HARMONISED, ip.RIFF)]
+        if len(set(plan.band_winds) & set(ip.PALETTES["funk"].horns)) >= 3 and harm:
+            sizes.append(harm)
+    assert sizes and any(h[0] == 2 for h in sizes) and any(3 in h for h in sizes)
+
+
+def test_a_generic_wind_player_gets_a_wind_players_room():
+    assert ip.musician_room("wind") == ip.musician_room("Tenor Saxophone")
+    assert ip.musician_family("wind") == ""
+
+
+def test_repeat_index_counts_each_roles_occurrences():
+    plan = ip.plan_song(POP_FORM, style="Pop groove", song_id="p", available=ALL)
+    got = [(s.role, s.repeat_index) for s in plan.sections]
+    assert got[1] == (ip.VERSE, 0) and got[4] == (ip.VERSE, 1)
+    assert got[3] == (ip.CHORUS, 0) and got[5] == (ip.CHORUS, 1) and got[8] == (ip.CHORUS, 2)

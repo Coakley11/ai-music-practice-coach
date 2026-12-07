@@ -34,7 +34,12 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Sequence
 
-PLAN_VERSION = 1
+# 2: an unlabelled / lettered section ("A1", "A2", "Head": role neutral) of a horn-section idiom (Jazz, Blues, Funk,
+#    Latin: palettes whose harmonised roles include the interlude) is harmonised on every second neutral block and on
+#    the song's last neutral block -- an AABA standard's horns otherwise never played together; a generic "wind"
+#    player (the take knows only that the musician plays a horn) gets a wind player's room; a trio band enters as a
+#    duo (its lead and one other) and plays as a trio on every second harmonised section and at the end.
+PLAN_VERSION = 2
 
 # Instruments: winds are backing_horns.HORNS keys; guitars are pack folder names under assets/instruments.
 TRUMPET, TROMBONE = "trumpet", "trombone"
@@ -169,7 +174,7 @@ def musician_room(instrument: Any) -> dict[str, float]:
     """How much room the arrangement leaves: ``rest_bias`` (0..1 more rests in tune / solo sections) and ``level_db``
     (horns / woodwinds lower). A wind player gets the most; another melody instrument a little; others none."""
     fam = musician_family(instrument)
-    if fam:
+    if fam or str(instrument or "").strip().lower() in ("wind", "horn"):
         return {"rest_bias": 0.35, "level_db": -3.0}
     low = str(instrument or "").lower()
     if any(k in low for k in ("violin", "viola", "cello", "voice", "vocal", "sing", "harmonica")):
@@ -190,6 +195,10 @@ class SectionPlan:
     fill_into_next: bool            # a drum (and, if winds play, a pickup) fill into the next section
     bass_variation: int             # 0 = as written; 1 = walking / busier; 2 = pedal / sparser
     level_db: float = 0.0           # winds' level offset (musician room, section dynamics)
+    # Which occurrence of its role this section is (0 = the first verse / chorus, 1 = the second ...): a repeated
+    # verse or chorus may vary its accompaniment (piano comping / voicing, guitar texture) by it. New per-section
+    # fields (e.g. the piano's comping and voicing) go after this one, each with a default.
+    repeat_index: int = 0
 
 
 @dataclass(frozen=True)
@@ -239,6 +248,7 @@ def plan_song(
     rng = _rng(f"{fam}:{song_id}")
     room = musician_room(instrument)
     mfam = musician_family(instrument)
+    wp = bool(mfam) or str(instrument or "").strip().lower() in ("wind", "horn")  # the musician plays a wind
     section_horns, colours = _choose_band(pal, rng, avail, mfam)
     guitar = next((g for g in pal.guitars if g in avail), "")
     roles = [section_role(s) for s in sections]
@@ -246,7 +256,19 @@ def plan_song(
     out: list[SectionPlan] = []
     horn_run = 0
     colour_i = 0
+    n_harm = 0
+    # Lettered / unlabelled sections (neutral) that may be harmonised: every second one and the last one, in a horn-
+    # section idiom, for a musician who is not a wind player (a wind player carries the tune: no section over it).
+    neutral_at = [i for i, r in enumerate(roles) if r == NEUTRAL]
+    harmonised_neutral = set()
+    if INTERLUDE in pal.harmonised_roles and not wp:
+        harmonised_neutral = {i for k, i in enumerate(neutral_at) if k % 2 == 1}
+        if len(neutral_at) >= 2:
+            harmonised_neutral.add(neutral_at[-1])
+    seen_roles: dict[str, int] = {}
     for i, role in enumerate(roles):
+        repeat_index = seen_roles.get(role, 0)
+        seen_roles[role] = repeat_index + 1
         last = i == n - 1
         nxt = roles[i + 1] if i + 1 < n else ""
         busy_rest = room["rest_bias"]
@@ -259,19 +281,24 @@ def plan_song(
         elif role == INTRO:
             if colours and rng.random() < 0.3:
                 winds, part = (colours[0],), FILL  # one pickup into the tune
-        elif (role in pal.harmonised_roles and section_horns and horn_run < 2 and rng.random() > busy_rest * 0.6
-              and not (mfam and role == PRE)):  # a wind player carries the tune into the chorus: no riff over it
+        elif ((role in pal.harmonised_roles or i in harmonised_neutral) and section_horns and horn_run < 2
+              and rng.random() > busy_rest * 0.6 and not (wp and role == PRE)):  # a wind player carries the tune into the chorus: no riff over it
             winds, part = section_horns, (HARMONISED if role != PRE else RIFF)
+            if len(section_horns) >= 3 and not (n_harm % 2 == 1 or role == OUTRO or last):
+                # Instruments enter and leave: the trio's lead with one of the others, the full trio next time.
+                other = section_horns[1 + rng.randrange(len(section_horns) - 1)]
+                winds = (section_horns[0], other)
+            n_harm += 1
         elif role in (VERSE, NEUTRAL, PRE):
             if colours and rng.random() > 0.35 + busy_rest:
                 c = colours[colour_i % len(colours)]
-                winds, part = (c,), (FILL if rng.random() < 0.6 or mfam else COUNTER)
+                winds, part = (c,), (FILL if rng.random() < 0.6 or wp else COUNTER)
         elif role == BRIDGE:
             if colours:
                 c = colours[(colour_i + 1) % len(colours)]  # a different colour enters for the bridge
-                winds, part = (c,), (COUNTER if not mfam else PAD)
+                winds, part = (c,), (COUNTER if not wp else PAD)
         elif role in (CHORUS, REFRAIN, OUTRO, INTERLUDE) and colours:
-            winds, part = (colours[colour_i % len(colours)],), (RESPONSE if mfam else FILL)
+            winds, part = (colours[colour_i % len(colours)],), (RESPONSE if wp else FILL)
         if part == HARMONISED:
             horn_run += 1
         else:
@@ -286,7 +313,7 @@ def plan_song(
         level = room["level_db"] + ({SOLO: -3.0, VERSE: -1.0, INTRO: -1.5, CHORUS: 0.5, OUTRO: 0.5}.get(role, 0.0))
         out.append(SectionPlan(index=i, role=role, winds=winds, wind_part=part, guitar=guitar,
                                guitar_texture=gtex, drum_variation=drums, fill_into_next=fill,
-                               bass_variation=bass, level_db=level))
+                               bass_variation=bass, level_db=level, repeat_index=repeat_index))
     return SongPlan(family=fam, band_winds=tuple(dict.fromkeys(section_horns + colours)), band_guitar=guitar,
                     sections=tuple(out))
 
