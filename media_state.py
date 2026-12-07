@@ -7,6 +7,8 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
+from activity_time import display_date, display_today
+
 MEDIA_CATALOG_VERSION = 1
 
 MEDIA_TYPES: tuple[str, ...] = ("audio", "video")
@@ -945,15 +947,22 @@ def merge_catalog(local: dict[str, Any] | None, cloud: dict[str, Any] | None) ->
 def _within_window(entry: dict[str, Any], *, window_days: int, today: date | None = None) -> bool:
     if window_days <= 0:
         return True
-    ref = today or date.today()
+    # Calendar days in the account's zone (time standard 2026-12-07): an 11:30 PM Eastern take (04:30 UTC the next
+    # day) counts on the day it was played, and "today" is the account's, not the server's (UTC on Cloud).
+    ref = today or display_today()
     start = ref - timedelta(days=window_days - 1)
     for key in ("updated_at", "created_at"):
-        ts = _parse_iso_ts(entry.get(key))
-        if ts is not None:
-            d = ts.date()
+        d = display_date(entry.get(key)) if _parse_iso_ts(entry.get(key)) is not None else None
+        if d is not None:
             if start <= d <= ref:
                 return True
     return False
+
+
+def _ami_local_date(value: Any) -> Any:
+    """The account's calendar day ("2026-12-07") of a stored UTC time, for AMI context; the old value if unreadable."""
+    d = display_date(value) if _parse_iso_ts(value) is not None else None
+    return d.isoformat() if d is not None else value
 
 
 def _ami_analysis_context_fields(entry: dict[str, Any]) -> dict[str, Any]:
@@ -1324,7 +1333,7 @@ def build_media_ami_payload_from_catalog(
     for row in upload_compact:
         recording_context.append(
             {
-                "date": row.get("created_at"),
+                "date": _ami_local_date(row.get("created_at")),
                 "song": row.get("song"),
                 "instrument": row.get("instrument"),
                 "coach_summary": row.get("coach_summary"),
@@ -1361,7 +1370,7 @@ def build_media_ami_payload_from_catalog(
     for row in mt_compact:
         recording_context.append(
             {
-                "date": row.get("created_at"),
+                "date": _ami_local_date(row.get("created_at")),
                 "song": row.get("song"),
                 "instrument": row.get("instrument"),
                 "coach_summary": row.get("coach_summary"),
@@ -1373,7 +1382,7 @@ def build_media_ami_payload_from_catalog(
             continue
         recording_context.append(
             {
-                "date": row.get("created_at"),
+                "date": _ami_local_date(row.get("created_at")),
                 "instrument": row.get("instrument"),
                 "written_note": row.get("written_note"),
                 "concert_note": row.get("concert_note"),
@@ -1389,7 +1398,7 @@ def build_media_ami_payload_from_catalog(
             continue
         recording_context.append(
             {
-                "date": row.get("created_at"),
+                "date": _ami_local_date(row.get("created_at")),
                 "song": row.get("song"),
                 "coach_summary": row.get("coach_summary"),
                 "source": "multitrack_export",

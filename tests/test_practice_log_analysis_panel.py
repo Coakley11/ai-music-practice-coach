@@ -144,7 +144,7 @@ class TestPracticeLogAnalysisPanel(unittest.TestCase):
         st = _FakeSt()
         with patch(
             "suite_analytical_question.format_practice_analysis_updated_label",
-            return_value="Jun 29, 2026, 9:35 AM ET",
+            return_value="June 29, 2026, 9:35 AM EDT",
         ):
             render_practice_analysis_panel(st, session)
         self.assertTrue(st.expanders[0][1])
@@ -159,7 +159,7 @@ class TestPracticeLogAnalysisPanel(unittest.TestCase):
         summary = {"practice_summary": "You worked mostly on **Tenor Saxophone**."}
         with patch(
             "suite_analytical_question.format_practice_analysis_updated_label",
-            return_value="Jun 29, 2026, 11:58 AM ET",
+            return_value="June 29, 2026, 11:58 AM EDT",
         ):
             header = _compact_header(session, summary)
         self.assertNotIn("Top song", header)
@@ -177,7 +177,7 @@ class TestPracticeLogAnalysisPanel(unittest.TestCase):
         }
         with patch(
             "suite_analytical_question.format_practice_analysis_updated_label",
-            return_value="Jun 29, 2026, 11:58 AM ET",
+            return_value="June 29, 2026, 11:58 AM EDT",
         ):
             header = _compact_header(session, summary)
         self.assertIn("Practice Analysis", header)

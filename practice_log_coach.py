@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any
 
+from activity_time import display_today
+
 from practice_log_insights import (
     PracticeLogInsights,
     _aggregate_log_stats,
@@ -69,7 +71,7 @@ def describe_practice_session(entry: dict[str, Any]) -> str:
 
 
 def _minutes_by_period(dated: list[tuple[date, dict[str, Any]]], *, days: int) -> int:
-    today = date.today()
+    today = display_today()  # the account's calendar day, not the server's
     start = today - timedelta(days=days - 1)
     return sum(int(e.get("minutes") or 0) for d, e in dated if start <= d <= today)
 
@@ -77,7 +79,7 @@ def _minutes_by_period(dated: list[tuple[date, dict[str, Any]]], *, days: int) -
 def _days_since_instrument(
     dated: list[tuple[date, dict[str, Any]]], instrument: str
 ) -> int | None:
-    today = date.today()
+    today = display_today()  # the account's calendar day, not the server's
     last: date | None = None
     for d, e in dated:
         if str(e.get("instrument") or "").strip() == instrument:
@@ -99,7 +101,7 @@ def _build_improvement_notes(
         notes.append("Log a few sessions — your coach will spot patterns after two or three entries.")
         return notes
 
-    today = date.today()
+    today = display_today()  # the account's calendar day, not the server's
     dated: list[tuple[date, dict[str, Any]]] = list(stats.get("dated") or [])
     songs: Counter[str] = stats.get("songs") or Counter()
     instruments: Counter[str] = stats.get("instruments") or Counter()

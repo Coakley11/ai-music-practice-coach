@@ -116,20 +116,20 @@ def format_export_display_time(created_at: str) -> str:
     text = str(created_at or "").strip()
     if not text:
         return "—"
-    try:
-        if text.endswith("Z"):
-            text = text[:-1] + "+00:00"
-        ts = datetime.fromisoformat(text)
-        hour = ts.strftime("%I").lstrip("0") or "12"
-        return f"{ts.strftime('%Y-%m-%d')} {hour}:{ts.strftime('%M %p')}"
-    except ValueError:
-        return text[:16]
+    # Stored UTC; shown in the account's zone (time standard 2026-12-07).
+    from activity_time import format_display_datetime
+
+    return format_display_datetime(text, fallback=text[:16])
 
 
 def suggest_export_name(*, song_title: str = "", project_title: str = "") -> str:
     song = str(song_title or "").strip()
     project = str(project_title or "").strip()
-    stamp = datetime.now().strftime("%Y-%m-%d %I:%M %p").lstrip("0").replace(" 0", " ")
+    # Same "2026-12-07 9:05 AM" layout as before (it becomes the stored export name and the download file name);
+    # only the zone changes: the account's, not the server's (UTC on Cloud).
+    from activity_time import to_display
+
+    stamp = to_display(datetime.now(timezone.utc)).strftime("%Y-%m-%d %I:%M %p").lstrip("0").replace(" 0", " ")
     if song:
         return f"{song} mix {stamp}"
     if project:

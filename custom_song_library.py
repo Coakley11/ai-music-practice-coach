@@ -102,21 +102,12 @@ def _song_item_key(song_id: str) -> str:
 def _format_saved_at(ts: float | int | str | None) -> str:
     if ts is None:
         return ""
-    try:
-        if isinstance(ts, (int, float)):
-            dt = datetime.fromtimestamp(float(ts), tz=timezone.utc)
-        else:
-            raw = str(ts).strip()
-            if not raw:
-                return ""
-            if raw.endswith("Z"):
-                raw = raw[:-1] + "+00:00"
-            dt = datetime.fromisoformat(raw)
-            if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone().strftime("%b %d, %Y %I:%M %p")
-    except Exception:
-        return str(ts or "")
+    if isinstance(ts, str) and not ts.strip():
+        return ""
+    # Stored epoch / UTC; shown in the account's zone, never the server's (time standard 2026-12-07).
+    from activity_time import format_display_datetime
+
+    return format_display_datetime(ts, fallback=str(ts or ""))
 
 
 def progression_row_summary(data: dict[str, Any]) -> str:

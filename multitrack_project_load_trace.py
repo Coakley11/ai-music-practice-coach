@@ -331,6 +331,13 @@ def _developer_mode(st: Any | None) -> bool:
         return False
 
 
+def _shown_at(value: Any, session_state: Any = None) -> str:
+    """A stored UTC time as the developer panel shows it: the account's zone; anything unreadable as it was."""
+    from activity_time import format_display_datetime
+
+    return format_display_datetime(value, session_state, fallback=str(value))
+
+
 def render_project_load_debug_panel(st_obj: Any, session_state: dict[str, Any]) -> None:
     """Show last Load Project trace + verify action near Project Library."""
     if not _developer_mode(st_obj):
@@ -342,7 +349,7 @@ def render_project_load_debug_panel(st_obj: Any, session_state: dict[str, Any]) 
         st_obj.markdown("**1. Clicked row**")
         st_obj.text(f"clicked_project_id: {clicked.get('clicked_project_id')}")
         st_obj.text(f"clicked_project_title: {clicked.get('clicked_project_title')}")
-        st_obj.text(f"clicked_project_updated_at: {clicked.get('clicked_project_updated_at')}")
+        st_obj.text(f"clicked_project_updated_at: {_shown_at(clicked.get('clicked_project_updated_at'), session_state)}")
         st_obj.text(f"payload_multitrack_id: {clicked.get('payload_multitrack_id')}")
         st_obj.text(f"click_id_matches_payload: {clicked.get('click_id_matches_payload')}")
 
@@ -430,7 +437,7 @@ def render_workspace_persistence_panel(st_obj: Any, session_state: dict[str, Any
         st_obj.text(f"current notes: {session_state.get('mt_history_save_notes')}")
         st_obj.text(f"current song: {session_state.get('active_song_title')}")
         st_obj.text(f"backing ref: {session_state.get('_mt_session_backing_storage_ref')}")
-        st_obj.text(f"backing prepared at: {session_state.get('mt_backing_prepared_at')}")
+        st_obj.text(f"backing prepared at: {_shown_at(session_state.get('mt_backing_prepared_at'), session_state)}")
         mt = session_state.get("mt_tracks") if isinstance(session_state.get("mt_tracks"), dict) else {}
         playable = sum(1 for v in mt.values() if v)
         st_obj.text(f"playable track count: {playable}")
@@ -438,8 +445,8 @@ def render_workspace_persistence_panel(st_obj: Any, session_state: dict[str, Any
         st_obj.text(f"loop: {session_state.get('mt_loop_backing')}")
         st_obj.text(f"click monitor: {session_state.get('mt_metronome_playback')}")
         st_obj.text(f"hear backing monitor: {session_state.get('mt_use_backing_monitor')}")
-        st_obj.text(f"last snapshot save: {session_state.get('_mt_workspace_snapshot_saved_at')}")
-        st_obj.text(f"last snapshot load: {session_state.get('_mt_workspace_snapshot_loaded_at')}")
+        st_obj.text(f"last snapshot save: {_shown_at(session_state.get('_mt_workspace_snapshot_saved_at'), session_state)}")
+        st_obj.text(f"last snapshot load: {_shown_at(session_state.get('_mt_workspace_snapshot_loaded_at'), session_state)}")
         st_obj.text(f"skip snapshot restore remaining: {session_state.get('_mt_skip_snapshot_restore_count')}")
         try:
             from music_restore_phase import page_snapshot_hydrated
@@ -468,7 +475,7 @@ def render_workspace_persistence_panel(st_obj: Any, session_state: dict[str, Any
                 st_obj.text(f"last flushed values: {flushed_vals}")
             flushed = diag.get("last_flushed_keys")
             st_obj.text(f"last flushed keys: {flushed if flushed else '(none)'}")
-            st_obj.text(f"durable snapshot updated_at: {session_state.get('_mt_durable_snapshot_updated_at') or '(none)'}")
+            st_obj.text(f"durable snapshot updated_at: {_shown_at(session_state.get('_mt_durable_snapshot_updated_at') or '(none)', session_state)}")
             overwrites = diag.get("active_song_overwrites")
             if overwrites:
                 st_obj.text(f"active song default overwrites: {overwrites}")

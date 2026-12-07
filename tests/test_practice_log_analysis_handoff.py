@@ -541,8 +541,7 @@ class TestPracticeAnalysisHandoff(unittest.TestCase):
         self.assertIn("Say", subtitle)
         self.assertNotIn("Top song:", subtitle)
         self.assertIn("Updated", subtitle)
-        self.assertIn("ET", subtitle)
-        self.assertIn("Jun 29, 2026", subtitle)
+        self.assertIn("Updated June 29, 2026, 9:28 AM EDT", subtitle)
         self.assertNotIn("Guitar / Say", subtitle)
         self.assertNotIn("__ctx_json__", subtitle)
 
@@ -586,7 +585,7 @@ class TestPracticeAnalysisHandoff(unittest.TestCase):
         dt = parse_activity_timestamp("2026-06-29T13:28:00+00:00")
         assert dt is not None
         label = format_eastern_time_label(dt)
-        self.assertIn("9:28 AM ET", label)
+        self.assertEqual(label, "June 29, 2026, 9:28 AM EDT")
         self.assertNotIn("+00:00", label)
 
     def test_handoff_metrics_include_resume_key_and_sort_at(self) -> None:

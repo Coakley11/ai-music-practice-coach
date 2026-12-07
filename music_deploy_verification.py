@@ -595,12 +595,15 @@ def render_dev_deploy_verification_panel(st: Any, session: dict[str, Any]) -> No
     # Which operation changed the active song, and why (active_song_change_ledger; newest last).
     try:
         from active_song_change_ledger import ledger_rows
+        from activity_time import format_display_clock
 
         rows = ledger_rows(session)[-12:]
         st.sidebar.markdown("**Active song changes**")
         st.sidebar.code(
             "\n".join(
-                f"{r.get('t')} {'*' if r.get('changed') else ' '} {r.get('op')} "
+                # "ts" (epoch) when present; rows from before it keep their pre-formatted "t".
+                f"{format_display_clock(r.get('ts'), session, seconds=True, fallback=str(r.get('t') or ''))} "
+                f"{'*' if r.get('changed') else ' '} {r.get('op')} "
                 f"[{r.get('page')}] {r.get('from')} -> {r.get('to')} {r.get('why')}"
                 for r in rows
             )

@@ -158,17 +158,10 @@ _BPM_SOURCE_LABELS: dict[str, str] = {
 
 
 def get_practice_log_timezone(session_state: dict[str, Any] | None = None) -> ZoneInfo:
-    """User/app timezone for practice log dates (defaults to America/New_York)."""
-    ss = session_state or {}
-    tz_name = str(
-        ss.get("user_timezone")
-        or ss.get("practice_log_timezone")
-        or DEFAULT_PRACTICE_LOG_TZ
-    ).strip()
-    try:
-        return ZoneInfo(tz_name)
-    except Exception:
-        return ZoneInfo(DEFAULT_PRACTICE_LOG_TZ)
+    """User/app timezone for practice log dates (defaults to America/New_York): the one shared answer."""
+    from activity_time import display_timezone
+
+    return display_timezone(session_state)
 
 
 def practice_log_local_date(
@@ -177,10 +170,9 @@ def practice_log_local_date(
     now_utc: datetime | None = None,
 ) -> date:
     """Local calendar date for practice log entries (not server UTC)."""
-    now = now_utc or datetime.now(timezone.utc)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=timezone.utc)
-    return now.astimezone(get_practice_log_timezone(session_state)).date()
+    from activity_time import display_today
+
+    return display_today(session_state, now=now_utc)
 
 
 def resolve_practice_log_bpm(session_state: dict[str, Any]) -> tuple[int | None, str | None]:

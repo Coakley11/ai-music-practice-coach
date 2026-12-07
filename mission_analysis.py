@@ -6,12 +6,12 @@ import json
 import re
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from activity_time import display_today, utc_now_iso
 from improvisation_motif import chord_tone_names
 from music_theory import CHROMATIC, normalize_root, split_chord
 
@@ -1291,8 +1291,9 @@ def append_mission_history(
     except Exception:
         pass
     entry = {
-        "date": date.today().isoformat(),
-        "recorded_at": datetime.now().isoformat(timespec="seconds"),
+        # Calendar day in the account's zone; the moment in UTC (time standard 2026-12-07; older rows keep theirs).
+        "date": display_today().isoformat(),
+        "recorded_at": utc_now_iso(),
         "song": result.get("song") or ctx.get("song", ""),
         "instrument": result.get("instrument") or ctx.get("instrument", ""),
         "level": result.get("level") or ctx.get("level", ""),

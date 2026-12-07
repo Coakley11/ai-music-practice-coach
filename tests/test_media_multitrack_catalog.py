@@ -389,7 +389,7 @@ class TestMediaMultitrackCatalog(unittest.TestCase):
         catalog = _ami_catalog("2026-06-28T10:00:00+00:00")
         # The fixture's session is 12 days before the controlled "today" -- inside the 30-day window, whatever the
         # real date is (this test failed from 2026-07-28 on, once the fixed fixture date fell out of the window).
-        with patch("media_state.date", _FixedDate):
+        with patch("media_state.display_today", lambda *a, **k: _FixedDate.today()):
             payload = build_media_ami_payload(None, catalog, window_days=30)
         mt = (payload.get("multitrack_sessions") or [])[0]
         self.assertEqual(mt.get("track_count"), 1)
@@ -399,7 +399,7 @@ class TestMediaMultitrackCatalog(unittest.TestCase):
 
     def test_ami_payload_keeps_the_30_day_window(self) -> None:
         # The retention rule itself, at the same controlled "today": 29 days old is in, 30+ days old is out.
-        with patch("media_state.date", _FixedDate):
+        with patch("media_state.display_today", lambda *a, **k: _FixedDate.today()):
             inside = build_media_ami_payload(None, _ami_catalog("2026-06-11T09:00:00+00:00"), window_days=30)
             outside = build_media_ami_payload(None, _ami_catalog("2026-06-10T09:00:00+00:00"), window_days=30)
         self.assertEqual(len(inside.get("multitrack_sessions") or []), 1)

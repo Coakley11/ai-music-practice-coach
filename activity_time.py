@@ -86,10 +86,8 @@ def get_display_timezone() -> timezone:
 
 
 def format_eastern_time_label(dt: datetime) -> str:
-    """Format UTC-aware datetime for display — e.g. Jun 29, 2026, 9:28 AM ET."""
-    local = to_display_local(dt)
-    label = local.strftime("%b %d, %Y, %I:%M %p").replace(" 0", " ")
-    return f"{label} ET"
+    """Kept for older callers: the one display format -- e.g. 'June 29, 2026, 9:28 AM EDT'."""
+    return format_display_datetime(dt)
 
 
 def to_display_local(dt: datetime) -> datetime:
@@ -222,8 +220,24 @@ def format_display_datetime(value: Any, session: Any = None, *, fallback: str = 
     return f"{local.strftime('%B')} {local.day}, {local.year}, {_clock(local)} {local.strftime('%Z')}"
 
 
+_BARE_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _bare_day(value: Any) -> date | None:
+    """A stored calendar day ('2026-12-07', no time) is already a day: never read it as UTC midnight (that would
+    show the day before in the Americas)."""
+    if isinstance(value, str) and _BARE_DAY.fullmatch(value.strip()):
+        try:
+            return date.fromisoformat(value.strip())
+        except ValueError:
+            return None
+    return None
+
+
 def format_display_date(value: Any, session: Any = None, *, fallback: str = "") -> str:
-    """'December 7, 2026' -- the account's calendar date of a stored time (a ``date`` is shown as it is)."""
+    """'December 7, 2026' -- the account's calendar date of a stored time (a ``date`` or a bare 'YYYY-MM-DD' day
+    is shown as it is)."""
+    value = _bare_day(value) or value
     if isinstance(value, date) and not isinstance(value, datetime):
         return f"{value.strftime('%B')} {value.day}, {value.year}"
     local = to_display(value, session)
@@ -244,7 +258,12 @@ def format_display_clock(value: Any, session: Any = None, *, seconds: bool = Fal
 
 
 def display_date(value: Any, session: Any = None) -> date | None:
-    """The account's calendar date of a stored time: late-night practice counts on the day it happened there."""
+    """The account's calendar date of a stored time: late-night practice counts on the day it happened there.
+
+    A bare 'YYYY-MM-DD' day is returned as that day."""
+    day = _bare_day(value)
+    if day is not None:
+        return day
     local = to_display(value, session)
     return local.date() if local is not None else None
 

@@ -161,8 +161,7 @@ def format_saved_at(value: str | None) -> str:
     raw = str(value or "").strip()
     if not raw:
         return "Unknown date"
-    try:
-        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-        return dt.strftime("%Y-%m-%d %H:%M UTC")
-    except ValueError:
-        return raw[:19]
+    # Stored in UTC; shown in the account's zone (time standard 2026-12-07). Unreadable text is shown as it was.
+    from activity_time import format_display_datetime
+
+    return format_display_datetime(raw, fallback=raw[:19])

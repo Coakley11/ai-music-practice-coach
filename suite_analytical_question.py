@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from collections.abc import Callable
 from typing import Any
 
-from activity_time import format_eastern_time_label, parse_activity_timestamp, utc_now_iso
+from activity_time import display_date, format_display_datetime, parse_activity_timestamp, utc_now_iso
 from music_feature_icons import feature_label
 
 log = logging.getLogger(__name__)
@@ -398,14 +398,23 @@ def clean_analytical_question_display(text: str) -> str:
 
 
 def format_practice_analysis_updated_label(generated_at: str) -> str:
-    """Human-readable updated timestamp for Command Center cards (America/New_York, ET)."""
+    """Human-readable updated timestamp for Command Center cards, in the account's zone (time standard
+    2026-12-07): 'June 29, 2026, 9:28 AM EDT'; "" when it cannot be read (never a raw UTC fragment)."""
     raw = str(generated_at or "").strip()
     if not raw:
         return ""
-    dt = parse_activity_timestamp(raw)
-    if dt is None:
-        return raw[:19].replace("T", " ")
-    return format_eastern_time_label(dt)
+    return format_display_datetime(raw, fallback="")
+
+
+def report_day(raw: str) -> str:
+    """'2026-12-07': the account's calendar day of a full stored timestamp; a bare day (or anything unreadable)
+    keeps its first ten characters, as before."""
+    text = str(raw or "").strip()
+    if "T" in text or " " in text:
+        d = display_date(text)
+        if d is not None:
+            return d.isoformat()
+    return text[:10]
 
 
 def _practice_log_top_song(payload: dict[str, Any]) -> str:
@@ -513,7 +522,7 @@ def _build_practice_log_activity_metrics(
     metrics["analysis_type"] = "practice_history_analysis"
     metrics["resume_key"] = str(payload.get("resume_key") or "").strip()
     metrics["activity_sort_at"] = report_generated_at or utc_now_iso()
-    metrics["report_date"] = (report_generated_at or utc_now_iso())[:10]
+    metrics["report_date"] = report_day(report_generated_at or utc_now_iso())
     metrics["continue_action_url"] = action_url
     metrics["saved_item_title"] = PRACTICE_LOG_ANALYSIS_TITLE
     metrics["saved_item_payload"] = {
