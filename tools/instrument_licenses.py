@@ -39,30 +39,30 @@ MTG_CONDITIONS = ("Keep the credit line, a link to each licence and to the sourc
 
 PACKS = [
     dict(pack="brazilian_percussion", instrument="Samba percussion stand-ins (bass drums, frame drums, tambourines, "
-         "shakers, agogo)", **VCSL, source_commit="not recorded in the pack",
+         "shakers, agogo)", **VCSL, source_commit="upstream revision not pinned at import (added to this repo in dd50b8ec, 2026-11-24); CC0 confirmed from the pack LICENSE",
          licence_file="LICENSE (VCSL's CC0 1.0 text)",
          credit_line="Optional (not required): Percussion samples from the Versilian Community Sample Library "
                      "(github.com/sgossner/VCSL), CC0 1.0.",
          files_kept="11 voices (see README table): VCSL recordings standing in for surdo, pandeiro, tamborim, ganza, agogo"),
     dict(pack="double_bass", instrument="Double bass, pizzicato (1958 Otto Rubner)", library="dsmolken.double-bass, played "
          "and mapped by D. Smolken", source_url="https://github.com/sfzinstruments/dsmolken.double-bass",
-         source_commit="not recorded in the pack", licence_file="LICENSE (CC0 1.0 text)", **CC0_FREE,
+         source_commit="upstream revision not pinned at import (added to this repo in 6ec3ce9d, 2026-11-06); CC0 confirmed from the pack LICENSE", licence_file="LICENSE (CC0 1.0 text)", **CC0_FREE,
          credit_line="Optional (not required): Double bass samples by D. Smolken (github.com/sfzinstruments/dsmolken.double-bass), CC0 1.0.",
          files_kept="8 zones (MIDI 27-52), 3 layers x 3 takes, pizzicato"),
     dict(pack="electric_guitar", instrument="Electric guitar, direct (Epiphone Emily the Strange)", library="Karoryfer "
          "Emily guitar (karoryfer.emilyguitar), played and mapped by D. Smolken",
-         source_url="https://github.com/sfzinstruments/karoryfer.emilyguitar", source_commit="not recorded in the pack",
+         source_url="https://github.com/sfzinstruments/karoryfer.emilyguitar", source_commit="upstream revision not pinned at import (added to this repo in 683066eb, 2026-11-06); CC0 confirmed from the pack LICENSE",
          licence_file="LICENSE (CC0 1.0 text)", **CC0_FREE,
          credit_line="Optional (not required): Electric guitar samples from Karoryfer Lecolds' Emily guitar, played by "
                      "D. Smolken (github.com/sfzinstruments/karoryfer.emilyguitar), CC0 1.0.",
          files_kept="12 zones (MIDI 37-69), 3 layers x 3 takes, plus 10 dead strokes and 6 release noises"),
     dict(pack="grand_piano", instrument="Grand piano (Steinway B, close mic, no pedal)", **VCSL,
-         source_commit="not recorded in the pack", licence_file="LICENSE (VCSL's CC0 1.0 text)",
+         source_commit="upstream revision not pinned at import (added to this repo in 1948f1de, 2026-11-06); CC0 confirmed from the pack LICENSE", licence_file="LICENSE (VCSL's CC0 1.0 text)",
          credit_line="Optional (not required): Piano samples from the Versilian Community Sample Library "
                      "(github.com/sgossner/VCSL), CC0 1.0.",
          files_kept="12 zones (MIDI 40-84), 3 layers"),
     dict(pack="latin_percussion", instrument="Latin percussion (conga, tumba, bongos, claves, shaker, cowbell, agogo, "
-         "tambourine, cabasa)", **VCSL, source_commit="not recorded in the pack",
+         "tambourine, cabasa)", **VCSL, source_commit="upstream revision not pinned at import (added to this repo in f1ebc7cd, 2026-11-24); CC0 confirmed from the pack LICENSE",
          licence_file="LICENSE (VCSL's CC0 1.0 text)",
          credit_line="Optional (not required): Percussion samples from the Versilian Community Sample Library "
                      "(github.com/sgossner/VCSL), CC0 1.0.",
@@ -72,7 +72,7 @@ PACKS = [
          source_url="https://freesound.org (per-file URLs in CREDITS.md and ATTRIBUTION.json)",
          source_commit="n/a (Freesound HQ previews, sound ids in ATTRIBUTION.json)",
          spdx="CC-BY-3.0 (surdo_low_open_* only) AND CC0-1.0 (all other files)",
-         licence_file="CREDITS.md + ATTRIBUTION.json (no LICENSE file in the folder)",
+         licence_file="LICENSE (per-file licences, CC BY 3.0 + CC0 1.0) + CREDITS.md + ATTRIBUTION.json",
          commercial_use=True, modification=True, redistribution=True, attribution_required=True,
          conditions="The four surdo_low_open files are CC BY 3.0: keep the credit, the licence link and the note that they "
                     "were changed (CREDITS.md). The other files are CC0.",

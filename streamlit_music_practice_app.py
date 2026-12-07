@@ -16652,6 +16652,12 @@ def _render_backing_step2_playback_action(
             _render_backing_horn_section_toggle(sync_id=str(song_id or ""), style=str(horn_section_style or ""),
                                                 meter=str(applied_meter or default_meter or "4/4"),
                                                 genre=str((song_data or {}).get("genre") or ""))
+            try:  # the recorded instruments' licences and required credits (BE2 batch 2): one collapsed block
+                from instrument_credits import render_instrument_credits as _inst_credits
+
+                _inst_credits(st)
+            except Exception:
+                pass
             from backing_count_in import count_in_enabled as _ci_enabled, set_count_in_enabled as _ci_set
 
             # The choice lives in a plain session key. The toggle has no key and starts from that choice, and only
