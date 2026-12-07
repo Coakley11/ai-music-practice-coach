@@ -68,3 +68,50 @@ exists but is never passed. Band Balance today controls the drum bus only.
   section only" choice on the Backing card, so a practicer can strip it back.
 - **New sample packs** (batches 4–6) add roughly 3–8 MB each to the repository; only CC0 / attribution-compatible
   sources, credited like the Samba pack. OK to source them?
+
+## BE2 batch 2 status (2026-12-07): the planner drives the song Horn section
+
+**Wired.** `backing_catalog_horns.render_setup` (every song source with the Horn section on) plans the song's band with
+`backing_instrumentation_plan.plan_song` over every wind whose pack is on the server (`available_winds`), per section
+block of the take (`block_labels`: one label per (loop, block)). Per phrase (`combine_with_instrumentation`):
+
+* the horn module's own plan (rests, `max_run`, `min_rest`, the musician's room, solo rules) and the planner must
+  **both** say the phrase plays; combining only adds rests, so every rest guarantee holds;
+* two or three winds: the phrase's horn-section figure, the winds seated top / second / third by register
+  (`backing_catalog_horn_lines.by_register`); a part far below the one above it is voiced an octave up and played
+  down (open voicing), never dropped;
+* one wind: `wind_fill` (3-6 notes at the phrase end, landing on the next chord's guide tone when the next phrase
+  rests), `counter` (long guide tones moving by step, out of the tune's register), `wind_response` (a 1-2 bar answer
+  in the gap) or `wind_pad` (behind a soloist);
+* under a solo never two phrases running.
+
+Take identity: `take_tag` adds `band_tag` = planner version + digest of the server's winds + the musician's wind
+family (the song itself is already in the take key). Only the winds that get notes are rendered, so only their packs
+open.
+
+## Step 2 (drums / bass from the plan): hooks found, deliberately not wired yet
+
+Where the renderer already has a natural per-bar parameter (`backing_audio.synthesize_chords_to_numpy`, the per-bar
+loop):
+
+| Plan field | Natural hook | Notes |
+|---|---|---|
+| `drum_variation` 0-3 | `section_tex.hats` (`groove` / `lighter` / `denser`), `section_tex.drums`, `ghosts`, `open_hat_and4` (`backing_section_arrangement.SectionTexture`, applied by `apply_to_grid`) | `bar_texture` already varies these by role (PRE second half denser, Verse 2 open hat). A hook = a pure `SectionTexture` adjustment from `(SectionPlan, place.bar)` applied right after `section_tex` is chosen. |
+| `fill_into_next` | the section-edge fill (`section_edge` branch after the phrase-end fill; the recorded kit gets `ends_section` / `next_role` / `fill=` from the arrangement plan) | Already plays at every section change; the plan field would only *suppress* a fill (e.g. into a solo) -- little to gain. |
+| `bass_variation` 1 / 2 | `tex_bass` (`groove` / `roots` / `half`, `_texture_bass_bar`); Jazz has its own walking line (`_walking_bar`) | 2 (pedal / sparser) maps to `roots` / `half`; 1 (walking / busier) has no generic busier pattern outside Jazz. |
+| `repeat_index` | `place.role_pass` already exists on `BarPlace` | Use for per-repeat variation of comping / guitar / hats. |
+
+Why not wired in this batch: the plan is computed only inside the horn stage (after drums / bass / keys render), the
+role-based textures above already do most of what `drum_variation` / `bass_variation` say, and moving the plan earlier
+changes every song's rhythm section -- it belongs with the piano / guitar wiring the main session does next, in the
+same per-bar loop, as one reviewed change.
+
+Piano / guitar parameters for that work: the pianist (`backing_pianist.Pianist`) is created once per take
+(`_pn.start(style, seed, has_guitar=..., level=..., performance=...)`) and plays each bar through `Pianist.bar(segments,
+next_chord, role=, quiet=, bar_in_section=, section_end=, bar_index=, pulses_per_bar=, intensity=, section_bars=,
+lift=)` (`_bar`), with `_new_phrase(role_full, bar, lift)` choosing a phrase's comping cells and `voicing_choices(h, kind)`
+the voicing; the renderer reads `section_tex.comp` (`groove` / `sparse` / `sustain` / `full`) and
+`comp_extra_voice` before calling it. The only recorded guitar is `backing_rock_guitar` (Rock groove), per bar via
+`_rg.add_bar(part, chord, next_chord, role, section_tex, bar_in_section, is_hit, section_edge, ..., section_part=,
+section_level=)` with patterns `_chug / _boogie / _strum / _arena / _stabs / _riff` and `section_tone`; there are no
+acoustic / nylon / archtop packs yet, so the planner's `guitar` / `guitar_texture` cannot sound until they exist.
