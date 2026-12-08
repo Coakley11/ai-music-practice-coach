@@ -99,7 +99,11 @@ def stage_routed_music_coach_insight(
         _ver = _cs.current_version(session_state)
         _vex = (_ver or {}).get("exercise") or {}
         _shown = str((getattr(coach_resp, "diagnostics", None) or {}).get("generated_exercise_id") or "")
-        if _is_imported(_vex) and _vex.get("id") and _shown == str(_vex["id"]):
+        try:
+            from music_coach_ami.exercise_song_improv import is_song_improv as _is_generated
+        except ImportError:
+            _is_generated = lambda e: False   # noqa: E731
+        if (_is_imported(_vex) or _is_generated(_vex)) and _vex.get("id") and _shown == str(_vex["id"]):
             insight["save_exercise"] = {"exercise_id": str(_vex["id"])}
     except Exception:
         pass

@@ -465,6 +465,8 @@ _IMPROV_CHIPS = {
     "new_notes": ("Keep the rhythm but change the notes", MODIFY),
     "descending": ("Make it descending", MODIFY),
     "start_third": ("Start each phrase on the third", CONTINUE),
+    "chromatic": ("Add chromatic approach notes", MODIFY),
+    "easier": ("Make it easier", MODIFY),
 }
 
 

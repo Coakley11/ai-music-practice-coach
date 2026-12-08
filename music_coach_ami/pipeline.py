@@ -19,6 +19,12 @@ def run_coach_submit(question, session_state=None, *, ami_ctx=None):
     display = note_name_display.handle(question, session_state)
     if display is not None:
         return route_question(question, session_state, ami_ctx=ami_ctx), display
+    from music_coach_ami import practice_key_command   # "Set the Practice Key to C minor now" (owner 2026-12-07)
+
+    pk = practice_key_command.handle(question, session_state)
+    if pk is not None:
+        _remember_last_result(session_state, question, pk)
+        return route_question(question, session_state, ami_ctx=ami_ctx), pk
     req, response = _run_coach_submit(question, session_state, ami_ctx=ami_ctx)
     note_name_display.remember(response, session_state)
     _remember_last_result(session_state, question, response)

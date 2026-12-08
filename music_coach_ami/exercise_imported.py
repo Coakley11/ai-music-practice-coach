@@ -265,7 +265,7 @@ def derive(exd: Mapping[str, Any], state: dict[str, Any], session: Mapping[str, 
     return new, scores, notes
 
 
-def project_for_backing(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
+def project_for_backing(exd: Mapping[str, Any], concert_key: str, *, concert_view: bool = False) -> dict[str, Any]:
     """Stage E4 / Key Cycling: the adapted melody in Backing's sounding key. Realized from the ORIGINAL every time - adapted in the
     song's key, then moved (chords with it, readable spelling) to ``concert_key``, then written for the page instrument and placed in
     range - so the exercise and the backing move from the same source. Same shape as ``ami_backing_exercise.project``."""
@@ -285,7 +285,10 @@ def project_for_backing(exd: Mapping[str, Any], concert_key: str) -> dict[str, A
     semis = (pc(target) - pc(base_key)) % 12 if base_key and target else 0
     semis = semis - 12 if semis > 5 else semis
     player = dict(prov.get("player") or {})
-    scores, _notes = ops.realize(ops.origin_of(exd), {**state, "kc_semis": semis}, player)
+    shown = {**state, "kc_semis": semis}
+    if concert_view:      # Written Key Charts off: the same realization shown at concert pitch (the sounding key is unchanged)
+        shown = {**shown, "view": [0, 0], "view_name": "concert pitch"}
+    scores, _notes = ops.realize(ops.origin_of(exd), shown, player)
     sc = scores[0][1]
     title = _clean(prov.get("title")) or "Imported melody"
     abc = to_abc(sc, title=title, bpm=int(exd.get("tempo_bpm") or 96))
@@ -448,6 +451,28 @@ _CHANGE = re.compile(r"\b(?:make|transpose|move|change|turn|put|rewrite|swap|har
                      r"simplif\w*|vary|variation|reharmon\w*|adapt\w*|in the key of|up a|down a)\b", re.I)
 
 
+def _framed_key_op(op: Mapping[str, Any], question: str, session_ref: Any, exd: Mapping[str, Any]
+                   ) -> tuple[Mapping[str, Any], str, dict[str, Any]]:
+    """A key request read in the player's frame (owner 2026-12-07; see ``key_request_frame``): returns the op in CONCERT terms, the
+    confirmation naming both keys, and the record kept with the version. Other ops pass through unchanged."""
+    if op.get("kind") != "key":
+        return op, "", {}
+    from music_coach_ami import imported_ops as ops
+    from music_coach_ami import key_request_frame as krf
+
+    frame = krf.frame_for(question, session_ref if isinstance(session_ref, Mapping) else {})
+    state = ops.state_of(exd)
+    if state.get("adapt"):
+        mode = ops._song_tonic(state["adapt"])[1]
+    else:
+        mode = "minor" if _clean(ops._view(ops.origin_of(exd), state).key_mode) == "minor" else "major"
+    concert = krf.concert_tonic(frame, op["tonic"], mode)
+    player = player_context(session_ref if isinstance(session_ref, Mapping) else {})
+    note = krf.confirmation(frame, concert, mode, notation_instrument=_clean(player.get("notation_instrument") or player.get("instrument")))
+    record = {**frame.to_dict(), "asked": op["tonic"], "asked_mode": op.get("mode") or mode, "concert_tonic": concert, "mode": mode}
+    return {**op, "tonic": concert}, note, record
+
+
 def handle(question: str, session_ref: Any, ami_ctx: Mapping[str, Any] | None = None) -> Any:
     """Answer about the current imported melody, refuse changes to it in words, or None (not about it)."""
     from music_coach_ami import conversation_state as cs
@@ -476,8 +501,12 @@ def handle(question: str, session_ref: Any, ami_ctx: Mapping[str, Any] | None = 
     if op is not None:
         player = player_context(session_ref if isinstance(session_ref, Mapping) else {})
         try:
-            chart = ops.song_chart(session_ref, ami_ctx) if op["kind"] in ("adapt", "adapt_option") else None
+            chart = ops.song_chart(session_ref, ami_ctx) if op["kind"] in ("adapt", "adapt_option", "develop", "variation") else None
+            op, key_note, key_record = _framed_key_op(op, q, session_ref, exd)
             state, what, notes = ops.apply(op, exd, player, chart)
+            if key_record:
+                state = {**state, "key_request": key_record}
+                notes = [key_note + "."] + list(notes)
             if state == ops.state_of(exd) and op["kind"] != "reset":
                 current = [(s["label"], ImportedScore.from_dict(s["score"])) for s in (exd.get("provenance") or {}).get("set") or []]
                 return _response(f"It's already like that ({what[0].lower() + what[1:]}), so nothing changed.",
@@ -495,7 +524,10 @@ def handle(question: str, session_ref: Any, ami_ctx: Mapping[str, Any] | None = 
 
         steps = list(dict.fromkeys(notes + more)) + describe(scores, player)
         kept = {"rhythm": "the notes are the same, the rhythm is new", "notes": "the rhythm is the same, the notes are new",
-                "reset": "nothing of yours was lost - every version stays in the history"}.get(
+                "reset": "nothing of yours was lost - every version stays in the history",
+                "develop": "the idea's own rhythm is kept in every piece; the phrase is longer and every note fits the chords at its beat",
+                "variation": "the same chords and bars; the pieces of the idea are varied",
+                "direction": "the rhythm is the same, the notes run the other way"}.get(
             op["kind"], "durations, rests, ties and bar lines are unchanged")
         diag_extra = {"generated_exercise": new} if (new.get("provenance") or {}).get("state", {}).get("adapt") else {}
         return _response(f"**{what}.** Worked out from the melody you imported — {kept}.",

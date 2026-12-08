@@ -2140,6 +2140,16 @@ def render_applied_math_insight_panel(
             abc_sections = [abc_text] if abc_text else []
         abc_sections = [str(s).strip() for s in abc_sections if str(s).strip()]
         if app == "music" and abc_sections:
+            try:  # AMI exercise staff follows Written Key Charts / concert view (display only - the stored version is untouched)
+                from ami_backing_exercise import card_view as _ami_card_view
+
+                _view = _ami_card_view(data, st.session_state)
+                if _view:
+                    abc_sections = list(_view["sections"])
+                    st.caption(_view["caption"])
+            except Exception:
+                pass
+        if app == "music" and abc_sections:
             notation_attempted = True
             try:
                 import streamlit.components.v1 as components
