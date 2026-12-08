@@ -398,6 +398,19 @@ def genre_filter_pill_css(*, genres: list[str] | tuple[str, ...] | None = None) 
                 parts.append(f'{root} button[data-testid="baseButton-{kind}"]{suffix}')
             return ",\n".join(parts)
 
+        def _before_sel(kind: str) -> str:
+            """Attach the pseudo-element to EVERY selector, not just the last one.
+
+            ``_btn_sel`` returns a COMMA-SEPARATED list. Appending ' p::before' to the
+            whole string attaches it to the final selector only; the other three then
+            receive the ::before declarations themselves, and ``width: 1.2rem`` collapses
+            the real pill to ~19px with its label wrapping one letter per line (measured
+            on the test VM, 2026-12-08)."""
+            sep = chr(44) + chr(10)  # ',' + newline, written without escapes
+            return sep.join(
+                part + " p::before" for part in _btn_sel(kind).split(sep)
+            )
+
         chunks.append(
             f"""
 {_btn_sel("secondary")} {{
@@ -432,22 +445,38 @@ def genre_filter_pill_css(*, genres: list[str] | tuple[str, ...] | None = None) 
             # on every rerun, and this app pays for large per-render markdown
             # (the 2.1 MB re-parse behind the phone playback delay).
             var = f"--genre-logo-{key}"
+            # The logo rides INSIDE the label text, not as a pinned background.
+            # These pills are drawn with use_container_width=True, so the button is as
+            # wide as its column while Streamlit centres the label. A background image
+            # pinned to the left edge therefore drifts away from the word as the column
+            # grows - the reported "Holiday icon sits far to the left" (user, 2026-12-08).
+            # As a ::before on the label paragraph the icon is laid out immediately before
+            # the text, so icon+word centre together exactly like the emoji pills do, for
+            # any label length. The selected pill keeps its gradient background.
             chunks.append(
                 f"""
 :root {{ {var}: url("{logo}"); }}
-{_btn_sel("secondary")} {{
+{_before_sel("secondary")},
+{_before_sel("primary")} {{
+  content: "" !important;
+  display: inline-block !important;
+  width: 1.2rem !important;
+  height: 1.2rem !important;
+  margin-right: 0.3rem !important;
+  vertical-align: -0.25rem !important;
   background-image: var({var}) !important;
   background-repeat: no-repeat !important;
-  background-position: 0.5rem center !important;
+  background-position: center !important;
   background-size: 1.2rem 1.2rem !important;
-  padding-left: 2.05rem !important;
+}}
+{_btn_sel("secondary")} {{
+  background-image: none !important;
 }}
 {_btn_sel("primary")} {{
-  background-image: var({var}), {gradient} !important;
-  background-repeat: no-repeat, no-repeat !important;
-  background-position: 0.5rem center, center !important;
-  background-size: 1.2rem 1.2rem, cover !important;
-  padding-left: 2.05rem !important;
+  background-image: {gradient} !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  background-size: cover !important;
 }}
 """.strip()
             )
