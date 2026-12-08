@@ -122,7 +122,9 @@ def test_a_follow_up_on_an_improvisation_line_says_it_is_not_editable_rather_tha
     assert improv.notation_abc or improv.notation_abc_sections
     resp = _ask(s, "Explain why these notes fit the chords", BB)
     assert "no exercise from this conversation" not in resp.direct_answer
-    assert "isn't stored as an editable exercise" in resp.direct_answer
+    # Stage B (2026-12-01): a verifiable line is now stored and explained note by note; one that can't be verified stays honest.
+    stored = (improv.diagnostics or {}).get("song_improv_exercise")
+    assert ("Why these notes fit" in resp.direct_answer) if stored else ("isn't stored as an editable exercise" in resp.direct_answer)
 
 
 def test_with_nothing_shown_the_original_reply_stays():

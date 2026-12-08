@@ -74,7 +74,10 @@ def handle(question,session,ami_ctx=None):
     q=question.lower().strip(' .!?');plan=wp.current(session);active=bool(plan and plan['spec'].get('sax',{}).get('jazz'))
     fresh=bool(re.search(r'\b(?:give|generate|write|create|build|want|need)\b|^make (?:me|a |an )',q))
     exercise_scope=bool(re.search(r'exercises?|drills?|patterns?|warm.?up|routine|permutation|arpeggio|finger.?buster|3\s*[-,]\s*5\s*[-,]\s*7\s*[-,]\s*9|thirds and fourths.*(?:over|changes)',q))
-    if fresh and (exercise_scope or active) and (re.search(NEW,q) or re.search(r'thirds and fourths.*(?:over|changes)',q) or active and re.search(r'pattern|arpeggio|enclosure|sixths|fourths|thirds',q)) and not re.search(r'\b(?:lick|line|phrase|pentatonic|dorian)\b',q):return _create(question,session,ami_ctx)
+    # Stage B (2026-12-01): an IMPROVISATION / solo over a song ("an advanced bebop improvisation exercise for Blue Bossa") is the song
+    # improvisation engine's line - stored and revisable - not a jazz pattern drill; pattern vocabulary and warm-ups stay here.
+    improv_object=bool(re.search(r'\bimprovis\w*|\bsolo\b',q)) and not re.search(r'warm.?up|routine|enclos|approach|permut|arpeggio|guide|3\s*[-,]\s*5|anticipat|\b(?:thirds|fourths|fifths|sixths|octaves)\b|seventh.chord|finger',q)
+    if fresh and not improv_object and (exercise_scope or active) and (re.search(NEW,q) or re.search(r'thirds and fourths.*(?:over|changes)',q) or active and re.search(r'pattern|arpeggio|enclosure|sixths|fourths|thirds',q)) and not re.search(r'\b(?:lick|line|phrase|pentatonic|dorian)\b',q):return _create(question,session,ami_ctx)
     if not active:return None
     if q in ('undo','undo that','redo','redo that') or re.search(r'^(?:next|previous|show|go to)',q):return None
     if fresh:return None

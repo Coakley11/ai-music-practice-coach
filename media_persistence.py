@@ -42,11 +42,22 @@ _TRACE_KEY = "_media_persist_trace"
 _CATALOG_SESSION_KEY = "_media_catalog_cache"
 
 
-def _resolve_workspace_id(*, st: Any | None = None) -> str:
+def _resolve_workspace_id(*, st: Any | None = None, strict: bool = False) -> str:
+    """The active workspace. ``strict`` (every song-document path): the session's AUTHORIZED workspace or
+    ``upload_workspace_guard.WorkspaceUnavailable`` - never a stand-in. Non-strict callers (recordings, multitrack, tone takes)
+    keep their existing behaviour."""
+    if strict:
+        from upload_workspace_guard import authorized_workspace_id
+
+        return authorized_workspace_id(st)
     try:
         from suite_workspace import resolve_workspace_id
+        from upload_workspace_guard import _session_and_st
 
-        return resolve_workspace_id(st=st)
+        # A session mapping (not ``st``) used to raise inside the resolver and land on "daniel" - the catalog FILE then came
+        # from the shared default workspace while the row named the real one (2026-12-02).
+        _session, st_like = _session_and_st(st) if st is not None else (None, None)
+        return resolve_workspace_id(st=st_like if st_like is not None else st)
     except Exception:
         return "daniel"
 
@@ -353,11 +364,29 @@ def _replace_song_document(catalog: dict[str, Any], row: dict[str, Any]) -> dict
     return out
 
 
+def _song_document_workspace(st: Any | None) -> str:
+    """The authorized workspace for a song-document operation (raises ``WorkspaceUnavailable``; never a default stand-in).
+
+    The catalog file is read and written through the ordinary resolver; if that would name a different workspace than the
+    authorized one, the operation is refused rather than reading or writing someone else's catalog."""
+    from upload_workspace_guard import WorkspaceUnavailable
+
+    ws = _resolve_workspace_id(st=st, strict=True)
+    if _resolve_workspace_id(st=st) != ws:
+        raise WorkspaceUnavailable("the catalog would be read from another workspace")
+    return ws
+
+
 def add_song_document(st: Any | None, fields: dict[str, Any]) -> dict[str, Any]:
     """Insert one document row and persist. Returns ``(row, result)`` via ``_saved``."""
+    from upload_workspace_guard import WORKSPACE_UNAVAILABLE, WorkspaceUnavailable
+
+    try:
+        ws = _song_document_workspace(st)
+    except WorkspaceUnavailable:
+        return {"row": {}, "ok": False, "error": WORKSPACE_UNAVAILABLE}
     catalog = _catalog_from_st(st, None)
     now = _utc_now_iso()
-    ws = _resolve_workspace_id(st=st)
     row = migrate_song_document(
         {
             **dict(fields or {}),
@@ -380,22 +409,25 @@ def update_song_document(
     document_id: str,
     updates: dict[str, Any],
 ) -> dict[str, Any]:
+    from upload_workspace_guard import WORKSPACE_UNAVAILABLE, WorkspaceUnavailable, row_in_workspace
+
     did = str(document_id or "").strip()
     if not did:
         return {"row": {}, "ok": False, "error": "missing_document_id"}
-    catalog = _catalog_from_st(st, None)
-    rows = catalog.get("song_documents") if isinstance(catalog.get("song_documents"), list) else []
-    existing = None
-    for row in rows:
-        if isinstance(row, dict) and str(row.get("document_id") or "") == did:
-            existing = migrate_song_document(row)
-            break
-    if not existing or is_song_document_tombstone(existing):
+    try:
+        ws = _song_document_workspace(st)
+    except WorkspaceUnavailable:
+        return {"row": {}, "ok": False, "error": WORKSPACE_UNAVAILABLE}
+    # Only a row this workspace owns (its own workspace_id, or none - then the catalog holding it is its workspace).
+    existing = next((r for r in list_song_documents(st=st) if str(r.get("document_id") or "") == did), None)
+    if not existing or not row_in_workspace(existing, ws) or is_song_document_tombstone(existing):
         return {"row": {}, "ok": False, "error": "document_not_found"}
+    catalog = _catalog_from_st(st, None)
     merged = {
         **existing,
         **dict(updates or {}),
         "document_id": did,
+        "workspace_id": ws,          # an update never moves a row into another workspace
         "updated_at": _utc_now_iso(),
     }
     row = migrate_song_document(merged)
@@ -404,25 +436,50 @@ def update_song_document(
 
 
 def delete_song_document(st: Any | None, document_id: str) -> dict[str, Any]:
+    from upload_workspace_guard import WORKSPACE_UNAVAILABLE, WorkspaceUnavailable, row_in_workspace
+
     did = str(document_id or "").strip()
     if not did:
         return {"ok": False, "error": "missing_document_id"}
+    try:
+        ws = _song_document_workspace(st)
+    except WorkspaceUnavailable:
+        return {"ok": False, "error": WORKSPACE_UNAVAILABLE}
+    existing = next((r for r in list_song_documents(st=st) if str(r.get("document_id") or "") == did), None)
+    if not existing or not row_in_workspace(existing, ws):
+        return {"ok": False, "error": "document_not_found"}
     catalog = _catalog_from_st(st, None)
     tomb = {
         "document_id": did,
         "deleted": True,
         "updated_at": _utc_now_iso(),
-        "workspace_id": _resolve_workspace_id(st=st),
+        "workspace_id": ws,
     }
     result = save_media_catalog(_replace_song_document(catalog, tomb), st=st)
     return {"ok": bool(result.get("ok")), "error": str(result.get("error") or "")}
 
 
 def list_song_documents(*, st: Any | None = None) -> list[dict[str, Any]]:
-    """Every visible document in this workspace, newest first."""
+    """Every visible document in this workspace, newest first.
+
+    Empty when the session's authorized workspace cannot be established. A row that names no workspace belongs to the catalog
+    that holds it (this workspace's own file); a row naming another workspace is never listed here.
+    """
+    from upload_workspace_guard import WorkspaceUnavailable
+
+    try:
+        ws = _song_document_workspace(st)
+    except WorkspaceUnavailable:
+        return []
     catalog = load_media_catalog(st=st)
     rows = catalog.get("song_documents") if isinstance(catalog.get("song_documents"), list) else []
-    return normalize_song_documents(rows)
+    out = []
+    for row in normalize_song_documents(rows):
+        if not str(row.get("workspace_id") or "").strip():
+            row = {**row, "workspace_id": ws}
+        if str(row.get("workspace_id") or "").strip() == ws:
+            out.append(row)
+    return out
 
 
 def _replace_recording(catalog: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:

@@ -285,6 +285,9 @@ def _answer_facts(response: Any, session: Any) -> dict[str, Any]:
             ex = ver["exercise"] if ver else None
         except Exception:
             ex = None
+    if isinstance(ex, Mapping) and ex.get("engine_detail") == "song_improvisation":
+        facts.update(family="song_improv_ex", exercise=dict(ex))      # Stage B: a stored, revisable song improvisation
+        return facts
     if isinstance(ex, Mapping) and isinstance(ex.get("intent"), Mapping):
         facts.update(family="chord_idea", exercise=ex, intent=dict(ex["intent"]))
         return facts
@@ -457,6 +460,30 @@ def _chord_idea_cands(facts: dict[str, Any], ctx: Mapping[str, Any] | None, rece
     return out
 
 
+_IMPROV_CHIPS = {
+    "sixteenths": ("Use more sixteenth notes", MODIFY),
+    "new_notes": ("Keep the rhythm but change the notes", MODIFY),
+    "descending": ("Make it descending", MODIFY),
+    "start_third": ("Start each phrase on the third", CONTINUE),
+    "chromatic": ("Add chromatic approach notes", MODIFY),
+    "easier": ("Make it easier", MODIFY),
+}
+
+
+def _song_improv_cands(facts: dict[str, Any]) -> list[dict[str, Any]]:
+    """Only the operations that would actually change THIS stored line (each is tried first), plus the read-only explanation."""
+    try:
+        from music_coach_ami.exercise_model import GeneratedExercise
+        from music_coach_ami.exercise_song_improv import applicable_ops
+
+        ops = applicable_ops(GeneratedExercise.from_dict(dict(facts.get("exercise") or {})))
+    except Exception:
+        return []
+    out = [_cand(_IMPROV_CHIPS[op][0], _IMPROV_CHIPS[op][1], NEEDS_WORKING, NEEDS_SONG) for op in _IMPROV_CHIPS if op in ops]
+    out.append(_cand("Explain why these notes fit the chords", EXPLORE, NEEDS_WORKING, NEEDS_SONG))
+    return out
+
+
 def _warmup_cands(facts: dict[str, Any], ctx: Mapping[str, Any] | None) -> list[dict[str, Any]]:
     plan = facts.get("plan") or {}
     spec = facts.get("spec") or {}
@@ -615,6 +642,8 @@ def build_suggestions(
         cands = _interval_cands(facts, recent)
     elif family == "lick":
         cands = _lick_cands(facts, recent)
+    elif family == "song_improv_ex":
+        cands = _song_improv_cands(facts)
     elif family == "chord_idea":
         cands = _chord_idea_cands(facts, ami_ctx, recent)
     elif family == "warmup":

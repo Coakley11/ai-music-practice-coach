@@ -425,7 +425,9 @@ def migrate_song_document(entry: dict[str, Any]) -> dict[str, Any]:
         "document_id": did,
         "created_at": created,
         "updated_at": updated,
-        "workspace_id": str(out.get("workspace_id") or "daniel").strip(),
+        # No stand-in workspace: a row that names none belongs to the catalog that holds it (media_persistence.list_song_documents),
+        # never to the shared default workspace (2026-12-02).
+        "workspace_id": str(out.get("workspace_id") or "").strip(),
         "source_type": source_type,
         "source_id": source_id,
         "song_title": str(out.get("song_title") or out.get("song") or "").strip()[:160],

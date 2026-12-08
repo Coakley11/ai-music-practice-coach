@@ -36,7 +36,9 @@ UPLOAD_MAX_SIZE_BYTES = UPLOAD_MAX_SIZE_MB * 1024 * 1024
 #: PDFs plus what a phone camera and a screenshot actually produce. HEIC/HEIF are included
 #: because an iPhone photograph is HEIC by default, and asking a musician to convert a picture of
 #: a page before they can keep it beside the song is work the app should be doing.
-UPLOAD_DOCUMENT_FILE_TYPES: list[str] = ["pdf", "jpg", "jpeg", "png", "heic", "heif"]
+UPLOAD_DOCUMENT_FILE_TYPES: list[str] = ["pdf", "jpg", "jpeg", "png", "heic", "heif", "musicxml", "xml", "mxl"]
+#: MusicXML (AMI phase 2, Stage D): structured notation AMI can actually read. Accepted only when the CONTENT is MusicXML.
+UPLOAD_DOCUMENT_MUSICXML_TYPES_SET = frozenset({"musicxml", "xml", "mxl"})
 UPLOAD_DOCUMENT_FILE_TYPES_SET = frozenset(UPLOAD_DOCUMENT_FILE_TYPES)
 UPLOAD_DOCUMENT_IMAGE_TYPES_SET = frozenset({"jpg", "jpeg", "png", "heic", "heif"})
 
@@ -75,8 +77,21 @@ def document_mime_type(data: Any = None, *, filename: str = "") -> str:
             return "image/heic"
         if brand in (b"mif1", b"msf1", b"heif"):
             return "image/heif"
+    # MusicXML by content (a score-partwise XML, or a .mxl zip holding one) - never by its name alone.
+    try:
+        from music_coach_ami.musicxml_import import sniff_mime
+
+        sniffed = sniff_mime(data)
+        if sniffed:
+            return sniffed
+    except Exception:
+        pass
     ext = file_extension(filename).lstrip(".")
     return _DOCUMENT_MIME_BY_EXTENSION.get(ext, "")
+
+
+def is_document_musicxml_mime(mime_type: Any) -> bool:
+    return str(mime_type or "").strip().lower() in ("application/vnd.recordare.musicxml+xml", "application/vnd.recordare.musicxml")
 
 
 def is_document_image_mime(mime_type: Any) -> bool:
@@ -115,7 +130,8 @@ def document_mime_types_accepted() -> tuple[str, ...]:
     Named here so the one list serves the uploader, the cloud upload and anything that has to
     state which types the private store must allow.
     """
-    return tuple(dict.fromkeys(_DOCUMENT_MIME_BY_EXTENSION.values()))
+    return tuple(dict.fromkeys(list(_DOCUMENT_MIME_BY_EXTENSION.values())
+                               + ["application/vnd.recordare.musicxml+xml", "application/vnd.recordare.musicxml"]))
 
 # A page of sheet music is a fraction of a recording, and the limit is what a musician is
 # told, so it is stated here with the rest rather than at a call site. It must stay at or
@@ -174,7 +190,8 @@ def document_limit_caption() -> str:
     """
     return (
         "Upload sheet music, photographs, screenshots or PDFs — PDF, JPG, PNG or HEIC, "
-        f"maximum {DOCUMENT_MAX_SIZE_MB} MB per file."
+        f"maximum {DOCUMENT_MAX_SIZE_MB} MB per file. MusicXML (.musicxml, .xml, .mxl, up to 3 MB) "
+        "can also be analyzed by AMI."
     )
 
 

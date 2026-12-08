@@ -113,6 +113,13 @@ try:
 except Exception:
     pass
 
+try:  # AMI (owner 2026-12-07): a Practice Key change AMI was asked for, committed through Backing's own control before any key widget
+    from ami_backing_exercise import apply_queued_practice_key
+
+    apply_queued_practice_key(st.session_state)
+except Exception:
+    pass
+
 try:
     from app_ui import init_simple_music_nav_from_query
     from music_persistence_trace import init_developer_mode_from_query, render_persistence_trace_sidebar
@@ -338,6 +345,7 @@ from song_catalog import (
     parse_pick_key,
     resolve_pick_key,
     record_for_pick_key,
+    song_genres,
 )
 from songs.bpm_state import request_backing_bpm, sync_backing_bpm_before_widget
 from songs.form import (
@@ -1297,6 +1305,7 @@ _PRIMARY_GENRE_PILLS: tuple[str, ...] = (
     "Rock",
     "Jazz",
     "Jewish",
+    "Holiday",
     "Blues",
     "Funk",
     "Classical",
@@ -11094,7 +11103,9 @@ def _pick_keys_from_records(
 ) -> list[str]:
     rows = records
     if genre and genre != _ALL_GENRE_FILTER:
-        rows = [r for r in rows if r.get("genre") == genre]
+        rows = [r for r in rows if genre in song_genres(r)]
+    # The pick key always encodes the PRIMARY genre, whichever genre was
+    # filtered on, so one song keeps exactly one pick key.
     return [
         format_pick_key(r["genre"], f"{r['title']} — {r['artist']}")
         for r in rows
@@ -11737,6 +11748,7 @@ def _render_backing_art_head_for_card(
             bars=list(info.get("bars") or []), bars_note=str(info.get("bars_note") or ""),
         )
         return
+    _art_world = ""  # a catalog song's own artwork world; Custom/Composition have none
     if kind in {"custom", "composition"} and ctx is not None and str(getattr(ctx, "source", "") or "") != "":
         title = str(getattr(ctx, "song_title", "") or ("My Composition" if kind == "composition" else "Custom progression"))
         artist = ""
@@ -11750,12 +11762,15 @@ def _render_backing_art_head_for_card(
     else:
         facts = catalog_card_facts(record or {}, source_label=source_label, session=st.session_state)
         title, artist, style = facts["title"], facts["artist"], facts["style"]
+        _art_world = str(facts.get("artwork") or "")
     karaoke = False
     try:
         karaoke = bool(km.is_karaoke_session_active(st.session_state))
     except Exception:
         karaoke = False
-    _backing_art_identity = identity_for(kind, source_label=source_label, style=style)
+    _backing_art_identity = identity_for(
+        kind, source_label=source_label, style=style, artwork=_art_world
+    )
     render_backing_art_head(st, _backing_art_identity, title=title, artist=artist, karaoke=karaoke)
 
 
@@ -13115,7 +13130,19 @@ def _render_active_song_card(
         from song_card_art import card_identity as _card_identity, song_art_cards_enabled as _art_on
 
         if _art_on():
-            _songs_art_identity = _card_identity(_source_label, _songs_art_style(rec, _source_label, _style_label))
+            from song_artwork import artwork_world_for_song as _art_world_for
+
+            _songs_art_identity = _card_identity(
+                _source_label,
+                _songs_art_style(rec, _source_label, _style_label),
+                # The song's own artwork world: a Christmas song wears the
+                # Holiday artwork whatever its groove or practice key.
+                artwork=_art_world_for(
+                    rec,
+                    title=str((rec or {}).get("title") or ""),
+                    pick_key=str((rec or {}).get("pick_key") or ""),
+                ),
+            )
     except Exception:
         _songs_art_identity = None
     card_html = (
@@ -14674,7 +14701,7 @@ def _render_genre_filter_pills(available_genres: list[str]) -> None:
     Desktop keeps wide pill rows. Phone M4 CSS wraps the keyed grid into a
     compact 2–3 column layout. Labels/colors reuse genre_visual_style.
     """
-    from practice_studio import genre_filter_label
+    from practice_studio import genre_filter_label, genre_pill_label
     from responsive_layout import iter_ui_rows
     from songs.picker_session import genre_filter_widget_key
 
@@ -14708,7 +14735,7 @@ def _render_genre_filter_pills(available_genres: list[str]) -> None:
                     is_active = genre in selected
                     genre_key = genre_filter_widget_key(genre)
                     st.button(
-                        genre_filter_label(genre),
+                        genre_pill_label(genre),
                         key=f"{key_prefix}_{genre_key}",
                         use_container_width=True,
                         type="primary" if is_active else "secondary",
@@ -14893,7 +14920,9 @@ def _render_catalog_song_picker_block(
     # Catalog Browse has only Search/Genre/Favorites contributions. Hidden legacy
     # chart/level dropdowns must not remove songs before that union is resolved.
     visible_song_records = list(ALL_SONG_RECORDS) if show_song_cards else _picker_visible_records()
-    available_genres = sorted({r.get("genre") for r in visible_song_records if r.get("genre")})
+    available_genres = sorted(
+        {g for r in visible_song_records for g in song_genres(r)}
+    )
     from songs.picker_session import apply_home_catalog_request
     apply_home_catalog_request(st.session_state, available_genres)
     _migrate_workspace_genre_filters(set(available_genres))
@@ -16077,6 +16106,15 @@ def _render_backing_scope_controls(
                 multi_sections=list(st.session_state.get("backing_track_multi_sections") or []),
                 loops=int(st.session_state.get("backing_track_loops", 2)),
             )
+            try:  # an AMI passage (Stage C2) names its bars instead of the whole section
+                from backing_bar_range import loop_summary as _ami_loop_summary
+
+                _loop_summary = _ami_loop_summary(
+                    st.session_state, _loop_summary, scope=str(st.session_state.get("backing_track_scope", "")),
+                    selected_section_names=list(st.session_state.get("backing_track_multi_sections") or []),
+                    loops=int(st.session_state.get("backing_track_loops", 2)))
+            except Exception:
+                pass
             render_backing_scope_panel_header(
                 st,
                 summary_html=backing_scope_loop_summary_badge_html(_loop_summary),
@@ -16460,6 +16498,15 @@ def _render_backing_step2_playback_action(
             multi_sections=list(st.session_state.get("backing_track_multi_sections") or []),
             loops=int(st.session_state.get("backing_track_loops", 2)),
         )
+        try:  # an AMI passage (Stage C2) names its bars instead of the whole section
+            from backing_bar_range import loop_summary as _ami_loop_summary
+
+            _loop_summary = _ami_loop_summary(
+                st.session_state, _loop_summary, scope=str(st.session_state.get("backing_track_scope", "")),
+                selected_section_names=list(st.session_state.get("backing_track_multi_sections") or []),
+                loops=int(st.session_state.get("backing_track_loops", 2)))
+        except Exception:
+            pass
         render_backing_panel_header(
             st,
             kicker="",
@@ -24441,6 +24488,29 @@ elif _studio_page == "backing":
             ] or backing_chords[:_kc_bars]
     except Exception:
         pass
+    # AMI "Practice with Backing" exact passage (Stage C2): whole bars of the one selected section, only for the song it was
+    # handed over for and only while the scope is still that section. Otherwise nothing changes here.
+    _ami_bar_range = None
+    try:
+        from backing_bar_range import active as _ami_range_active, slice_events as _ami_range_slice
+        from songs.music_source import resolve_active_song_identity as _ami_range_identity
+
+        _ami_bar_range = _ami_range_active(
+            st.session_state,
+            song_identity=_ami_range_identity(st.session_state),
+            selected_section_names=list(selected_section_names or []),
+        )
+        if _ami_bar_range and backing_events:
+            _ami_sliced = _ami_range_slice(backing_events, _ami_bar_range)
+            if _ami_sliced:
+                backing_events = _ami_sliced
+                backing_chords = [
+                    str(ev.get("chord") or "") for ev in backing_events if str(ev.get("chord") or "").strip()
+                ] or backing_chords
+            else:
+                _ami_bar_range = None
+    except Exception:
+        _ami_bar_range = None
     if not backing_chords and _creative_backing_ctx is not None:
         try:
             from creative_session_state import resolve_creative_backing_sections
@@ -24542,6 +24612,15 @@ elif _studio_page == "backing":
     except Exception:
         _backing_take_owner_tag = "owner:"
 
+    def _ami_scope_signature(names: Any, rng: Any) -> tuple:
+        # Without an AMI passage this is exactly tuple(selected_section_names), as before.
+        try:
+            from backing_bar_range import scope_signature
+
+            return scope_signature(list(names or ()), rng)
+        except Exception:
+            return tuple(names or ())
+
     def _backing_signature_for_bpm(bpm_val: int) -> tuple:
         # Arrangement identity must include selection, loops, and full event count
         # so a short test WAV cannot be reused for a complete verse/section.
@@ -24568,7 +24647,7 @@ elif _studio_page == "backing":
             int(bpm_val),
             backing_time_signature,
             int(form_loops),
-            tuple(selected_section_names),
+            _ami_scope_signature(selected_section_names, _ami_bar_range),
             _humanize_level,
             _preserve_exact_timing,
             _backing_profile_sig,
@@ -26708,6 +26787,7 @@ elif _studio_page == "backing":
                     "meter": backing_time_signature,
                     "loops": form_loops,
                     "section_names": list(selected_section_names),
+                    "bar_range": dict(_ami_bar_range) if isinstance(locals().get("_ami_bar_range"), dict) else None,
                     "humanize": _humanize_level,
                     "preserve": _preserve_exact_timing,
                     "profile_sig": _backing_profile_sig,
@@ -27137,6 +27217,14 @@ elif _studio_page == "backing":
                                 _ev = list(_ev)[:_kc_bars]
                         except Exception:
                             pass
+                        if snap.get("bar_range") and _ev:   # the AMI passage: the next key plays the same bars (Stage C2)
+                            try:
+                                from backing_bar_range import slice_events as _pf_range_slice
+
+                                _ev = _pf_range_slice(_ev, snap["bar_range"]) or _ev
+                                _ch = [str(e.get("chord") or "") for e in _ev if str(e.get("chord") or "").strip()] or _ch
+                            except Exception:
+                                pass
                     except Exception as _exc:
                         if _log is not None:
                             try:
@@ -27173,7 +27261,7 @@ elif _studio_page == "backing":
                         int(snap["bpm"]),
                         snap["meter"],
                         int(snap["loops"]),
-                        tuple(snap["section_names"]),
+                        _ami_scope_signature(snap["section_names"], snap.get("bar_range")),
                         snap["humanize"],
                         snap["preserve"],
                         snap["profile_sig"],
@@ -29000,6 +29088,15 @@ elif _studio_page == "backing":
             render_uploaded_references(st, st.session_state)
         except Exception:
             st.caption("Uploaded melodies could not be shown right now. The music is unaffected.")
+
+    # AMI "Practice with Backing" (phase 2, Stage C): the exact exercise handed over from the AMI card, for THIS song only,
+    # in the key Backing sounds now (Key Cycling included), measure-following Backing's own clock. Never blocks the page.
+    try:
+        from ami_backing_exercise import render_on_backing as _ami_bk_render
+
+        _ami_bk_render(st, song_identity=_pmb_song_identity, follow_timeline=_follow_timeline, render_abc_fn=render_abc)
+    except Exception:
+        pass
 
     if _developer_mode_enabled():
         with st.expander("📋 Form timeline & section order (dev)", expanded=False):

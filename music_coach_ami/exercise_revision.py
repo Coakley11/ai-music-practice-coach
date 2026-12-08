@@ -179,6 +179,58 @@ def _response(direct: str, steps: list[str], *, listen: list[str] | None = None,
     )
 
 
+def _clean(v: object) -> str:
+    return re.sub(r"\s+", " ", str(v or "")).strip()
+
+
+_PLAY_WITH_BACKING = re.compile(
+    r"\b(?:play|practi[cs]e|loop|hear|run|try)\b.*\b(?:with|over|along(?:\s+with)?|against|on)\s+(?:the\s+|a\s+)?(?:backing(?:\s+track)?|band|"
+    r"accompaniment)\b|\bopen\s+(?:it|this)\s+(?:in|on)\s+backing\b|\bpractice\s+with\s+backing\b", re.I)
+
+
+def _play_with_backing(question: str, session_ref: Any) -> CoachResponse | None:
+    """M2 (owner 2026-12-05): "Play this exercise with the backing track" answers with the SAME stored exercise and the card's
+    Practice with Backing button (the musician's press opens Backing - AMI never navigates away by itself), saying exactly what will
+    loop; or says honestly why this exercise can't go to Backing."""
+    if not _PLAY_WITH_BACKING.search(_clean(question)):
+        return None
+    ver = cs.current_version(session_ref)
+    exd = (ver or {}).get("exercise")
+    if not isinstance(exd, dict) or not exd.get("id"):
+        return None
+    try:
+        import ami_backing_exercise as abe
+    except ImportError:
+        return None
+    base = {"exercise_revision_kind": "practice_with_backing", "utterance": question}
+    abc = str((ver or {}).get("abc") or "")
+    sections = list((ver or {}).get("sections") or ([abc] if abc else []))
+    if not abe.practice_target(exd):
+        return _response("This exercise can't go to Backing: Practice with Backing takes an improvisation over the song's chords, a ii–V–I "
+                         "passage, or an imported melody adapted to the song.", ["Your exercise is unchanged."], abc=abc, sections=sections,
+                         next_action="Ask for an improvisation over a section of the song, or adapt your melody to it.",
+                         diag={**base, "exercise_revision_failed": True, "exercise_revision_failure_reason": "not_a_backing_target"})
+    ok, why = abe.eligibility(exd, active_song_title=abe._active_song_title(session_ref))
+    if not ok:
+        return _response(f"Not yet: {why}", ["Your exercise is unchanged."], abc=abc, sections=sections,
+                         diag={**base, "exercise_revision_failed": True, "exercise_revision_failure_reason": "not_eligible"})
+    prov = exd.get("provenance") or {}
+    passage = prov.get("passage") or (prov.get("state") or {}).get("adapt") or {}
+    song = _clean((exd.get("context") or {}).get("song_title")) or "the song"
+    if isinstance(passage, dict) and passage.get("first_bar") and passage.get("scope", "passage") == "passage":
+        where = f"bars {passage['first_bar']}–{passage['last_bar']} of {passage.get('section') or prov.get('section')}"
+    else:
+        where = f"the {_clean(prov.get('section')) or 'section'}"
+    return _response(
+        f"**Ready for Backing:** press **Practice with Backing** on this card — Backing opens {where} of {song}, looping, with this exact "
+        "exercise shown and followed bar by bar.",
+        ["It plays in Backing's key (your Practice Key, or each key as Key Cycling moves) - the exercise moves with it.",
+         "Change the tempo on Backing; the notes stay the same.",
+         "Come back here any time to change the exercise - the newest version is the one Backing gets."],
+        abc=abc, sections=sections, next_action="Press Practice with Backing.",
+        diag={**base, "generated_exercise": exd, "generated_exercise_id": exd["id"], "practice_with_backing_hint": True})
+
+
 def _unstructured_line(session_ref: Any) -> dict[str, Any] | None:
     """The free improvisation / phrase line that is the latest music shown, or None.
 
@@ -391,7 +443,16 @@ def _restored(ver: dict[str, Any], header: str, rev: Revision, kind: str, sessio
     ex = GeneratedExercise.from_dict(ver["exercise"])
     from music_coach_ami.exercise_scale_pattern import _prose as scale_prose, is_scale_pattern
 
-    prose = scale_prose(ex, ex.context.instrument) if is_scale_pattern(ex) else exercise_prose(ex, display_instrument=ex.context.instrument)
+    from music_coach_ami.exercise_song_improv import is_song_improv, prose as improv_prose
+
+    from music_coach_ami import exercise_imported as _ei
+
+    if _ei.is_imported(ver["exercise"]):
+        prose = _ei.prose(ver["exercise"])
+    elif is_song_improv(ex):
+        prose = improv_prose(ex)
+    else:
+        prose = scale_prose(ex, ex.context.instrument) if is_scale_pattern(ex) else exercise_prose(ex, display_instrument=ex.context.instrument)
     h = cs.history(session_ref)
     diag = {"exercise_revision_kind": kind, "utterance": rev.raw, "generated_exercise_id": ex.id, "generated_exercise": ver["exercise"],
             "tempo_to": int(ver["tempo_bpm"]), "version_index": h["cursor"] + 1, "version_count": h["versions"],
@@ -626,8 +687,66 @@ def _interpreted_revision(question: str, session_ref: Any, ami_ctx: dict[str, An
     return _push_and_respond(out, base, ver, session_ref, question, bpm, extra_diag=meta, lead=lead)
 
 
+def _song_improv_revision(question: str, session_ref: Any, ami_ctx: Any = None) -> CoachResponse | None:
+    """Stage B: the working exercise is a stored song improvisation. Its own operations answer; any OTHER revision wording (accents,
+    move it up, another one ...) is refused in words - never handed to an engine that would re-render it as a different exercise.
+    Undo / redo / tempo keep their shared handling."""
+    from music_coach_ami import exercise_song_improv as si
+
+    ver = cs.current_version(session_ref)
+    if ver is None or not si.is_song_improv(ver.get("exercise")):
+        return None
+    answered = si.handle(question, session_ref, ami_ctx=ami_ctx)
+    if answered is not None:
+        return answered
+    rev = parse_revision(question, has_exercise=True)
+    if rev is not None and rev.kind in (KIND_UNDO, KIND_REDO, KIND_TEMPO):
+        return None
+    from music_coach_ami.exercise_followup import parse_followup
+
+    fresh = bool(re.search(r"\b(?:give|write|show|generate|create)\s+(?:me\s+)?(?:a|an|another|some|the)\b", question, re.I))
+    if not fresh and (rev is not None or parse_followup(question) is not None):
+        return _response(
+            "I can't make that change to this improvisation yet, so it is unchanged.",
+            [f"What I can change on it now: {si.SUPPORTED_TEXT}."], next_action="Try one of those, or ask for a new improvisation.",
+            diag={"exercise_revision_kind": "song_improvisation", "exercise_revision_failed": True,
+                  "exercise_revision_failure_reason": "unsupported_for_song_improvisation", "utterance": question})
+    return None
+
+
+def _imported_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | None = None) -> CoachResponse | None:
+    """Stage D: the working exercise is an imported, reviewed MusicXML melody. It is explained from its own notes; changes to it are
+    refused in words (the next milestone). Undo / redo / tempo keep their shared handling."""
+    from music_coach_ami import exercise_imported as ei
+
+    ver = cs.current_version(session_ref)
+    if ver is None or not ei.is_imported(ver.get("exercise")):
+        return None
+    rev = parse_revision(question, has_exercise=True)
+    if rev is not None and rev.kind in (KIND_UNDO, KIND_REDO, KIND_TEMPO):
+        return None
+    return ei.handle(question, session_ref, ami_ctx)
+
+
 def handle_revision(question: str, session_ref: Any, ami_ctx: dict[str, Any] | None = None) -> tuple[CoachResponse | None, str]:
     """Answer a revision this module owns. Returns (response, "") or (None, rewrite) / (None, "") to let the pipeline go on."""
+    try:   # Stage F: save / list / open / delete saved exercises - whatever the current exercise is
+        from music_coach_ami import exercise_library as _lib
+
+        saved = _lib.handle(question, session_ref)
+        if saved is not None:
+            return saved, ""
+    except ImportError:
+        pass
+    to_backing = _play_with_backing(question, session_ref)
+    if to_backing is not None:
+        return to_backing, ""
+    imported = _imported_revision(question, session_ref, ami_ctx)
+    if imported is not None:
+        return imported, ""
+    improv = _song_improv_revision(question, session_ref, ami_ctx)
+    if improv is not None:
+        return improv, ""
     m1b = _m1b_revision(question, session_ref, ami_ctx)
     if m1b is not None:
         return m1b, ""

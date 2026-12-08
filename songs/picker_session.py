@@ -119,7 +119,7 @@ def compose_browse_results(
     ``excluded_pick_keys`` are the user's temporary per-result X removals: they only hide rows from this
     composed view, whichever source(s) contributed them.
     """
-    from song_catalog.catalog import format_pick_key, search_records
+    from song_catalog.catalog import format_pick_key, search_records, song_genres
 
     rows = [dict(record) for record in records]
     selected_genres = {str(genre) for genre in genres if str(genre)}
@@ -139,8 +139,12 @@ def compose_browse_results(
         if search_active:
             contributors.extend(search_records(rows, str(query), limit=max(500, len(rows))))
         if selected_genres:
+            # Every genre the song belongs to, not just its primary one: a
+            # Christmas song is Jazz or Rock AND Holiday, and tapping Holiday
+            # must find it. Matching row["genre"] alone returned nothing for
+            # any genre that is only ever a secondary membership.
             contributors.extend(
-                row for row in rows if str(row.get("genre") or "") in selected_genres
+                row for row in rows if selected_genres.intersection(song_genres(row))
             )
         if favorites_enabled:
             contributors.extend(row for row in rows if pick_key_for_record(row) in favorites)
