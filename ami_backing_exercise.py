@@ -529,7 +529,17 @@ def clear(session: MutableMapping[str, Any]) -> None:
 
 # ------------------------------------------------------------------------------------------------------------- Backing UI
 def sounding_key(session: Mapping[str, Any]) -> str:
-    """The key Backing is sounding now: Key Cycling's temporary key while it runs, else the live Practice (concert) Key."""
+    """The key Backing is sounding now: Key Cycling's temporary key while it runs, else the live Practice (concert) Key. Read first
+    from Backing's own musical state (``progression_key_audio`` - the key its audio, card and banner use): the coach resolver can
+    lag a Practice Key just committed (cloud browser run 12-07: banner B♭m, exercise drawn for Am)."""
+    try:
+        from backing_musical_state import resolve_current_backing_musical_state
+
+        k = _clean(getattr(resolve_current_backing_musical_state(session), "progression_key_audio", ""))
+        if k:
+            return k
+    except Exception:
+        pass
     try:
         from backing_key_cycle import is_cycle_active, temporary_playback_key
 
