@@ -168,10 +168,13 @@ class D7_ThePageIsWired(unittest.TestCase):
         cls.app = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
 
     def test_choices_are_remembered_right_after_the_step3_widgets(self):
+        # 2026-12-03: the With / Without choice is a Download control now (after the mixer). It is still
+        # remembered on every run that gets past the layers, before any later rerun could drop it.
         i_box = self.app.index('key="include_backing_mix",')
         i_keep = self.app.index("remember_transport_choices(st.session_state, free_layering=_free_layering)")
-        self.assertLess(i_box, i_keep)
-        self.assertLess(i_keep - i_box, 1200)
+        i_layers_end = self.app.index("if commit_all_multitrack_mixer_widgets is not None:")
+        self.assertLess(i_layers_end, i_keep)
+        self.assertLess(i_keep, i_box)
 
     def test_leaving_free_layering_is_handled_before_the_guard(self):
         i_back = self.app.index("restore_choices_after_free_layering(st.session_state, free_layering=_free_layering)")
@@ -180,14 +183,14 @@ class D7_ThePageIsWired(unittest.TestCase):
 
     def test_the_seeding_runs_before_the_layers(self):
         i_seed = self.app.index("prepare_multitrack_transport_widgets(st.session_state)")
-        i_layers = self.app.index('with st.expander(f"Layer controls — {slot}"')
+        i_layers = self.app.index('with st.container(key=f"mt_inst_{_mt_css_slot(slot)}"')
         self.assertLess(i_seed, i_layers)
 
 
 class D5_D7_ProjectNameAndNotes(unittest.TestCase):
     def test_typed_text_is_kept_per_project_and_restored_only_for_that_project(self):
         src = (ROOT / "studio_history_ui.py").read_text(encoding="utf-8")
-        restore = src[src.index("MT-2 D5/D7"):src.index('st_obj.info(f"Editing project:')]
+        restore = src[src.index("MT-2 D5/D7"):src.index('st_obj.caption(f"Open project:')]
         self.assertIn('str(_typed.get("project") or "") == active_catalog_id', restore)
         self.assertIn('"mt_history_save_name" not in ss', restore)
         self.assertIn('"mt_history_save_notes" not in ss', restore)

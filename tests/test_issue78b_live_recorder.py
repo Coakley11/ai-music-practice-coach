@@ -160,7 +160,7 @@ class TheRecorderSaysWhatItIsAboutToDo(unittest.TestCase):
     def test_a_first_layer_alone_says_so(self) -> None:
         text = ready_text(beats=0, monitors=0, has_backing=False)
         self.assertIn("on its own", text)
-        self.assertIn("Nothing else is playing", text)
+        self.assertIn("Nothing else plays", text)
 
     def test_the_count_in_is_named(self) -> None:
         self.assertIn("4-beat count-in", ready_text(beats=4, monitors=0, has_backing=False))
@@ -169,13 +169,14 @@ class TheRecorderSaysWhatItIsAboutToDo(unittest.TestCase):
         text = ready_text(beats=8, monitors=2, has_backing=True)
         self.assertIn("count-in", text)
         self.assertIn("the backing", text)
-        self.assertIn("2 other layers", text)
+        self.assertIn("2 other instruments", text)
 
     def test_one_other_layer_is_singular(self) -> None:
-        self.assertIn("your other layer", ready_text(beats=0, monitors=1, has_backing=False))
+        self.assertIn("your other instrument", ready_text(beats=0, monitors=1, has_backing=False))
 
     def test_it_claims_one_clock_because_that_is_what_happens(self) -> None:
-        self.assertIn("one clock", ready_text(beats=4, monitors=1, has_backing=True))
+        # 2026-12-03 wording: what plays, in the musician's terms (the shared clock itself is unchanged).
+        self.assertIn("while you play along", ready_text(beats=4, monitors=1, has_backing=True))
 
 
 class TheTakeFilenameIsSafeToStore(unittest.TestCase):
@@ -511,8 +512,8 @@ class TheRecorderNeverFallsBackSilently(unittest.TestCase):
         self.assertIn("monitorsExpected: requestAssets().length", COMPONENT)
 
     def test_the_fallback_recorder_is_labelled_as_a_compatibility_option(self) -> None:
-        self.assertIn("(compatibility, not time-aligned)", APP)
-        self.assertIn("The synchronized recorder could not start on this device", APP)
+        self.assertIn("Simple recorder (not lined up with the backing)", APP)
+        self.assertIn("The recorder couldn't start on this device", APP)
 
     def test_a_fallback_or_uploaded_take_is_recorded_as_unsynchronized(self) -> None:
         self.assertIn("record_unsynchronized_take(", APP)
@@ -521,7 +522,7 @@ class TheRecorderNeverFallsBackSilently(unittest.TestCase):
 
     def test_an_empty_recording_never_replaces_a_saved_layer(self) -> None:
         self.assertIn("len(_mt_landed_bytes) < 512", APP)
-        self.assertIn("already in this layer is untouched", APP)
+        self.assertIn("That recording came back empty, so nothing changed", APP)
 
     def test_the_record_button_names_the_count_in_it_will_play(self) -> None:
         block = COMPONENT[COMPONENT.index("const withCountIn = countInSeconds() > 0;"):]
@@ -560,7 +561,7 @@ class TheRecorderNeverFallsBackSilently(unittest.TestCase):
 
     def test_an_unmeasured_live_take_is_flagged_where_the_player_will_see_it(self) -> None:
         self.assertIn('if not _mt_verdict["synchronized"]:', APP)
-        self.assertIn("not time-aligned", APP)
+        self.assertIn("couldn't be lined up with the backing", APP)
 
 
 if __name__ == "__main__":

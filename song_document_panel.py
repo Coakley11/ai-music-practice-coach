@@ -202,36 +202,64 @@ def _cached_helpers(st: Any):
     """Build the cached fetch/render pair once, keyed on content rather than identity.
 
     ``document_id`` alone is not a safe cache key - a document can be replaced - so the
-    SHA-256 the catalog already stores is part of every key.
+    SHA-256 the catalog already stores is part of every key. ``st.cache_data`` is shared by
+    every session in the process, so the AUTHORIZED workspace is part of every key too
+    (2026-12-02): an entry cached for one workspace is never served to another, and a
+    session whose workspace cannot be established gets nothing.
     """
 
     @st.cache_data(show_spinner=False, max_entries=8)
-    def fetch(document_id: str, digest: str) -> bytes | None:
+    def _fetch(document_id: str, digest: str, workspace: str) -> bytes | None:
         from song_document_catalog import load_song_document_bytes
 
         data, _err = load_song_document_bytes(document_id, st=st)
         return data
 
     @st.cache_data(show_spinner=False, max_entries=24)
-    def render(document_id: str, digest: str, page_index: int, width: int) -> bytes | None:
-        data = fetch(document_id, digest)
+    def _render(document_id: str, digest: str, page_index: int, width: int, workspace: str) -> bytes | None:
+        data = _fetch(document_id, digest, workspace)
         if not data:
             return None
         return _render_page_png(data, page_index, width)
 
     @st.cache_data(show_spinner=False, max_entries=24)
-    def render_image(document_id: str, digest: str, mime: str, width: int) -> bytes | None:
-        data = fetch(document_id, digest)
+    def _render_image(document_id: str, digest: str, mime: str, width: int, workspace: str) -> bytes | None:
+        data = _fetch(document_id, digest, workspace)
         if not data:
             return None
         return _render_image_jpeg(data, mime, width)
 
     @st.cache_data(show_spinner=False, max_entries=8)
-    def pages(document_id: str, digest: str, fallback: int) -> int:
-        data = fetch(document_id, digest)
+    def _pages(document_id: str, digest: str, fallback: int, workspace: str) -> int:
+        data = _fetch(document_id, digest, workspace)
         if not data:
             return max(1, int(fallback or 1))
         return _page_count(data, fallback)
+
+    def _ws() -> str:
+        from song_document_catalog import _workspace_id
+        from upload_workspace_guard import WorkspaceUnavailable
+
+        try:
+            return _workspace_id(st=st)
+        except WorkspaceUnavailable:
+            return ""
+
+    def fetch(document_id: str, digest: str) -> bytes | None:
+        ws = _ws()
+        return _fetch(document_id, digest, ws) if ws else None
+
+    def render(document_id: str, digest: str, page_index: int, width: int) -> bytes | None:
+        ws = _ws()
+        return _render(document_id, digest, page_index, width, ws) if ws else None
+
+    def render_image(document_id: str, digest: str, mime: str, width: int) -> bytes | None:
+        ws = _ws()
+        return _render_image(document_id, digest, mime, width, ws) if ws else None
+
+    def pages(document_id: str, digest: str, fallback: int) -> int:
+        ws = _ws()
+        return _pages(document_id, digest, fallback, ws) if ws else max(1, int(fallback or 1))
 
     return fetch, render, pages, render_image
 
@@ -346,7 +374,7 @@ def _explain_failure(filename: Any, error: Any, size_bytes: Any = 0) -> str:
 def _explain(error: Any) -> str:
     return {
         "not_a_pdf": "that file is not a PDF.",
-        "unsupported_document_type": "that file is not a PDF or a JPEG, PNG or HEIC photo.",
+        "unsupported_document_type": "that file is not a PDF, a JPEG, PNG or HEIC photo, or a MusicXML score.",
         "image_unreadable": "that photo could not be read - it may be damaged or incomplete.",
         "image_too_many_pixels": "that photo has too many pixels to keep as a reference (over 50 megapixels).",
         "pdf_truncated": "that PDF looks incomplete - try uploading it again.",
@@ -356,6 +384,19 @@ def _explain(error: Any) -> str:
         "empty_document": "the file was empty.",
         "invalid_document_type": "that file could not be read.",
         "unknown_song": "open a song first, so the reference has somewhere to live.",
+        "workspace_unavailable": "your workspace could not be confirmed, so nothing was changed. Sign in again or reload the app.",
+        "musicxml_too_large": "that MusicXML file is larger than 3 MB.",
+        "musicxml_unsafe_xml": "that MusicXML file declares XML entities or an inline DTD, which are refused for safety.",
+        "musicxml_invalid_xml": "that MusicXML file is not well-formed XML.",
+        "musicxml_invalid_mxl": "that compressed MusicXML (.mxl) file could not be opened.",
+        "musicxml_unsafe_mxl": "that .mxl file holds too many files to be a score.",
+        "musicxml_not_musicxml": "that file is XML but not a MusicXML score.",
+        "musicxml_unsupported_layout": "that is a time-wise MusicXML score; export it part-wise (the usual format).",
+        "musicxml_no_parts": "that MusicXML score has no parts.",
+        "musicxml_no_notes": "that MusicXML score has no notes in its first part.",
+        "musicxml_too_long": "that MusicXML score is too long to keep as a reference.",
+        "musicxml_unreadable": "that MusicXML score could not be read.",
+        "musicxml_empty": "the file was empty.",
     }.get(str(error or ""), f"could not be saved ({error}).")
 
 
@@ -436,7 +477,8 @@ def _manage(st: Any, row: dict) -> None:
                 st.session_state[SELECTED_KEY] = None
                 st.session_state[NOTICE_KEY] = [
                     ("ok", "Deleted.") if result.get("ok")
-                    else ("error", f"Could not delete: {result.get('error')}")
+                    else ("error", "Could not delete: " + (
+                        _explain(result.get("error")) if result.get("error") == "workspace_unavailable" else str(result.get("error"))))
                 ]
                 st.rerun()
             if no.button("Keep it", key=f"{KEY_PREFIX}del_no_{did}",
@@ -453,6 +495,14 @@ def _preview(st: Any, row: dict, *, compact: bool, reader: str = "") -> None:
     fetch, render, pages, render_image = _cached_helpers(st)
     mime = str(row.get("mime_type") or "application/pdf").strip().lower()
     base_width = 760 if compact else _RENDER_WIDTH_DESKTOP
+    try:
+        from song_document_musicxml import is_musicxml_row, render_musicxml_preview
+
+        if is_musicxml_row(row):
+            render_musicxml_preview(st, row, fetch(did, digest), reader=reader)
+            return
+    except ImportError:
+        pass
     if mime.startswith("image/"):
         zoom = _zoom_choice(st, reader)
         img = render_image(did, digest, mime, int(base_width * zoom))
@@ -587,5 +637,20 @@ def render_song_documents_panel(st: Any, session: Any, *, compact: bool = False)
     severity, message = _status_line(row)
     {"ok": st.caption, "warn": st.warning, "error": st.error}.get(
         severity, st.caption)(message)
+    # AMI phase 2, Stage D: MusicXML can be reviewed and handed to AMI; PDFs and photos say why not. Opening a reference never
+    # changes AMI's exercise - only "Use this melody in AMI" in the review does.
+    try:
+        import song_document_musicxml as _mx
+
+        review = _mx.active_review(st, rows)
+        if review is not None and str(review.get("document_id")) == chosen:
+            from song_document_catalog import load_song_document_bytes
+
+            data, _err = load_song_document_bytes(chosen, st=st)
+            _mx.render_review(st, session, row, review, data)
+            return
+        _mx.render_analyze_action(st, row)
+    except ImportError:
+        pass
     _manage(st, row)
     _preview(st, row, compact=compact)

@@ -54,9 +54,9 @@ class Wording(unittest.TestCase):
         self.assertEqual(w["level"], "warning")
         self.assertEqual(w["layers"], ["Guitar"])
         t = _text(w)
-        self.assertIn("not in any saved project: guitar", t)
-        self.assertIn("deletes them permanently", t)
-        self.assertIn("save as new project", t)
+        self.assertIn("aren't in any saved project: guitar", t)
+        self.assertIn("deletes them for good", t)
+        self.assertIn("save project", t)
         self.assertIn("never deletes a saved project", t)
 
     def test_a_save_layer_copy_of_an_unsaved_project_is_called_server_only(self):
@@ -66,8 +66,8 @@ class Wording(unittest.TestCase):
         ss["mt_tracks"]["Sax / winds"] = WAV
         mark_take_saved(ss, "Sax / winds")
         t = _text(clear_all_warning(ss))
-        self.assertIn("kept with save layer", t)
-        self.assertIn("only on this server until you save the project", t)
+        self.assertIn("kept with keep take", t)
+        self.assertIn("isn't saved for good until you save the project", t)
 
     def test_a_changed_loaded_project_says_the_saved_version_stays(self):
         ss = _session(multitrack_catalog_active_id="mt-1", mt_history_save_name="Blues take")
@@ -77,7 +77,7 @@ class Wording(unittest.TestCase):
         t = _text(w)
         # Restored without a save or load in this session: it cannot claim the changes exist.
         self.assertIn("“blues take” may have changes that are not saved", t)
-        self.assertIn("last saved version of the project stays in the library", t)
+        self.assertIn("last saved version of the project is kept", t)
 
     def test_a_project_changed_after_loading_says_so_plainly(self):
         from multitrack_work_state import mark_project_saved
@@ -102,14 +102,14 @@ class Wording(unittest.TestCase):
         self.assertEqual(w["level"], "info")
         t = _text(w)
         self.assertIn("everything here is saved in “blues take”", t)
-        self.assertIn("kept on this server only, not in your account", t)
+        self.assertIn("aren't in your account, so they can be lost if the app restarts", t)
         ss[SAVE_STATUS_KEY] = {"cloud_enabled": True, "layers": {"Guitar": "account"}, "backing": "account"}
-        self.assertNotIn("server only", _text(clear_all_warning(ss)))
+        self.assertNotIn("aren't in your account", _text(clear_all_warning(ss)))
 
     def test_an_empty_workspace_is_not_alarming(self):
         w = clear_all_warning(_session())
         self.assertEqual(w["level"], "info")
-        self.assertIn("no recorded layers", _text(w))
+        self.assertIn("nothing is recorded yet", _text(w))
 
 
 class Wiring(unittest.TestCase):
@@ -117,7 +117,7 @@ class Wiring(unittest.TestCase):
         text = (Path(__file__).resolve().parent.parent / "streamlit_music_practice_app.py").read_text(
             encoding="utf-8", errors="replace")
         self.assertEqual(text.count("clear_multitrack_persisted_state(st.session_state)"), 1)
-        i_btn = text.index('action_label("delete", "Clear all multitrack layers")')
+        i_btn = text.index('action_label("delete", "Clear all recordings")')
         i_gate = text.index("if _mt_clear_confirmed:")
         i_clear = text.index("clear_multitrack_persisted_state(st.session_state)")
         self.assertLess(i_btn, i_gate)

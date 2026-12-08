@@ -250,10 +250,11 @@ def placement_caption(align: Any, timing: Mapping[str, Any] | None) -> str:
     sched = schedule(align, timing)
     a = _f(align) or 0.0
     if placement_mode(timing) == PLACEMENT_MEASURED and offset is not None:
-        base = f"Measured timing applied: the first {offset:.3f}s (count-in and latency) is skipped so bar 1 lines up."
+        # 12-05 wording: no "measured timing" / "latency" / "Align" (the control is Fine-tune timing now).
+        base = f"Lined up automatically: the first {offset:.3f}s of this take (the count-in) is skipped, so bar 1 lines up."
         if abs(a) >= 1e-9:
-            base += f" Align adds {a:+.2f}s on top."
-        return base + " The saved recording is unchanged."
+            base += f" Fine-tune timing adds {a:+.2f}s on top."
+        return base + " Your recording itself is unchanged."
     try:
         from multitrack_align_contract import describe
 

@@ -15,10 +15,11 @@ from multitrack_switch_intent import (
     CHOICE_CANCEL,
     CHOICE_CONTINUE_EDITING,
     CHOICE_DISCARD,
+    CHOICE_SAVE_AND_START_NEW,
     CHOICE_SAVE_AS_NEW,
+    CHOICE_START_NEW_WITHOUT_SAVING,
     KIND_LOAD_PROJECT,
     KIND_NEW_PROJECT,
-    KIND_PRACTICE_KEY,
     request_switch,
     switch_is_pending,
 )
@@ -29,8 +30,11 @@ from multitrack_switch_prompt_ui import (
 )
 
 SLOT = MULTITRACK_SLOTS[4]
+# 12-05: Starting a new recording asks Save and start new / Start new without saving / Cancel; the
+# Practice Key no longer asks at all, so the held-question examples use opening another project.
 ALL_CHOICES = ("Save Changes", CHOICE_SAVE_AS_NEW, CHOICE_CONTINUE_EDITING,
-               CHOICE_DISCARD, CHOICE_CANCEL)
+               CHOICE_DISCARD, CHOICE_CANCEL, CHOICE_SAVE_AND_START_NEW,
+               CHOICE_START_NEW_WITHOUT_SAVING)
 WAV = b"RIFF" + bytes(2048)
 
 
@@ -111,14 +115,14 @@ class NothingRendersWhenNothingIsHeld(unittest.TestCase):
 class TheHeldQuestionRenders(unittest.TestCase):
     def setUp(self):
         self.state = unsaved_take()
-        register_applier(self.state, KIND_PRACTICE_KEY, lambda: None)
-        request_switch(self.state, kind=KIND_PRACTICE_KEY, target="E",
+        register_applier(self.state, KIND_LOAD_PROJECT, lambda: None)
+        request_switch(self.state, kind=KIND_LOAD_PROJECT, target="E",
                        revert={"display_key": "Bb"})
 
     def test_the_heading_says_where_the_musician_was_going(self):
         st, rendered = _render(self.state)
         self.assertTrue(rendered)
-        self.assertTrue(any("Practice Key" in w for w in st.warnings))
+        self.assertTrue(any("Loading" in w for w in st.warnings))
         self.assertTrue(any("**E**" in w for w in st.warnings))
 
     def test_every_offered_choice_gets_a_button(self):
@@ -141,9 +145,9 @@ class TheHeldQuestionRenders(unittest.TestCase):
 class EachButtonDoesItsOwnThing(unittest.TestCase):
     def test_cancel_reverts_and_does_not_apply(self):
         state = unsaved_take(display_key="E")
-        register_applier(state, KIND_PRACTICE_KEY,
+        register_applier(state, KIND_LOAD_PROJECT,
                          lambda: self.fail("applied on Cancel"))
-        request_switch(state, kind=KIND_PRACTICE_KEY, target="E",
+        request_switch(state, kind=KIND_LOAD_PROJECT, target="E",
                        revert={"display_key": "Bb"})
         st, _ = _render(state, press=CHOICE_CANCEL)
         self.assertEqual(state["display_key"], "Bb")
@@ -152,9 +156,9 @@ class EachButtonDoesItsOwnThing(unittest.TestCase):
 
     def test_continue_editing_keeps_the_recording(self):
         state = unsaved_take()
-        register_applier(state, KIND_PRACTICE_KEY,
+        register_applier(state, KIND_LOAD_PROJECT,
                          lambda: self.fail("applied on Continue Editing"))
-        request_switch(state, kind=KIND_PRACTICE_KEY, target="E")
+        request_switch(state, kind=KIND_LOAD_PROJECT, target="E")
         _render(state, press=CHOICE_CONTINUE_EDITING)
         self.assertEqual(state["mt_tracks"][SLOT], WAV)
 
@@ -163,7 +167,7 @@ class EachButtonDoesItsOwnThing(unittest.TestCase):
         applied = []
         register_applier(state, KIND_NEW_PROJECT, lambda: applied.append(1))
         request_switch(state, kind=KIND_NEW_PROJECT)
-        _render(state, press=CHOICE_DISCARD)
+        _render(state, press=CHOICE_START_NEW_WITHOUT_SAVING)
         self.assertEqual(applied, [1])
         self.assertFalse(switch_is_pending(state))
 
@@ -172,7 +176,7 @@ class EachButtonDoesItsOwnThing(unittest.TestCase):
         state["mt_track_filenames"] = {}
         register_applier(state, KIND_NEW_PROJECT, lambda: None)
         request_switch(state, kind=KIND_NEW_PROJECT)
-        _render(state, press=CHOICE_DISCARD)
+        _render(state, press=CHOICE_START_NEW_WITHOUT_SAVING)
         self.assertFalse(any(state["mt_tracks"].values()))
         self.assertFalse(switch_is_pending(state))
 
@@ -181,8 +185,8 @@ class EachButtonDoesItsOwnThing(unittest.TestCase):
         applied = []
         register_applier(state, KIND_NEW_PROJECT, lambda: applied.append(1))
         request_switch(state, kind=KIND_NEW_PROJECT)
-        _render(state, press=CHOICE_DISCARD)
-        _render(state, press=CHOICE_DISCARD)       # nothing pending any more
+        _render(state, press=CHOICE_START_NEW_WITHOUT_SAVING)
+        _render(state, press=CHOICE_START_NEW_WITHOUT_SAVING)       # nothing pending any more
         self.assertEqual(applied, [1])
 
 
@@ -203,7 +207,7 @@ class DiscardThrowsAwayOnlyTheUnsavedTake(unittest.TestCase):
         state.update(extra)
         register_applier(state, KIND_NEW_PROJECT, lambda: None)
         request_switch(state, kind=KIND_NEW_PROJECT)
-        _render(state, press=CHOICE_DISCARD)
+        _render(state, press=CHOICE_START_NEW_WITHOUT_SAVING)
         return state
 
     def test_the_media_catalog_cache_is_untouched(self):
@@ -267,7 +271,7 @@ class AFailedSaveKeepsTheMusicianHere(unittest.TestCase):
         original = ui._save_action
         ui._save_action = lambda *a, **k: (lambda: (False, "Cloud storage unavailable"))
         try:
-            st, _ = _render(state, press=CHOICE_SAVE_AS_NEW)
+            st, _ = _render(state, press=CHOICE_SAVE_AND_START_NEW)
         finally:
             ui._save_action = original
 
@@ -284,7 +288,7 @@ class AFailedSaveKeepsTheMusicianHere(unittest.TestCase):
         original = ui._save_action
         ui._save_action = lambda *a, **k: (lambda: (False, "Disk full"))
         try:
-            _render(state, press=CHOICE_SAVE_AS_NEW)
+            _render(state, press=CHOICE_SAVE_AND_START_NEW)
         finally:
             ui._save_action = original
         st, _ = _render(state)

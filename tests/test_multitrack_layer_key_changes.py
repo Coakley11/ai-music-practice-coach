@@ -153,7 +153,7 @@ class WarnedBeforeTheConflictIsCreated(unittest.TestCase):
         self.assertIn("G minor", warning)
         self.assertIn("E minor", warning)
         self.assertIn(ALTO, warning)
-        self.assertIn("do not transpose", warning)
+        self.assertIn("Recordings don't change key", warning)
 
     def test_no_warning_when_the_key_still_matches(self):
         session = {"practice_key": "Em", "mt_tracks": {}}

@@ -445,11 +445,24 @@ class TheUnsavedWorkGuardStillAsksBeforeNewProject(unittest.TestCase):
         self.assertEqual(state[MT_RECORDING_IDENTITY_KEY]["song_source_name"], "Blue Bossa")
 
     def test_the_new_project_button_asks_before_it_clears(self):
+        from studio_history_ui import start_new_project_clicked
+
+        state = blue_bossa_take()
+        self.assertTrue(start_new_project_clicked(state, song_title="Blue Bossa"))
+        self.assertTrue(switch_is_pending(state))
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)          # nothing cleared before the answer
+
+    def test_the_new_project_button_runs_before_the_name_box_exists(self):
+        # 12-06: run inline, after the Project name box was drawn, it reset that box's name; Streamlit
+        # refused and the error was swallowed half way (recordings cleared, old name kept, no list).
         src = (ROOT / "studio_history_ui.py").read_text(encoding="utf-8")
         start = src.index('key="mt_new_project_btn"')
-        block = src[start:start + 1500]
-        guard = block.index('_guard_mt_switch(ss, kind="new_project", apply=_start_new)')
-        direct = block.index("                    _start_new()")
+        self.assertIn("on_click=start_new_project_clicked", src[start:start + 400])
+        # 12-05: the shared path asks before clearing.
+        body = src[src.index("def request_start_new_project"):]
+        body = body[:body.index("\ndef ", 10)]
+        guard = body.index('_guard_mt_switch(ss, kind="new_project", apply=_start_new)')
+        direct = body.index("    _start_new()\n    return False")
         self.assertLess(guard, direct)
 
 

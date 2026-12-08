@@ -113,7 +113,8 @@ class WorkAtRiskHoldsTheRequest(unittest.TestCase):
     def test_the_prompt_for_a_new_project_says_so(self):
         state = unsaved_take()
         request_switch(state, kind=KIND_NEW_PROJECT)
-        self.assertIn("new project", describe_pending(state)["heading"])
+        # 12-05 wording: "Starting a new recording would replace ..."
+        self.assertIn("new recording", describe_pending(state)["heading"])
 
     def test_no_prompt_when_nothing_is_pending(self):
         self.assertEqual(describe_pending(clean()), {})

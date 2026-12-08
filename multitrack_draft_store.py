@@ -59,7 +59,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Any, Iterable, MutableMapping
+from typing import Any, Callable, Iterable, Mapping, MutableMapping
 
 DRAFT_REL_DIR = "media/multitrack/drafts"
 #: Session flag set on a slot whose audio came back from a draft file, for the status line.
@@ -120,11 +120,17 @@ def _workspace_id(st: Any = None) -> str:
 
 def _paths(session: Any, slot: str, *, st: Any = None) -> tuple[Path, Path, Path] | None:
     """(audio, sidecar, tombstone) for this slot of this session's project - or None if unsafe."""
+    return _paths_for(draft_identity(session), slot, st=st)
+
+
+def _paths_for(identity: Mapping[str, str], slot: str, *,
+               st: Any = None) -> tuple[Path, Path, Path] | None:
+    """(audio, sidecar, tombstone) for this slot of the project ``identity`` names."""
     try:
         from media_storage import workspace_contained_path
     except ImportError:
         return None
-    rel = f"{DRAFT_REL_DIR}/{_identity_key(draft_identity(session))}/{_digest(str(slot), 16)}"
+    rel = f"{DRAFT_REL_DIR}/{_identity_key(dict(identity))}/{_digest(str(slot), 16)}"
     ws = _workspace_id(st)
     out = []
     for suffix in (".wav", ".json", ".tombstone"):
@@ -364,6 +370,105 @@ def was_restored(session: Any, slot: str) -> bool:
     return bool(_get(session, f"{RESTORED_FLAG_PREFIX}{slot}"))
 
 
+# ------------------------------------------------------------------------------------- refile
+def refile_drafts_after_save(
+    session: Any,
+    previous: Mapping[str, str] | None,
+    slots: Iterable[str],
+    *,
+    belongs_to_previous: Callable[[str, bytes], bool] | None = None,
+    stored_slots: Iterable[str] | None = None,
+    st: Any = None,
+) -> dict[str, list[str]]:
+    """A save put the working takes into ANOTHER project: their drafts go with them.
+
+    A draft is filed under the project that was open when its take landed. "Save as a new project"
+    (and the first save of a new recording) stores the takes in a different project, and before
+    this the drafts stayed behind: reopening the project you started from brought the new take
+    back into it as unsaved work, and its next Open asked about changes it never had (12-06).
+
+    For each slot with a draft filed under ``previous``:
+
+    * the take the session holds for that slot is filed under the project now open - marked saved
+      when that project stored it (``stored_slots``; None = all), unsaved when storing it failed;
+    * the draft stays with ``previous`` only when it IS that project's own saved recording for the
+      slot (``belongs_to_previous``); otherwise it is taken away from there. No tombstone: the take
+      was not discarded, it moved;
+    * a draft that is neither the live take nor the previous project's own is left where it is -
+      a recording is never deleted on a guess.
+    """
+    report: dict[str, list[str]] = {"filed": [], "kept": [], "removed": [], "left": []}
+    if not isinstance(previous, Mapping):
+        return report
+    before = {str(k): str(v) for k, v in previous.items()}
+    now_identity = draft_identity(session)
+    if before == now_identity:
+        return report
+    tracks = _get(session, "mt_tracks")
+    tracks = tracks if isinstance(tracks, dict) else {}
+    stored = None if stored_slots is None else {str(x) for x in stored_slots}
+    for slot in slots or ():
+        src = _paths_for(before, slot, st=st)
+        if src is None or not src[0].exists() or not src[1].exists():
+            continue
+        try:
+            meta = json.loads(src[1].read_text(encoding="utf-8"))
+            raw = src[0].read_bytes()
+        except Exception:
+            continue
+        sha = _sha(raw)
+        if meta.get("identity") != before or str(meta.get("slot")) != str(slot) or sha != meta.get("sha256"):
+            continue
+        if src[2].exists():
+            try:
+                if src[2].read_text(encoding="utf-8").strip() == sha:
+                    continue                    # discarded: it stays discarded
+            except Exception:
+                continue
+        live = tracks.get(slot)
+        try:
+            is_live = bool(live) and bytes(live) == raw
+        except Exception:
+            is_live = False
+        if is_live:
+            dst = _paths_for(now_identity, slot, st=st)
+            if dst is not None:
+                moved = dict(meta)
+                moved["identity"] = now_identity
+                moved["saved"] = stored is None or str(slot) in stored
+                moved["saved_at"] = time.time()
+                moved["filed_from_project"] = before.get("project", "")
+                try:
+                    _write_atomic(dst[0], raw)
+                    _write_atomic(dst[1], json.dumps(moved, default=str).encode("utf-8"))
+                    dst[2].unlink(missing_ok=True)
+                    report["filed"].append(str(slot))
+                except Exception:
+                    report["left"].append(str(slot))
+                    continue
+        own = False
+        if belongs_to_previous is not None:
+            try:
+                own = bool(belongs_to_previous(str(slot), raw))
+            except Exception:
+                own = True                      # cannot tell: never take a recording away
+        if own:
+            if not meta.get("saved"):
+                meta["saved"] = True
+                meta["saved_at"] = time.time()
+                try:
+                    _write_atomic(src[1], json.dumps(meta, default=str).encode("utf-8"))
+                except Exception:
+                    pass
+            report["kept"].append(str(slot))
+        elif is_live and str(slot) in report["filed"]:
+            _remove(src)
+            report["removed"].append(str(slot))
+        else:
+            report["left"].append(str(slot))
+    return report
+
+
 # ------------------------------------------------------------------------------------- retention
 def _sweep_old_drafts(*, st: Any = None) -> None:
     """Remove drafts nobody came back to, so this directory cannot grow without bound."""
@@ -392,6 +497,7 @@ __all__ = [
     "discard_draft",
     "draft_identity",
     "read_draft",
+    "refile_drafts_after_save",
     "restore_drafts",
     "was_restored",
     "write_draft",

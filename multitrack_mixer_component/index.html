@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <title>Multitrack mixer</title>
+    <style>
+      /* Multitrack "Listen and Mix": the player and the mixer in one frame, so a change is heard while the
+         music plays (the old player was a one-way components.html that rebuilt, and stopped, on every change). */
+      :root {
+        --ink: #0f172a; --muted: #5b6475; --line: #e2e8f0; --surface: #ffffff; --soft: #f8fafc;
+        --accent: #ea7a0c; --accent-2: #f59e0b; --accent-soft: #fff7ed; --solo: #b45309; --solo-soft: #fef3c7;
+        --mute: #475569; --focus: #2563eb;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; font-family: "Source Sans Pro", "Source Sans 3", system-ui, -apple-system, "Segoe UI", sans-serif;
+             font-size: 15px; color: var(--ink); background: transparent; }
+      button { font: inherit; color: inherit; cursor: pointer; }
+      button:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+      .wrap { display: grid; gap: 10px; padding: 2px 2px 6px; }
+
+      .transport { display: grid; gap: 8px; border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 14px; padding: 10px 12px;
+                   background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%); }
+      .tbtns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+      .tb { min-height: 44px; min-width: 48px; border-radius: 10px; border: 1px solid #fcd34d; background: var(--surface);
+            font-weight: 800; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+      .tb.play { background: linear-gradient(135deg, var(--accent-2), var(--accent)); color: #fff; border-color: #c2410c;
+                 min-width: 140px; font-size: 16px; box-shadow: 0 4px 14px rgba(234, 88, 12, 0.25); }
+      .tb[disabled] { opacity: 0.45; cursor: not-allowed; }
+      .tb.click[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: #9a3412; }
+      .clock { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--muted); }
+      .clock b { color: var(--ink); }
+      .bar { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+      .bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #fbbf24, var(--accent)); }
+      .status { font-size: 14px; color: var(--muted); min-height: 1.2em; }
+      .hearrow { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; }
+      .hear { font-size: 14px; color: var(--muted); }
+      .hear b { color: var(--ink); }
+      .all { min-height: 36px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); padding: 0 14px; font-weight: 700; font-size: 14px; }
+
+      .mixer { display: grid; gap: 8px; }
+      .trk { display: grid; grid-template-columns: minmax(120px, 1.1fr) minmax(130px, 2fr) auto auto; gap: 10px; align-items: center;
+             border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; background: var(--surface); }
+      .trk.backing { background: var(--accent-soft); border-color: #fed7aa; }
+      .trk.soloed { box-shadow: inset 0 0 0 2px var(--accent-2); }
+      .trk.silent .who, .trk.silent .vol { opacity: 0.45; }
+      .who { min-width: 0; }
+      .who strong { display: block; font-size: 15px; overflow-wrap: anywhere; }
+      .state { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); min-height: 1.1em; }
+      .trk.soloed .state { color: var(--solo); }
+      .vol { display: flex; gap: 8px; align-items: center; min-width: 0; }
+      .vol input { flex: 1; min-width: 0; height: 32px; accent-color: var(--accent); }
+      .vol output { width: 48px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 800; }
+      .tg { min-height: 44px; min-width: 64px; border-radius: 10px; border: 1px solid #cbd5e1; background: var(--surface); font-weight: 800; padding: 0 10px; }
+      .tg.mute[aria-pressed="true"] { background: var(--mute); border-color: var(--mute); color: #fff; }
+      .tg.solo[aria-pressed="true"] { background: var(--accent-2); border-color: #d97706; color: #1f1300; }
+      .empty { color: var(--muted); font-size: 14px; padding: 6px 2px; }
+
+      @media (max-width: 560px) {
+        .trk { grid-template-columns: 1fr auto auto; grid-template-areas: "who mute solo" "vol vol vol"; row-gap: 4px; }
+        .who { grid-area: who; } .vol { grid-area: vol; } .tg.mute { grid-area: mute; } .tg.solo { grid-area: solo; }
+        .clock { margin-left: 0; width: 100%; }
+        /* Phones: Play mix gets its own full-width row; Restart, Stop and Metronome fill the rows below. */
+        .tb.play { flex: 1 1 100%; order: -1; }
+        .tb:not(.play) { flex: 1 1 auto; padding: 0 10px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="transport" role="group" aria-label="Playback">
+        <div class="tbtns">
+          <button class="tb" id="restart" type="button" aria-label="Restart from the beginning" title="Restart from the beginning">⏮ Restart</button>
+          <button class="tb play" id="play" type="button">▶ Play mix</button>
+          <button class="tb" id="stop" type="button" title="Stop and go back to the start">■ Stop</button>
+          <button class="tb click" id="click" type="button" aria-pressed="false" title="Play a metronome click with the mix">Metronome</button>
+          <div class="clock" id="clock"><b id="time">0:00</b><span id="total"></span> · Bar <b id="bar">1</b> Beat <b id="beat">1</b></div>
+        </div>
+        <div class="bar" aria-hidden="true"><i id="cursor"></i></div>
+        <div class="status" id="status" aria-live="polite"></div>
+      </div>
+      <div class="hearrow">
+        <div class="hear" id="hear"></div>
+        <button class="all" id="all" type="button" hidden>Listen to all tracks</button>
+      </div>
+      <div class="mixer" id="mixer" role="group" aria-label="Mixer"></div>
+    </div>
+    <script>
+      const send = (type, data) => window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, data), "*");
+      const $ = (id) => document.getElementById(id);
+
+      // ---------------------------------------------------------------- state
+      let args = {};
+      const MOUNT = Math.random().toString(36).slice(2, 10);   // a remount starts a new sequence
+      let seq = 0;                 // last change sent
+      let ackSeq = 0;              // last change Python says it has applied (for this mount)
+      let commitTimer = null;
+      let built = false;
+      // Live controls, keyed by track id ("backing" for the backing). Volume in percent.
+      const ctl = {};
+      let tracks = [];             // [{id, name, url, fp, startDelaySec, bufferOffsetSec}]
+      let backing = null;          // {url, fp, durationSec} or null
+      let metronome = false;
+
+      // ---------------------------------------------------------------- the one listening rule
+      // Mute always wins. If anything is soloed (the backing included), only soloed tracks are heard.
+      function anySolo() { return allIds().some((id) => ctl[id] && ctl[id].solo); }
+      function heard(id) {
+        const c = ctl[id]; if (!c) return false;
+        if (c.mute || c.vol <= 0) return false;
+        return anySolo() ? !!c.solo : true;
+      }
+      function allIds() { return (backing ? ["backing"] : []).concat(tracks.map((t) => t.id)); }
+      function why(id) {
+        const c = ctl[id]; if (!c) return "";
+        if (c.mute) return "Muted";
+        if (anySolo() && !c.solo) return "Not heard — another track is soloed";
+        if (c.vol <= 0) return "Volume 0%";
+        if (c.solo) return "Solo";
+        return "";
+      }
+      function nameOf(id) { if (id === "backing") return "Backing"; const t = tracks.find((x) => x.id === id); return t ? t.name : id; }
+
+      // ---------------------------------------------------------------- audio engine
+      let audioCtx = null, masterGain = null, startedAt = 0, countInStartedAt = 0, rafId = null, metroTimer = null;
+      let sources = [];            // retired on stop
+      const gains = {};            // id -> GainNode of the running mix
+      let generation = 0;          // every Play gets a token; a decode after Stop cannot schedule anything
+      let state = "stopped";       // stopped | loading | playing | paused
+      let sessionDuration = 0;
+      let lastPosSaveMs = 0;
+      const buffers = {};          // fp -> Promise<AudioBuffer>, decoded once per mount
+      // Nothing may be scheduled at the clock's current value: by the time start() runs that instant has
+      // passed and Web Audio plays immediately (Issue 78 measured ~32 ms). Everything goes this far ahead.
+      const SCHEDULE_LEAD_MIN_SEC = 0.12;
+      // A take shorter than its own negative Align offset would disappear (multitrack_align_contract.MIN_AUDIBLE_SEC).
+      const MIN_AUDIBLE_SEC = 0.05;
+      const FETCH_TIMEOUT_MS = 60000;
+
+      function barDuration() { return Number(args.bar_duration) || (60 / (Number(args.bpm) || 100)) * (Number(args.beats_per_bar) || 4); }
+      function beatDuration() { return 60 / (Number(args.bpm) || 100); }
+      function countInBeats() { return Math.max(0, Number(args.count_in_bars) || 0) * (Number(args.beats_per_bar) || 4); }
+      function scheduleLead(ctx) {
+        const base = Number(ctx.baseLatency) || 0, out = Number(ctx.outputLatency) || 0;
+        return Math.max(SCHEDULE_LEAD_MIN_SEC, (base + out) * 2);
+      }
+
+      // Same resolution as the recorder (Cloud serves the app under /~/+/; Streamlit media is "/media/...").
+      function resolveAssetUrl(url, here, parentHref) {
+        const raw = String(url || "");
+        if (/^(data:|blob:|https?:)/i.test(raw)) return raw;
+        if (raw.startsWith("/") && !raw.startsWith("//")) {
+          let serverBase = "";
+          try {
+            const loc = new URL(here);
+            const i = loc.pathname.indexOf("/component/");
+            if (i >= 0) serverBase = loc.origin + loc.pathname.slice(0, i + 1);
+            if (!serverBase) { const s = loc.searchParams.get("streamlitUrl"); if (s) serverBase = s.endsWith("/") ? s : s + "/"; }
+          } catch (e) {}
+          if (serverBase) return new URL(raw.slice(1), serverBase).href;
+        }
+        return new URL(raw, parentHref || here).href;
+      }
+
+      async function fetchDecode(url) {
+        const ctl2 = new AbortController();
+        const timer = setTimeout(() => ctl2.abort(), FETCH_TIMEOUT_MS);
+        try {
+          let base = window.location.href;
+          try { base = window.parent.location.href; } catch (e) {}
+          const res = await fetch(resolveAssetUrl(url, window.location.href, base), { signal: ctl2.signal });
+          const type = res.headers.get("content-type") || "";
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          if (/^text\/html/i.test(type)) throw new Error("a web page came back instead of audio");
+          const bytes = await res.arrayBuffer();
+          const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          return await new Offline(1, 1, 44100).decodeAudioData(bytes);
+        } finally { clearTimeout(timer); }
+      }
+      function bufferFor(fp, url) {
+        if (!fp || !url) return Promise.resolve(null);
+        if (!buffers[fp]) {
+          buffers[fp] = fetchDecode(url).catch((e) => { delete buffers[fp]; throw e; });
+        }
+        return buffers[fp];
+      }
+      function prefetch() {
+        // Decode in the background as soon as the parts are known, so Play starts at once.
+        allIds().forEach((id) => {
+          const src = id === "backing" ? backing : tracks.find((t) => t.id === id);
+          if (src) bufferFor(src.fp, src.url).catch(() => {});
+        });
+      }
+
+      function targetGain(id) {
+        const c = ctl[id]; if (!c || !heard(id)) return 0;
+        return Math.max(0, Number(c.vol) || 0) / 100;
+      }
+      function applyGains() {
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        Object.keys(gains).forEach((id) => {
+          const g = gains[id];
+          try { g.gain.cancelScheduledValues(now); g.gain.setTargetAtTime(targetGain(id), now, 0.015); }
+          catch (e) { g.gain.value = targetGain(id); }
+        });
+      }
+
+      function playClick(when, accent) {
+        const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+        osc.frequency.value = accent ? 1180 : 760;
+        g.gain.setValueAtTime(accent ? 0.35 : 0.18, when);
+        g.gain.exponentialRampToValueAtTime(0.001, when + 0.07);
+        osc.connect(g); g.connect(masterGain); osc.start(when); osc.stop(when + 0.08);
+      }
+      function scheduleCountIn(startTime) {
+        const beats = countInBeats(), bpb = Number(args.beats_per_bar) || 4;
+        for (let i = 0; i < beats; i++) playClick(startTime + i * beatDuration(), i % bpb === 0);
+        return startTime + beats * beatDuration();
+      }
+      function startMetronome(ctx, fromTime, run) {
+        // On the audio clock with a lookahead (setInterval + currentTime drifted against the music).
+        const beat = beatDuration(), bpb = Number(args.beats_per_bar) || 4, HORIZON = 0.5;
+        let next = Math.max(fromTime, ctx.currentTime);
+        next = fromTime + Math.ceil((next - fromTime) / beat) * beat;
+        const tick = () => {
+          if (run !== generation || audioCtx !== ctx || !metronome) { metroTimer = null; return; }
+          if (ctx.state === "running") {
+            while (next < ctx.currentTime + HORIZON) {
+              const n = Math.round((next - fromTime) / beat);
+              if (next > ctx.currentTime) playClick(next, n % bpb === 0);
+              next += beat;
+            }
+          }
+          metroTimer = setTimeout(tick, 150);
+        };
+        tick();
+      }
+
+      function fmt(s) { s = Math.max(0, s); return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); }
+      function showPosition(music) {
+        const bd = barDuration();
+        $("time").textContent = fmt(music);
+        $("bar").textContent = String(Math.floor(music / bd) + 1);
+        $("beat").textContent = String(Math.floor((music % bd) / beatDuration()) + 1);
+        $("cursor").style.width = (sessionDuration > 0 ? Math.min(100, (music / sessionDuration) * 100) : 0) + "%";
+      }
+
+      function setState(s, label) {
+        state = s;
+        $("play").textContent = s === "playing" ? "⏸ Pause" : (s === "paused" ? "▶ Resume" : (s === "loading" ? "Getting ready…" : "▶ Play mix"));
+        $("play").disabled = s === "loading" || !tracksOrBacking();
+        $("stop").disabled = s === "stopped";
+        $("status").textContent = label || "";
+        setHeight();
+      }
+      function tracksOrBacking() { return tracks.length > 0 || !!backing; }
+
+      function stopAll(label) {
+        // Retire the run first: an in-flight decode checks this token before it schedules anything.
+        generation += 1;
+        if (rafId) cancelAnimationFrame(rafId);
+        if (metroTimer) clearTimeout(metroTimer);
+        rafId = null; metroTimer = null;
+        sources.forEach((s) => { try { s.stop(); } catch (e) {} });
+        sources = [];
+        Object.keys(gains).forEach((k) => delete gains[k]);
+        if (audioCtx) { try { audioCtx.close(); } catch (e) {} }
+        audioCtx = null;
+        showPosition(0);
+        $("bar").textContent = "1"; $("beat").textContent = "1";
+        // Layer chord strips follow this clock; a stopped player must never advance them.
+        mtPublishClock(0, false);
+        // Stop means the beginning, so there is no position left to remember.
+        try { forgetPosition(); } catch (e) {}
+        setState("stopped", label || "");
+      }
+
+      function updateTransport() {
+        if (!audioCtx) return;
+        // Seconds from the START OF THE COUNT-IN: the layer chord strips line their bars up against this.
+        mtPublishClock(audioCtx.currentTime - countInStartedAt, true);
+        const music = Math.max(0, audioCtx.currentTime - startedAt);
+        // 12-05: the count-in message ends on beat 1 (it used to stay up for the whole song).
+        if (state === "playing" && audioCtx.currentTime >= startedAt && $("status").textContent.startsWith("Counting in")) {
+          $("status").textContent = "Playing.";
+        }
+        showPosition(music);
+        const nowMs = Date.now();
+        if (nowMs - lastPosSaveMs > 400) { lastPosSaveMs = nowMs; savePosition(audioCtx.currentTime - countInStartedAt, true); }
+        if (music > sessionDuration + 0.25) { stopAll("Finished. Press Play mix to hear it again."); return; }
+        rafId = requestAnimationFrame(updateTransport);
+      }
+
+      async function playFromStart() {
+        stopAll();
+        const run = ++generation;
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const ctx = audioCtx;
+        masterGain = ctx.createGain(); masterGain.gain.value = 0.95; masterGain.connect(ctx.destination);
+        setState("loading", "Getting the tracks ready…");
+        // ---- Decode everything BEFORE choosing when the music starts (Issue 78). Every track is decoded and
+        // scheduled - a muted one plays at gain 0 - so unmuting during playback is instant and stays in time.
+        let backingBuf = null; const layerBufs = [];
+        try {
+          if (ctx.state === "suspended") await ctx.resume();
+          if (backing) backingBuf = await bufferFor(backing.fp, backing.url);
+          for (const t of tracks) {
+            const b = await bufferFor(t.fp, t.url);
+            if (b) layerBufs.push({ track: t, buffer: b });
+          }
+        } catch (e) {
+          if (run === generation) { stopAll("This mix could not be loaded. Try Play mix again, or reload the page."); }
+          return;
+        }
+        // Stopped, or Play pressed again, while that was loading.
+        if (run !== generation || audioCtx !== ctx) return;
+
+        // ---- One authoritative start, now that nothing else has to be awaited.
+        const countInStart = ctx.currentTime + scheduleLead(ctx);
+        const musicStart = scheduleCountIn(countInStart);
+        startedAt = musicStart; countInStartedAt = countInStart;
+        let maxEnd = musicStart;
+
+        if (backingBuf) {
+          const src = ctx.createBufferSource();
+          src.buffer = backingBuf;
+          src.loop = !!args.loop_backing;
+          // Wrap at the musical length (bars x loops), not inside the one-second decay pad (Issue 59).
+          const musicalEnd = Number(backing.durationSec) || 0;
+          if (src.loop && musicalEnd > 0 && musicalEnd < backingBuf.duration) { src.loopStart = 0; src.loopEnd = musicalEnd; }
+          const g = ctx.createGain(); g.gain.value = targetGain("backing");
+          src.connect(g); g.connect(masterGain); gains.backing = g;
+          src.start(musicStart);
+          const cycle = src.loop && src.loopEnd > 0 ? src.loopEnd : backingBuf.duration;
+          maxEnd = Math.max(maxEnd, musicStart + cycle * (src.loop ? 4 : 1));
+          sources.push(src);
+        }
+        for (const entry of layerBufs) {
+          const t = entry.track, buf = entry.buffer;
+          const src = ctx.createBufferSource(); src.buffer = buf;
+          const g = ctx.createGain(); g.gain.value = targetGain(t.id);
+          src.connect(g); g.connect(masterGain); gains[t.id] = g;
+          // The shared Align / placement contract, resolved in Python (multitrack_take_placement): a positive
+          // offset delays the start; a negative one begins part-way into the take, exactly as the download does.
+          const startDelay = Math.max(0, Number(t.startDelaySec) || 0);
+          let bufferOffset = Math.max(0, Number(t.bufferOffsetSec) || 0);
+          if (bufferOffset > 0 && buf.duration - bufferOffset < MIN_AUDIBLE_SEC) bufferOffset = Math.max(0, buf.duration - MIN_AUDIBLE_SEC);
+          const when = musicStart + startDelay;
+          src.start(when, bufferOffset);
+          maxEnd = Math.max(maxEnd, when + Math.max(0, buf.duration - bufferOffset));
+          sources.push(src);
+        }
+        sessionDuration = Math.max(1, maxEnd - musicStart);
+        $("total").textContent = " / " + fmt(sessionDuration);
+        setState("playing", countInBeats() > 0 ? "Counting in — everything starts together on beat 1." : "Playing.");
+        updateTransport();
+        if (metronome) startMetronome(ctx, musicStart, run);
+      }
+
+      async function pause() {
+        if (!audioCtx || state !== "playing") return;
+        try { await audioCtx.suspend(); } catch (e) {}
+        if (rafId) cancelAnimationFrame(rafId); rafId = null;
+        const t = audioCtx.currentTime - countInStartedAt;
+        mtPublishClock(t, false); savePosition(t, false);
+        setState("paused", "Paused.");
+      }
+      async function resume() {
+        if (!audioCtx || state !== "paused") return;
+        try { await audioCtx.resume(); } catch (e) {}
+        setState("playing", audioCtx.currentTime < startedAt ? "Counting in — everything starts together on beat 1." : "Playing.");
+        updateTransport();
+        if (metronome && !metroTimer) startMetronome(audioCtx, startedAt, generation);
+      }
+
+      // ---------------------------------------------------------------- the shared clock + remembered position
+      function mtPublishClock(t, playing) {
+        try { window.parent[String(args.clock_key || "__mtClock")] = { t: Number(t) || 0, playing: !!playing, at: Date.now() }; } catch (e) {}
+      }
+      // Issue 77B: a position is remembered against the song/project it belongs to and reset only by its token.
+      function posKey() { return "mtpos::" + String(args.position_context || "multitrack"); }
+      function savePosition(t, playing) {
+        try { sessionStorage.setItem(posKey(), JSON.stringify({ token: String(args.position_token || "0"), t: Math.max(0, Number(t) || 0), playing: !!playing })); } catch (e) {}
+      }
+      function forgetPosition() { try { sessionStorage.removeItem(posKey()); } catch (e) {} }
+      function restorePosition() {
+        let saved = null;
+        try { saved = JSON.parse(sessionStorage.getItem(posKey()) || "null"); } catch (e) { saved = null; }
+        if (!saved || String(saved.token) !== String(args.position_token || "0")) { forgetPosition(); mtPublishClock(0, false); return; }
+        const t = Math.max(0, Number(saved.t) || 0);
+        showPosition(Math.max(0, t - countInBeats() * beatDuration()));
+        // Restoring a position is not a command to play; it is published honestly as NOT playing.
+        mtPublishClock(t, false);
+        if (t > 0) $("status").textContent = "Press Play mix to start from the beginning.";
+      }
+
+      // ---------------------------------------------------------------- the mixer UI
+      function renderMixer() {
+        const m = $("mixer");
+        m.innerHTML = "";
+        const ids = allIds();
+        if (!ids.length) { m.innerHTML = '<div class="empty">Record an instrument to start your mix.</div>'; return; }
+        ids.forEach((id) => {
+          // Handlers look the control up when used: a later render from the page replaces these objects.
+          const isBk = id === "backing", c0 = ctl[id];
+          const row = document.createElement("div");
+          row.className = "trk" + (isBk ? " backing" : "");
+          row.dataset.id = id;
+          const max = isBk ? 150 : 200;
+          row.innerHTML =
+            '<div class="who"><strong></strong><div class="state"></div></div>' +
+            '<div class="vol"><input type="range" min="0" max="' + max + '" step="5"><output></output></div>' +
+            '<button class="tg mute" type="button" aria-pressed="false">Mute</button>' +
+            '<button class="tg solo" type="button" aria-pressed="false">Solo</button>';
+          row.querySelector("strong").textContent = isBk ? "Backing track" : nameOf(id);
+          const r = row.querySelector("input");
+          r.setAttribute("aria-label", (isBk ? "Backing track" : nameOf(id)) + " volume");
+          r.value = String(c0.vol);
+          r.addEventListener("input", () => { ctl[id].vol = Number(r.value); refresh(); applyGains(); commit(350); });
+          r.addEventListener("change", () => commit(0));
+          row.querySelector(".mute").setAttribute("aria-label", "Mute " + (isBk ? "backing track" : nameOf(id)));
+          row.querySelector(".solo").setAttribute("aria-label", "Solo " + (isBk ? "backing track" : nameOf(id)));
+          row.querySelector(".mute").addEventListener("click", () => { ctl[id].mute = !ctl[id].mute; refresh(); applyGains(); commit(0); });
+          row.querySelector(".solo").addEventListener("click", () => { ctl[id].solo = !ctl[id].solo; refresh(); applyGains(); commit(0); });
+          m.appendChild(row);
+        });
+        refresh();
+      }
+      function refresh() {
+        document.querySelectorAll(".trk").forEach((row) => {
+          const id = row.dataset.id, c = ctl[id];
+          if (!c) return;
+          row.querySelector("output").textContent = Math.round(c.vol) + "%";
+          const r = row.querySelector("input"); if (Number(r.value) !== Number(c.vol)) r.value = String(c.vol);
+          row.querySelector(".mute").setAttribute("aria-pressed", String(!!c.mute));
+          row.querySelector(".solo").setAttribute("aria-pressed", String(!!c.solo));
+          row.querySelector(".state").textContent = why(id);
+          row.classList.toggle("silent", !heard(id));
+          row.classList.toggle("soloed", !!c.solo);
+        });
+        const ids = allIds(), h = ids.filter(heard).map(nameOf);
+        $("hear").innerHTML = !ids.length ? "" : (h.length ? "You hear: <b></b>" : "<b>Nothing is playing out loud.</b> Unmute a track or turn a volume up.");
+        if (h.length) $("hear").querySelector("b").textContent = h.join(", ");
+        $("all").hidden = !ids.some((id) => ctl[id] && (ctl[id].mute || ctl[id].solo));
+        $("click").setAttribute("aria-pressed", String(!!metronome));
+        setHeight();
+      }
+
+      // ---------------------------------------------------------------- talking to the page
+      function commit(delayMs) {
+        if (commitTimer) clearTimeout(commitTimer);
+        commitTimer = setTimeout(() => {
+          commitTimer = null;
+          seq += 1;
+          const controls = {};
+          allIds().forEach((id) => { const c = ctl[id]; controls[id] = { volume: Math.round(c.vol) / 100, mute: !!c.mute, solo: !!c.solo }; });
+          send("streamlit:setComponentValue", { value: { mount: MOUNT, seq, controls, metronome: !!metronome } });
+        }, Math.max(0, delayMs || 0));
+      }
+      function pending() { return commitTimer !== null || seq > ackSeq; }
+
+      function adoptArgs(a) {
+        args = a || {};
+        const ack = args.applied || {};
+        if (ack.mount === MOUNT) ackSeq = Math.max(ackSeq, Number(ack.seq) || 0);
+        // Parts: a changed fingerprint means different audio.
+        const newTracks = (args.tracks || []).map((t) => ({
+          id: String(t.id), name: String(t.name || t.id), url: String(t.url || ""), fp: String(t.fp || ""),
+          startDelaySec: Number(t.startDelaySec) || 0, bufferOffsetSec: Number(t.bufferOffsetSec) || 0,
+          volume: Number(t.volume), mute: !!t.mute, solo: !!t.solo,
+        }));
+        const b = args.backing && args.backing.url ? args.backing : null;
+        const newBacking = b ? { url: String(b.url), fp: String(b.fp || ""), durationSec: Number(b.duration_sec) || 0,
+                                  volume: Number(b.volume), mute: !!b.mute, solo: !!b.solo } : null;
+        const shape = (bk, ts) => (bk ? "B" + bk.fp : "") + "|" + ts.map((t) => t.id + ":" + t.fp + ":" + t.name + ":" + t.startDelaySec + ":" + t.bufferOffsetSec).join(",");
+        const audioChanged = shape(newBacking, newTracks) !== shape(backing, tracks);
+        tracks = newTracks; backing = newBacking;
+        // Controls: the page is authoritative unless this frame has a change it has not applied yet.
+        const fresh = !pending();
+        const want = {};
+        if (backing) want.backing = backing;
+        tracks.forEach((t) => (want[t.id] = t));
+        Object.keys(ctl).forEach((id) => { if (!(id in want)) delete ctl[id]; });
+        Object.keys(want).forEach((id) => {
+          const w = want[id], isBk = id === "backing";
+          const vol = Math.round((Number.isFinite(w.volume) ? w.volume : (isBk ? 0.75 : 1)) * 100);
+          if (!ctl[id] || fresh) ctl[id] = { vol, mute: !!w.mute, solo: !!w.solo };
+        });
+        if (fresh) metronome = !!args.metronome;
+        if (audioChanged && state !== "stopped") stopAll("The tracks changed. Press Play mix to hear the new mix.");
+        if (audioChanged || !built) { renderMixer(); prefetch(); } else { refresh(); }
+        applyGains();
+        if (!built) { built = true; restorePosition(); setState("stopped", $("status").textContent); }
+        else setState(state, $("status").textContent);
+      }
+
+      // ---------------------------------------------------------------- frame height
+      let lastH = 0;
+      function setHeight() {
+        const h = Math.ceil(document.body ? document.body.scrollHeight : 0);
+        if (h <= 0 || h === lastH) return;
+        lastH = h; send("streamlit:setFrameHeight", { height: h + 4 });
+      }
+      try { new ResizeObserver(() => setHeight()).observe(document.body); } catch (e) { setInterval(setHeight, 500); }
+
+      // ---------------------------------------------------------------- wiring
+      $("play").addEventListener("click", () => {
+        if (state === "playing") pause(); else if (state === "paused") resume(); else playFromStart();
+      });
+      $("stop").addEventListener("click", () => stopAll("Stopped."));
+      $("restart").addEventListener("click", () => playFromStart());
+      $("click").addEventListener("click", () => {
+        metronome = !metronome; refresh(); commit(0);
+        if (metronome && audioCtx && state === "playing" && !metroTimer) startMetronome(audioCtx, startedAt, generation);
+      });
+      $("all").addEventListener("click", () => {
+        // Clears every Mute and Solo; volumes stay exactly as they are.
+        allIds().forEach((id) => { ctl[id].mute = false; ctl[id].solo = false; });
+        refresh(); applyGains(); commit(0);
+      });
+      window.addEventListener("pagehide", () => { if (audioCtx) savePosition(audioCtx.currentTime - countInStartedAt, false); });
+      window.addEventListener("message", (event) => {
+        if (!event.data || event.data.type !== "streamlit:render") return;
+        adoptArgs(event.data.args || {});
+      });
+      // Test hook (read-only): what the mixer is doing right now.
+      window.__mtMixerState = () => ({
+        state, mount: MOUNT, seq, ackSeq, generation, ctx: audioCtx ? audioCtx.state : null,
+        controls: JSON.parse(JSON.stringify(ctl)), heard: allIds().filter(heard),
+        gains: Object.fromEntries(Object.keys(gains).map((k) => [k, gains[k].gain.value])),
+        position: audioCtx ? audioCtx.currentTime - startedAt : 0, sources: sources.length, metronome,
+      });
+      send("streamlit:componentReady", { apiVersion: 1 });
+      setHeight();
+    </script>
+  </body>
+</html>

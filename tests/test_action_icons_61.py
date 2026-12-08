@@ -126,7 +126,7 @@ class ExportLibraryButtonsUseTheSharedMap(unittest.TestCase):
         for verb, label in (
             ("play", "Play"),
             ("download", "Download"),
-            ("analyze", "Send to Upload Analysis"),
+            ("analyze", "Send to AI Coaching"),
             ("delete", "Delete"),
         ):
             self.assertIn(f'action_label("{verb}", "{label}")', self.src)
@@ -135,7 +135,7 @@ class ExportLibraryButtonsUseTheSharedMap(unittest.TestCase):
         self.assertIn('action_label("save", "Save Export")', self.src)
 
     def test_no_export_button_label_is_a_bare_string(self):
-        for label in ('"Play"', '"Delete"', '"Send to Upload Analysis"'):
+        for label in ('"Play"', '"Delete"', '"Send to AI Coaching"'):
             self.assertNotIn(f"button({label}", self.src)
 
 
@@ -148,7 +148,7 @@ class SavedHistoryButtonsUseTheSharedMap(unittest.TestCase):
         self.assertIn('action_label("load", load_button_label)', self.src)
 
     def test_the_load_project_caller_is_untouched(self):
-        self.assertIn('load_button_label="Load Project"', self.src)
+        self.assertIn('load_button_label="Open"', self.src)
 
     def test_compact_delete_uses_the_shared_wastebasket_with_a_fallback(self):
         self.assertIn('semantic_action_icon("delete") or "✕"', self.src)

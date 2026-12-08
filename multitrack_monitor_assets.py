@@ -225,13 +225,13 @@ def asset_label(
     if not text:
         return default
     if text == BACKING_ASSET_ID:
-        return "the generated backing track"
+        return "the backing track"
     slot = asset_slot(text)
     if slot:
         name = ""
         if isinstance(session_state, Mapping):
             name = str(session_state.get(f"mt_name_{slot}") or "").strip()
-        return f"your {name or slot} layer"
+        return f"your {name or slot} recording"
     return default
 
 
@@ -269,29 +269,29 @@ def monitor_failure_message(
     if duration and ("expected" in error or "decoded" in error):
         why = duration
         what = (
-            "Prepare the backing again so it matches this project"
+            "Make the backing track again in Step 1 so it matches this project"
             if asset_slot(ack.get("failed_asset")) == "" and str(ack.get("failed_asset") or "") == BACKING_ASSET_ID
-            else "Record that layer again"
+            else "Record that instrument again"
         )
     elif "decode" in error:
-        why = "its audio could not be played by this browser"
+        why = "this browser couldn't play it"
         what = (
-            "Prepare the backing again"
+            "Make the backing track again in Step 1"
             if str(ack.get("failed_asset") or "") == BACKING_ASSET_ID
-            else "Record or upload that layer again"
+            else "Record that instrument again"
         )
     elif "http" in error or "fetch" in error or "abort" in error:
-        why = "it could not be fetched from the app"
+        why = "the app couldn't send it"
         what = "Try again"
     else:
-        why = "it could not be loaded"
+        why = "it didn't load"
         what = "Try again"
     tail = (
-        " Recording is held back so a take can never be aligned against parts you did not hear."
+        " Recording waits until everything you'll hear has loaded, so your take always lines up."
         if not excluded_any
         else ""
     )
-    return f"**Recording is unavailable:** {who} could not be loaded — {why}. {what}, or record without that part.{tail}"
+    return f"**Recording is unavailable:** {who} didn't load — {why}. {what}, or record without it.{tail}"
 
 
 def failure_detail(session_state: Mapping[str, Any], slot: str) -> str:
@@ -382,8 +382,7 @@ def excluded_notice(session_state: Mapping[str, Any]) -> str:
     else:
         listed = ", ".join(names[:-1]) + " and " + names[-1]
     return (
-        f"Recording without {listed}. That part will not play while you record and the take is "
-        "measured against what actually played."
+        f"Recording without {listed}: it won't play while you record."
     )
 
 

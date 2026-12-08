@@ -83,6 +83,26 @@ def stage_routed_music_coach_insight(
     action = (getattr(coach_resp, "diagnostics", None) or {}).get("open_in_missions")
     if isinstance(action, dict) and (isinstance(action.get("example"), dict) or isinstance(action.get("motif"), dict)):
         insight["open_in_missions"] = action  # the card's "Open in Missions" button (exact example, not regenerated)
+    _ex = (getattr(coach_resp, "diagnostics", None) or {}).get("generated_exercise")
+    try:
+        from ami_backing_exercise import practice_target as _practice_target
+    except ImportError:
+        _practice_target = lambda e: isinstance(e, dict) and e.get("engine_detail") == "song_improvisation"
+    if isinstance(_ex, dict) and _ex.get("id") and _practice_target(_ex):
+        # Stage C: the card's "Practice with Backing" button (re-checked against the stored version and the active song on click)
+        insight["practice_with_backing"] = {"exercise_id": str(_ex["id"]), "song_title": str((_ex.get("context") or {}).get("song_title") or ""),
+                                            "section": str((_ex.get("provenance") or {}).get("section") or "")}
+    try:  # Stage F: an imported melody (or a version of it) on this card can be saved exactly as shown
+        from music_coach_ami import conversation_state as _cs
+        from music_coach_ami.exercise_imported import is_imported as _is_imported
+
+        _ver = _cs.current_version(session_state)
+        _vex = (_ver or {}).get("exercise") or {}
+        _shown = str((getattr(coach_resp, "diagnostics", None) or {}).get("generated_exercise_id") or "")
+        if _is_imported(_vex) and _vex.get("id") and _shown == str(_vex["id"]):
+            insight["save_exercise"] = {"exercise_id": str(_vex["id"])}
+    except Exception:
+        pass
     try:  # up to three next questions, each an exact phrase AMI executes (deterministic, no model call)
         from music_coach_ami.followup_suggestions import attach_to_insight, song_context_from_request
 

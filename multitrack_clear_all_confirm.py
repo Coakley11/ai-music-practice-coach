@@ -23,8 +23,8 @@ __all__ = ["CONFIRM_KEY", "cancel_clear_all", "clear_all_pending", "clear_all_wa
 #: Armed by the first press of Clear All; consumed by Confirm or Cancel (and by the clear itself).
 CONFIRM_KEY = "_mt_clear_all_confirm"
 
-_KEEP_LINE = ("Clear All never deletes a saved project or its stored audio: saved projects stay in "
-              "the Library and can be loaded again.")
+_KEEP_LINE = ("Clearing never deletes a saved project: your saved projects stay under "
+              "Open a saved project.")
 
 
 def request_clear_all(session_state: Any) -> None:
@@ -88,8 +88,8 @@ def _server_only_note(session_state: Mapping[str, Any]) -> str:
     layers = status.get("layers") if isinstance(status.get("layers"), Mapping) else {}
     if not status.get("cloud_enabled") or any(w != "account" for w in layers.values()) \
             or status.get("backing") == "server_only":
-        return ("Note: this project's recordings are kept on this server only, not in your account, so "
-                "a restart of the app can lose them. Clear All does not delete them.")
+        return ("Note: this project's recordings aren't in your account, so they can be lost if the app "
+                "restarts. Clearing doesn't delete them.")
     return ""
 
 
@@ -112,32 +112,31 @@ def clear_all_warning(session_state: Mapping[str, Any]) -> dict[str, Any]:
     level = "warning"
     if state == WORK_NONE or not layers:
         level = "info"
-        lines.append("There are no recorded layers here. Clearing resets the workspace: the prepared "
-                     "backing, the mix and the layer settings.")
+        lines.append("Nothing is recorded yet. Clearing resets the backing track and the mix settings.")
     elif state == WORK_UNSAVED_TAKE:
-        lines.append(f"**These recordings are not in any saved project: {_names(layers)}.** Clearing "
-                     "deletes them permanently.")
+        lines.append(f"**These recordings aren't in any saved project: {_names(layers)}.** Clearing "
+                     "deletes them for good.")
         kept = _kept_with_save_layer(session_state, layers)
         if kept:
-            lines.append(f"{_names(kept)} {'was' if len(kept) == 1 else 'were'} kept with Save Layer, but "
-                         "that copy is only on this server until you save the project, so it is deleted too.")
-        lines.append("To keep them, press Cancel and use **Save as New Project** first.")
+            lines.append(f"{_names(kept)} {'was' if len(kept) == 1 else 'were'} kept with Keep take, but "
+                         "that isn't saved for good until you save the project, so it is deleted too.")
+        lines.append("To keep them, press Cancel and use **Save project** first.")
     elif state == WORK_LOADED_CHANGED:
         if _session_saw_save_or_load(session_state):
             lines.append(f"**{_project_name(session_state)} has changes that are not saved yet.** Clearing "
-                         "loses those changes - new or re-recorded layers and changed settings.")
+                         "loses those changes: new or re-recorded instruments and changed settings.")
         else:
             # Restored automatically (refresh / restart): nothing in this session confirms it matches the saved
             # version, so say "may" rather than claim changes that might not exist.
-            lines.append(f"**{_project_name(session_state)} may have changes that are not saved** - this "
-                         "session cannot confirm it still matches the saved version. Clearing loses any such "
+            lines.append(f"**{_project_name(session_state)} may have changes that are not saved** - we "
+                         "can't tell whether it still matches the saved version. Clearing loses any such "
                          "changes.")
-        lines.append("The last saved version of the project stays in the Library. To keep the changes, "
-                     "press Cancel and use **Save Changes** first.")
+        lines.append("The last saved version of the project is kept. To keep the changes too, "
+                     "press Cancel and use **Save project** first.")
     else:
         level = "info"
         lines.append(f"Everything here is saved in {_project_name(session_state)}. Clearing only empties "
-                     "the workspace.")
+                     "this page.")
         note = _server_only_note(session_state)
         if note:
             lines.append(note)

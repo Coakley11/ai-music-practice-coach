@@ -25,13 +25,17 @@ from multitrack_switch_intent import (
     CHOICE_CANCEL,
     CHOICE_CONTINUE_EDITING,
     CHOICE_DISCARD,
+    CHOICE_SAVE_AND_START_NEW,
     CHOICE_SAVE_AS_NEW,
     CHOICE_SAVE_CHANGES,
+    CHOICE_START_NEW_WITHOUT_SAVING,
     KIND_LOAD_PROJECT,
     KIND_NEW_PROJECT,
     KIND_PRACTICE_KEY,
     KIND_SONG,
+    clear_pending,
     describe_pending,
+    pending_switch,
     resolve_choice,
     switch_is_pending,
 )
@@ -60,6 +64,8 @@ _CHOICE_VERBS = {
     CHOICE_CONTINUE_EDITING: "edit",
     CHOICE_DISCARD: "delete",
     CHOICE_CANCEL: "cancel",
+    CHOICE_SAVE_AND_START_NEW: "save",
+    CHOICE_START_NEW_WITHOUT_SAVING: "new",
 }
 
 
@@ -95,11 +101,23 @@ def choice_help(choice: str, record: dict[str, Any] | None = None) -> str:
     take = f"the {title} recording" if title else "this recording"
     named_for = title or "its song"
     on_multitrack = bool(record.get("_on_multitrack"))
+    if choice == CHOICE_SAVE_AND_START_NEW:
+        if str(record.get("state") or "") == "loaded_with_changes":
+            return ("Save your changes into the project you have open, then start an empty "
+                    "recording.")
+        return (f"Keep {take} as a new saved project, then start an empty recording. "
+                "If saving does not work, nothing is replaced.")
+    if choice == CHOICE_START_NEW_WITHOUT_SAVING:
+        if str(record.get("state") or "") == "loaded_with_changes":
+            return ("Leave out the changes made since the project was last saved and start an "
+                    "empty recording. The saved version is kept.")
+        return (f"Start an empty recording without keeping {take}. "
+                "Projects you already saved are not touched.")
     if choice == CHOICE_SAVE_CHANGES:
-        return ("Save these changes into the project you have open in Project Library, "
+        return ("Save these changes into the project you have open, "
                 "then carry on with the change you asked for.")
     if choice == CHOICE_SAVE_AS_NEW:
-        return (f"Save {take} as its own new project in Project Library (named for "
+        return (f"Save {take} as its own new project (named for "
                 f"{named_for}), then carry on with the change you asked for. "
                 "Existing projects are not overwritten.")
     if choice == CHOICE_CONTINUE_EDITING:
@@ -110,9 +128,9 @@ def choice_help(choice: str, record: dict[str, Any] | None = None) -> str:
     if choice == CHOICE_DISCARD:
         if str(record.get("state") or "") == "loaded_with_changes":
             return ("Throw away only the changes made since the project was last saved, "
-                    "then carry on. The saved version in Project Library is kept.")
-        return (f"Throw away {take} (its layers, mix and prepared backing), then carry "
-                "on. Projects already saved in Project Library are not touched.")
+                    "then carry on. The saved version is kept.")
+        return (f"Throw away {take} (its recordings, mix and backing track), then carry "
+                "on. Projects you already saved are not touched.")
     if choice == CHOICE_CANCEL:
         return ("Undo the change you asked for and stay on this page. The recording "
                 "stays exactly as it is.")
@@ -224,7 +242,7 @@ def _save_action(st_obj: Any, session_state: Any, *, save_mode: str, song_title:
 
                 name = default_project_name(session_state, song_title=own_title)
             except Exception:
-                name = "Multitrack session"
+                name = "My project"
         ok, item_key, err = save_multitrack_session_with_notes(
             session_state,
             project_name=name,
@@ -313,6 +331,15 @@ def render_switch_prompt(
 ) -> bool:
     """Render the held question, if there is one. True when it rendered."""
     if not switch_is_pending(session_state):
+        return False
+    if str(pending_switch(session_state).get("kind") or "") == KIND_PRACTICE_KEY:
+        # 12-05: a Practice Key change no longer asks. A question held from before that change
+        # (restored with the session) is dropped; the sidebar already shows the key it kept.
+        clear_pending(session_state)
+        try:
+            session_state.pop("_mt_pk_held_target", None)
+        except Exception:
+            pass
         return False
     if not _site_owns_the_prompt(session_state, where):
         # Two render sites, one question. On the Multitrack page the inline copy is the

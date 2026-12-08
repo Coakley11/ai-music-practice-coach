@@ -133,13 +133,15 @@ def _parse_tonality_and_key(low: str) -> tuple[str, str]:
 
     tonic = ""
     # "in Bb harmonic minor" / "in the key of F#" / "Bb minor"
+    # The tonic must not run on into a word ("in bar 12" is not "in B", 2026-12-02), and the article "a" is a key only with a
+    # scale word after it ("in a minor", not "in a jazzy style").
     m = re.search(
-        r"\bin\s+(?:concert\s+)?(?:the\s+key\s+of\s+)?([A-Ga-g](?:#|b)?)\s*"
-        r"(?:harmonic\s+minor|melodic\s+minor|natural\s+minor|minor\s+pentatonic|"
+        r"\bin\s+(?:concert\s+)?(?:the\s+key\s+of\s+)?([A-Ga-g](?:#|b)?)(?![a-z])\s*"
+        r"(harmonic\s+minor|melodic\s+minor|natural\s+minor|minor\s+pentatonic|"
         r"major\s+pentatonic|dorian|mixolydian|lydian|phrygian|locrian|blues|major|minor)?",
         low,
     )
-    if m:
+    if m and not (m.group(1) == "a" and not m.group(2) and "key of" not in m.group(0)):
         tonic = m.group(1)[0].upper() + m.group(1)[1:]
     if not tonic:
         m2 = re.search(r"\b([A-Ga-g](?:#|b)?)\s+(?:harmonic|melodic|natural)?\s*minor\b", low)

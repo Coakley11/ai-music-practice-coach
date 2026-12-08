@@ -198,7 +198,7 @@ def save_layer_take(session_state: MutableMapping[str, Any], slot: str, *, st: A
     try:
         from multitrack_draft_store import mark_draft_saved, read_draft, write_draft
     except ImportError:
-        return {"ok": False, "where": "session_only", "error": "the layer store is not available", "bytes": len(data)}
+        return {"ok": False, "where": "session_only", "error": "this device couldn't keep the recording", "bytes": len(data)}
     fail = {"ok": False, "where": "session_only", "bytes": len(data)}
     try:
         kept, _meta, _why = read_draft(session_state, slot, st=st)
@@ -222,17 +222,15 @@ def layer_save_message(result: Mapping[str, Any] | None, layer_name: str) -> tup
     """(level, text) for a Save layer result. Never "success": a layer is not in the account until the project is."""
     name = str(layer_name or "This layer").strip() or "This layer"
     if not isinstance(result, Mapping):
-        return ("warning", f"**{name}**: the save could not be confirmed. The recording is still here in this "
-                           "session - press **Save layer** again.")
+        return ("warning", f"**{name}**: we couldn't confirm the take was kept. It is still here - press "
+                           "**Keep take** again.")
     if result.get("ok"):
-        return ("warning", f"**{name}** is saved as a layer on this app's server, so it comes back after a refresh. "
-                           "It is **not in your account** yet: a restart of the app can lose it. To keep it in "
-                           "your account, save the project in **Project Library**.")
+        # 2026-12-03: "Keep take" adds the take to this project; it is NOT saved for good until the project is.
+        return ("info", f"**{name}** is in your mix. **Save your project** (Step 4) to keep it for good.")
     if str(result.get("error") or "") == "no_audio":
-        return ("warning", "Record or upload audio first.")
-    return ("error", f"**{name}** could not be saved ({result.get('error') or 'unknown error'}). The recording is "
-                     "still here in this session - nothing was deleted. Press **Save layer** again, or save the "
-                     "project in **Project Library**.")
+        return ("warning", "Record a take first.")
+    return ("error", f"**{name}** couldn't be kept ({result.get('error') or 'unknown error'}). The take is still "
+                     "here - nothing was deleted. Press **Keep take** again, or save your project.")
 
 
 def set_layer_save_flash(session_state: MutableMapping[str, Any], slot: str, message: tuple[str, str]) -> None:
@@ -306,10 +304,7 @@ def discard_button_label(session_state: MutableMapping[str, Any], slot: str) -> 
 #: whether or not Save layer was pressed, so its only copy is a file on the app's server, which a
 #: restart replaces. Nothing here may say "saved for good" or "on this device" about that.
 LONG_TAKE_NOTICE = (
-    "Long recordings are kept as a temporary file on the app's server: they come back after a "
-    "refresh or a dropped connection, but **a restart of the app can lose them, saved or not.** "
-    "**Save layer** alone does not keep a long recording permanently - to keep it, save the project "
-    "in **Project Library**."
+    "This is a long recording: **save your project** soon. Until you do, it can be lost if the app restarts."
 )
 
 
@@ -334,12 +329,11 @@ def take_status_line(session_state: MutableMapping[str, Any], slot: str) -> str:
     restored = bool(session_state.get(f"mt_draft_restored_{slot}"))
     long_take = _take_is_long(session_state, slot)
     if is_take_saved(session_state, slot):
-        line = "Saved layer — it plays with the mix and exports."
+        line = "Kept — it plays in your mix."
     else:
-        line = ("**Unsaved Draft — Temporary.** Press **Save layer** to keep this recording, or "
-                "**Discard take** to record again.")
+        line = "**New take, not kept yet.** Listen, then press **Keep take** or **Try again**."
     if restored:
-        line += " Brought back after the page reloaded."
+        line += " (Brought back after the page reopened.)"
     if long_take:
         line += " " + LONG_TAKE_NOTICE
     return line

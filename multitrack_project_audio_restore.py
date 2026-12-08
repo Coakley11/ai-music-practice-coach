@@ -308,6 +308,7 @@ def record_project_save_status(session_state: Any, fields: dict) -> dict:
     except Exception:
         cloud_on = False
     layers: dict[str, str] = {}
+    names: dict[str, str] = {}
     for track in (fields or {}).get("tracks") or []:
         if not isinstance(track, dict) or track.get("deleted"):
             continue
@@ -315,6 +316,7 @@ def record_project_save_status(session_state: Any, fields: dict) -> dict:
         if not (track.get("local_path") or track.get("storage_ref") or summary.get("has_audio")):
             continue
         slot = str(track.get("slot") or "")
+        names[slot] = str(track.get("name") or track.get("layer_name") or slot)
         if track.get("cloud_verified"):
             layers[slot] = "account"
         elif track.get("local_path"):
@@ -324,27 +326,33 @@ def record_project_save_status(session_state: Any, fields: dict) -> dict:
     backing = ""
     if (fields or {}).get("backing_storage_ref") or (fields or {}).get("backing_local_path"):
         backing = "account" if fields.get("backing_cloud_verified") else "server_only"
-    status = {"cloud_enabled": cloud_on, "layers": layers, "backing": backing}
+    status = {"cloud_enabled": cloud_on, "layers": layers, "backing": backing, "names": names}
     session_state[SAVE_STATUS_KEY] = status
     return status
 
 
 def project_save_message(status: dict | None, success_label: str) -> tuple[str, str]:
-    """(level, text). Success only when every layer is confirmed in the account."""
+    """(level, text). Success only when every recording is confirmed in the account.
+
+    2026-12-03: worded for a musician - what happened, what it means, what to do - with the instrument names
+    they gave, and no storage terms. The facts behind each message are unchanged.
+    """
     if not isinstance(status, dict):
         # MT-1: no recorded status (an exception before it was written, an older code path) is not
         # evidence that anything reached the account - it used to read as a plain success.
-        return "warning", (f"{success_label}, but where the recordings were stored could not be confirmed. "
-                           "Press Save Changes to try again; until then a restart of the app can lose them.")
+        return "warning", (f"{success_label}, but we couldn't confirm your recordings were stored. "
+                           "Press Save project again; until then they can be lost if the app restarts.")
     layers = status.get("layers") or {}
+    names = status.get("names") if isinstance(status.get("names"), dict) else {}
     if not status.get("cloud_enabled"):
-        return "info", (f"{success_label}. Cloud storage is not set up for this app, so the recordings are "
-                        "kept on this server only and a restart of the app can lose them.")
-    behind = sorted(s for s, w in layers.items() if w != "account")
+        # 12-05: short - the "Saved in this app only" status right above says what that means and what to do
+        # (it used to be repeated three times in Step 4).
+        return "info", f"{success_label} in this app."
+    behind = sorted(str(names.get(s) or s) for s, w in layers.items() if w != "account")
     if status.get("backing") == "server_only":
         behind.append("the backing track")
     if not behind:
         n = len(layers)
-        return "success", f"{success_label} - {n} layer{'s' if n != 1 else ''} saved to your account."
-    return "error", (f"{success_label}, but {', '.join(behind)} did NOT reach your account storage: kept on this "
-                     "server only, which a restart of the app can lose. Press Save Changes to try again.")
+        return "success", f"{success_label} — {n} recording{'s' if n != 1 else ''} saved to your account."
+    return "error", (f"{success_label}, but {', '.join(behind)} didn't reach your account. Press Save project "
+                     "again; until then it can be lost if the app restarts.")

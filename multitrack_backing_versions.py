@@ -282,31 +282,35 @@ def resolve_backing(
     return out
 
 
-def _slot_list(slots: Iterable[str]) -> str:
-    names = [str(s) for s in slots]
+def _slot_list(slots: Iterable[str], session_state: Mapping[str, Any] | None = None) -> str:
+    """The instruments' own names ("Alto Sax"), not their storage slots ("Sax / winds"), when known."""
+    ss = session_state if isinstance(session_state, Mapping) else {}
+    names = [str(ss.get(f"mt_name_{s}") or s) for s in slots]
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def resolution_message(res: Mapping[str, Any]) -> tuple[str, str]:
+def resolution_message(res: Mapping[str, Any], session_state: Mapping[str, Any] | None = None) -> tuple[str, str]:
     """(level, text) for the Export and Transport panels; ("", "") when nothing needs saying."""
     status = res.get("status")
     if status == STATUS_MATCHED and not res.get("is_current"):
         slots = (res.get("slots_by_fp") or {}).get(res.get("fp")) or []
         return "info", (
-            f"Using the backing {_slot_list(slots)} {'was' if len(slots) == 1 else 'were'} recorded with "
-            "(an earlier preparation), not the one prepared since. Newly recorded layers use the current backing."
+            f"Your finished recording uses the backing track {_slot_list(slots, session_state)} "
+            f"{'was' if len(slots) == 1 else 'were'} recorded with, not the one you made since. Anything you "
+            "record now uses the new one."
         )
     if status == STATUS_MISSING:
         slots = (res.get("slots_by_fp") or {}).get(res.get("fp")) or []
         return "error", (
-            f"{_slot_list(slots)} {'was' if len(slots) == 1 else 'were'} recorded with a backing whose audio is no "
-            "longer available (it was never saved with a project, or the app restarted). It will not be replaced "
-            "with a different one. Untick Include backing to export the layers alone, or record again."
+            f"{_slot_list(slots, session_state)} {'was' if len(slots) == 1 else 'were'} recorded with a backing "
+            "track that is no longer available (it was never saved in a project, or the app restarted). We won't "
+            "swap in a different one. Choose Without backing track to use the instruments on their own, or "
+            "record again."
         )
     if status == STATUS_CONFLICT:
         return "warning", (
-            "These layers were recorded against different backing preparations. Choose which backing to use "
-            "below, or export without backing, so they are not mixed against the wrong one by accident."
+            "Your instruments were recorded with different versions of the backing track. Choose which one "
+            "goes in your finished recording, so nothing is mixed with the wrong one."
         )
     return "", ""
 
@@ -316,9 +320,10 @@ def conflict_options(res: Mapping[str, Any], session_state: Mapping[str, Any]) -
     current = current_fp(session_state)
     out: list[tuple[str, str]] = []
     for fp, slots in (res.get("slots_by_fp") or {}).items():
-        tag = " (current)" if fp == current else ""
-        out.append((fp, f"Backing used by {_slot_list(slots)}{tag}"))
-    out.append((NO_BACKING, "Export without backing"))
+        tag = " (the newest)" if fp == current else ""
+        names = _slot_list(slots, session_state)
+        out.append((fp, f"The one {names} {'was' if len(list(slots)) == 1 else 'were'} recorded with{tag}"))
+    out.append((NO_BACKING, "No backing track"))
     return out
 
 

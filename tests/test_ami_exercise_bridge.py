@@ -300,8 +300,31 @@ class TestLegacyPathPreserved(unittest.TestCase):
         ami = {"chart_sections": {"Chorus": ["Am7", "D7", "Gmaj7", "Cmaj7"]}, "chart_sections_key": "Am",
                "chart_sections_in_practice_key": True, "practice_focus_section": "Chorus"}
         _r, resp, session = submit("Give me a minor pentatonic lick over the chorus", ami=ami)
+        # Routing: never the Mission bridge, whatever the vocabulary word ("pentatonic") in the request.
         self.assertNotIn("exercise_bridge", resp.diagnostics)
-        self.assertNotIn(AMI_LAST_EXERCISE_KEY, session)
+        self.assertNotEqual(resp.diagnostics.get("exercise_engine"), ENGINE_NAME)
+        # AMI phase 2 (Stage B) stores a song-improvisation line as AMI's own exercise. A piano lick is one line on one treble staff
+        # (the clef it was shown in is part of what is stored, 4b50c446), so it is stored - and must be exactly what was shown.
+        stored = session.get(AMI_LAST_EXERCISE_KEY)
+        self.assertIsNotNone(stored, resp.diagnostics.get("song_improv_exercise_failed"))
+        self.assertEqual(stored["intent"]["engine_route"], ROUTE_LEGACY)
+        self.assertNotEqual(stored["intent"]["engine_route"], ROUTE_BRIDGE)
+        self.assertEqual((stored.get("engine_detail"), stored["intent"]["vocabulary"]), ("song_improvisation", "song_improvisation"))
+        self.assertEqual(stored["provenance"]["section"], "Chorus")
+        # Identity: the stored exercise is the version on screen.
+        from music_coach_ami import conversation_state as cs
+
+        self.assertEqual(cs.current_version(session)["exercise"]["id"], stored["id"])
+        # Notation: a single treble-clef line (no second voice, no grand staff), re-rendered byte for byte from what is stored.
+        abc = resp.notation_abc
+        self.assertIn("clef=treble", abc)
+        self.assertNotIn("V:", abc)
+        self.assertNotIn("%%score", abc)
+        self.assertEqual(stored["provenance"]["clef"], "treble")
+        from music_coach_ami.exercise_model import GeneratedExercise
+        from music_coach_ami.exercise_song_improv import render
+
+        self.assertEqual(render(GeneratedExercise.from_dict(stored), bpm=int(stored.get("tempo_bpm") or 96)), abc)
 
 
 class TestLastExerciseIsolation(unittest.TestCase):

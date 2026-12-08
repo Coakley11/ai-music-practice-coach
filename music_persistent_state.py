@@ -924,6 +924,15 @@ _INSIGHT_KEYS = (
 )
 
 # Phase C canonical modules (grow as migration proceeds).
+# Backing state v2 (2026-12-04): see apply_music_disk_state.
+_V2_RECORD_ONLY_BACKING_KEYS = frozenset({
+    "backing_groove_style", "backing_track_bpm", "bpm", "backing_time_signature", "backing_time_signature_override",
+    "backing_time_signature_override_song",
+})
+_V2_SOURCE_STATE_KEYS = frozenset({
+    "backing_context", "_backing_play_session", "_backing_play_session_expired", "_backing_current_bpm_lock",
+})
+
 _WORKSPACE_KEYS: tuple[str, ...] = (
     "active_song_state",
     "studio_nav_state",
@@ -3435,7 +3444,20 @@ def apply_music_disk_state(
         pass
 
     ss.pop(SUITE_LOCAL_STATE_RESTORED_KEY, None)
+    # Backing settings: a copy that is not NEWER than this session's (its settings version, never a save timestamp)
+    # is this session's own write coming back, or an older / out-of-order one - the musician's newer edit stands
+    # (user, 2026-12-03: BPM 133 restored over by an older 139 seconds after the edit). Everything else restores.
+    try:
+        from backing_track_state import BACKING_RESTORABLE_PLAIN_KEYS, backing_payload_not_newer_than_local
+
+        _backing_payload_stale = bool(backing_payload_not_newer_than_local(ss, payload))
+    except ImportError:
+        BACKING_RESTORABLE_PLAIN_KEYS, _backing_payload_stale = frozenset(), False
+    if _backing_payload_stale:
+        ss["_backing_restore_skipped_reason"] = "not_newer_than_local"
     for key in _WORKSPACE_KEYS:
+        if key == "backing_track_state" and _backing_payload_stale:
+            continue
         if key in payload:
             try:
                 if key == "creative_workspace_state" and isinstance(payload[key], dict):
@@ -3552,6 +3574,15 @@ def apply_music_disk_state(
         if key in _INSIGHT_KEYS and preserve_insight:
             continue
         if key in ("studio_page", "page"):
+            continue
+        if key in _V2_RECORD_ONLY_BACKING_KEYS:
+            # Backing state v2 (user, 2026-12-04): the Feel / tempo / meter come back only through the active source's
+            # own saved record (the controls are a view of it). Restoring these loose keys put the previous source's
+            # values (a jam's 115) onto whichever song the restore made active.
+            continue
+        if _backing_payload_stale and key in (BACKING_RESTORABLE_PLAIN_KEYS | _V2_SOURCE_STATE_KEYS):
+            # Not newer than this session's settings (its own write coming back, or an older copy): the jam's
+            # context and play session stay as this session has them (a Feel change was reverted this way).
             continue
         if key == "_studio_page_snapshots" and isinstance(val, dict):
             ss[key] = copy.deepcopy(val)

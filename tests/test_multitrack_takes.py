@@ -35,8 +35,8 @@ class TestTakeLifecycle(unittest.TestCase):
         # Relabelled "Unsaved Draft - Temporary" at the musician's request: the line has to say a
         # draft is not kept for good. What this pins is unchanged - unsaved reads differently from
         # saved.
-        self.assertIn("Unsaved Draft", take_status_line(s, SLOT))
-        self.assertNotIn("Saved layer", take_status_line(s, SLOT))
+        self.assertIn("not kept yet", take_status_line(s, SLOT))
+        self.assertNotIn("Kept \u2014", take_status_line(s, SLOT))
         self.assertIn("Discard take", discard_button_label(s, SLOT))
 
     def test_saving_turns_the_take_into_a_layer(self):
@@ -44,7 +44,7 @@ class TestTakeLifecycle(unittest.TestCase):
         mark_take_unsaved(s, SLOT)
         mark_take_saved(s, SLOT)
         self.assertTrue(is_take_saved(s, SLOT))
-        self.assertIn("Saved layer", take_status_line(s, SLOT))
+        self.assertIn("Kept \u2014 it plays in your mix", take_status_line(s, SLOT))
         self.assertIn("Delete layer", discard_button_label(s, SLOT))
 
     def test_no_audio_means_no_status_line(self):
@@ -104,7 +104,7 @@ class TestRestoredProjects(unittest.TestCase):
         s = _session(**{SLOT: b"audio", OTHER: None})
         adopt_restored_layers_as_saved(s, MULTITRACK_SLOTS)
         self.assertTrue(is_take_saved(s, SLOT))
-        self.assertIn("Saved layer", take_status_line(s, SLOT))
+        self.assertIn("Kept \u2014 it plays in your mix", take_status_line(s, SLOT))
         self.assertFalse(is_take_saved(s, OTHER))
 
     def test_a_take_in_progress_keeps_its_unsaved_state_across_reruns(self):

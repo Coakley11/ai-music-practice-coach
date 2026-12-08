@@ -1142,9 +1142,15 @@ def build_applied_math_resume_url(
     )
 
 
+# Undo / redo are meant to be repeated ("undo", "undo" = two steps back): only a near-instant repeat is a double tap.
+_STEP_COMMAND_COOLDOWN_SECONDS = 5
+
+
 def _recent_duplicate_send(
     session_state: dict[str, Any] | None,
     fingerprint: str,
+    *,
+    cooldown_seconds: float = _SEND_COOLDOWN_SECONDS,
 ) -> bool:
     if not session_state:
         return False
@@ -1157,7 +1163,7 @@ def _recent_duplicate_send(
     if ts is None:
         return False
     age = (datetime.now(timezone.utc) - ts).total_seconds()
-    return age < _SEND_COOLDOWN_SECONDS
+    return age < cooldown_seconds
 
 
 def submit_analytical_question(
@@ -1691,7 +1697,9 @@ def _execute_coach_question_submit(
         pre_payload["question_id"] = semantic_fp
         pre_payload["resume_key"] = f"ai:question:{semantic_fp}"
 
-    if _recent_duplicate_send(session_state, question_id):
+    _step_cmd = bool(re.match(r"^\s*(?:please\s+)?(?:undo|redo)(?:\s+(?:that|it|the\s+last\s+change))?\s*[.!]*\s*$", q, re.I))
+    if _recent_duplicate_send(session_state, question_id,
+                              cooldown_seconds=_STEP_COMMAND_COOLDOWN_SECONDS if _step_cmd else _SEND_COOLDOWN_SECONDS):
         last = session_state.get("_ami_last_send")
         last_path = ""
         if isinstance(last, dict):

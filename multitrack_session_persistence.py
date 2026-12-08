@@ -28,6 +28,8 @@ MT_WORKSPACE_WATCH_KEYS = (
     "mt_metronome_playback",
     "mt_use_backing_monitor",
     "include_backing_mix",
+    "mt_backing_mute",
+    "mt_backing_solo",
 )
 
 FREE_LAYERING_SCOPE = "Free layering (no backing)"
@@ -256,8 +258,20 @@ def reset_multitrack_working_session(session_state: dict[str, Any]) -> None:
     # MT-2 D3/D4: the next project's saved context is registered afresh.
     session_state.pop("_mt_project_context_mid", None)
     for key in list(session_state.keys()):
-        if key.startswith(("mt_vol_", "mt_delay_", "mt_name_", "mt_mute_", "mt_solo_")):
+        if key.startswith(("mt_vol_", "mt_delay_", "mt_name_", "mt_mute_", "mt_solo_", "_mt_remove_pending_")):
             session_state.pop(key, None)
+    # 2026-12-03: which instruments are on the page, which one is open, and the backing's own Mute / Solo
+    # belong to the project being replaced (a loaded project brings its own back).
+    for key in ("mt_added_slots", "mt_active_slot", "mt_backing_mute", "mt_backing_solo"):
+        session_state.pop(key, None)
+    # Step 5 reverb belongs to the project too (12-06); a loaded one brings its own. Set, not
+    # removed: a removed checkbox value comes back from the browser on the next run.
+    try:
+        from multitrack_mixer_state import reset_reverb
+
+        reset_reverb(session_state)
+    except ImportError:
+        pass
     try:
         clear_multitrack_page_snapshot(session_state)
     except Exception:

@@ -222,7 +222,7 @@ def render_multitrack_export_library(
                         use_container_width=True,
                     )
             with bc3:
-                if st_module.button(action_label("analyze", "Send to Upload Analysis"), key=f"mt_export_analyze_{eid}"):
+                if st_module.button(action_label("analyze", "Send to AI Coaching"), key=f"mt_export_analyze_{eid}"):
                     ok, err = send_export_to_upload_analysis(session_state, eid, st=st_module)
                     if ok:
                         try:
@@ -247,3 +247,84 @@ def render_multitrack_export_library(
         with st_module.expander("Export library diagnostics (?dev=1)", expanded=False):
             for key, val in diag.items():
                 st_module.markdown(f"**{key}:** `{html.escape(str(val))}`")
+
+
+#: What the last Send to AI Coaching did, for Technical details and tests.
+MT_SEND_TO_COACHING_STATUS_KEY = "_mt_send_to_coaching_status"
+
+
+def send_finished_mix_to_coaching(
+    st_module: Any,
+    session_state: dict[str, Any],
+    wav_bytes: bytes,
+    *,
+    song_title: str,
+    track_items: list[dict[str, Any]],
+    include_backing: bool,
+    backing_volume: float,
+) -> tuple[bool, str]:
+    """Step 5 "Send to AI Coaching" (12-05): the finished mix goes straight to Upload Analysis.
+
+    Reuses what the Export Library's own send already does - no second coaching path: the mix is kept as a
+    saved mix (the same row Save Export makes; the same mix twice is one row), then that row is handed to
+    Upload Analysis, which can reload it after a refresh. If the copy cannot be stored, the recording is still
+    handed over for this visit. The Multitrack project itself is written first, so the musician can come back
+    to it. Returns ``(ok, message)``; the caller navigates.
+    """
+    if not wav_bytes:
+        return False, "There is no finished recording yet."
+    try:
+        from multitrack_mixer_state import commit_all_multitrack_mixer_widgets
+        from multitrack_session_persistence import flush_multitrack_workspace_snapshot
+
+        commit_all_multitrack_mixer_widgets(session_state)
+        flush_multitrack_workspace_snapshot(session_state, st=st_module)
+    except Exception:
+        pass
+    try:
+        from multitrack_activity import capture_mix
+
+        capture_mix(session_state, wav_bytes, track_items, include_backing=include_backing)
+    except Exception:
+        pass
+    saved, eid, save_err = save_multitrack_export_from_session(
+        session_state,
+        wav_bytes,
+        song_title=song_title,
+        track_items=track_items,
+        include_backing=include_backing,
+        backing_volume=backing_volume,
+        st=st_module,
+    )
+    if saved and eid:
+        ok, err = send_export_to_upload_analysis(session_state, eid, st=st_module)
+        if ok:
+            session_state[MT_SEND_TO_COACHING_STATUS_KEY] = {"ok": True, "export_id": eid, "kept": True}
+            return True, ""
+        save_err = err or save_err
+    # The copy could not be kept: hand the same audio over for this visit only.
+    from media_multitrack_export_catalog import (
+        build_multitrack_export_fields,
+        replace_upload_analysis_with_multitrack_export,
+    )
+
+    fields = build_multitrack_export_fields(
+        session_state,
+        wav_bytes,
+        song_title=song_title,
+        track_items=track_items,
+        include_backing=include_backing,
+        backing_volume=backing_volume,
+        st=st_module,
+    )
+    # A session-only id: Upload Analysis recognises the handoff by it (and, with no saved copy behind it,
+    # simply cannot reload it after a refresh).
+    import hashlib
+
+    fields["export_id"] = "unsaved-" + hashlib.sha256(bytes(wav_bytes)).hexdigest()[:12]
+    ok, err = replace_upload_analysis_with_multitrack_export(session_state, fields, audio=wav_bytes)
+    session_state[MT_SEND_TO_COACHING_STATUS_KEY] = {"ok": bool(ok), "export_id": fields["export_id"], "kept": False,
+                                                     "error": str(save_err or err or "")}
+    if not ok:
+        return False, "Your recording could not be prepared for AI Coaching. Try again, or download it instead."
+    return True, ""

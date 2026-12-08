@@ -908,3 +908,67 @@ def export_catalog_diagnostics(session_state: dict[str, Any], *, st: Any | None 
         "last_send_to_upload_analysis_status": ss.get(_LAST_SEND_TO_ANALYSIS_STATUS_KEY),
         "ami_excludes_raw_audio": True,
     }
+
+
+def multitrack_handoff_summary(session_state: dict[str, Any]) -> str:
+    """One plain line on Upload Analysis: what came over from Multitrack (12-05), so the musician can check it
+    before starting the analysis. Empty when no Multitrack recording is loaded."""
+    if not upload_analysis_has_export_handoff(session_state):
+        return ""
+    ident = session_state.get(ANALYSIS_EXPORT_IDENTITY_KEY)
+    ident = ident if isinstance(ident, dict) else {}
+    meta = session_state.get(ANALYSIS_EXPORT_HANDOFF_META_KEY)
+    meta = meta if isinstance(meta, dict) else {}
+    bits: list[str] = []
+    song = str(ident.get("song_source_name") or meta.get("song_title") or "").strip()
+    if song:
+        bits.append(song)
+    key = str(ident.get("recording_concert_key_label") or "").strip()
+    if key:
+        bits.append(f"recorded in {key}")
+    bpm = ident.get("bpm") or meta.get("bpm")
+    try:
+        if bpm not in (None, "") and float(bpm) > 0:
+            bits.append(f"{int(round(float(bpm)))} BPM")
+    except (TypeError, ValueError):
+        pass
+    instruments = [str(i).strip() for i in (ident.get("instruments") or []) if str(i).strip()]
+    if instruments:
+        bits.append(", ".join(instruments[:6]))
+    mix = meta.get("mix_settings") if isinstance(meta.get("mix_settings"), dict) else {}
+    if mix:
+        bits.append("with backing track" if mix.get("include_backing_in_mix") else "without backing track")
+        if mix.get("reverb_applied"):
+            bits.append("reverb added")
+    if not bits:
+        return ""
+    return "From Multitrack: " + " · ".join(bits) + ". Check the details below, then start the analysis when you are ready."
+
+
+def multitrack_handoff_tempo(session_state: dict[str, Any]) -> int | None:
+    """The tempo a Multitrack recording was played at (its backing's BPM), while one is loaded; else None."""
+    if not upload_analysis_has_export_handoff(session_state):
+        return None
+    ident = session_state.get(ANALYSIS_EXPORT_IDENTITY_KEY)
+    meta = session_state.get(ANALYSIS_EXPORT_HANDOFF_META_KEY)
+    for src in (ident, meta):
+        if isinstance(src, dict) and src.get("bpm") not in (None, ""):
+            try:
+                n = int(round(float(src["bpm"])))
+            except (TypeError, ValueError):
+                continue
+            if n > 0:
+                return n
+    return None
+
+
+#: A handoff with no saved copy behind it (Send to AI Coaching when the copy could not be stored).
+UNSAVED_HANDOFF_PREFIX = "unsaved-"
+
+
+def multitrack_handoff_not_kept_note(session_state: dict[str, Any]) -> str:
+    """The plain limitation, while a recording WITHOUT a kept copy is loaded; else empty."""
+    if not str(session_state.get(ANALYSIS_EXPORT_HANDOFF_ID_KEY) or "").startswith(UNSAVED_HANDOFF_PREFIX):
+        return ""
+    return ("We couldn't keep a copy of this recording in Saved mixes, so it stays here only until you reload "
+            "or close the app. To keep it, go back to Multitrack and download it.")

@@ -170,16 +170,16 @@ def ready_text(*, beats: int, monitors: int, has_backing: bool) -> str:
     if has_backing:
         parts.append("the backing")
     if monitors == 1:
-        parts.append("your other layer")
+        parts.append("your other instrument")
     elif monitors > 1:
-        parts.append(f"your {monitors} other layers")
+        parts.append(f"your {monitors} other instruments")
     if not parts:
-        return "Record captures this layer on its own. Nothing else is playing."
+        return "Record captures this instrument on its own. Nothing else plays."
     if len(parts) == 1:
         listed = parts[0]
     else:
         listed = ", ".join(parts[:-1]) + " and " + parts[-1]
-    return f"Record starts {listed} together with your take, on one clock."
+    return f"Record plays {listed} while you play along."
 
 
 def _f(value: Any) -> float | None:

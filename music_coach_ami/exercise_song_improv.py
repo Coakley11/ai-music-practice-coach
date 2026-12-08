@@ -1,0 +1,601 @@
+"""Editable song improvisation (AMI phase 2, Stage B).
+
+A song improvisation / lick / phrase line over the active chart used to be shown and then forgotten, so "make it harder", "use more
+sixteenth notes", "undo" ... could only be answered with "that line isn't stored". This module stores the line the engine produced as a
+versioned ``GeneratedExercise`` - the engine's OWN concert-pitch events (pitch, octave, duration, bar, beat, chord, tone role) and the
+written events the player was shown - and answers revisions with deterministic operations on those events:
+
+* ``sixteenths`` - "use more sixteenth notes" / "make it harder": eighth notes on the beat become two sixteenths, the second a scale
+  passing tone or a chromatic approach into the next note; every other note, every duration total and every bar line is kept.
+* ``start_third`` - "start each phrase on the third": the first note of each phrase becomes the 3rd of its chord (nearest octave).
+* ``new_notes`` - "keep the rhythm but change the notes (to fit the harmony)": same onsets and durations, same up/down contour; strong
+  beats land on chord tones, the rest on the chord's scale, and the pitches differ from the old ones wherever the harmony allows.
+* ``descending`` - "make it descending": the contour is inverted (a rising line falls) and re-fitted to the same chords.
+* ``explain`` - read-only: every note named against the chord it sounds over.
+
+Nothing regenerates music: a revision that cannot be done is refused in words and the exercise is left exactly as it was. Undo / redo
+are the conversation's version history (``conversation_state``), so they restore exact earlier versions.
+
+The written part is always derived from concert pitch with the instrument's verified exact offset (octave included); version 1 is
+stored only if the line the player was shown IS that projection and re-renders byte-for-byte to the same notation.
+"""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+import re
+from dataclasses import replace
+from fractions import Fraction
+from typing import Any
+
+from music_coach_ami import scale_pattern_harmony as sph
+from music_coach_ami.exercise_model import ROUTE_LEGACY, ExerciseIntent, GeneratedExercise
+
+ENGINE = "musical_idea_engine"
+ENGINE_DETAIL = "song_improvisation"
+OBJECTS = frozenset({"improvisation", "lick", "phrase", "riff", "melody", "solo"})
+_CORE = ("R", "3", "5", "7", "6")
+_ROLE_LETTER_STEPS = {"R": 0, "9": 1, "3": 2, "11": 3, "5": 4, "6": 5, "13": 5, "7": 6}
+
+
+def _clean(value: object) -> str:
+    return str(value or "").strip()
+
+
+def _sha(obj: Any) -> str:
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def is_song_improv(exd: Any) -> bool:
+    d = exd.to_dict() if isinstance(exd, GeneratedExercise) else exd
+    return isinstance(d, dict) and d.get("engine") == ENGINE and d.get("engine_detail") == ENGINE_DETAIL
+
+
+# ------------------------------------------------------------------------------------------------------------------- events
+def _is_rest(ev: Any) -> bool:
+    return str(ev.duration or "").lower().startswith("rest") or not _clean(ev.spelled)
+
+
+def _midi(ev: Any) -> int:
+    return sph.midi_of(ev.spelled, int(ev.octave))
+
+
+def _onset_frac(ev: Any) -> Fraction:
+    return Fraction(float(ev.beat)).limit_denominator(12)
+
+
+def _strong(ev: Any) -> bool:
+    return _onset_frac(ev).denominator == 1
+
+
+def _chord_roles(chord: str) -> dict[int, str]:
+    try:
+        return sph.chord_tone_roles(chord) if _clean(chord) else {}
+    except Exception:
+        return {}
+
+
+def _chord_tones(chord: str) -> set[int]:
+    return {pc for pc, role in _chord_roles(chord).items() if role in _CORE}
+
+
+def _scale_names(chord: str, key: sph.KeyScale) -> list[str]:
+    try:
+        return list(sph.chord_scale_for(chord, key).notes)
+    except Exception:
+        return []
+
+
+def _spell_in_chord(pc: int, chord: str, key: sph.KeyScale) -> str:
+    """Spell a pitch class as the chord / its scale writes it (letter-correct), falling back to the chord-role letter."""
+    for name in _scale_names(chord, key):
+        if sph.pc_of(name) == pc:
+            return name
+    role = _chord_roles(chord).get(pc)
+    root, _q = sph._split_chord(chord)
+    if role in _ROLE_LETTER_STEPS and root:
+        try:
+            return sph._spell("CDEFGAB".index(root[0].upper()) + _ROLE_LETTER_STEPS[role], pc)
+        except Exception:
+            pass
+    from music_theory import spell_note_in_key
+
+    return spell_note_in_key(pc, key.token)
+
+
+def _allowed(ev: Any, key: sph.KeyScale, *, strong: bool) -> set[int]:
+    tones = _chord_tones(ev.chord)
+    if strong or not tones:
+        return tones
+    scale = {sph.pc_of(n) for n in _scale_names(ev.chord, key)}
+    return scale or tones
+
+
+def _place(ev: Any, midi: int, chord: str, key: sph.KeyScale, *, role: str = "") -> Any:
+    name = _spell_in_chord(midi % 12, chord, key)
+    return replace(ev, spelled=name, octave=sph.octave_for(name, midi), pitch_class=midi % 12,
+                   tone_role=role or ("chord_tone" if (midi % 12) in _chord_tones(chord) else "passing"))
+
+
+def serialize(events: Any) -> list[dict[str, Any]]:
+    from music_coach_ami.exercise_scale_pattern import serialize_events
+
+    return serialize_events(events)
+
+
+def events_from(rows: list[dict[str, Any]]) -> tuple[Any, ...]:
+    from music_coach_ami.exercise_scale_pattern import _events_from
+
+    return _events_from(rows)
+
+
+# ----------------------------------------------------------------------------------------------------------------- render
+def _composition(ex: GeneratedExercise, written_rows: list[dict[str, Any]]) -> Any:
+    from music_coach_ami.musical_idea_engine import MusicalIdeaComposition
+    from music_coach_ami.notation_profile import apply_register_override, notation_profile_for_instrument
+
+    prov = ex.provenance
+    profile = apply_register_override(notation_profile_for_instrument(ex.context.notation_instrument or ex.context.instrument),
+                                      _clean(prov.get("register")))
+    if _clean(prov.get("clef")) and _clean(prov.get("clef")) != _clean(profile.clef):
+        profile = replace(profile, clef=_clean(prov.get("clef")))   # the clef the line was shown in (a piano right-hand lick: treble)
+    return MusicalIdeaComposition(
+        events=events_from(written_rows), reference_key=_clean(prov.get("written_reference_key")), meter=ex.meter, bars=ex.bars,
+        object_type=_clean(prov.get("object_type")) or "improvisation", style=_clean(prov.get("style")), notation_profile=profile,
+        strategy=_clean(prov.get("strategy")), tonic=_clean(prov.get("written_tonic")), tonality=_clean(prov.get("written_tonality")),
+        scale_spelling=tuple(prov.get("written_scale_spelling") or ()), validation_errors=(), validation_ok=True,
+        motif_meta=dict(prov.get("motif_meta") or {}),
+    )
+
+
+def render(ex: GeneratedExercise, *, bpm: int) -> str:
+    """The same writer as the first answer, fed the stored WRITTEN events."""
+    from music_coach_ami.musical_idea_engine import composition_to_abc
+
+    abc, _diag = composition_to_abc(_composition(ex, ex.provenance["written_events"]), title=_clean(ex.provenance.get("title")),
+                                    bpm=int(bpm or 96))
+    return abc
+
+
+def _written_from_concert(concert: Any, ex: GeneratedExercise) -> list[Any]:
+    chord_map = dict(ex.provenance.get("chord_map") or {})
+    return sph.exact_written_events(concert, int(ex.provenance["offset"]), chord_fn=lambda c: chord_map.get(c, c))
+
+
+# ------------------------------------------------------------------------------------------------------------------ build
+def _rhythm(events: Any, meter: str) -> list[dict[str, Any]]:
+    from music_coach_ami.exercise_scale_pattern import _rhythm_events
+
+    return _rhythm_events(events, meter)
+
+
+def _fill_check(events: Any, meter: str, bars: int) -> tuple[bool, str]:
+    from music_coach_ami.musical_idea_engine import _beats_per_bar
+
+    total = sum(Fraction(r["dur"]) for r in _rhythm(events, meter))
+    per_bar = Fraction(_beats_per_bar(meter)).limit_denominator(4)
+    return total == per_bar * int(bars), f"{total} beats / {bars} bars"
+
+
+def _core_fields(concert: Any, meter: str) -> dict[str, Any]:
+    notes_ev = [e for e in concert if not _is_rest(e)]
+    chords: list[str] = []
+    assignment: list[int] = []
+    roles: list[str] = []
+    for e in notes_ev:
+        if e.chord not in chords:
+            chords.append(e.chord)
+        assignment.append(chords.index(e.chord))
+        roles.append(_chord_roles(e.chord).get(sph.pc_of(e.spelled), ""))
+    return {"notes": [_clean(e.spelled) for e in notes_ev], "midi": [_midi(e) for e in notes_ev], "rhythm_events": _rhythm(concert, meter),
+            "chords": chords, "chord_assignment": assignment, "chord_roles": roles, "n": len(notes_ev)}
+
+
+def build_exercise(*, concert: Any, written: Any, abc_shown: str, ctx: Any, key: sph.KeyScale, question: str, title: str, bpm: int,
+                   section: str, timeline: list[str], object_type: str, notation_instrument: str, level: str,
+                   passage: dict[str, Any] | None = None) -> GeneratedExercise:
+    """Version 1 from the engine's own result. Raises ``ValueError`` if it cannot be verified (the caller keeps the unstored answer)."""
+    from music_coach_ami.exercise_scale_pattern import _verify_pair, projection_offset
+
+    offset = projection_offset(notation_instrument, ctx)
+    c_all, w_all = list(concert.events), list(written.events)
+    if len(c_all) != len(w_all) or any(_is_rest(c) != _is_rest(w) for c, w in zip(c_all, w_all)):
+        raise ValueError("written and concert lines differ in shape")
+    # What the player READS is the truth: the written line can sit in a different octave from the engine's concert sketch (the written
+    # projection re-registers it for the instrument). The stored sounding line is the written line minus the exact offset, spelled as the
+    # engine spelled it - accepted only if every note differs from the engine's by whole octaves (same pitch classes).
+    fixed = []
+    for c, w in zip(c_all, w_all):
+        if _is_rest(c):
+            fixed.append(c)
+            continue
+        target = _midi(w) - offset
+        if (target - _midi(c)) % 12:
+            raise ValueError(f"written {w.spelled}{w.octave} is not a transposition of concert {c.spelled}{c.octave}")
+        fixed.append(replace(c, octave=sph.octave_for(c.spelled, target)))
+    c_all = fixed
+    c_notes = [e for e in c_all if not _is_rest(e)]
+    w_notes = [e for e in w_all if not _is_rest(e)]
+    if not c_notes:
+        raise ValueError("no notes")
+    _verify_pair(w_notes, c_notes, offset, notation_instrument, written.notation_profile)
+    meter = concert.meter or "4/4"
+    ok_fill, fill_detail = _fill_check(c_all, meter, int(concert.bars))
+    if not ok_fill:
+        raise ValueError(f"durations do not fill the bars ({fill_detail})")
+    chord_map = {c.chord: w.chord for c, w in zip(c_all, w_all) if c.chord}
+    core = _core_fields(c_all, meter)
+    intent = ExerciseIntent(raw_question=question, vocabulary="song_improvisation", form=object_type, scope="section",
+                            length_bars=int(concert.bars), level_override=level, engine_route=ROUTE_LEGACY,
+                            route_reason="song improvisation: AMI's own generator; stored by exercise_song_improv")
+    prov = {
+        "engine": ENGINE, "kind": ENGINE_DETAIL, "title": title, "object_type": object_type, "section": section,
+        "timeline_concert": list(timeline), "offset": offset, "chord_map": chord_map, "practice_concert_key": key.token,
+        "key": {"tonic": key.tonic, "tonality": key.tonality, "source": key.source},
+        "concert_events": serialize(c_all), "written_events": serialize(w_all),
+        "written_reference_key": written.reference_key, "written_tonic": written.tonic, "written_tonality": written.tonality,
+        "written_scale_spelling": list(written.scale_spelling), "style": written.style, "strategy": written.strategy,
+        "register": "", "clef": _clean(getattr(written.notation_profile, "clef", "")), "motif_meta": dict(getattr(written, "motif_meta", None) or {}), "ops": [],
+        "passage": dict(passage) if passage else None,   # Stage C2: exact bars of the chart (section, first/last bar, chord beats)
+    }
+    n = core["n"]
+    ex = GeneratedExercise(
+        id="ex-" + _sha({"m": core["midi"], "r": [(r["on"], r["dur"]) for r in core["rhythm_events"]], "c": core["chords"], "k": ENGINE_DETAIL}),
+        intent=intent, context=ctx, engine=ENGINE, engine_detail=ENGINE_DETAIL, vocabulary="song_improvisation",
+        collection_label=f"{object_type} over {section or 'the section'}", chord=core["chords"][0] if core["chords"] else "",
+        tonic=key.tonic, mode=key.tonality, notes=core["notes"], midi=core["midi"], rhythm_events=core["rhythm_events"], meter=meter,
+        bars=int(concert.bars), chord_roles=core["chord_roles"], chord_assignment=core["chord_assignment"], chords=core["chords"],
+        articulation=[""] * n, dynamics=[""] * n, accents=[False] * n, slur_groups=[0] * n,
+        validation={"ok": True, "checks": [{"name": "written_equals_concert_plus_offset", "ok": True, "detail": f"+{offset}"},
+                                          {"name": "durations_fill_bars", "ok": True, "detail": fill_detail}], "info": {"offset": offset}},
+        provenance=prov, tempo_bpm=int(bpm or 96),
+    )
+    ex.written = {"applied": bool(ctx.written_transposition_applied), "key": ctx.written_key or ctx.concert_key,
+                  "notes": [_clean(e.spelled) for e in w_notes], "midi": [_midi(e) for e in w_notes], "semitones": offset}
+    if render(ex, bpm=bpm) != abc_shown:
+        raise ValueError("re-rendering the stored line does not reproduce the notation shown")
+    return ex
+
+
+def _derive(parent: GeneratedExercise, concert: list[Any], op: str, summary: str, extra: dict[str, Any]) -> GeneratedExercise:
+    """A new version from new concert events: written derived with the verified offset, everything re-checked."""
+    ok_fill, fill_detail = _fill_check(concert, parent.meter, parent.bars)
+    if not ok_fill:
+        raise ValueError(f"durations do not fill the bars ({fill_detail})")
+    written = _written_from_concert(concert, parent)
+    core = _core_fields(concert, parent.meter)
+    prov = copy.deepcopy(parent.provenance)
+    prov["concert_events"], prov["written_events"] = serialize(concert), serialize(written)
+    prov["ops"] = [*list(prov.get("ops") or []), op]
+    n = core["n"]
+    child = replace(
+        parent, id="ex-" + _sha({"m": core["midi"], "r": [(r["on"], r["dur"]) for r in core["rhythm_events"]], "c": core["chords"],
+                                 "ops": prov["ops"], "p": parent.id}),
+        notes=core["notes"], midi=core["midi"], rhythm_events=core["rhythm_events"], chords=core["chords"],
+        chord_assignment=core["chord_assignment"], chord_roles=core["chord_roles"], articulation=[""] * n, dynamics=[""] * n,
+        accents=[False] * n, slur_groups=[0] * n, provenance=prov, parent_id=parent.id,
+        transform={"kind": op, "summary": summary, **extra},
+        validation={"ok": True, "checks": [{"name": "durations_fill_bars", "ok": True, "detail": fill_detail},
+                                           {"name": "written_equals_concert_plus_offset", "ok": True, "detail": f"+{prov['offset']}"}],
+                    "info": {"offset": prov["offset"]}},
+    )
+    child.written = {**dict(parent.written), "notes": [_clean(e.spelled) for e in written if not _is_rest(e)],
+                     "midi": [_midi(e) for e in written if not _is_rest(e)]}
+    return child
+
+
+# ---------------------------------------------------------------------------------------------------------------- context
+def _key(ex: GeneratedExercise) -> sph.KeyScale:
+    k = ex.provenance.get("key") or {}
+    return sph.KeyScale(tonic=_clean(k.get("tonic")) or "C", tonality=_clean(k.get("tonality")) or "major", source=_clean(k.get("source")))
+
+
+def _bounds(ex: GeneratedExercise) -> tuple[int, int]:
+    from music_coach_ami.exercise_scale_pattern import _concert_bounds
+
+    comp = _composition(ex, ex.provenance["written_events"])
+    return _concert_bounds(ex.context.notation_instrument or ex.context.instrument, comp.notation_profile, int(ex.provenance["offset"]))
+
+
+def _concert(ex: GeneratedExercise) -> list[Any]:
+    return list(events_from(ex.provenance["concert_events"]))
+
+
+def _nearest(target: int, pcs: set[int], lo: int, hi: int, *, avoid: int | None = None) -> int | None:
+    cands = [m for m in range(lo, hi + 1) if m % 12 in pcs and m != avoid]
+    return min(cands, key=lambda m: (abs(m - target), m)) if cands else None
+
+
+# ------------------------------------------------------------------------------------------------------------------ ops
+class Refused(ValueError):
+    """The change cannot be made to this line; the exercise is left as it was."""
+
+
+def op_sixteenths(ex: GeneratedExercise) -> tuple[list[Any], str, dict[str, Any]]:
+    key, (lo, hi) = _key(ex), _bounds(ex)
+    events = _concert(ex)
+    eligible = [i for i, e in enumerate(events) if not _is_rest(e) and e.duration == "eighth" and _strong(e)
+                and i + 1 < len(events) and not _is_rest(events[i + 1])]
+    chosen = set(eligible[::2]) if len(eligible) > 1 else set(eligible)
+    if not chosen:
+        raise Refused("there are no on-beat eighth notes followed by another note to split into sixteenths")
+    out: list[Any] = []
+    added = 0
+    for i, e in enumerate(events):
+        if i not in chosen:
+            out.append(e)
+            continue
+        a, b = _midi(e), _midi(events[i + 1])
+        if abs(b - a) >= 3:
+            between = {m for m in range(min(a, b) + 1, max(a, b)) if m % 12 in _allowed(e, key, strong=False)}
+            mid = (a + b) / 2
+            pick = min(between, key=lambda m: (abs(m - mid), m)) if between else b - (1 if b > a else -1)
+            role = "passing" if between else "approach"
+        elif b != a:
+            pick, role = (b - 1 if b > a else b + 1), "approach"
+            if pick == a:
+                below = [m for m in range(a - 4, a) if m % 12 in _allowed(e, key, strong=False)]
+                pick, role = (max(below) if below else a - 1), "neighbor"
+        else:
+            above = [m for m in range(a + 1, a + 4) if m % 12 in _allowed(e, key, strong=False)]
+            pick, role = (min(above) if above else a + 1), "neighbor"
+        if not lo <= pick <= hi:
+            out.append(e)
+            continue
+        first = replace(e, duration="sixteenth")
+        second = _place(replace(e, duration="sixteenth", beat=float(_onset_frac(e) + Fraction(1, 4)), articulation=""), pick, e.chord, key, role=role)
+        out.extend([first, second])
+        added += 1
+    if not added:
+        raise Refused("no sixteenth-note passing tone fits the instrument's range here")
+    return out, f"{added} on-beat eighth note{'s' if added != 1 else ''} became two sixteenths (a passing or approach tone into the next note)", {"split": added}
+
+
+def _phrase_starts(events: list[Any]) -> list[int]:
+    starts, prev_rest = [], True
+    for i, e in enumerate(events):
+        if _is_rest(e):
+            prev_rest = True
+            continue
+        if prev_rest:
+            starts.append(i)
+        prev_rest = False
+    return starts
+
+
+def op_start_third(ex: GeneratedExercise) -> tuple[list[Any], str, dict[str, Any]]:
+    key, (lo, hi) = _key(ex), _bounds(ex)
+    events = _concert(ex)
+    changed = 0
+    starts = _phrase_starts(events)
+    for i in starts:
+        e = events[i]
+        third = [pc for pc, role in _chord_roles(e.chord).items() if role == "3"]
+        if not third or sph.pc_of(e.spelled) == third[0]:
+            continue
+        m = _nearest(_midi(e), {third[0]}, lo, hi)
+        if m is None:
+            continue
+        events[i] = _place(e, m, e.chord, key, role="chord_tone")
+        changed += 1
+    if not starts:
+        raise Refused("this line has no phrase starts")
+    if not changed:
+        raise Refused("every phrase already starts on the 3rd of its chord")
+    return events, f"{changed} of {len(starts)} phrase{'s' if len(starts) != 1 else ''} now start{'s' if changed == 1 else ''} on the 3rd of its chord", {"changed": changed}
+
+
+def op_new_notes(ex: GeneratedExercise) -> tuple[list[Any], str, dict[str, Any]]:
+    key, (lo, hi) = _key(ex), _bounds(ex)
+    events = _concert(ex)
+    orig = [(_midi(e) if not _is_rest(e) else None) for e in events]
+    out: list[Any] = []
+    prev_new = prev_orig = None
+    changed = total = 0
+    for e, om in zip(events, orig):
+        if om is None:
+            out.append(e)
+            continue
+        total += 1
+        pcs = _allowed(e, key, strong=_strong(e))
+        if prev_new is None:
+            m = _nearest(om, pcs, lo, hi, avoid=om) or om
+        else:
+            direction = (om > prev_orig) - (om < prev_orig)
+            cands = [x for x in range(lo, hi + 1) if x % 12 in pcs and ((x > prev_new) - (x < prev_new)) == direction]
+            if direction == 0:
+                cands = [prev_new] if prev_new % 12 in pcs else cands
+            different = [x for x in cands if x != om]
+            pool = different or cands
+            m = min(pool, key=lambda x: (abs(x - prev_new) if direction else 0, abs(x - om), x)) if pool else (_nearest(om, pcs, lo, hi) or om)
+        if m != om:
+            changed += 1
+        out.append(_place(e, m, e.chord, key) if m % 12 != om % 12 or m != om else e)
+        prev_new, prev_orig = m, om
+    if changed * 2 < total:
+        raise Refused("the harmony leaves too few other notes to make a genuinely different line with this rhythm")
+    return out, f"same rhythm and up/down shape; {changed} of {total} notes changed, strong beats on chord tones", {"changed": changed}
+
+
+def op_descending(ex: GeneratedExercise) -> tuple[list[Any], str, dict[str, Any]]:
+    key, (lo, hi) = _key(ex), _bounds(ex)
+    events = _concert(ex)
+    notes = [(_midi(e)) for e in events if not _is_rest(e)]
+    if len(notes) < 2:
+        raise Refused("the line is too short to change direction")
+    if notes[-1] < notes[0]:
+        raise Refused("the line already descends overall")
+    top = max(notes)
+    first = notes[0]
+    out, prev = [], None
+    for e in events:
+        if _is_rest(e):
+            out.append(e)
+            continue
+        target = (top + (top - first)) - _midi(e) if prev is None else None
+        mirrored = 2 * first - _midi(e) + (top - first)     # inversion around the line's first note, started from its highest note
+        pcs = _allowed(e, key, strong=_strong(e))
+        m = _nearest(mirrored if target is None else top, pcs, lo, hi)
+        if m is None:
+            raise Refused("the inverted line does not fit the instrument's range")
+        out.append(_place(e, m, e.chord, key))
+        prev = m
+    new = [_midi(e) for e in out if not _is_rest(e)]
+    if not new[-1] < new[0]:
+        raise Refused("inverting this line does not make it descend within the instrument's range")
+    return out, f"the line now falls from {out[0].spelled}{out[0].octave} to {[e for e in out if not _is_rest(e)][-1].spelled}" \
+                f"{[e for e in out if not _is_rest(e)][-1].octave} (contour inverted, re-fitted to the same chords)", {}
+
+
+OPS = {"sixteenths": op_sixteenths, "start_third": op_start_third, "new_notes": op_new_notes, "descending": op_descending}
+
+
+def explain(ex: GeneratedExercise) -> list[str]:
+    """Read-only: every note against the chord it sounds over."""
+    key = _key(ex)
+    lines, strong_total, strong_ct = [], 0, 0
+    by_bar: dict[int, list[str]] = {}
+    chords_in_bar: dict[int, list[str]] = {}
+    for e in _concert(ex):
+        if _is_rest(e):
+            continue
+        roles = _chord_roles(e.chord)
+        pc = sph.pc_of(e.spelled)
+        role = roles.get(pc, "")
+        if role in _CORE:
+            what = {"R": "root", "3": "3rd", "5": "5th", "7": "7th", "6": "6th"}[role]
+        elif role:
+            what = f"{role}th (tension)" if role != "9" else "9th (tension)"
+        elif pc in {sph.pc_of(n) for n in _scale_names(e.chord, key)}:
+            what = "scale tone (passing)"
+        else:
+            what = "chromatic " + (e.tone_role if e.tone_role in ("approach", "neighbor") else "passing tone")
+        if _strong(e):
+            strong_total += 1
+            strong_ct += role in _CORE
+        by_bar.setdefault(int(e.bar_index), []).append(f"{e.spelled} = {what}")
+        if e.chord and e.chord not in chords_in_bar.setdefault(int(e.bar_index), []):
+            chords_in_bar[int(e.bar_index)].append(e.chord)
+    for bar in sorted(by_bar):
+        lines.append(f"**Bar {bar + 1} ({' / '.join(chords_in_bar.get(bar) or ['—'])}, concert):** " + ", ".join(by_bar[bar]))
+    lines.insert(0, f"{strong_ct} of {strong_total} notes on the beat are chord tones (root, 3rd, 5th, 7th or 6th); the others connect them.")
+    return lines
+
+
+def prose(ex: GeneratedExercise) -> dict[str, Any]:
+    """Short text for a restored (undo / redo) version: what the line is and which changes it carries."""
+    prov = ex.provenance
+    names = {"harder": "harder (busier rhythm)", "sixteenths": "more sixteenth notes", "start_third": "phrases start on the 3rd",
+             "new_notes": "same rhythm, new notes", "descending": "descending"}
+    ops = [names.get(o, o) for o in prov.get("ops") or []]
+    steps = [f"Over {prov.get('section') or 'the section'}: " + " – ".join(ex.chords[:12]) + " (concert).",
+             "Changes in this version: " + (", ".join(ops) if ops else "none — the original line") + "."]
+    return {"direct_answer": f"**{prov.get('title') or 'Song improvisation'}**", "practice_steps": steps,
+            "what_to_listen_for": ["Chord tones land on the beat", "Even sixteenths where the rhythm gets busier"]}
+
+
+# ----------------------------------------------------------------------------------------------------------------- parsing
+_GENERATE = re.compile(r"\b(?:give|write|show|generate|create|build|make)\s+(?:me\s+)?(?:a|an|another|some|new)\b", re.I)
+_ASK_OP = [
+    ("explain", re.compile(r"^\s*(?:explain|why|what|how)\b.*\b(?:notes?|fit|chords?|harmony|work|this|it|line|improvisation)\b", re.I)),
+    ("new_notes", re.compile(r"\bkeep\s+(?:the\s+)?rhythm\b|\bsame\s+rhythm\b.*\b(?:different|new|other)\s+notes\b|\b(?:change|new|different)\s+notes\b.*\bsame\s+rhythm\b", re.I)),
+    ("start_third", re.compile(r"\b(?:start|begin)\w*\b.*\b(?:phrases?|each|every)\b.*\bthird\b|\bthird\b.*\bstart\w*\b.*\bphrases?\b", re.I)),
+    ("sixteenths", re.compile(r"\b(?:more|use|add|with)\b.*\bsixteenths?(?:\s+notes?)?\b|\bsixteenth[- ]notes?\b", re.I)),
+    ("harder", re.compile(r"\b(?:harder|more\s+(?:difficult|challenging|advanced)|make\s+(?:it|this)\s+(?:more\s+)?(?:difficult|advanced|challenging))\b", re.I)),
+    ("descending", re.compile(r"\bdescend(?:ing)?\b|\bgo(?:es)?\s+down\b|\bdownward\b", re.I)),
+]
+_UNSUPPORTED = [
+    ("swap in a different motif", re.compile(r"\b(?:different|another|new)\s+motif\b", re.I)),
+    ("carry it into the next section", re.compile(r"\bnext\s+section\b|\bthrough\s+the\s+next\b", re.I)),
+    ("use triplets", re.compile(r"\btriplets?\b", re.I)),
+    ("make an easier version", re.compile(r"\beasier|simpler|less\s+(?:difficult|busy)\b", re.I)),
+    ("add chromatic approaches", re.compile(r"\bchromatic\b|\benclosures?\b", re.I)),
+    ("change its rhythm that way", re.compile(r"\bdifferent\s+rhythm\b|\bchange\s+the\s+rhythm\b|\bsyncopat\w*\b", re.I)),
+    ("move it to another key or register", re.compile(r"\bmove\s+it\b|\btranspose\b|\bhigher\b|\blower\b|\boctave\b", re.I)),
+    ("make it ascend", re.compile(r"\bascend(?:ing)?\b", re.I)),
+]
+SUPPORTED_TEXT = ("make it harder (busier rhythm), use more sixteenth notes, start each phrase on the third, keep the rhythm and change the "
+                  "notes, make it descending, explain why the notes fit, undo, redo")
+
+
+def parse(question: str) -> tuple[str, str]:
+    """(op, unsupported_what). op '' and what '' when the sentence is not about the line (a fresh request, undo/redo, tempo ...)."""
+    q = _clean(question)
+    if not q or re.match(r"^\s*(?:undo|redo)\b", q, re.I):
+        return "", ""
+    for what, rx in _UNSUPPORTED[:1]:
+        if rx.search(q):
+            return "", what
+    if _GENERATE.search(q) and not re.search(r"\bmake\s+(?:it|this)\b", q, re.I):
+        return "", ""
+    if re.search(r"\b(?:slower|faster|tempo|bpm)\b", q, re.I):
+        return "", ""
+    for op, rx in _ASK_OP:
+        if rx.search(q):
+            return op, ""
+    for what, rx in _UNSUPPORTED[1:]:
+        if rx.search(q):
+            return "", what
+    return "", ""
+
+
+# ---------------------------------------------------------------------------------------------------------------- handling
+def applicable_ops(ex: GeneratedExercise) -> list[str]:
+    """Ops that would actually change THIS line (used to offer only executable suggestions)."""
+    out = []
+    for name, fn in OPS.items():
+        try:
+            fn(ex)
+            out.append(name)
+        except Exception:
+            continue
+    return out
+
+
+def handle(question: str, session_ref: Any) -> Any:
+    """A revision / explanation of the working song improvisation, or None (not one / the working exercise is something else)."""
+    from music_coach_ami import conversation_state as cs
+    from music_coach_ami.exercise_revision import _response
+
+    ver = cs.current_version(session_ref)
+    if ver is None or not is_song_improv(ver.get("exercise")):
+        return None
+    op, unsupported = parse(question)
+    if not op and not unsupported:
+        return None
+    parent = GeneratedExercise.from_dict(copy.deepcopy(ver["exercise"]))
+    tempo = int(ver.get("tempo_bpm") or parent.tempo_bpm or 96)
+    base = {"exercise_revision_kind": "song_improvisation", "utterance": question, "song_improv_op": op}
+    section = _clean(parent.provenance.get("section")) or "the section"
+    if unsupported:
+        return _response(f"I can't {unsupported} on this improvisation yet, so it is unchanged.",
+                         [f"What I can change on it now: {SUPPORTED_TEXT}."], next_action="Try one of those, or ask for a new improvisation.",
+                         diag={**base, "exercise_revision_failed": True, "exercise_revision_failure_reason": f"unsupported:{unsupported}"})
+    if op == "explain":
+        return _response(f"**Why these notes fit — {parent.provenance.get('title') or 'your improvisation'}** (over {section}, concert pitch)",
+                         explain(parent), next_action="Ask for a change, or undo / redo.",
+                         diag={**base, "exercise_explanation": True, "generated_exercise_id": parent.id})
+    fn = OPS["sixteenths" if op == "harder" else op]
+    try:
+        concert, summary, extra = fn(parent)
+        child = _derive(parent, concert, op, summary, extra)
+        abc = render(child, bpm=tempo)
+    except Exception as exc:
+        reason = str(exc) if isinstance(exc, Refused) else "the result could not be verified"
+        return _response(f"I can't make that change to this improvisation: {reason}. It is unchanged.",
+                         [f"What I can change on it now: {SUPPORTED_TEXT}."], next_action="Try another change, or undo / redo.",
+                         diag={**base, "exercise_revision_failed": True, "exercise_revision_failure_reason": f"{type(exc).__name__}: {exc}"})
+    cs.push_version(session_ref, child.to_dict(), tempo_bpm=tempo, abc=abc, sections=[abc], label=question, action=None, context=ver.get("context"))
+    h = cs.history(session_ref)
+    lead = {"harder": "**A harder version** — busier rhythm", "sixteenths": "**More sixteenth notes**",
+            "start_third": "**Each phrase now starts on the third**", "new_notes": "**Same rhythm, new notes**",
+            "descending": "**Descending version**"}[op]
+    steps = [f"Changed: {summary}.", f"Kept: the section ({section}), the chords, the bar lines" +
+             ("" if op in ("sixteenths", "harder") else ", every note's rhythm") + ".",
+             f"Version {h['cursor'] + 1} of {h['versions']} — say “undo” to go back exactly."]
+    diag = {**base, "generated_exercise_id": child.id, "generated_exercise": child.to_dict(), "last_exercise_stored": True,
+            "version_index": h["cursor"] + 1, "version_count": h["versions"], "can_undo": h["can_undo"], "can_redo": h["can_redo"]}
+    return _response(f"{lead} — built from the improvisation over {section}.", steps, next_action="Undo, redo, or ask for another change.",
+                     abc=abc, sections=[abc], diag=diag)

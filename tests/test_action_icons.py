@@ -30,15 +30,14 @@ class TestActionIconMap(unittest.TestCase):
 
 class TestButtonsUseTheMap(unittest.TestCase):
     CASES = (
-        ("streamlit_music_practice_app.py", "create_mix", "Create mixed WAV"),
-        ("streamlit_music_practice_app.py", "download", "Download mixed track WAV"),
-        ("streamlit_music_practice_app.py", "delete", "Clear all multitrack layers"),
-        ("streamlit_music_practice_app.py", "save", "Save layer"),
-        ("streamlit_music_practice_app.py", "upload", "Upload"),
+                ("streamlit_music_practice_app.py", "download", "Download recording"),
+        ("streamlit_music_practice_app.py", "delete", "Clear all recordings"),
+        ("streamlit_music_practice_app.py", "accept", "Keep take"),
+        ("streamlit_music_practice_app.py", "upload", "Use a recording file instead"),
         ("streamlit_music_practice_app.py", "feel", "Groove / feel"),
         ("multitrack_export_ui.py", "save", "Save Export"),
         ("multitrack_export_ui.py", "download", "Download WAV"),
-        ("studio_history_ui.py", "new", "New Project"),
+        ("studio_history_ui.py", "new", "Start a new project"),
         ("composition_studio_page.py", "edit", "Apply to selected note"),
         ("composition_studio_page.py", "delete", "Delete selected note"),
         ("composition_studio_page.py", "add", "Add note"),

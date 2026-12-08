@@ -436,11 +436,12 @@ def key_conflict_warning(
         except Exception:
             return token
 
-    named = ", ".join(f"{slot} in {_labelled(key)}" for slot, key in existing.items())
+    named = ", ".join(
+        f"{_text(ss.get(f'mt_name_{slot}')) or slot} was recorded in {_labelled(key)}" for slot, key in existing.items()
+    )
     return (
-        f"The Practice Key is now {_labelled(current)}, but {named}. Recorded layers do "
-        "not transpose, so a new layer here puts two keys in the same mix and the export "
-        "cannot be labelled with one recording key."
+        f"The key is now {_labelled(current)}, but {named}. Recordings don't change key, so a new "
+        "recording now would put two keys in one mix. Change the key back to record more."
     )
 
 

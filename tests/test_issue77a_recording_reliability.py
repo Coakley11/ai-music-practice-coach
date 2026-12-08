@@ -174,9 +174,9 @@ class TheFailedAssetIsNamed(unittest.TestCase):
             "duration_sec": 457.59, "expected_duration_sec": 421.46,
         })
         msg = monitor_failure_message(self.ss, "Sax / winds")
-        self.assertIn("generated backing track", msg)
+        self.assertIn("the backing track", msg)
         self.assertIn("457.6", msg)
-        self.assertIn("Prepare the backing again", msg)
+        self.assertIn("Make the backing track again", msg)
         self.assertNotIn("decoded 457.59 s, expected", msg)
 
     def test_the_message_names_the_layer_by_the_name_the_musician_gave_it(self) -> None:
@@ -188,7 +188,7 @@ class TheFailedAssetIsNamed(unittest.TestCase):
         })
         msg = monitor_failure_message(self.ss, "Sax / winds")
         self.assertIn("Rhythm guitar", msg)
-        self.assertIn("could not be played by this browser", msg)
+        self.assertIn("this browser couldn't play it", msg)
         self.assertNotIn("Unable to decode audio data", msg)
 
     def test_nothing_is_said_when_the_load_succeeded(self) -> None:

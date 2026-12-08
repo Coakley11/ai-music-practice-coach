@@ -71,12 +71,11 @@ def _session(st: Any | None) -> Any:
 
 
 def _workspace_id(*, st: Any | None = None) -> str:
-    try:
-        from suite_workspace import resolve_workspace_id
+    """The session's authorized workspace, or ``WorkspaceUnavailable`` - never the shared default as a stand-in (2026-12-02).
+    The same check the catalog file uses, so a row and the file it lives in can never name different workspaces."""
+    from media_persistence import _song_document_workspace
 
-        return resolve_workspace_id(st=st)
-    except Exception:
-        return "daniel"
+    return _song_document_workspace(st)
 
 
 def active_song_owner(session: Any, *, st: Any | None = None) -> dict[str, str]:
@@ -148,13 +147,17 @@ def documents_for_owner(owner: dict[str, str], *, st: Any | None = None) -> list
     if not owner:
         return []
     from media_persistence import list_song_documents
+    from upload_workspace_guard import WorkspaceUnavailable, row_in_workspace
 
-    ws = _workspace_id(st=st)
+    try:
+        ws = _workspace_id(st=st)
+    except WorkspaceUnavailable:
+        return []
     return [
         row
         for row in list_song_documents(st=st)
         if document_belongs_to_owner(row, owner)
-        and str(row.get("workspace_id") or ws) == ws
+        and row_in_workspace(row, ws)
     ]
 
 
@@ -212,6 +215,8 @@ def save_song_document(
     from media_state import DOCUMENT_STORAGE_FAILED, new_song_document_id
     from media_storage import pdf_page_count, persist_song_document, validate_document_bytes
 
+    from upload_workspace_guard import WORKSPACE_UNAVAILABLE, WorkspaceUnavailable
+
     owner = active_song_owner(session, st=st)
     if not owner:
         return {
@@ -221,6 +226,10 @@ def save_song_document(
             "storage_status": "",
             "reused": False,
         }
+    try:
+        ws = _workspace_id(st=st)        # before any byte is stored anywhere
+    except WorkspaceUnavailable:
+        return {"ok": False, "row": {}, "error": WORKSPACE_UNAVAILABLE, "storage_status": "", "reused": False}
 
     raw, mime_type, err = validate_document_bytes(data)
     if raw is None:
@@ -232,7 +241,6 @@ def save_song_document(
             "reused": False,
         }
 
-    ws = _workspace_id(st=st)
     document_id = new_song_document_id()
     digest = hashlib.sha256(raw).hexdigest()
     reuse = _existing_blob_for_hash(digest, st=st)
@@ -325,10 +333,16 @@ def delete_song_document(document_id: str, *, st: Any | None = None) -> dict[str
     )
     from media_storage import delete_song_document_files
 
+    from upload_workspace_guard import WORKSPACE_UNAVAILABLE, WorkspaceUnavailable, row_in_workspace
+
     did = str(document_id or "").strip()
+    try:
+        ws = _workspace_id(st=st)
+    except WorkspaceUnavailable:
+        return {"ok": False, "error": WORKSPACE_UNAVAILABLE}
     rows = list_song_documents(st=st)
     row = next((r for r in rows if str(r.get("document_id") or "") == did), None)
-    if row is None:
+    if row is None or not row_in_workspace(row, ws):
         return {"ok": False, "error": "document_not_found"}
 
     result = _tombstone(st, did)
@@ -344,7 +358,7 @@ def delete_song_document(document_id: str, *, st: Any | None = None) -> dict[str
     files: dict[str, str] = {}
     if not shared:
         files = delete_song_document_files(
-            _workspace_id(st=st),
+            ws,
             local_path=str(row.get("local_path") or ""),
             storage_ref=str(row.get("storage_ref") or ""),
         )
@@ -368,16 +382,21 @@ def load_song_document_bytes(
         song_document_local_path,
     )
 
+    from upload_workspace_guard import WORKSPACE_UNAVAILABLE, WorkspaceUnavailable, row_in_workspace
+
     did = str(document_id or "").strip()
     if not did:
         return None, "missing_document_id"
-    ws = _workspace_id(st=st)
+    try:
+        ws = _workspace_id(st=st)
+    except WorkspaceUnavailable:
+        return None, WORKSPACE_UNAVAILABLE
     row = next(
         (
             r
             for r in list_song_documents(st=st)
             if str(r.get("document_id") or "") == did
-            and str(r.get("workspace_id") or ws) == ws
+            and row_in_workspace(r, ws)
         ),
         None,
     )

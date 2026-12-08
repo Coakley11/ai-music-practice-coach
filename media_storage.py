@@ -156,13 +156,20 @@ def build_mix_export_object_key(
     return f"{uid}/{ws}/multitrack_exports/{eid}{ext}"
 
 
-def song_document_relpath(document_id: str) -> str:
+def _song_document_ext(mime_type: str = "") -> str:
+    """The extension comes from the validated CONTENT, never from the name the browser sent. ``.pdf`` for PDFs and photos (as
+    before); MusicXML keeps a MusicXML extension so the stored original opens as what it is."""
+    return {"application/vnd.recordare.musicxml+xml": ".musicxml",
+            "application/vnd.recordare.musicxml": ".mxl"}.get(str(mime_type or "").strip().lower(), ".pdf")
+
+
+def song_document_relpath(document_id: str, mime_type: str = "") -> str:
     """Where a document's bytes live inside the workspace folder.
 
-    Always ``.pdf``: the extension comes from the validated content, never from the name
-    the browser sent, so an uploaded "lick.pdf.exe" cannot choose its own path.
+    The extension comes from the validated content, never from the name the browser sent, so an uploaded "lick.pdf.exe"
+    cannot choose its own path.
     """
-    return f"media/song_documents/{str(document_id or '').strip()}.pdf"
+    return f"media/song_documents/{str(document_id or '').strip()}{_song_document_ext(mime_type)}"
 
 
 def song_document_local_path(workspace_id: str, rel_path: str) -> Path | None:
@@ -177,12 +184,14 @@ def song_document_local_path(workspace_id: str, rel_path: str) -> Path | None:
     return workspace_contained_path(workspace_id, rel_path)
 
 
-def build_song_document_object_key(user_id: str, workspace_id: str, document_id: str) -> str:
+def build_song_document_object_key(user_id: str, workspace_id: str, document_id: str, mime_type: str = "") -> str:
     """The private object key, scoped by user and workspace exactly like recordings."""
     uid = str(user_id or "local").strip() or "local"
-    ws = str(workspace_id or "daniel").strip() or "daniel"
+    ws = str(workspace_id or "").strip()
+    if not ws:                    # never the shared default workspace as a stand-in (2026-12-02)
+        raise ValueError("a song document needs its workspace")
     did = str(document_id or "").strip()
-    return f"{uid}/{ws}/song_documents/{did}.pdf"
+    return f"{uid}/{ws}/song_documents/{did}{_song_document_ext(mime_type)}"
 
 
 def song_document_key_belongs_to(storage_ref: str, user_id: str, workspace_id: str) -> bool:
@@ -197,7 +206,9 @@ def song_document_key_belongs_to(storage_ref: str, user_id: str, workspace_id: s
     if not object_key:
         return False
     uid = str(user_id or "local").strip() or "local"
-    ws = str(workspace_id or "daniel").strip() or "daniel"
+    ws = str(workspace_id or "").strip()
+    if not ws:
+        return False
     return object_key.startswith(f"{uid}/{ws}/song_documents/")
 
 
@@ -365,6 +376,15 @@ def validate_document_bytes(data: Any) -> tuple[bytes | None, str, str]:
     if not isinstance(data, bytes):
         return None, "", "invalid_document_type"
     mime = document_mime_type(data)  # content only: a renamed file is not trusted
+    if mime in ("application/vnd.recordare.musicxml+xml", "application/vnd.recordare.musicxml"):
+        # Structured notation: kept exactly as uploaded, but only if it is safe, size-limited, readable MusicXML. A file that
+        # reads but holds something AMI cannot use yet (chords, a second voice ...) is still kept; the review says why.
+        from music_coach_ami.musicxml_import import parse_musicxml
+
+        result = parse_musicxml(data)
+        if not result.ok:
+            return None, "", f"musicxml_{result.error}"
+        return data, mime, ""
     if mime == "application/pdf":
         raw, err = validate_pdf_bytes(data)
         return raw, (mime if raw is not None else ""), err
@@ -478,9 +498,10 @@ def save_song_document_local(
     workspace_id: str,
     document_id: str,
     data: bytes,
+    mime_type: str = "",
 ) -> tuple[str, str]:
-    """Write the PDF into the workspace folder. ``(relpath, error)``."""
-    rel = song_document_relpath(document_id)
+    """Write the document, exactly as uploaded, into the workspace folder. ``(relpath, error)``."""
+    rel = song_document_relpath(document_id, mime_type)
     path = recording_local_abs_path(workspace_id, rel)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -561,7 +582,10 @@ def upload_song_document_cloud(
         return "", "cloud_client_unavailable"
     bucket = _media_bucket()
     uid = user_id or _resolve_user_id()
-    object_key = build_song_document_object_key(uid, workspace_id, document_id)
+    try:
+        object_key = build_song_document_object_key(uid, workspace_id, document_id, mime_type)
+    except ValueError:
+        return "", "workspace_unavailable"
     declared = str(mime_type or "").strip()
     if not declared:
         try:
@@ -662,7 +686,7 @@ def persist_song_document(
             "reused": True,
         }
 
-    rel, local_err = save_song_document_local(workspace_id, document_id, data)
+    rel, local_err = save_song_document_local(workspace_id, document_id, data, mime_type)
     ref, cloud_err = upload_song_document_cloud(
         workspace_id, document_id, data, user_id=user_id, mime_type=mime_type
     )
@@ -1729,25 +1753,55 @@ def delete_track_files(
     return {"local_error": local_err, "cloud_error": cloud_err}
 
 
-def delete_multitrack_session_files(session: dict[str, Any], *, st: Any | None = None) -> None:
+def multitrack_session_file_refs(session: dict[str, Any]) -> set[str]:
+    """Every stored file a project row points at (tracks, mix, backing and its versions)."""
+    refs: set[str] = set()
+    if not isinstance(session, dict) or session.get("deleted"):
+        return refs
+    for track in session.get("tracks") or []:
+        if isinstance(track, dict):
+            for key in ("local_path", "storage_ref"):
+                if str(track.get(key) or "").strip():
+                    refs.add(str(track.get(key)).strip())
+    for key in ("mix_storage_ref", "mix_local_path", "backing_storage_ref", "backing_local_path"):
+        if str(session.get(key) or "").strip():
+            refs.add(str(session.get(key)).strip())
+    versions = session.get("backing_versions") if isinstance(session.get("backing_versions"), dict) else {}
+    for v in versions.values():
+        if isinstance(v, dict):
+            for key in ("storage_ref", "local_path"):
+                if str(v.get(key) or "").strip():
+                    refs.add(str(v.get(key)).strip())
+    return refs
+
+
+def delete_multitrack_session_files(
+    session: dict[str, Any], *, st: Any | None = None, keep_refs: frozenset[str] = frozenset()
+) -> None:
+    """Delete a project's stored files - except any in ``keep_refs`` (another project uses them)."""
     from media_state import migrate_multitrack_session
 
     row = migrate_multitrack_session(session)
     ws = str(row.get("workspace_id") or "daniel").strip()
+    keep = {str(r).strip() for r in (keep_refs or ()) if str(r).strip()}
     for track in row.get("tracks") or []:
         if isinstance(track, dict):
-            delete_track_files(track, session_workspace=ws, st=st)
+            mine = dict(track)
+            for key in ("local_path", "storage_ref"):
+                if str(mine.get(key) or "").strip() in keep:
+                    mine[key] = ""
+            delete_track_files(mine, session_workspace=ws, st=st)
     mix_ref = str(row.get("mix_storage_ref") or "").strip()
-    if mix_ref:
+    if mix_ref and mix_ref not in keep:
         delete_recording_cloud(mix_ref)
     mix_local = str(row.get("mix_local_path") or "").strip()
-    if mix_local:
+    if mix_local and mix_local not in keep:
         delete_recording_local(ws, mix_local)
     backing_ref = str(row.get("backing_storage_ref") or "").strip()
-    if backing_ref:
+    if backing_ref and backing_ref not in keep:
         delete_recording_cloud(backing_ref)
     backing_local = str(row.get("backing_local_path") or "").strip()
-    if backing_local:
+    if backing_local and backing_local not in keep:
         delete_recording_local(ws, backing_local)
     # MT-2: the project's other stored backing versions - only files in THIS project's own folder,
     # so an explicit Delete project can never remove audio another project refers to.
@@ -1758,10 +1812,10 @@ def delete_multitrack_session_files(session: dict[str, Any], *, st: Any | None =
         if not isinstance(refs, dict) or not own_prefix:
             continue
         ref = str(refs.get("storage_ref") or "").strip()
-        if ref and ref != backing_ref and own_prefix in ref:
+        if ref and ref != backing_ref and own_prefix in ref and ref not in keep:
             delete_recording_cloud(ref)
         local = str(refs.get("local_path") or "").strip()
-        if local and local != backing_local and local.startswith(f"media{own_prefix}"):
+        if local and local != backing_local and local.startswith(f"media{own_prefix}") and local not in keep:
             delete_recording_local(ws, local)
 
 

@@ -475,7 +475,7 @@ class TestPlaySessionBpmLifecycle(unittest.TestCase):
         sync_backing_play_session_on_backing_page(session)
         self.assertEqual(session["backing_groove_style"], "Blues groove")
 
-    def test_03c_leave_backing_resets_style_to_source_default(self) -> None:
+    def test_03c_leave_backing_keeps_the_chosen_style(self) -> None:
         session = _regular_backing_session()
         sync_backing_play_session_on_backing_page(session)
         session["backing_groove_style"] = "Blues groove"
@@ -483,13 +483,13 @@ class TestPlaySessionBpmLifecycle(unittest.TestCase):
         expire_backing_play_session_on_page_exit(
             session, previous_page="backing", new_page="practice"
         )
-        # User rule 2026-11-30: leaving Backing keeps the song visit's play session (its BPM) and returns the Feel
-        # chosen on Backing to the song's own default (this test's expired bag predates the 11-19 keep-BPM rule).
+        # User rule 2026-12-04 (replaces the 2026-11-30 Feel reset): leaving Backing keeps the song visit's play
+        # session - the Feel chosen on Backing stays, and is still there on returning to Backing.
         self.assertFalse(session.get(BACKING_PLAY_SESSION_KEY, {}).get("expired"))
-        self.assertEqual(session["backing_groove_style"], "Pop groove")
+        self.assertEqual(session["backing_groove_style"], "Blues groove")
         sync_backing_play_session_on_backing_page(session)
-        self.assertEqual(session["backing_groove_style"], "Pop groove")
-        self.assertNotIn("groove", (session[BACKING_PLAY_SESSION_KEY].get("overrides") or {}))
+        self.assertEqual(session["backing_groove_style"], "Blues groove")
+        self.assertEqual((session[BACKING_PLAY_SESSION_KEY].get("overrides") or {}).get("groove"), "Blues groove")
 
     def test_04_meter_persists_refresh(self) -> None:
         session = _regular_backing_session()

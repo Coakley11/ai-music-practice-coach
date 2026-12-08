@@ -2239,6 +2239,8 @@ def render_applied_math_insight_panel(
                 st.code(abc_text, language="abc")
                 notation_staff_rendered = True
         _render_open_in_missions_action(st, data, app=app)
+        _render_practice_with_backing_action(st, data, app=app)
+        _render_save_exercise_action(st, data, app=app)
         _render_warmup_nav(st, data, app=app)
         if app == "music" and (abc_text or abc_sections):
             from music_coach_ami.note_name_display import render as render_note_name_display
@@ -2274,6 +2276,63 @@ def render_applied_math_insight_panel(
             st.session_state.pop("_ami_submit_render_insight_this_run", None)
             st.session_state.pop("_ami_force_insight_render", None)
     return markdown_rendered or bool(question)
+
+
+def _render_practice_with_backing_action(st: Any, data: dict, *, app: str) -> None:
+    """Stage C: take the EXACT stored AMI exercise to Backing, on its section of the active song (never another song)."""
+    action = data.get("practice_with_backing")
+    if app != "music" or not isinstance(action, dict) or not action.get("exercise_id"):
+        return
+    text = "Practice with Backing"
+    try:
+        from music_feature_icons import feature_label
+
+        text = feature_label("backing", text)
+    except ImportError:
+        pass
+    if st.button(text, key=f"ami_practice_backing_{str(action['exercise_id'])[:16]}", use_container_width=True):
+        try:
+            from ami_backing_exercise import start_from_card
+
+            ok, message = start_from_card(st.session_state, action)
+        except Exception as exc:  # the card must never take the page down
+            ok, message = False, f"Couldn't open Backing ({type(exc).__name__})."
+        if ok:
+            st.rerun()
+        else:
+            st.warning(message)
+
+
+def _render_save_exercise_action(st: Any, data: dict, *, app: str) -> None:
+    """Stage F: save the EXACT version this card shows (an imported melody or a version of it) - and its original, once."""
+    action = data.get("save_exercise")
+    if app != "music" or not isinstance(action, dict) or not action.get("exercise_id"):
+        return
+    key = f"ami_save_exercise_{str(action['exercise_id'])[-16:]}"
+    note_key = f"{key}_note"
+    text = "Save this version"
+    try:
+        from music_feature_icons import action_label
+
+        text = action_label("save", text)
+    except Exception:
+        pass
+    if st.button(text, key=key, use_container_width=True):
+        try:
+            from music_coach_ami import conversation_state as cs
+            from music_coach_ami import exercise_library as lib
+
+            ver = cs.current_version(st.session_state)
+            if not ver or str((ver.get("exercise") or {}).get("id")) != str(action["exercise_id"]):
+                raise lib.LibraryError("this card is no longer the current version - save from the newest AMI answer")
+            res = lib.save(st.session_state, ver)
+            st.session_state[note_key] = ("ok" if res["status"] == lib.STATUS_CLOUD else "warn",
+                                          f"Saved “{res['title']}”. " + lib.status_text(res["status"]))
+        except Exception as exc:  # the card must never take the page down
+            st.session_state[note_key] = ("error", f"Not saved: {exc}")
+    note = st.session_state.get(note_key)
+    if isinstance(note, tuple) and len(note) == 2:
+        {"ok": st.success, "warn": st.warning}.get(note[0], st.error)(note[1])
 
 
 def _render_open_in_missions_action(st: Any, data: dict, *, app: str) -> None:

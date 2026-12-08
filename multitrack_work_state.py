@@ -43,7 +43,9 @@ __all__ = [
     "WORK_STAMP_KEY",
     "classify_work",
     "describe_work",
+    "keep_saved_after_restore",
     "mark_project_saved",
+    "stamp_is_current",
     "owner_key",
     "practice_key_owner",
     "recording_owned_by",
@@ -134,14 +136,35 @@ def work_fingerprint(session_state: Mapping[str, Any]) -> str:
     parts: list[str] = [_active_project_id(session_state)]
     tracks = session_state.get("mt_tracks")
     tracks = tracks if isinstance(tracks, Mapping) else {}
+    controls = session_state.get("mt_track_controls")
+    controls = controls if isinstance(controls, Mapping) else {}
     for slot in _slot_names():
         parts.append(f"{slot}:{_audio_identity(tracks.get(slot))}")
         parts.append(f"{slot}:take:{_take_markers(session_state, slot)}")
-        for control in ("vol", "delay", "mute", "solo"):
-            parts.append(f"{slot}:{control}:{session_state.get(f'mt_{control}_{slot}')}")
-        parts.append(f"{slot}:name:{_text(session_state.get(f'mt_name_{slot}'))}")
+        # 2026-12-03: each value as the project defines it - the live value, else the project's stored
+        # control (a load fills the live keys only on the next run), else the default - normalised, so a
+        # project just opened or saved reads "Saved" rather than a spurious "Unsaved changes".
+        ctrl = controls.get(slot) if isinstance(controls.get(slot), Mapping) else {}
+        for control, field, default in (("vol", "volume", 1.0), ("delay", "delay", 0.0)):
+            raw = session_state.get(f"mt_{control}_{slot}")
+            raw = ctrl.get(field, default) if raw is None else raw
+            try:
+                parts.append(f"{slot}:{control}:{float(raw):.3f}")
+            except (TypeError, ValueError):
+                parts.append(f"{slot}:{control}:{default:.3f}")
+        for control in ("mute", "solo"):
+            raw = session_state.get(f"mt_{control}_{slot}")
+            parts.append(f"{slot}:{control}:{bool(ctrl.get(control, False) if raw is None else raw)}")
+        parts.append(f"{slot}:name:{_text(session_state.get(f'mt_name_{slot}') or ctrl.get('layer_name'))}")
         parts.append(
             f"{slot}:inst:{_text(session_state.get(f'mt_layer_instrument_{slot}'))}")
+    # The backing's level, Mute / Solo and the download's With / Without choice are saved with the project.
+    try:
+        parts.append(f"backing_vol:{float(session_state.get('mt_backing_volume', 0.75)):.3f}")
+    except (TypeError, ValueError):
+        parts.append("backing_vol:0.750")
+    for key in ("mt_backing_mute", "mt_backing_solo", "include_backing_mix"):
+        parts.append(f"{key}:{bool(session_state.get(key, False))}")
     parts.append(f"mix:{_audio_identity(session_state.get('mixed_track_wav'))}")
     parts.append(f"backing:{_text(session_state.get('mt_backing_prepared_at'))}")
     parts.append(f"backing_ref:{_text(session_state.get('mt_backing_storage_ref'))}")
@@ -175,10 +198,56 @@ def mark_project_saved(session_state: Any) -> str:
     return stamp
 
 
+def stamp_is_current(session_state: Mapping[str, Any]) -> bool:
+    """The session still matches the last save or load."""
+    stamp = _text(session_state.get(WORK_STAMP_KEY))
+    return bool(stamp) and stamp == work_fingerprint(session_state)
+
+
+def keep_saved_after_restore(session_state: Any, was_current: bool, slots: Any) -> bool:
+    """Bringing a saved project's own layers back is not a change to it.
+
+    ``was_current``: ``stamp_is_current`` taken just BEFORE the page restored layers. If the session
+    matched its stamp then, and every layer holding audio now is a saved one, take the stamp again -
+    the only difference is the project's own saved audio and its saved marks coming back. A restored
+    unsaved take (a draft never saved) keeps it "changed". True when the stamp was taken again.
+    """
+    if not was_current:
+        return False
+    try:
+        from multitrack_takes import is_take_saved
+    except ImportError:
+        return False
+    tracks = session_state.get("mt_tracks")
+    tracks = tracks if isinstance(tracks, Mapping) else {}
+    for slot in slots or ():
+        if tracks.get(slot) and not is_take_saved(session_state, slot):
+            return False
+    mark_project_saved(session_state)
+    return True
+
+
+def _has_layer_audio(session_state: Mapping[str, Any]) -> bool:
+    try:
+        from multitrack_session_persistence import session_has_layer_audio
+
+        return bool(session_has_layer_audio(session_state))
+    except Exception:
+        tracks = session_state.get("mt_tracks")
+        if isinstance(tracks, Mapping):
+            return any(isinstance(v, (bytes, bytearray)) and v for v in tracks.values())
+        return False
+
+
 def classify_work(session_state: Mapping[str, Any]) -> str:
     if not _has_content(session_state):
         return WORK_NONE
     if not _active_project_id(session_state):
+        # 12-05 (user: protect recordings, do not interrupt practice): a backing track made
+        # with no instrument recorded on it is not a recording - "Make backing track" makes it
+        # again - so on its own it never asks.
+        if not _has_layer_audio(session_state):
+            return WORK_NONE
         return WORK_UNSAVED_TAKE
     stamp = _text(session_state.get(WORK_STAMP_KEY))
     if stamp and stamp == work_fingerprint(session_state):
