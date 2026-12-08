@@ -26,6 +26,8 @@ from music_theory import transpose_chord
 from song_catalog.catalog import curated_song_records, song_genres
 from songs.playback_defaults import default_groove_for_song, normalize_groove_label
 
+from ._catalog_census import EXPECTED_RECORD_COUNT
+
 # title -> artist, key, bpm, genres in order, rendered groove
 BATCH_E = {
     "Sir Duke": {
@@ -295,8 +297,8 @@ class TestHonesty:
 
 class TestNothingElseMoved:
     def test_catalog_size_and_uniqueness(self, records):
-        assert len(records) == 151
-        assert len({(r["title"], r["artist"]) for r in records}) == 151
+        assert len(records) == EXPECTED_RECORD_COUNT
+        assert len({(r["title"], r["artist"]) for r in records}) == EXPECTED_RECORD_COUNT
 
     def test_batch_d_funk_songs_are_still_there(self, by_title):
         for title in ("Chameleon", "Cantaloupe Island", "Pick Up the Pieces", "September"):

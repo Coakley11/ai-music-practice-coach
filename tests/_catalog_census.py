@@ -15,4 +15,5 @@ from __future__ import annotations
 # 140 : accepted 15-song expansion + Holiday genre (Dev 7cd292a9, 2026-12-08)
 # 144 : Batch D, four funk songs                      (2026-12-08)
 # 151 : Batch E, seven soul/R&B and pop ballads       (2026-12-08)
-EXPECTED_RECORD_COUNT = 151
+# 160 : Batch F, nine jazz blues                      (2026-12-08)
+EXPECTED_RECORD_COUNT = 160
