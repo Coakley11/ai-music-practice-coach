@@ -17,4 +17,5 @@ from __future__ import annotations
 # 151 : Batch E, seven soul/R&B and pop ballads       (2026-12-08)
 # 160 : Batch F, nine jazz blues                      (2026-12-08)
 # 164 : Batch G, four further jazz standards          (2026-12-08)
-EXPECTED_RECORD_COUNT = 164
+# 166 : Batch H, two new Latin songs (four were adds)  (2026-12-08)
+EXPECTED_RECORD_COUNT = 166

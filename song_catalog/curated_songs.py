@@ -2211,6 +2211,10 @@ def _blue_bossa_chart_pack() -> dict[str, Any]:
                 "Latin combo. Core repertoire alongside Autumn Leaves, "
                 "Satin Doll, ATTYA, Fly Me to the Moon, Take the A Train."
             ),
+            # The chart pack's extensions REPLACE the base record's, so the
+            # Latin membership has to be here as well as on the base record -
+            # setting it only there is silently dropped.
+            additional_genres=["Latin"],
             default_bpm=135,
             default_groove="Bossa nova",
             time_signature="4/4",
@@ -12057,6 +12061,208 @@ def _jazz_standards_expansion_songs() -> list[dict[str, Any]]:
     ]
 
 
+def _latin_expansion_songs() -> list[dict[str, Any]]:
+    """Batch H: Besame Mucho and Sway.
+
+    Both are in D minor because every source consulted says so; the keys were
+    not spread apart to manufacture variety. What separates them is the
+    harmony and the feel - Besame Mucho turns on its minor iv (Gm6) and lifts
+    to a major-key bridge, Sway stays minor throughout and moves on the
+    half-diminished ii, and the two sit on different grooves at different
+    tempos.
+
+    Neither bolero nor cha-cha exists in the engine, and writing those names
+    would silently produce Pop groove. The grooves stored here are deliberate
+    stand-ins and every record says so in its own notes.
+    """
+    return [
+        _s("Besame Mucho", "Consuelo Velazquez", "Latin", "Dm", {
+            "A1": ["Dm7", "Dm7", "Gm6", "A7", "Dm7", "Dm7", "A7", "Dm7"],
+            "A2": ["Dm7", "Dm7", "Gm6", "A7", "Dm7", "D7", "Gm7", "C7"],
+            "Bridge": ["Fmaj7", "Fmaj7", "Bbmaj7", "Bbmaj7", "Gm7", "A7", "Dm7", "A7"],
+            "A3": ["Dm7", "Dm7", "Gm6", "A7", "Dm7", "Dm7", "A7", "Dm7"],
+            "Solo": [
+                "Dm7", "Dm7", "Gm6", "A7", "Dm7", "Dm7", "A7", "Dm7",
+                "Dm7", "Dm7", "Gm6", "A7", "Dm7", "D7", "Gm7", "C7",
+                "Fmaj7", "Fmaj7", "Bbmaj7", "Bbmaj7", "Gm7", "A7", "Dm7", "A7",
+                "Dm7", "Dm7", "Gm6", "A7", "Dm7", "Dm7", "A7", "Dm7",
+            ],
+        }, composer="Consuelo Velazquez",
+          section_order=["A1", "A2", "Bridge", "A3", "Solo"],
+          chart_versions=_levels(
+              beginner={
+                  "A1": ["Dm", "Dm", "Gm", "A", "Dm", "Dm", "A", "Dm"],
+                  "A2": ["Dm", "Dm", "Gm", "A", "Dm", "D", "Gm", "C"],
+                  "Bridge": ["F", "F", "Bb", "Bb", "Gm", "A", "Dm", "A"],
+                  "A3": ["Dm", "Dm", "Gm", "A", "Dm", "Dm", "A", "Dm"],
+                  "Solo": [
+                      "Dm", "Dm", "Gm", "A", "Dm", "Dm", "A", "Dm",
+                      "Dm", "Dm", "Gm", "A", "Dm", "D", "Gm", "C",
+                      "F", "F", "Bb", "Bb", "Gm", "A", "Dm", "A",
+                      "Dm", "Dm", "Gm", "A", "Dm", "Dm", "A", "Dm",
+                  ],
+              },
+              intermediate={
+                  "A1": ["Dm7", "Dm7", "Gm6", "A7", "Dm7", "Dm7", "A7", "Dm7"],
+                  "A2": ["Dm7", "Dm7", "Gm6", "A7", "Dm7", "D7", "Gm7", "C7"],
+                  "Bridge": ["Fmaj7", "Fmaj7", "Bbmaj7", "Bbmaj7", "Gm7", "A7", "Dm7", "A7"],
+                  "A3": ["Dm7", "Dm7", "Gm6", "A7", "Dm7", "Dm7", "A7", "Dm7"],
+                  "Solo": [
+                      "Dm7", "Dm7", "Gm6", "A7", "Dm7", "Dm7", "A7", "Dm7",
+                      "Dm7", "Dm7", "Gm6", "A7", "Dm7", "D7", "Gm7", "C7",
+                      "Fmaj7", "Fmaj7", "Bbmaj7", "Bbmaj7", "Gm7", "A7", "Dm7", "A7",
+                      "Dm7", "Dm7", "Gm6", "A7", "Dm7", "Dm7", "A7", "Dm7",
+                  ],
+              },
+              advanced={
+                  "A1": ["Dm9", "Dm6", "Gm9", "A7b9", "Dm9", "Dm6", "A7b13", "Dm9"],
+                  "A2": ["Dm9", "Dm6", "Gm9", "A7b9", "Dm9", "D7#9", "Gm9", "C13"],
+                  "Bridge": ["Fmaj9", "F6", "Bbmaj9", "Bb6", "Gm9", "A7b13", "Dm9", "A7b9"],
+                  "A3": ["Dm9", "Dm6", "Gm9", "A7b9", "Dm9", "Dm6", "A7b13", "Dm9"],
+                  "Solo": [
+                      "Dm9", "Dm6", "Gm9", "A7b9", "Dm9", "Dm6", "A7b13", "Dm9",
+                      "Dm9", "Dm6", "Gm9", "A7b9", "Dm9", "D7#9", "Gm9", "C13",
+                      "Fmaj9", "F6", "Bbmaj9", "Bb6", "Gm9", "A7b13", "Dm9", "A7b9",
+                      "Dm9", "Dm6", "Gm9", "A7b9", "Dm9", "Dm6", "A7b13", "Dm9",
+                  ],
+              },
+          ),
+          lyric_cues={
+              "A1": ["Slow and declamatory - a bolero, so let the line breathe over the bar"],
+              "A2": ["Same eight bars, then the Gm7-C7 turns the music toward the bridge"],
+              "Bridge": ["Lifts into the relative major - the brightest eight bars in the song"],
+              "A3": ["Final A; the minor iv in bar 3 is the sound the song is known for"],
+              "Solo": ["A full 32-bar AABA chorus - the obvious place for a saxophone to sing"],
+          },
+          extensions=_ext(
+              additional_genres=["Jazz"],
+              arrangement_notes=(
+                  "**A practice arrangement, not a transcription.** "
+                  "**Sourced:** written by **Consuelo Velazquez**, a **bolero** "
+                  "in **4/4**, and published most often in **D minor** (one "
+                  "edition gives C minor, which is named here rather than "
+                  "hidden). **The form is not settled in the sources:** they give "
+                  "**ABA**, **32-bar AABA** and a **44-bar AABC**; this chart "
+                  "uses 32-bar AABA. Published tempo markings also disagree - one "
+                  "edition marks a half note at 72, another a quarter note at "
+                  "112 - and we take **112** while naming the other. **Ours:** "
+                  "every bar of harmony, the 32-bar solo chorus and the tier "
+                  "colours. **Groove limitation, temporary:** the engine has **no "
+                  "bolero grammar**, and writing the label 'Bolero' would "
+                  "silently resolve to **Pop groove**, so this song is set to "
+                  "**Bossa nova** - the expressive Latin feel that does exist. "
+                  "That is a stand-in, not an authentic bolero, and it should be "
+                  "re-pointed when a bolero groove ships. No melody or lyric is "
+                  "reproduced."
+              ),
+              default_bpm=112,
+              default_groove="Bossa nova",
+              time_signature="4/4",
+              form="32-bar AABA bolero (harmony arranged)",
+              full_form_levels=["Beginner", "Intermediate", "Advanced"],
+              repertoire_tags=["Latin", "Bolero", "Jazz", "Ballad", "Minor Key",
+                               "Saxophone Friendly", "Clarinet Friendly", "Flute Friendly"],
+              groove_based=True,
+              groove_is_temporary_substitute=True,
+          ),
+        ),
+        _s("Sway", "Dean Martin", "Latin", "Dm", {
+            "A1": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6"],
+            "A2": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "D7", "Gm6", "A7"],
+            "Bridge": ["Gm6", "Gm6", "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "A7"],
+            "A3": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6"],
+            "Solo": [
+                "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6",
+                "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "D7", "Gm6", "A7",
+                "Gm6", "Gm6", "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "A7",
+                "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6",
+            ],
+        }, composer="Pablo Beltran Ruiz & Luis Demetrio (English lyric by Norman Gimbel)",
+          section_order=["A1", "A2", "Bridge", "A3", "Solo"],
+          chart_versions=_levels(
+              beginner={
+                  "A1": ["Dm", "Dm", "Edim", "A", "Dm", "Dm", "A", "Dm"],
+                  "A2": ["Dm", "Dm", "Edim", "A", "Dm", "D", "Gm", "A"],
+                  "Bridge": ["Gm", "Gm", "Dm", "Dm", "Edim", "A", "Dm", "A"],
+                  "A3": ["Dm", "Dm", "Edim", "A", "Dm", "Dm", "A", "Dm"],
+                  "Solo": [
+                      "Dm", "Dm", "Edim", "A", "Dm", "Dm", "A", "Dm",
+                      "Dm", "Dm", "Edim", "A", "Dm", "D", "Gm", "A",
+                      "Gm", "Gm", "Dm", "Dm", "Edim", "A", "Dm", "A",
+                      "Dm", "Dm", "Edim", "A", "Dm", "Dm", "A", "Dm",
+                  ],
+              },
+              intermediate={
+                  "A1": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6"],
+                  "A2": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "D7", "Gm6", "A7"],
+                  "Bridge": ["Gm6", "Gm6", "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "A7"],
+                  "A3": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6"],
+                  "Solo": [
+                      "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6",
+                      "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "D7", "Gm6", "A7",
+                      "Gm6", "Gm6", "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "A7",
+                      "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6",
+                  ],
+              },
+              advanced={
+                  "A1": ["Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "Dm6", "A7b13", "Dm6"],
+                  "A2": ["Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "D7#9", "Gm9", "A7b13"],
+                  "Bridge": ["Gm9", "Gm6", "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "A7b13"],
+                  "A3": ["Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "Dm6", "A7b13", "Dm6"],
+                  "Solo": [
+                      "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "Dm6", "A7b13", "Dm6",
+                      "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "D7#9", "Gm9", "A7b13",
+                      "Gm9", "Gm6", "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "A7b13",
+                      "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "Dm6", "A7b13", "Dm6",
+                  ],
+              },
+          ),
+          lyric_cues={
+              "A1": ["Dance tempo, on the beat - this one does not rubato"],
+              "A2": ["Same eight bars; the D7 in bar 6 pushes to the minor iv"],
+              "Bridge": ["Sits on the minor iv before coming back"],
+              "A3": ["Final A; land cleanly on the tonic"],
+              "Solo": ["A full 32 bars - stays in D minor throughout, so work on rhythm, not keys"],
+          },
+          extensions=_ext(
+              additional_genres=["Pop", "Jazz"],
+              arrangement_notes=(
+                  "**A practice arrangement, not a transcription.** "
+                  "**Sourced:** the Spanish original is **Quien sera** by **Pablo "
+                  "Beltran Ruiz and Luis Demetrio** (the English lyric is Norman "
+                  "Gimbel's); the 1954 recording is listed in **D minor** at "
+                  "about **120 BPM** in **4/4**. **Ours, and the sourcing here is "
+                  "weak:** no reliable transcription of the original chords could "
+                  "be found, so **every bar of harmony below is our own "
+                  "arrangement** - a half-diminished ii to V in a minor key, "
+                  "which is idiomatic but is not anyone's edition. The 32-bar "
+                  "AABA layout and the solo chorus are ours too. **Groove "
+                  "limitation, temporary:** the recording is a **cha-cha**, and "
+                  "the engine has neither cha-cha nor mambo; writing either label "
+                  "would silently resolve to **Pop groove**. This song is "
+                  "therefore set to **Samba**, which plays as Bossa nova today "
+                  "and becomes a genuine samba as soon as the Latin grooves are "
+                  "switched on - rhythmically much closer to a cha-cha than bossa "
+                  "is. It is a stand-in and should be re-pointed when a cha-cha "
+                  "groove ships. **Note the key coincidence:** this and Besame "
+                  "Mucho are both in D minor because the sources say so, not "
+                  "because they were made to match. No melody or lyric is "
+                  "reproduced."
+              ),
+              default_bpm=120,
+              default_groove="Samba",
+              time_signature="4/4",
+              form="32-bar AABA (harmony arranged)",
+              full_form_levels=["Beginner", "Intermediate", "Advanced"],
+              repertoire_tags=["Latin", "Cha-Cha", "Pop", "Jazz", "Minor Key",
+                               "Saxophone Friendly", "Flute Friendly"],
+              groove_based=True,
+              groove_is_temporary_substitute=True,
+          ),
+        ),
+    ]
+
+
 def curated_song_records() -> list[dict[str, Any]]:
     records = [
         # --- John Mayer / Pop foundations ---
@@ -14045,12 +14251,14 @@ def curated_song_records() -> list[dict[str, Any]]:
         _s("Desafinado", "Antonio Carlos Jobim", "Jazz", "F", {
             "A Section": ["Fmaj7", "G7", "Gm7", "C7", "Am7", "D7", "Gm7", "C7"],
             "B Section": ["Fmaj7", "F#dim7", "Gm7", "C7", "Fmaj7", "D7", "Gm7", "C7"],
-        }, composer="Antonio Carlos Jobim"),
+        }, composer="Antonio Carlos Jobim",
+          extensions=_ext(additional_genres=["Latin"])),
         _s("Corcovado", "Antonio Carlos Jobim", "Jazz", "C", {
             "Intro": ["Cmaj9", "D9", "Dm9", "G13"],
             "A Section": ["Cmaj9", "D9", "Dm9", "G13", "Cmaj9", "D9", "Dm9", "G13"],
             "B Section": ["Em9", "A7b9", "Dm9", "G13", "Cmaj9", "Cmaj9"],
-        }, composer="Antonio Carlos Jobim"),
+        }, composer="Antonio Carlos Jobim",
+          extensions=_ext(additional_genres=["Latin"])),
         _s("Meditation", "Antonio Carlos Jobim", "Jazz", "C", {
             # Published form (Learn Jazz Standards / Guitar Composer's Toolbox /
             # standardrepertoire.com): A A B A, D.C. al Coda, 56 bars. One list
@@ -14125,7 +14333,8 @@ def curated_song_records() -> list[dict[str, Any]]:
         _s("Agua de Beber", "Antonio Carlos Jobim", "Jazz", "Am", {
             "A Section": ["Am7", "D7", "Am7", "D7", "Am7", "D7", "Gmaj7", "Gmaj7"],
             "B Section": ["Bm7b5", "E7", "Am7", "Am7", "Dm7", "G7", "Cmaj7", "E7"],
-        }, composer="Antonio Carlos Jobim"),
+        }, composer="Antonio Carlos Jobim",
+          extensions=_ext(additional_genres=["Latin"])),
         _s("How Insensitive", "Antonio Carlos Jobim", "Jazz", "Dm", {
             # Published 32-bar AB form (standardrepertoire.com: 32 bars; Guitar
             # Composer's Toolbox "How Insensitive" in D, two charts agree on the
@@ -14337,6 +14546,7 @@ def curated_song_records() -> list[dict[str, Any]]:
             },
             composer="Kenny Dorham",
             extensions=_ext(
+                additional_genres=["Latin"],
                 default_bpm=135,
                 default_groove="Bossa nova",
                 jazz_standard_flagship=True,
@@ -14987,6 +15197,7 @@ def curated_song_records() -> list[dict[str, Any]]:
         *_soul_pop_expansion_songs(),
         *_jazz_blues_expansion_songs(),
         *_jazz_standards_expansion_songs(),
+        *_latin_expansion_songs(),
         *_jewish_catalog_songs(),
         *_jewish_traditional_catalog_songs(),
         _s("Ode to Joy", "Beethoven", "Classical", "D", {
