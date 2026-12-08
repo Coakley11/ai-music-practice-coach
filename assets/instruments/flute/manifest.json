@@ -945,6 +945,212 @@
      }
     ]
    }
+  ],
+  "vibrato": [
+   {
+    "key": 60,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_60_v1.flac",
+        "cents": -1.4,
+        "gain": 0.1532,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_C3_v1_1.wav"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": 64,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_64_v1.flac",
+        "cents": -0.9,
+        "gain": 0.1362,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_E3_v1_1.wav"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": 69,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_69_v1.flac",
+        "cents": -0.6,
+        "gain": 0.1827,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_A3_v1_1.wav"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": 72,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_72_v1.flac",
+        "cents": -0.2,
+        "gain": 0.1365,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_C4_v1_1.wav"
+       },
+       {
+        "file": "vib_72_v1_r2.flac",
+        "cents": -0.3,
+        "gain": 0.1354,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_C4_v1_2.wav"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": 76,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_76_v1.flac",
+        "cents": -1.0,
+        "gain": 0.122,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_E4_v1_1.wav"
+       },
+       {
+        "file": "vib_76_v1_r2.flac",
+        "cents": -1.9,
+        "gain": 0.1133,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_E4_v1_2.wav"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": 81,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_81_v1.flac",
+        "cents": -0.5,
+        "gain": 0.1199,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_A4_v1_1.wav"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": 84,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_84_v1.flac",
+        "cents": -1.1,
+        "gain": 0.1888,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_C5_v1_1.wav"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": 88,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_88_v1.flac",
+        "cents": 1.2,
+        "gain": 0.1074,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_E5_v1_1.wav"
+       },
+       {
+        "file": "vib_88_v1_r2.flac",
+        "cents": 0.1,
+        "gain": 0.1279,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_E5_v1_2.wav"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": 93,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_93_v1.flac",
+        "cents": -0.4,
+        "gain": 0.1376,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_A5_v1_1.wav"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "key": 96,
+    "layers": [
+     {
+      "velocity": 0.45,
+      "takes": [
+       {
+        "file": "vib_96_v1.flac",
+        "cents": -1.0,
+        "gain": 0.1108,
+        "onset_sec": 0.004,
+        "seconds": 2.504,
+        "source_file": "LDFlute_susvib_C6_v1_1.wav"
+       }
+      ]
+     }
+    ]
+   }
   ]
  }
 }

@@ -3785,6 +3785,10 @@ def synthesize_chords_to_numpy(
     )
     if sec_bars is not None:
         LAST_MIX_STATS["section_plan"] = _sacc.take_plan_tag(take_instrumentation[0])  # diagnostics: which plan played
+        # Diagnostics for listening checks: each section block's role, guitar texture, drum / bass variation, winds.
+        LAST_MIX_STATS["section_plan_detail"] = " | ".join(
+            f"{s.role}:{s.guitar_texture or '-'}:d{s.drum_variation}:b{s.bass_variation}:{'+'.join(s.winds) or '-'}"
+            f":{s.wind_part}" for s in getattr(take_instrumentation[0], "sections", ()))
     if acoustic_part is not None:
         LAST_MIX_STATS["acoustic_guitar"] = acoustic_part.instrument
     if _acoustic_error:
