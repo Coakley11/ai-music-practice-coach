@@ -75,10 +75,48 @@ CHRISTMAS = [
 JEWISH_SONG = "Shalom Aleichem"
 POP_SONG = "Songbird"
 
-VIEWPORTS = (("1280", {"width": 1280, "height": 900}), ("390", {"width": 390, "height": 844}))
-# optional 2nd arg: run only one viewport, e.g. `... http://127.0.0.1:8733 390`
-if len(sys.argv) > 2:
-    VIEWPORTS = tuple(v for v in VIEWPORTS if v[0] == sys.argv[2])
+_ALL_VIEWPORTS = (("1280", {"width": 1280, "height": 900}), ("390", {"width": 390, "height": 844}))
+
+
+def _wanted_viewports(argv: list[str]) -> tuple:
+    """Which viewports to run. Accepts both calling conventions.
+
+    Locally:              ... <url> [1280|390]
+    Cloud ``--probe``:    ... <url> <code folder> --width <w> [extra args]
+
+    The cloud contract puts the CODE FOLDER in argv[2], and the old code read
+    argv[2] as the viewport name. That matched nothing, left VIEWPORTS empty,
+    and the probe then checked NOTHING while still exiting 0 - a pass that
+    proves nothing is worse than a failure. So the width is now looked for
+    anywhere in the arguments, a bare viewport name is still accepted, and an
+    unrecognised width raises instead of quietly running zero viewports.
+    """
+    names = [n for n, _ in _ALL_VIEWPORTS]
+    want = ""
+    rest = argv[2:]
+    for i, a in enumerate(rest):
+        if a == "--width" and i + 1 < len(rest):
+            want = rest[i + 1].strip()
+            break
+        if a.startswith("--width="):
+            want = a.split("=", 1)[1].strip()
+            break
+        if a in names:
+            want = a
+            break
+    if not want:
+        return _ALL_VIEWPORTS
+    chosen = tuple(v for v in _ALL_VIEWPORTS if v[0] == want)
+    if not chosen:
+        raise SystemExit(
+            f"unknown viewport {want!r}; this probe captures {', '.join(names)}. "
+            "Refusing to run with no viewport selected - that would report success "
+            "while checking nothing."
+        )
+    return chosen
+
+
+VIEWPORTS = _wanted_viewports(sys.argv)
 
 report: dict = {"url": URL, "viewports": {}}
 
