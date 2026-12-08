@@ -49,6 +49,10 @@ def handle(question: str, session_state: Any) -> Any:
     if abe.same_key(token, before):
         return _response(f"The Practice Key is already **{label}** (concert), so nothing changed.", [],
                          next_action="Ask for an exercise, or open Backing.", diag={**base, "practice_key_changed": False})
+    if abe.practice_key_locked(session_state):
+        return _response(f"**Fixed Key is on**, so the Practice Key stays **{abe.key_label(before)}** (concert) — nothing changed.", [],
+                         next_action="Turn Fixed Key off on Backing, then ask again.",
+                         diag={**base, "practice_key_changed": False, "practice_key_refused": abe.FIXED_KEY_REFUSAL})
     try:   # committed through Backing's own control as this answer appears (the start of the next run, before any key control)
         abe.queue_practice_key(session_state, token, reason="ami_command")
         committed = token

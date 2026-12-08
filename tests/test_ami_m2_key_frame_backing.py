@@ -278,6 +278,23 @@ def test_an_explicit_key_command_does_not_wait_and_outside_the_app_skips_the_cal
     assert abe.apply_queued_practice_key(s)["changed"] is True and calls == ["Cm"] and follow == []
 
 
+def test_fixed_key_refuses_every_ami_practice_key_change(monkeypatch):
+    """Backing 12-07: with Fixed Key on, the key controls' callback puts the old key back - AMI must say so, never claim a change."""
+    calls = []
+    monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
+    monkeypatch.setattr(abe, "practice_key_locked", lambda session: True)
+    monkeypatch.setattr(abe, "live_practice_key", lambda session: "Am")
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor", HEAD_CTX)
+    out = abe.adopt_exercise_key(s, _ex(s))                                          # Practice with Backing
+    assert out["changed"] is False and out["refused"] == abe.FIXED_KEY_REFUSAL and abe.PK_QUEUE_KEY not in s
+    r = _ask(s, "Set the Practice Key to C minor now", HEAD_CTX)                       # the explicit command
+    assert r.diagnostics["practice_key_changed"] is False and "Fixed Key is on" in r.direct_answer
+    abe.queue_practice_key(s, "Cm", reason="ami_command")                             # queued before Fixed Key was turned on
+    assert abe.apply_queued_practice_key(s)["refused"] == abe.FIXED_KEY_REFUSAL and calls == []
+
+
 def test_a_queued_key_is_dropped_when_the_song_changed(monkeypatch):
     calls = []
     monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)

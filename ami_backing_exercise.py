@@ -195,6 +195,25 @@ def queue_practice_key(session: MutableMapping[str, Any], token: str, *, reason:
 
 
 _PK_MAX_DEFERRALS = 3
+FIXED_KEY_REFUSAL = "Fixed Key is on"
+
+
+def practice_key_locked(session: Mapping[str, Any]) -> bool:
+    """Fixed Key decides the song's Practice Key: its key controls are read-only, so AMI does not change it either (Backing, 12-07:
+    the key controls' callback would put the old key straight back)."""
+    try:
+        from creative_key_sync import resolve_practice_key_write_owner
+
+        if resolve_practice_key_write_owner(session) in {"mission", "entry_jam"}:
+            return False
+    except Exception:
+        pass
+    try:
+        from practice_key_mode import practice_key_edit_locked
+
+        return bool(practice_key_edit_locked(session))
+    except Exception:
+        return False
 
 
 def pk_waits_for_handoff(session: Mapping[str, Any]) -> bool:
@@ -218,6 +237,8 @@ def apply_queued_practice_key(session: MutableMapping[str, Any], *, in_app: bool
     out = {"from": _clean(rec.get("from")), "to": _clean(rec.get("token")), "reason": rec.get("reason"), "changed": False}
     if rec.get("song_identity") and _song_identity(session) not in ("", rec["song_identity"]):
         out["dropped"] = "the song changed before the key could be set"
+    elif practice_key_locked(session):
+        out["refused"] = FIXED_KEY_REFUSAL
     else:
         try:
             from backing_practice_key_control import commit_backing_practice_key
@@ -249,6 +270,8 @@ def adopt_exercise_key(session: MutableMapping[str, Any], exd: Mapping[str, Any]
     out = {"from": live, "to": want, "changed": False}
     if not want or same_key(want, live):
         return out
+    if practice_key_locked(session):
+        return {**out, "refused": FIXED_KEY_REFUSAL}
     queue_practice_key(session, want, reason="practice_with_backing")
     return {**out, "changed": True, "queued": True}
 
@@ -542,7 +565,10 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
     if own and not same_key(own, view["concert_key"]):
         note += f" · moved to **{view['concert_key']}** (concert) with the backing"
     adopted = active.get("practice_key") or {}
-    if adopted.get("changed"):
+    if adopted.get("refused"):
+        note += (f"  \nPractice Key stays **{adopted.get('from') or view['concert_key']}** ({adopted['refused']}), so the exercise "
+                 "is shown in that key")
+    elif adopted.get("changed"):
         note += (f"  \nPractice Key set to **{adopted.get('to')}** for this exercise (was {adopted.get('from') or 'not set'}) · "
                  "the song's Original Key is unchanged")
     if concert_view:
