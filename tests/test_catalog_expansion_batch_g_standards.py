@@ -36,9 +36,11 @@ BATCH_G = {
         "bars": {"A1": 8, "A2": 8, "Bridge": 8, "A3": 8, "Solo": 32},
     },
     "Donna Lee": {
-        "artist": "Charlie Parker", "key": "Ab", "bpm": 220,
+        # Rebuilt 2026-12-08 on a published bar-by-bar grid of the Indiana
+        # changes; 226 is the figure given for the 1947 Savoy recording.
+        "artist": "Charlie Parker", "key": "Ab", "bpm": 226,
         "genres": ["Jazz"], "groove": "Jazz swing",
-        "bars": {"A": 8, "B": 8, "A2": 8, "C": 8, "Solo": 32},
+        "bars": {"A1": 8, "B": 8, "A2": 8, "C": 8, "Solo": 32},
     },
     "Solar": {
         "artist": "Miles Davis", "key": "Cm", "bpm": 152,
@@ -180,6 +182,11 @@ class TestFourDifferentForms:
         assert patterns["Song for My Father"] == (0, 0, 1), "AAB"
         assert patterns["Solar"] == (0, 0), "12-bar head and out head"
         assert len(set(patterns.values())) == 4, patterns
+        # And the opening must actually MOVE. The defect that prompted the
+        # rebuild was four bars of Abmaj7 inside the first eight.
+        a1 = by_title["Donna Lee"]["sections"]["A1"]
+        assert a1[:4] == ["Abmaj7", "F7", "Bb7", "Bb7"], a1[:4]
+        assert a1.count("Abmaj7") <= 2, a1
         described = {
             t: (by_title[t]["extensions"] or {})["form"].split(";")[0].strip()
             for t in BATCH_G
@@ -189,7 +196,7 @@ class TestFourDifferentForms:
     def test_four_distinct_tempos_and_three_grooves(self, by_title):
         bpms = [(by_title[t]["extensions"] or {})["default_bpm"] for t in BATCH_G]
         assert sorted(bpms) == sorted(set(bpms))
-        assert min(bpms) == 80 and max(bpms) == 220
+        assert min(bpms) == 80 and max(bpms) == 226
         assert len({BATCH_G[t]["groove"] for t in BATCH_G}) == 3
 
     @pytest.mark.parametrize("title", sorted(BATCH_G))
@@ -281,13 +288,20 @@ class TestHonesty:
             notes = (by_title[title]["extensions"] or {})["arrangement_notes"]
             assert "high confidence" in notes, title
 
-    def test_donna_lee_does_not_claim_sourced_harmony(self, by_title):
-        """The weakest sourcing in the batch must say so, not imply certainty."""
+    def test_donna_lee_now_cites_its_harmony_and_its_open_questions(self, by_title):
+        """It used to carry the weakest sourcing in the batch - no citable
+        bar-by-bar chart at all. A published grid of the Indiana changes was
+        located, so the harmony is sourced now and what stays open is named.
+        """
         notes = (by_title["Donna Lee"]["extensions"] or {})["arrangement_notes"]
         assert "high confidence" not in notes
-        assert "weakest sourcing" in notes
-        assert "could not obtain a citable bar-by-bar chart" in notes
-        assert "not as authoritative" in notes
+        assert "**Sourced:**" in notes and "Indiana" in notes
+        assert "could not obtain a citable bar-by-bar chart" not in notes
+        assert "bar 8" in notes and "D7" in notes, "name the disputed bar"
+        assert "bar 28" in notes
+        assert "Corrected 2026-12-08" in notes, (
+            "a chart that was rebuilt should say so in the record"
+        )
 
     def test_georgia_discloses_that_the_key_is_unsettled(self, by_title):
         notes = (by_title["Georgia on My Mind"]["extensions"] or {})["arrangement_notes"]

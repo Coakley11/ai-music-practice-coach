@@ -1,0 +1,1036 @@
+{
+  "version": 1,
+  "app": "music",
+  "saved_at": "2026-12-08T19:49:40+00:00",
+  "state": {
+    "core": {
+      "song": "Say",
+      "artist": "John Mayer",
+      "pick_key": "Pop\u001fSay — John Mayer",
+      "page": "home",
+      "studio_page": "home",
+      "focus": "Voicings",
+      "instrument": "Piano",
+      "display_key": "Bb",
+      "practice_focus_section": "",
+      "level": "Intermediate",
+      "mode": ""
+    },
+    "session": {
+      "studio_page": "home",
+      "chart_library_mode": "Full library",
+      "song_picker_chart_status": "All songs",
+      "song_search_scope": "Entire library",
+      "song_picker_level_filter": "Any level",
+      "backing_track_scope": "Full song",
+      "backing_track_loops": 2,
+      "backing_groove_style": "Ballad",
+      "backing_track_bpm": 82,
+      "backing_time_signature_override": false,
+      "backing_quick_section": "Full song",
+      "_backing_play_session": {
+        "play_session_id": "",
+        "launch_id": "",
+        "source_identity": "pk::Pop\u001fSay — John Mayer",
+        "expired": true,
+        "defaults": {},
+        "overrides": {}
+      },
+      "_backing_play_session_expired": true,
+      "_active_song_activation_identity": "pk::Pop\u001fSay — John Mayer",
+      "_active_song_activation_epoch": 0,
+      "_backing_key_cycle_sessions": {},
+      "composer_saved_compositions": {},
+      "active_music_source": "catalog_song",
+      "explicit_music_source_choice": "catalog_song",
+      "song_picker_active_source": "🎵 Song Selection (catalog song)",
+      "chart_edit_mode": false,
+      "picker_song_editor_open": false,
+      "cpl_active_progression": {
+        "name": "My Progression",
+        "original_key_center": "C",
+        "original_sections": {
+          "Intro": [],
+          "Verse": [],
+          "Pre-Chorus": [],
+          "Chorus": [],
+          "Bridge": [],
+          "Solo": [],
+          "Outro": []
+        },
+        "progression_style": "Pop",
+        "user_locked_home_key": true,
+        "time_signature": "4/4",
+        "bpm": 100,
+        "groove_style": "Auto",
+        "loops": 2,
+        "lyrics_by_section": {},
+        "artist": ""
+      },
+      "cpl_saved_progressions": {},
+      "guitar_capo_enabled": false,
+      "backing_context": {
+        "source": "regular_song",
+        "source_label": "Catalog song",
+        "active_song_id": "Pop\u001fSay — John Mayer",
+        "song_title": "Say",
+        "key": "Bb",
+        "display_key": "Bb",
+        "concert_key": "Bb",
+        "bpm": 82,
+        "style": "",
+        "groove": "Ballad",
+        "section": null,
+        "sections": [],
+        "scope": "Full song",
+        "loops": 2,
+        "progression": [],
+        "progression_label": "",
+        "duration_bars": null,
+        "loop": true,
+        "mission_id": null,
+        "jam_id": null,
+        "entry_mode": null,
+        "custom_revision_id": null,
+        "mode_label": "",
+        "mood": "",
+        "groove_intensity": "",
+        "difficulty": "",
+        "meter": "4/4",
+        "chart_display_key": "",
+        "section_labels": [],
+        "created_at": "2026-12-08T19:45:24+00:00",
+        "updated_at": "2026-12-08T19:45:24+00:00",
+        "source_signature": "8ce971f20b105bae",
+        "bound_pick_key": "Pop\u001fSay — John Mayer",
+        "sbi_source_owner": "",
+        "sbi_material_kind": "",
+        "ensemble": "",
+        "generation_id": ""
+      },
+      "_backing_source_preference": "catalog",
+      "_backing_released_specialized_context": true,
+      "improv_style_meta": {
+        "bpm": 82,
+        "groove": "Ballad",
+        "style": "Ballad",
+        "meter": "4/4"
+      },
+      "improv_style": "Ballad",
+      "improv_style_bpm": 82,
+      "improv_groove": "Ballad",
+      "improv_style_meter": "4/4",
+      "_cpl_original_key_commit": "C",
+      "improv_jam_style": "Ballad",
+      "improv_song_concert_sections": {
+        "Intro": [
+          "Bb",
+          "Bbsus4",
+          "Bb",
+          "Bbsus4/C",
+          "Bb",
+          "Bbsus4",
+          "Bb",
+          "Bbsus4/C"
+        ],
+        "Verse 1": [
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p"
+        ],
+        "Chorus 1": [
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p"
+        ],
+        "Turnaround 1": [
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p"
+        ],
+        "Verse 2": [
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p"
+        ],
+        "Chorus 2": [
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p"
+        ],
+        "Turnaround 2": [
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p"
+        ],
+        "Bridge": [
+          "Cm",
+          "Eb:2|F:2p",
+          "Cm",
+          "Eb:2|F:2p",
+          "Cm",
+          "Eb:2|F:2p",
+          "Eb",
+          "Eb:2|F:2p"
+        ],
+        "Turnaround 3": [
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p"
+        ],
+        "Verse 3": [
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p",
+          "Bb:2|Eb:2p",
+          "Gm:2|F:2p"
+        ],
+        "Final Chorus": [
+          "Gm:2|Bb:2p",
+          "Eb7",
+          "Gm:2|Bb:2p",
+          "Eb7",
+          "Gm:2|Bb:2p",
+          "Eb7",
+          "Gm:2|Bb:2p",
+          "Eb7",
+          "Gm:2|Bb:2p",
+          "Eb7",
+          "Gm:2|Bb:2p",
+          "Eb7",
+          "Gm:2|Bb:2p",
+          "Eb7",
+          "Gm:2|Bb:2p",
+          "Eb7"
+        ]
+      },
+      "improv_mission_practice_context": {
+        "version": 1,
+        "mission_type": "",
+        "mission_pick": "",
+        "chord": {
+          "symbol": "",
+          "root": "",
+          "quality": "",
+          "quality_label": "",
+          "extensions": "",
+          "bass": "",
+          "inversion_hint": "",
+          "section": "",
+          "chord_index": 0,
+          "chord_label": ""
+        },
+        "tempo_bpm": 82,
+        "backing_style": "Ballad",
+        "backing_groove": "Ballad",
+        "meter": "4/4",
+        "loop": true,
+        "loops": 2,
+        "volume": 0.85,
+        "count_in_bars": 0,
+        "song_title": "",
+        "pick_key": "Pop\u001fSay — John Mayer",
+        "display_key": "Bb",
+        "recording_association": "",
+        "context_fingerprint": "4d1cc7c93a2f451ce1ee9a5a",
+        "sealed_at": "",
+        "evaluation_focus": "Overall mission execution",
+        "score_against_example": false
+      },
+      "improv_mission_workspace_updated_at": "2026-12-08T19:49:40.825446+00:00",
+      "_creative_visit_source": "sbi_active",
+      "_creative_visit_practice_key": "Bb",
+      "practice_key_by_source": {
+        "Pop\u001fSay — John Mayer": "Bb"
+      },
+      "practice_key_mode": "standard",
+      "catalog_session": {
+        "pick_key": "Pop\u001fSay — John Mayer",
+        "selected_song": {
+          "pick_key": "Pop\u001fSay — John Mayer",
+          "title": "Say",
+          "artist": "John Mayer",
+          "genre": "Pop",
+          "label": "Say — John Mayer",
+          "key": "Bb",
+          "sections": {
+            "Intro": [
+              "Bb",
+              "Bbsus4",
+              "Bb",
+              "Bbsus4/C",
+              "Bb",
+              "Bbsus4",
+              "Bb",
+              "Bbsus4/C"
+            ],
+            "Verse 1": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Chorus 1": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Turnaround 1": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Verse 2": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Chorus 2": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Turnaround 2": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Bridge": [
+              "Cm",
+              "Eb:2|F:2p",
+              "Cm",
+              "Eb:2|F:2p",
+              "Cm",
+              "Eb:2|F:2p",
+              "Eb",
+              "Eb:2|F:2p"
+            ],
+            "Turnaround 3": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Verse 3": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Final Chorus": [
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7"
+            ]
+          },
+          "bpm": 82,
+          "groove": "Ballad",
+          "extensions": {
+            "midi_path": null,
+            "musicxml_path": null,
+            "harmonic_analysis": null,
+            "arrangement_notes": "**B♭ major** pop ballad (**4/4**, mid-tempo, straight 8ths); published original key B♭ (Hooktheory, Musicnotes) — guitar charts read it in **G shapes with a capo on fret 3**. Intro **B♭ | B♭sus4 | B♭ | B♭sus4/C** (one chord per bar, twice). The record puts **two chords in a bar**: the main loop is the two bars **B♭ E♭ | Gm F**, with **E♭** and **F** pushed an eighth early (`:2|:2p`). Form: **Intro** → **Verse 1** → **Chorus 1** → **Turnaround** → **Verse 2** → **Chorus 2** → **Turnaround** → **Bridge** (**Cm–Cm–E♭–F** ×3 with pushed **F**, then **E♭–E♭–E♭–F**) → **Turnaround** → **Verse 3** → **Final Chorus** (**Gm–B♭ / E♭7**, eight times, **B♭** pushed early). Backing intensity builds on successive choruses; final chorus is the peak. BAR GRID CORRECTED (W21): the chart was written at half-bar granularity, so one pass ran 156 bars = 7:36 at 82 BPM against a 3:49 single. The lyric-and-chord sheet this song is charted from writes the verse as `|Bb Eb | Gm F |` repeated 4x and labels it a **8-bar verse** - two chords to a bar. Regridded to that: 78 bars = 3:48. Tempo (82, matching the Musicnotes metronome mark; Hooktheory reads 89), key, chord identities and the pushes are unchanged; the pushes are re-expressed on the halved grid. Section repeat counts themselves remain unverified beyond the verse and chorus the sheet labels.",
+            "default_bpm": 82,
+            "default_groove": "Ballad",
+            "time_signature": "4/4",
+            "capo_note": "Capo 3 (G-shape chart) · concert key B♭ major",
+            "lyric_chord_chart": [
+              {
+                "section": "Intro",
+                "progression_block": [
+                  {
+                    "chords": [
+                      "Bb",
+                      "Bbsus4",
+                      "Bb",
+                      "Bbsus4/C"
+                    ]
+                  }
+                ],
+                "progression_repeat": 2,
+                "lyrics": []
+              },
+              {
+                "section": "Verse",
+                "progression_block": [
+                  {
+                    "chords": [
+                      "Bb:2|Eb:2p",
+                      "Gm:2|F:2p"
+                    ]
+                  }
+                ],
+                "progression_repeat": 4,
+                "lyrics": [
+                  "Take all of your wasted honor",
+                  "Every little past frustration",
+                  "Take all of your so-called problems",
+                  "Better put 'em in quotations",
+                  "Say what you need to say",
+                  "Say what you need to say",
+                  "Say what you need to say",
+                  "Say what you need to say"
+                ]
+              },
+              {
+                "section": "Chorus",
+                "lines": [
+                  {
+                    "chords": [
+                      "Bb:2|Eb:2p"
+                    ],
+                    "lyrics": "Even if your hands are shaking"
+                  },
+                  {
+                    "chords": [
+                      "Gm:2|F:2p"
+                    ],
+                    "lyrics": "And your faith is broken"
+                  },
+                  {
+                    "chords": [
+                      "Bb:2|Eb:2p"
+                    ],
+                    "lyrics": "Even if your eyes are closing"
+                  },
+                  {
+                    "chords": [
+                      "Gm:2|F:2p"
+                    ],
+                    "lyrics": "Say it anyway"
+                  }
+                ]
+              },
+              {
+                "section": "Bridge",
+                "lines": [
+                  {
+                    "chords": [
+                      "Cm",
+                      "Eb:2|F:2p"
+                    ],
+                    "lyrics": "Walking like a one man army"
+                  },
+                  {
+                    "chords": [
+                      "Cm",
+                      "Eb:2|F:2p"
+                    ],
+                    "lyrics": "Fighting with the shadows in your head"
+                  },
+                  {
+                    "chords": [
+                      "Cm",
+                      "Eb:2|F:2p"
+                    ],
+                    "lyrics": "Living out the same old moment"
+                  },
+                  {
+                    "chords": [
+                      "Eb",
+                      "Eb:2|F:2p"
+                    ],
+                    "lyrics": "Knowing that it's all a waste of time"
+                  }
+                ]
+              },
+              {
+                "section": "Final Chorus",
+                "progression_block": [
+                  {
+                    "chords": [
+                      "Gm:2|Bb:2p",
+                      "Eb7"
+                    ]
+                  }
+                ],
+                "progression_repeat": 8,
+                "lyrics": [
+                  "Say what you need to say",
+                  "Say what you need to say",
+                  "Say what you need to say",
+                  "Say what you need to say",
+                  "Say what you need to say",
+                  "Say what you need to say",
+                  "Say what you need to say",
+                  "Say what you need to say"
+                ]
+              }
+            ]
+          },
+          "chart_origin": "catalog",
+          "catalog_revision": "1b4fde28aefce461"
+        },
+        "display_key": "Bb",
+        "original_key": "Bb",
+        "sections": {
+          "Intro": [
+            "Bb",
+            "Bbsus4",
+            "Bb",
+            "Bbsus4/C",
+            "Bb",
+            "Bbsus4",
+            "Bb",
+            "Bbsus4/C"
+          ],
+          "Verse 1": [
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p"
+          ],
+          "Chorus 1": [
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p"
+          ],
+          "Turnaround 1": [
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p"
+          ],
+          "Verse 2": [
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p"
+          ],
+          "Chorus 2": [
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p"
+          ],
+          "Turnaround 2": [
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p"
+          ],
+          "Bridge": [
+            "Cm",
+            "Eb:2|F:2p",
+            "Cm",
+            "Eb:2|F:2p",
+            "Cm",
+            "Eb:2|F:2p",
+            "Eb",
+            "Eb:2|F:2p"
+          ],
+          "Turnaround 3": [
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p"
+          ],
+          "Verse 3": [
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p",
+            "Bb:2|Eb:2p",
+            "Gm:2|F:2p"
+          ],
+          "Final Chorus": [
+            "Gm:2|Bb:2p",
+            "Eb7",
+            "Gm:2|Bb:2p",
+            "Eb7",
+            "Gm:2|Bb:2p",
+            "Eb7",
+            "Gm:2|Bb:2p",
+            "Eb7",
+            "Gm:2|Bb:2p",
+            "Eb7",
+            "Gm:2|Bb:2p",
+            "Eb7",
+            "Gm:2|Bb:2p",
+            "Eb7",
+            "Gm:2|Bb:2p",
+            "Eb7"
+          ]
+        },
+        "chart_origin": "catalog",
+        "catalog_revision": "1b4fde28aefce461"
+      },
+      "_last_catalog_song_state": {
+        "pick_key": "Pop\u001fSay — John Mayer",
+        "selected_song": {
+          "pick_key": "Pop\u001fSay — John Mayer",
+          "title": "Say",
+          "artist": "John Mayer",
+          "genre": "Pop",
+          "label": "Say — John Mayer",
+          "key": "Bb",
+          "sections": {
+            "Intro": [
+              "Bb",
+              "Bbsus4",
+              "Bb",
+              "Bbsus4/C",
+              "Bb",
+              "Bbsus4",
+              "Bb",
+              "Bbsus4/C"
+            ],
+            "Verse 1": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Chorus 1": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Turnaround 1": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Verse 2": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Chorus 2": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Turnaround 2": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Bridge": [
+              "Cm",
+              "Eb:2|F:2p",
+              "Cm",
+              "Eb:2|F:2p",
+              "Cm",
+              "Eb:2|F:2p",
+              "Eb",
+              "Eb:2|F:2p"
+            ],
+            "Turnaround 3": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Verse 3": [
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p",
+              "Bb:2|Eb:2p",
+              "Gm:2|F:2p"
+            ],
+            "Final Chorus": [
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7",
+              "Gm:2|Bb:2p",
+              "Eb7"
+            ]
+          },
+          "chart_origin": "catalog",
+          "catalog_revision": "1b4fde28aefce461"
+        },
+        "display_key": "Bb",
+        "original_key": "Bb"
+      },
+      "catalog_recent_pick_keys": [
+        "Pop\u001fSay — John Mayer"
+      ],
+      "_studio_page_snapshots": {
+        "home": {},
+        "creative": {
+          "improv_style_bpm": 82,
+          "improv_groove": "Ballad",
+          "_creative_visit_practice_key": "Bb",
+          "_creative_visit_source": "sbi_active",
+          "improv_jam_style": "Ballad",
+          "improv_style": "Ballad",
+          "improv_style_meta": {
+            "bpm": 82,
+            "groove": "Ballad",
+            "style": "Ballad",
+            "meter": "4/4"
+          }
+        }
+      },
+      "_cpl_widget_state": {
+        "cpl_name": "My Progression",
+        "cpl_title_input": "My Progression",
+        "cpl_artist_input": "",
+        "cpl_original_key": "C",
+        "cpl_time_signature": "4/4",
+        "cpl_style_early": "Pop",
+        "cpl_bpm_builder": 100
+      },
+      "show_chart_in_instrument_key": false,
+      "_chart_written_key_instrument_anchor": "Piano"
+    },
+    "active_song_state": {
+      "pick_key": "Pop\u001fSay — John Mayer",
+      "display_key": "Bb",
+      "display_key_owner_identity": "",
+      "instrument": "Piano",
+      "level": "Intermediate",
+      "focus": "Voicings",
+      "selected_song": {
+        "title": "Say",
+        "artist": "John Mayer",
+        "genre": "Pop",
+        "key": "Bb",
+        "pick_key": "Pop\u001fSay — John Mayer"
+      },
+      "music_source": "catalog_song",
+      "custom_progression_name": "",
+      "custom_home_key": "",
+      "show_chart_in_instrument_key": false,
+      "_chart_written_key_instrument_anchor": "Piano",
+      "guitar_capo_enabled": false,
+      "guitar_capo_sounding_key": "",
+      "guitar_capo_shape_key": "",
+      "guitar_capo_last_concert_key": "",
+      "last_write_reason": "autosave"
+    },
+    "studio_nav_state": {
+      "studio_page": "home",
+      "page": "home",
+      "last_write_reason": "autosave"
+    },
+    "practice_state": {
+      "practice_focus_section": "",
+      "practice_groove_style": "Ballad",
+      "practice_groove_song_identity": "pk::Pop\u001fSay — John Mayer",
+      "practice_minutes": null,
+      "practice_notation_lines": 2,
+      "practice_notation_difficulty": "medium",
+      "last_practice_mode": "",
+      "last_write_reason": "autosave"
+    },
+    "practice_workspace_state": {
+      "schema_version": 2,
+      "selected_practice_tool": "",
+      "time_pitch_view": "live_tuner",
+      "metronome": {
+        "bpm": 100,
+        "meter": "4/4",
+        "subdivision": "quarter",
+        "accent_enabled": true
+      },
+      "tuner": {
+        "reference_pitch": 440,
+        "instrument_context": "",
+        "transposition_mode": "concert",
+        "ui_mode": "live"
+      },
+      "tone": {
+        "pitch_class": "A",
+        "octave": 4,
+        "reference_pitch": 440,
+        "octave_mode": "any"
+      },
+      "updated_at": "2026-12-08T19:49:40.857867+00:00"
+    },
+    "creative_workspace_state": {
+      "schema_version": 1,
+      "updated_at": "2026-12-08T19:49:40.863288+00:00",
+      "improv_mission_practice_context": {
+        "version": 1,
+        "mission_type": "",
+        "mission_pick": "",
+        "chord": {
+          "symbol": "",
+          "root": "",
+          "quality": "",
+          "quality_label": "",
+          "extensions": "",
+          "bass": "",
+          "inversion_hint": "",
+          "section": "",
+          "chord_index": 0,
+          "chord_label": ""
+        },
+        "tempo_bpm": 82,
+        "backing_style": "Ballad",
+        "backing_groove": "Ballad",
+        "meter": "4/4",
+        "loop": true,
+        "loops": 2,
+        "volume": 0.85,
+        "count_in_bars": 0,
+        "song_title": "",
+        "pick_key": "Pop\u001fSay — John Mayer",
+        "display_key": "Bb",
+        "recording_association": "",
+        "context_fingerprint": "4d1cc7c93a2f451ce1ee9a5a",
+        "sealed_at": "",
+        "evaluation_focus": "Overall mission execution",
+        "score_against_example": false
+      },
+      "improv_mission_workspace_updated_at": "2026-12-08T19:49:40.825446+00:00"
+    },
+    "composition_workspace_state": {
+      "schema_version": 2,
+      "active_document": null,
+      "library": {},
+      "needs_seed": true,
+      "active_section_id": "",
+      "focus_lane": "chords",
+      "workflow_phase": "vision",
+      "updated_at": "2026-12-08T19:49:40.865977+00:00",
+      "deleted_document_ids": [],
+      "library_initialized": false
+    },
+    "backing_track_state": {
+      "backing_track_scope": "Full song",
+      "backing_track_single_section": "",
+      "backing_track_multi_sections": [],
+      "backing_track_loops": 2,
+      "backing_track_bpm": 82,
+      "backing_groove_style": "Ballad",
+      "backing_volume": 0.75,
+      "backing_time_signature": "4/4",
+      "backing_time_signature_override": false,
+      "backing_time_signature_override_song": "",
+      "backing_quick_section": "Full song",
+      "backing_autoplay": true,
+      "backing_transport_status": "stopped",
+      "last_write_reason": "autosave",
+      "source_owner": "pk::Pop\u001fSay — John Mayer",
+      "settings_rev": 0
+    },
+    "music_workspace_state": {
+      "schema_version": 1,
+      "workspace_revision": 11,
+      "updated_at": "2026-12-08T19:49:40.900242+00:00",
+      "device_id": "f7e23258-f8b3-4719-a7a8-ca6e767779db",
+      "save_reason": "autosave",
+      "workspace_id": "daniel",
+      "page": "practice",
+      "studio_page": "home",
+      "pick_key": "Pop\u001fSay — John Mayer",
+      "instrument": "Piano",
+      "display_key": "Bb",
+      "active_song": {
+        "pick_key": "Pop\u001fSay — John Mayer",
+        "title": "Say",
+        "artist": "John Mayer",
+        "genre": "Pop",
+        "original_key": "Bb",
+        "source_type": "catalog_song",
+        "display_key": "Bb",
+        "instrument": "Piano",
+        "level": "Intermediate",
+        "focus": "Voicings",
+        "music_source": "catalog_song",
+        "custom_progression_name": "",
+        "custom_home_key": "",
+        "show_chart_in_instrument_key": false,
+        "_chart_written_key_instrument_anchor": "Piano",
+        "practice_focus_section": ""
+      },
+      "practice_filters": {
+        "practice_focus_section": null,
+        "practice_groove_style": "Ballad",
+        "practice_minutes": null,
+        "practice_notation_lines": 2,
+        "practice_notation_difficulty": "medium",
+        "last_practice_mode": ""
+      },
+      "backing_filters": {
+        "backing_track_scope": "Full song",
+        "backing_track_single_section": "",
+        "backing_track_multi_sections": [],
+        "backing_track_loops": 2,
+        "backing_track_bpm": 82,
+        "backing_groove_style": "Ballad",
+        "backing_volume": 0.75,
+        "backing_time_signature": "4/4",
+        "backing_time_signature_override": false,
+        "backing_time_signature_override_song": "",
+        "backing_quick_section": "Full song",
+        "backing_autoplay": true,
+        "backing_transport_status": "stopped"
+      },
+      "practice_workspace_state": {
+        "schema_version": 2,
+        "selected_practice_tool": "",
+        "time_pitch_view": "live_tuner",
+        "metronome": {
+          "bpm": 100,
+          "meter": "4/4",
+          "subdivision": "quarter",
+          "accent_enabled": true
+        },
+        "tuner": {
+          "reference_pitch": 440,
+          "instrument_context": "",
+          "transposition_mode": "concert",
+          "ui_mode": "live"
+        },
+        "tone": {
+          "pitch_class": "A",
+          "octave": 4,
+          "reference_pitch": 440,
+          "octave_mode": "any"
+        },
+        "updated_at": "2026-12-08T19:49:40.857867+00:00"
+      },
+      "creative_workspace_state": {
+        "schema_version": 1,
+        "updated_at": "2026-12-08T19:49:40.863288+00:00",
+        "improv_mission_practice_context": {
+          "version": 1,
+          "mission_type": "",
+          "mission_pick": "",
+          "chord": {
+            "symbol": "",
+            "root": "",
+            "quality": "",
+            "quality_label": "",
+            "extensions": "",
+            "bass": "",
+            "inversion_hint": "",
+            "section": "",
+            "chord_index": 0,
+            "chord_label": ""
+          },
+          "tempo_bpm": 82,
+          "backing_style": "Ballad",
+          "backing_groove": "Ballad",
+          "meter": "4/4",
+          "loop": true,
+          "loops": 2,
+          "volume": 0.85,
+          "count_in_bars": 0,
+          "song_title": "",
+          "pick_key": "Pop\u001fSay — John Mayer",
+          "display_key": "Bb",
+          "recording_association": "",
+          "context_fingerprint": "4d1cc7c93a2f451ce1ee9a5a",
+          "sealed_at": "",
+          "evaluation_focus": "Overall mission execution",
+          "score_against_example": false
+        },
+        "improv_mission_workspace_updated_at": "2026-12-08T19:49:40.825446+00:00"
+      },
+      "composition_workspace_state": {
+        "schema_version": 2,
+        "active_document": null,
+        "library": {},
+        "needs_seed": true,
+        "active_section_id": "",
+        "focus_lane": "chords",
+        "workflow_phase": "vision",
+        "updated_at": "2026-12-08T19:49:40.865977+00:00",
+        "deleted_document_ids": [],
+        "library_initialized": false
+      }
+    },
+    "studio_page": "home",
+    "workspace_revision": 11,
+    "cloud_confirmed_revision": 0
+  }
+}

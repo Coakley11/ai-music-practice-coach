@@ -11606,7 +11606,11 @@ def _jazz_blues_expansion_songs() -> list[dict[str, Any]]:
             "Blue Monk", "Thelonious Monk", "Bb",
             composer="Thelonious Monk",
             bpm=108, groove="Blues groove",
-            beginner=["Bb", "Eb", "Bb", "Bb", "Eb", "Eb", "Bb", "G", "Cm", "F", "Bb", "F"],
+            # Bar 6 is the minor iv, the colour this tune is known for. An
+            # earlier version wrote a plain Eb here, which turned the minor iv
+            # major at the Beginner tier - caught by
+            # test_beginner_never_turns_minor_into_major.
+            beginner=["Bb", "Eb", "Bb", "Bb", "Eb", "Ebm", "Bb", "G", "Cm", "F", "Bb", "F"],
             intermediate=["Bb7", "Eb7", "Bb7", "Bb7", "Eb7", "Ebm7", "Bb7", "G7",
                           "Cm7", "F7", "Bb7", "Cm7|F7"],
             advanced=["Bb13", "Eb9", "Bb13", "Fm7|Bb7#9", "Eb9", "Ebm7", "Bb13", "G7#9",
@@ -11819,86 +11823,94 @@ def _jazz_standards_expansion_songs() -> list[dict[str, Any]]:
           ),
         ),
         _s("Donna Lee", "Charlie Parker", "Jazz", "Ab", {
-            "A": ["Abmaj7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Db7", "Db7", "Abmaj7", "Bbm7|Eb7"],
-            "B": ["Abmaj7", "Abmaj7", "Fm7|Bb7", "Ebmaj7", "Fm7|Bb7", "Ebmaj7", "Bbm7|Eb7", "Abmaj7"],
-            "A2": ["Abmaj7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Db7", "Db7", "Abmaj7", "Gm7b5|C7"],
-            "C": ["Fm7", "Fm7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7", "Abmaj7"],
+            "A1": ["Abmaj7", "F7", "Bb7", "Bb7", "Bbm7", "Eb7", "Abmaj7", "Ebm7|Ab7"],
+            "B": ["Dbmaj7", "Gb7", "Abmaj7", "F7", "Bb7", "Bb7", "Bbm7", "Eb7"],
+            "A2": ["Abmaj7", "F7", "Bb7", "Bb7", "Gm7b5", "C7b9", "Fm", "C7b9"],
+            "C": ["Fm", "C7b9", "Fm", "Bdim7", "Cm7|F7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7"],
             "Solo": [
-                "Abmaj7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Db7", "Db7", "Abmaj7", "Bbm7|Eb7",
-                "Abmaj7", "Abmaj7", "Fm7|Bb7", "Ebmaj7", "Fm7|Bb7", "Ebmaj7", "Bbm7|Eb7", "Abmaj7",
-                "Abmaj7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Db7", "Db7", "Abmaj7", "Gm7b5|C7",
-                "Fm7", "Fm7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7", "Abmaj7",
+                "Abmaj7", "F7", "Bb7", "Bb7", "Bbm7", "Eb7", "Abmaj7", "Ebm7|Ab7",
+                "Dbmaj7", "Gb7", "Abmaj7", "F7", "Bb7", "Bb7", "Bbm7", "Eb7",
+                "Abmaj7", "F7", "Bb7", "Bb7", "Gm7b5", "C7b9", "Fm", "C7b9",
+                "Fm", "C7b9", "Fm", "Bdim7", "Cm7|F7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7",
             ],
         }, composer="Charlie Parker (authorship also claimed by Miles Davis)",
-          section_order=["A", "B", "A2", "C", "Solo"],
+          section_order=["A1", "B", "A2", "C", "Solo"],
           chart_versions=_levels(
               beginner={
-                  "A": ["Ab", "Ab", "Eb", "Ab", "Db", "Db", "Ab", "Eb"],
-                  "B": ["Ab", "Ab", "Bb", "Eb", "Bb", "Eb", "Eb", "Ab"],
-                  "A2": ["Ab", "Ab", "Eb", "Ab", "Db", "Db", "Ab", "C"],
-                  "C": ["Fm", "Fm", "Eb", "Ab", "Eb", "Ab", "Eb", "Ab"],
+                  "A1": ["Ab", "F7", "Bb7", "Bb7", "Bbm", "Eb7", "Ab", "Ab7"],
+                  "B": ["Db", "Gb7", "Ab", "F7", "Bb7", "Bb7", "Bbm", "Eb7"],
+                  "A2": ["Ab", "F7", "Bb7", "Bb7", "Gm", "C7", "Fm", "C7"],
+                  "C": ["Fm", "C7", "Fm", "Bdim", "F7", "Eb7", "Ab", "Eb7"],
                   "Solo": [
-                      "Ab", "Ab", "Eb", "Ab", "Db", "Db", "Ab", "Eb",
-                      "Ab", "Ab", "Bb", "Eb", "Bb", "Eb", "Eb", "Ab",
-                      "Ab", "Ab", "Eb", "Ab", "Db", "Db", "Ab", "C",
-                      "Fm", "Fm", "Eb", "Ab", "Eb", "Ab", "Eb", "Ab",
+                      "Ab", "F7", "Bb7", "Bb7", "Bbm", "Eb7", "Ab", "Ab7",
+                      "Db", "Gb7", "Ab", "F7", "Bb7", "Bb7", "Bbm", "Eb7",
+                      "Ab", "F7", "Bb7", "Bb7", "Gm", "C7", "Fm", "C7",
+                      "Fm", "C7", "Fm", "Bdim", "F7", "Eb7", "Ab", "Eb7",
                   ],
               },
               intermediate={
-                  "A": ["Abmaj7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Db7", "Db7", "Abmaj7", "Bbm7|Eb7"],
-                  "B": ["Abmaj7", "Abmaj7", "Fm7|Bb7", "Ebmaj7", "Fm7|Bb7", "Ebmaj7", "Bbm7|Eb7", "Abmaj7"],
-                  "A2": ["Abmaj7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Db7", "Db7", "Abmaj7", "Gm7b5|C7"],
-                  "C": ["Fm7", "Fm7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7", "Abmaj7"],
+                  "A1": ["Abmaj7", "F7", "Bb7", "Bb7", "Bbm7", "Eb7", "Abmaj7", "Ebm7|Ab7"],
+                  "B": ["Dbmaj7", "Gb7", "Abmaj7", "F7", "Bb7", "Bb7", "Bbm7", "Eb7"],
+                  "A2": ["Abmaj7", "F7", "Bb7", "Bb7", "Gm7b5", "C7b9", "Fm", "C7b9"],
+                  "C": ["Fm", "C7b9", "Fm", "Bdim7", "Cm7|F7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7"],
                   "Solo": [
-                      "Abmaj7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Db7", "Db7", "Abmaj7", "Bbm7|Eb7",
-                      "Abmaj7", "Abmaj7", "Fm7|Bb7", "Ebmaj7", "Fm7|Bb7", "Ebmaj7", "Bbm7|Eb7", "Abmaj7",
-                      "Abmaj7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Db7", "Db7", "Abmaj7", "Gm7b5|C7",
-                      "Fm7", "Fm7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7", "Abmaj7",
+                      "Abmaj7", "F7", "Bb7", "Bb7", "Bbm7", "Eb7", "Abmaj7", "Ebm7|Ab7",
+                      "Dbmaj7", "Gb7", "Abmaj7", "F7", "Bb7", "Bb7", "Bbm7", "Eb7",
+                      "Abmaj7", "F7", "Bb7", "Bb7", "Gm7b5", "C7b9", "Fm", "C7b9",
+                      "Fm", "C7b9", "Fm", "Bdim7", "Cm7|F7", "Bbm7|Eb7", "Abmaj7", "Bbm7|Eb7",
                   ],
               },
               advanced={
-                  "A": ["Abmaj9", "Ab6", "Bbm7|Eb13", "Abmaj9", "Db9", "Db13", "Abmaj9", "Bbm7|Eb7#9"],
-                  "B": ["Abmaj9", "Ab6", "Fm7|Bb13", "Ebmaj9", "Fm7|Bb7#9", "Ebmaj9", "Bbm7|Eb13", "Abmaj9"],
-                  "A2": ["Abmaj9", "Ab6", "Bbm7|Eb13", "Abmaj9", "Db9", "Db13", "Abmaj9", "Gm7b5|C7b9"],
-                  "C": ["Fm9", "Fm11", "Bbm7|Eb13", "Abmaj9", "Bbm7|Eb7#9", "Abmaj9", "Bbm7|Eb13", "Ab6"],
+                  "A1": ["Abmaj9", "F7b9", "Bb13", "Bb7#9", "Bbm9", "Eb13", "Abmaj9", "Ebm9|Ab7#9"],
+                  "B": ["Dbmaj9", "Gb9", "Abmaj9", "F7b9", "Bb13", "Bb7#9", "Bbm9", "Eb13"],
+                  "A2": ["Abmaj9", "F7b9", "Bb13", "Bb7#9", "Gm7b5", "C7b9", "Fm9", "C7#9"],
+                  "C": ["Fm9", "C7b9", "Fm9", "Bdim7", "Cm7|F7b9", "Bbm7|Eb13", "Abmaj9", "Bbm7|Eb7#9"],
                   "Solo": [
-                      "Abmaj9", "Ab6", "Bbm7|Eb13", "Abmaj9", "Db9", "Db13", "Abmaj9", "Bbm7|Eb7#9",
-                      "Abmaj9", "Ab6", "Fm7|Bb13", "Ebmaj9", "Fm7|Bb7#9", "Ebmaj9", "Bbm7|Eb13", "Abmaj9",
-                      "Abmaj9", "Ab6", "Bbm7|Eb13", "Abmaj9", "Db9", "Db13", "Abmaj9", "Gm7b5|C7b9",
-                      "Fm9", "Fm11", "Bbm7|Eb13", "Abmaj9", "Bbm7|Eb7#9", "Abmaj9", "Bbm7|Eb13", "Ab6",
+                      "Abmaj9", "F7b9", "Bb13", "Bb7#9", "Bbm9", "Eb13", "Abmaj9", "Ebm9|Ab7#9",
+                      "Dbmaj9", "Gb9", "Abmaj9", "F7b9", "Bb13", "Bb7#9", "Bbm9", "Eb13",
+                      "Abmaj9", "F7b9", "Bb13", "Bb7#9", "Gm7b5", "C7b9", "Fm9", "C7#9",
+                      "Fm9", "C7b9", "Fm9", "Bdim7", "Cm7|F7b9", "Bbm7|Eb13", "Abmaj9", "Bbm7|Eb7#9",
                   ],
               },
           ),
           lyric_cues={
-              "A": ["Instrumental - continuous eighth notes from bar 1, no breathing room built in"],
-              "B": ["Moves to the IV area; the ii-Vs come every two bars"],
-              "A2": ["A returns and turns around through the III7"],
-              "C": ["Final eight; lands on the tonic rather than turning around"],
-              "Solo": ["A full 32 bars at 220 - start at half tempo and stay there until it is clean"],
+              "A1": ["Instrumental - one bar of Ab, then it moves; F7 to two bars of Bb7 is the shape"],
+              "B": ["Up to the IV area (Db) and straight back through the same ii-V"],
+              "A2": ["A returns, then turns toward F minor through the half-diminished ii"],
+              "C": ["Four bars around F minor, the diminished passing chord, then the cycle home"],
+              "Solo": ["A full 32 bars at 226 - start at half tempo and stay there until it is clean"],
           },
           extensions=_ext(
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
-                  "**Sourced:** the tune is written in **A flat**, is **32 bars** "
-                  "in **4/4**, and is a contrafact - it lays a new melody over the "
-                  "chord changes of **(Back Home Again in) Indiana**, whose "
-                  "published form is **A1-B-A2-C**, which is the layout used "
-                  "here. Authorship is contested in the sources: credited to "
-                  "**Charlie Parker**, with **Miles Davis** also claimed as the "
-                  "composer. **Ours, and this is the weakest sourcing in the "
-                  "batch:** we could not obtain a citable bar-by-bar chart, so "
-                  "**every bar of harmony below is our own arrangement** over the "
-                  "documented Ab tonic and ABAC shape - a ii-V-driven reading "
-                  "that is idiomatic for the tune but is not a transcription of "
-                  "anyone's edition. Treat the changes as a usable practice "
-                  "vehicle, not as authoritative. The practice tempo of **220 "
-                  "BPM** is ours. The melody - which is the whole difficulty of "
-                  "this tune - is not reproduced."
+                  "**Sourced:** written in **A flat**, **32 bars**, **4/4**, a "
+                  "contrafact over the changes of **(Back Home Again in) "
+                  "Indiana** in **A B A C** form. The bar-by-bar harmony follows "
+                  "a published grid: **1 Abmaj7, 2 F7, 3-4 Bb7, 5 Bbm7, 6 Eb7, "
+                  "7 Abmaj7, 8 Ebm7-Ab7, 9 Dbmaj7, 10 Gb7**, then the A material "
+                  "again, and a final section around **F minor** with a "
+                  "diminished passing chord and a ii-V-I cycle home. Tempo "
+                  "**226 BPM** is the figure given for the 1947 Savoy recording. "
+                  "Authorship is contested: credited to **Charlie Parker**, with "
+                  "**Miles Davis** also claimed as composer. **Ours:** the "
+                  "section split into four clean eight-bar blocks, the 32-bar "
+                  "solo chorus and the tier colours. **Where the sources "
+                  "disagree, and this chart's choices:** bar 8 is given as "
+                  "**Ab7** in one reading and **D7** (its tritone substitute) in "
+                  "another - we take Ab7 and the D7 is a legitimate substitution "
+                  "to try; bar 28 is given as **Bdim7** or **Ab diminished** - we "
+                  "take Bdim7; and one source's own section labels contradict "
+                  "themselves (A8-B8-A8-C8 in prose, A16-B16 in its chart "
+                  "headers), so the four-block split here is a reading, not a "
+                  "quotation. **Corrected 2026-12-08:** an earlier version of "
+                  "this chart held Abmaj7 for four of the first eight bars, "
+                  "which was far too static for a bebop head. The melody - which "
+                  "is the whole difficulty of this tune - is not reproduced."
               ),
-              default_bpm=220,
+              default_bpm=226,
               default_groove="Jazz swing",
               time_signature="4/4",
-              form="32-bar ABAC contrafact on Indiana (harmony arranged)",
+              form="32-bar ABAC contrafact on Indiana, four 8-bar blocks",
               full_form_levels=["Beginner", "Intermediate", "Advanced"],
               repertoire_tags=["Jazz", "Bebop", "Contrafact", "Up Tempo", "Advanced Harmony",
                                "Saxophone Friendly"],
@@ -12167,96 +12179,93 @@ def _latin_expansion_songs() -> list[dict[str, Any]]:
           ),
         ),
         _s("Sway", "Dean Martin", "Latin", "Dm", {
-            "A1": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6"],
-            "A2": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "D7", "Gm6", "A7"],
-            "Bridge": ["Gm6", "Gm6", "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "A7"],
-            "A3": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6"],
+            "Intro": ["Dm6", "A", "A7", "Dm6"],
+            "Verse": ["Dm6", "A", "A7", "Dm6", "Dm6", "A", "A7", "Dm6"],
+            "Chorus": ["C", "C", "F", "F", "A7", "Bb", "A7", "A7"],
             "Solo": [
-                "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6",
-                "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "D7", "Gm6", "A7",
-                "Gm6", "Gm6", "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "A7",
-                "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6",
+                "Dm6", "A", "A7", "Dm6", "Dm6", "A", "A7", "Dm6",
+                "C", "C", "F", "F", "A7", "Bb", "A7", "A7",
             ],
+            "Outro": ["A", "A7", "Dm6", "Dm6"],
         }, composer="Pablo Beltran Ruiz & Luis Demetrio (English lyric by Norman Gimbel)",
-          section_order=["A1", "A2", "Bridge", "A3", "Solo"],
+          section_order=["Intro", "Verse", "Chorus", "Solo", "Outro"],
           chart_versions=_levels(
               beginner={
-                  "A1": ["Dm", "Dm", "Edim", "A", "Dm", "Dm", "A", "Dm"],
-                  "A2": ["Dm", "Dm", "Edim", "A", "Dm", "D", "Gm", "A"],
-                  "Bridge": ["Gm", "Gm", "Dm", "Dm", "Edim", "A", "Dm", "A"],
-                  "A3": ["Dm", "Dm", "Edim", "A", "Dm", "Dm", "A", "Dm"],
+                  "Intro": ["Dm", "A", "A", "Dm"],
+                  "Verse": ["Dm", "A", "A", "Dm", "Dm", "A", "A", "Dm"],
+                  "Chorus": ["C", "C", "F", "F", "A", "Bb", "A", "A"],
                   "Solo": [
-                      "Dm", "Dm", "Edim", "A", "Dm", "Dm", "A", "Dm",
-                      "Dm", "Dm", "Edim", "A", "Dm", "D", "Gm", "A",
-                      "Gm", "Gm", "Dm", "Dm", "Edim", "A", "Dm", "A",
-                      "Dm", "Dm", "Edim", "A", "Dm", "Dm", "A", "Dm",
+                      "Dm", "A", "A", "Dm", "Dm", "A", "A", "Dm",
+                      "C", "C", "F", "F", "A", "Bb", "A", "A",
                   ],
+                  "Outro": ["A", "A", "Dm", "Dm"],
               },
               intermediate={
-                  "A1": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6"],
-                  "A2": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "D7", "Gm6", "A7"],
-                  "Bridge": ["Gm6", "Gm6", "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "A7"],
-                  "A3": ["Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6"],
+                  "Intro": ["Dm6", "A", "A7", "Dm6"],
+                  "Verse": ["Dm6", "A", "A7", "Dm6", "Dm6", "A", "A7", "Dm6"],
+                  "Chorus": ["C", "C", "F", "F", "A7", "Bb", "A7", "A7"],
                   "Solo": [
-                      "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6",
-                      "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "D7", "Gm6", "A7",
-                      "Gm6", "Gm6", "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "A7",
-                      "Dm6", "Dm6", "Em7b5", "A7", "Dm6", "Dm6", "A7", "Dm6",
+                      "Dm6", "A", "A7", "Dm6", "Dm6", "A", "A7", "Dm6",
+                      "C", "C", "F", "F", "A7", "Bb", "A7", "A7",
                   ],
+                  "Outro": ["A", "A7", "Dm6", "Dm6"],
               },
               advanced={
-                  "A1": ["Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "Dm6", "A7b13", "Dm6"],
-                  "A2": ["Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "D7#9", "Gm9", "A7b13"],
-                  "Bridge": ["Gm9", "Gm6", "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "A7b13"],
-                  "A3": ["Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "Dm6", "A7b13", "Dm6"],
+                  "Intro": ["Dm9", "A7", "A7b9", "Dm6"],
+                  "Verse": ["Dm9", "A7", "A7b9", "Dm6", "Dm6", "A7", "A7b13", "Dm9"],
+                  "Chorus": ["Cmaj9", "C6", "Fmaj9", "F6", "A7b9", "Bbmaj9", "A7b13", "A7#9"],
                   "Solo": [
-                      "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "Dm6", "A7b13", "Dm6",
-                      "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "D7#9", "Gm9", "A7b13",
-                      "Gm9", "Gm6", "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "A7b13",
-                      "Dm9", "Dm6", "Em7b5", "A7b9", "Dm9", "Dm6", "A7b13", "Dm6",
+                      "Dm9", "A7", "A7b9", "Dm6", "Dm6", "A7", "A7b13", "Dm9",
+                      "Cmaj9", "C6", "Fmaj9", "F6", "A7b9", "Bbmaj9", "A7b13", "A7#9",
                   ],
+                  "Outro": ["A7b9", "A7b13", "Dm9", "Dm6"],
               },
           ),
           lyric_cues={
-              "A1": ["Dance tempo, on the beat - this one does not rubato"],
-              "A2": ["Same eight bars; the D7 in bar 6 pushes to the minor iv"],
-              "Bridge": ["Sits on the minor iv before coming back"],
-              "A3": ["Final A; land cleanly on the tonic"],
-              "Solo": ["A full 32 bars - stays in D minor throughout, so work on rhythm, not keys"],
+              "Intro": ["Dance tempo, on the beat - four bars of the tonic-dominant rock"],
+              "Verse": ["The whole verse is D minor to A7 and back; the interest is rhythmic"],
+              "Chorus": ["Leaves the tonic completely - bVII, bIII, then V and bVI before coming home"],
+              "Solo": ["16 bars: eight on the verse rock, eight on the chorus, which is where the harmony is"],
+              "Outro": ["Dominant and home"],
           },
           extensions=_ext(
               additional_genres=["Pop", "Jazz"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
                   "**Sourced:** the Spanish original is **Quien sera** by **Pablo "
-                  "Beltran Ruiz and Luis Demetrio** (the English lyric is Norman "
-                  "Gimbel's); the 1954 recording is listed in **D minor** at "
-                  "about **120 BPM** in **4/4**. **Ours, and the sourcing here is "
-                  "weak:** no reliable transcription of the original chords could "
-                  "be found, so **every bar of harmony below is our own "
-                  "arrangement** - a half-diminished ii to V in a minor key, "
-                  "which is idiomatic but is not anyone's edition. The 32-bar "
-                  "AABA layout and the solo chorus are ours too. **Groove "
-                  "limitation, temporary:** the recording is a **cha-cha**, and "
-                  "the engine has neither cha-cha nor mambo; writing either label "
-                  "would silently resolve to **Pop groove**. This song is "
-                  "therefore set to **Bossa nova**, the nearest Latin grammar "
-                  "that exists, and it is a stand-in that needs an **explicit "
-                  "re-point** when a cha-cha groove ships - it will not fix "
-                  "itself. **Why not the label 'Samba':** Samba is a real groove "
-                  "behind the MUSIC_LATIN_GROOVES switch, so that label would "
-                  "look self-correcting while in fact resolving to a **Brazilian "
-                  "samba** - surdo, partido alto - the moment the switch is "
-                  "promoted, and Brazilian samba is further from a cha-cha than "
-                  "bossa nova is. **Note the key coincidence:** this and Besame "
-                  "Mucho are both in D minor because the sources say so, not "
-                  "because they were made to match. No melody or lyric is "
-                  "reproduced."
+                  "Beltran Ruiz and Luis Demetrio** (English lyric by Norman "
+                  "Gimbel); the 1954 recording is listed in **D minor** at about "
+                  "**120 BPM**. A chord source gives a verse that loops **Dm - A "
+                  "- A7 - Dm** and a chorus that leaves the tonic entirely: "
+                  "**C - F - A - Bb - A**, that is **bVII - bIII - V - bVI - V**, "
+                  "which is the relative-major movement this chart now uses. The "
+                  "outro is **A - A7 - Dm**. **Ours:** the bar durations inside "
+                  "each section, the eight-bar chorus built on those five "
+                  "chords, the 16-bar solo and the tier colours; the Dm6 is a "
+                  "deliberate idiomatic colour rather than a sourced voicing. "
+                  "**A source disagreement worth knowing:** a second reference "
+                  "places the whole tune in **G minor** with a different chord "
+                  "set (Gm, Am7b5, D7, Eb7, F7, Bb) and an A-B-A shape. The two "
+                  "readings are not transpositions of each other, and this chart "
+                  "follows the D minor one. **Corrected 2026-12-08:** an earlier "
+                  "version invented an Em7b5 ii-V and assumed a 32-bar AABA; "
+                  "both are gone. **Groove limitation, temporary:** the recording "
+                  "is a **cha-cha** and the engine has neither cha-cha nor "
+                  "mambo - writing either label resolves to **Pop groove** - so "
+                  "this is set to **Bossa nova**, the nearest Latin grammar that "
+                  "exists, and it needs an **explicit re-point** when a cha-cha "
+                  "groove ships, and it will not fix itself. It is a **stand-in**. "
+                  "**Why not the label 'Samba':** that is a real groove "
+                  "behind the MUSIC_LATIN_GROOVES switch and would become a "
+                  "Brazilian samba, which is further from a cha-cha than bossa "
+                  "nova is. **Note the key coincidence:** this and Besame Mucho are "
+                  "both in D minor because the sources say so, not because they "
+                  "were made to match. No melody or lyric is reproduced."
               ),
               default_bpm=120,
               default_groove="Bossa nova",
               time_signature="4/4",
-              form="32-bar AABA (harmony arranged)",
+              form="Intro 4 / verse 8 / chorus 8 / 16-bar solo / outro 4 (bar durations arranged)",
               full_form_levels=["Beginner", "Intermediate", "Advanced"],
               repertoire_tags=["Latin", "Cha-Cha", "Pop", "Jazz", "Minor Key",
                                "Saxophone Friendly", "Flute Friendly"],
@@ -12363,167 +12372,183 @@ def _reggae_rock_expansion_songs() -> list[dict[str, Any]]:
           ),
         ),
         _s("One Love / People Get Ready", "Bob Marley & The Wailers", "Reggae", "Bb", {
-            "Intro": ["Bb", "F", "Eb", "Bb"],
-            "Chorus": ["Bb", "F", "Eb", "Bb", "Bb", "F", "Eb", "F"],
-            "Verse": ["Bb", "Gm7", "Ebmaj7", "F", "Bb", "Gm7", "Ebmaj7", "F"],
+            "Intro": ["Bb", "F", "Ebmaj7", "Bb", "F", "Bb"],
+            "Chorus": ["Bb", "F", "Ebmaj7", "Bb", "F", "Bb", "F", "Ebmaj7"],
+            "Verse": ["Bb", "Gm7", "Ebmaj7", "Bb", "Gm7", "Ebmaj7", "Bb", "Gm7"],
             "Solo": [
-                "Bb", "F", "Eb", "Bb", "Bb", "F", "Eb", "F",
-                "Bb", "Gm7", "Ebmaj7", "F", "Bb", "Gm7", "Ebmaj7", "F",
+                "Bb", "F", "Ebmaj7", "Bb", "F", "Bb", "F", "Ebmaj7",
+                "Bb", "Gm7", "Ebmaj7", "Bb", "Gm7", "Ebmaj7", "Bb", "Gm7",
             ],
-            "Outro": ["Bb", "Eb", "F", "Bb"],
+            "Outro": ["Bb", "Ebmaj7", "F", "Bb"],
         }, composer="Bob Marley; incorporates People Get Ready by Curtis Mayfield",
           section_order=["Intro", "Chorus", "Verse", "Solo", "Outro"],
           chart_versions=_levels(
               beginner={
-                  "Intro": ["Bb", "F", "Eb", "Bb"],
-                  "Chorus": ["Bb", "F", "Eb", "Bb", "Bb", "F", "Eb", "F"],
-                  "Verse": ["Bb", "Gm", "Eb", "F", "Bb", "Gm", "Eb", "F"],
+                  "Intro": ["Bb", "F", "Eb", "Bb", "F", "Bb"],
+                  "Chorus": ["Bb", "F", "Eb", "Bb", "F", "Bb", "F", "Eb"],
+                  "Verse": ["Bb", "Gm", "Eb", "Bb", "Gm", "Eb", "Bb", "Gm"],
                   "Solo": [
-                      "Bb", "F", "Eb", "Bb", "Bb", "F", "Eb", "F",
-                      "Bb", "Gm", "Eb", "F", "Bb", "Gm", "Eb", "F",
+                      "Bb", "F", "Eb", "Bb", "F", "Bb", "F", "Eb",
+                      "Bb", "Gm", "Eb", "Bb", "Gm", "Eb", "Bb", "Gm",
                   ],
                   "Outro": ["Bb", "Eb", "F", "Bb"],
               },
               intermediate={
-                  "Intro": ["Bb", "F", "Eb", "Bb"],
-                  "Chorus": ["Bb", "F", "Eb", "Bb", "Bb", "F", "Eb", "F"],
-                  "Verse": ["Bb", "Gm7", "Ebmaj7", "F", "Bb", "Gm7", "Ebmaj7", "F"],
+                  "Intro": ["Bb", "F", "Ebmaj7", "Bb", "F", "Bb"],
+                  "Chorus": ["Bb", "F", "Ebmaj7", "Bb", "F", "Bb", "F", "Ebmaj7"],
+                  "Verse": ["Bb", "Gm7", "Ebmaj7", "Bb", "Gm7", "Ebmaj7", "Bb", "Gm7"],
                   "Solo": [
-                      "Bb", "F", "Eb", "Bb", "Bb", "F", "Eb", "F",
-                      "Bb", "Gm7", "Ebmaj7", "F", "Bb", "Gm7", "Ebmaj7", "F",
+                      "Bb", "F", "Ebmaj7", "Bb", "F", "Bb", "F", "Ebmaj7",
+                      "Bb", "Gm7", "Ebmaj7", "Bb", "Gm7", "Ebmaj7", "Bb", "Gm7",
                   ],
-                  "Outro": ["Bb", "Eb", "F", "Bb"],
+                  "Outro": ["Bb", "Ebmaj7", "F", "Bb"],
               },
               advanced={
-                  "Intro": ["Bb6", "F13", "Ebmaj9", "Bb6"],
-                  "Chorus": ["Bb6", "F13", "Ebmaj9", "Bb6", "Bb6", "F13", "Ebmaj9", "F13"],
-                  "Verse": ["Bb6", "Gm9", "Ebmaj9", "F13", "Bb6", "Gm9", "Ebmaj9", "F13"],
+                  "Intro": ["Bb6", "F13", "Ebmaj9", "Bb6", "F13", "Bb6"],
+                  "Chorus": ["Bb6", "F13", "Ebmaj9", "Bb6", "F13", "Bb6", "F13", "Ebmaj9"],
+                  "Verse": ["Bb6", "Gm9", "Ebmaj9", "Bb6", "Gm11", "Ebmaj9", "Bb6", "Gm9"],
                   "Solo": [
-                      "Bb6", "F13", "Ebmaj9", "Bb6", "Bb6", "F13", "Ebmaj9", "F13",
-                      "Bb6", "Gm9", "Ebmaj9", "F13", "Bb6", "Gm9", "Ebmaj9", "F13",
+                      "Bb6", "F13", "Ebmaj9", "Bb6", "F13", "Bb6", "F13", "Ebmaj9",
+                      "Bb6", "Gm9", "Ebmaj9", "Bb6", "Gm11", "Ebmaj9", "Bb6", "Gm9",
                   ],
                   "Outro": ["Bb6", "Ebmaj9", "F13", "Bb6"],
               },
           ),
           lyric_cues={
-              "Intro": ["Four bars to set the skank before the first vocal"],
+              "Intro": ["Six bars to set the skank before the first vocal"],
               "Chorus": ["Title hook; the song is a medley, so this returns often"],
-              "Verse": ["Verse drops to the vi before the dominant"],
-              "Solo": ["16 bars at 76 BPM - the slowest thing in the batch"],
-              "Outro": ["Four-bar tag"],
+              "Verse": ["Drops to the vi - a plain G minor, which is what makes the verse darker"],
+              "Solo": ["16 bars: eight on the chorus, eight on the verse"],
+              "Outro": ["Four bars home"],
           },
           extensions=_ext(
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
-                  "**Sourced:** the 1977 recording runs at about **76 BPM** in "
-                  "**4/4** (analysers reporting roughly 153 are counting the same "
-                  "pulse double), and it is a **medley** - the song incorporates "
-                  "**People Get Ready by Curtis Mayfield**, who is credited "
-                  "alongside Marley. **The key is disputed:** a backing-track "
-                  "publisher and an automated analysis both give **B flat**, "
-                  "which this chart uses, while one chord sheet gives **A**. "
-                  "**Ours, and the harmonic sourcing is weak:** the fan "
-                  "transcriptions available disagree with each other, so **every "
-                  "bar of harmony below is our own arrangement** on the B flat "
-                  "tonic. **Groove limitation, temporary:** the engine has **no "
-                  "reggae grammar**, so the label 'Reggae' resolves to **Pop "
-                  "groove** - a development stand-in, not authentic reggae, and "
-                  "it corrects itself when a reggae groove ships. No melody or "
-                  "lyric from either song in the medley is reproduced."
+                  "**Sourced:** the publisher gives the **original published key "
+                  "as B flat major**, **4/4**, a **relaxed reggae** feel at a "
+                  "notated **quarter note = 75**; a chord source puts the "
+                  "recording at **77 BPM**, and this chart takes **76** between "
+                  "them. The same chord source gives the sections as an intro and "
+                  "chorus on **Bb - F - Eb** and a verse on **Bb - Gm - Eb**, "
+                  "with seven chords in the song overall. The **G minor in the "
+                  "verse is therefore confirmed**, and it is a plain **triad**, "
+                  "not a Gm7 - as are the Eb and F. It is a **medley**: the song "
+                  "incorporates **People Get Ready by Curtis Mayfield**, who is "
+                  "credited alongside Marley. **Ours:** the bar durations, the "
+                  "six-bar intro, the 16-bar solo and the tier colours. "
+                  "**Corrected 2026-12-08:** the Beginner tier now carries the "
+                  "sourced triads exactly as published, and the sevenths and "
+                  "ninths that used to sit in the base chart have moved up a "
+                  "tier. **Groove limitation, temporary:** the engine has **no "
+                  "reggae grammar** - no offbeat skank, no one-drop pattern, no "
+                  "melodic reggae bass - so the label 'Reggae' resolves to **Pop "
+                  "groove**. That is a development stand-in, not authentic "
+                  "reggae, and it corrects itself when a reggae groove ships. No "
+                  "melody or lyric from either song in the medley is reproduced."
               ),
               default_bpm=76,
               default_groove="Reggae",
               time_signature="4/4",
-              form="Medley; chorus-first loop; 16-bar solo (harmony arranged)",
+              form="Medley; intro 6 / chorus 8 / verse 8 / 16-bar solo (bar durations arranged)",
               full_form_levels=["Beginner", "Intermediate", "Advanced"],
-              repertoire_tags=["Reggae", "Medley", "Saxophone Friendly", "Flute Friendly",
-                               "Bob Marley", "Curtis Mayfield"],
+              repertoire_tags=["Reggae", "Medley", "Beginner Friendly", "Saxophone Friendly",
+                               "Flute Friendly", "Bob Marley", "Curtis Mayfield"],
               groove_based=True,
               groove_is_temporary_substitute=True,
           ),
         ),
-        _s("Rude", "MAGIC!", "Reggae", "Bbm", {
-            "Intro": ["Bbm", "Gb", "Db", "Ab"],
-            "Verse": ["Bbm7", "Gbmaj7", "Db", "Ab", "Bbm7", "Gbmaj7", "Db", "Ab"],
-            "Pre-Chorus": ["Gbmaj7", "Ab", "Bbm7", "Bbm7", "Gbmaj7", "Ab", "Db", "Ab"],
-            "Chorus": ["Db", "Ab", "Bbm7", "Gbmaj7", "Db", "Ab", "Gbmaj7", "Ab"],
+        _s("Rude", "MAGIC!", "Reggae", "Db", {
+            "Intro": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
+            "Verse": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
+            "Pre-Chorus": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
+            "Chorus": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
             "Solo": [
-                "Bbm7", "Gbmaj7", "Db", "Ab", "Bbm7", "Gbmaj7", "Db", "Ab",
-                "Db", "Ab", "Bbm7", "Gbmaj7", "Db", "Ab", "Gbmaj7", "Ab",
+                "Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7",
+                "Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7",
             ],
-            "Outro": ["Bbm7", "Gbmaj7", "Db", "Ab"],
+            "Outro": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
         }, composer="MAGIC! (Nasri Atweh, Mark Pellizzer, Alex Tanas, Ben Spivak)",
           section_order=["Intro", "Verse", "Pre-Chorus", "Chorus", "Solo", "Outro"],
           chart_versions=_levels(
               beginner={
-                  "Intro": ["Bbm", "Gb", "Db", "Ab"],
-                  "Verse": ["Bbm", "Gb", "Db", "Ab", "Bbm", "Gb", "Db", "Ab"],
-                  "Pre-Chorus": ["Gb", "Ab", "Bbm", "Bbm", "Gb", "Ab", "Db", "Ab"],
-                  "Chorus": ["Db", "Ab", "Bbm", "Gb", "Db", "Ab", "Gb", "Ab"],
+                  "Intro": ["Gb", "Ab", "Db", "Bbm"],
+                  "Verse": ["Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Bbm"],
+                  "Pre-Chorus": ["Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Bbm"],
+                  "Chorus": ["Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Bbm"],
                   "Solo": [
-                      "Bbm", "Gb", "Db", "Ab", "Bbm", "Gb", "Db", "Ab",
-                      "Db", "Ab", "Bbm", "Gb", "Db", "Ab", "Gb", "Ab",
+                      "Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Bbm",
+                      "Gb", "Ab", "Db", "Bbm", "Gb", "Ab", "Db", "Bbm",
                   ],
-                  "Outro": ["Bbm", "Gb", "Db", "Ab"],
+                  "Outro": ["Gb", "Ab", "Db", "Bbm"],
               },
               intermediate={
-                  "Intro": ["Bbm", "Gb", "Db", "Ab"],
-                  "Verse": ["Bbm7", "Gbmaj7", "Db", "Ab", "Bbm7", "Gbmaj7", "Db", "Ab"],
-                  "Pre-Chorus": ["Gbmaj7", "Ab", "Bbm7", "Bbm7", "Gbmaj7", "Ab", "Db", "Ab"],
-                  "Chorus": ["Db", "Ab", "Bbm7", "Gbmaj7", "Db", "Ab", "Gbmaj7", "Ab"],
+                  "Intro": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
+                  "Verse": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
+                  "Pre-Chorus": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
+                  "Chorus": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
                   "Solo": [
-                      "Bbm7", "Gbmaj7", "Db", "Ab", "Bbm7", "Gbmaj7", "Db", "Ab",
-                      "Db", "Ab", "Bbm7", "Gbmaj7", "Db", "Ab", "Gbmaj7", "Ab",
+                      "Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7",
+                      "Gbmaj7", "Ab", "Dbmaj7", "Bbm7", "Gbmaj7", "Ab", "Dbmaj7", "Bbm7",
                   ],
-                  "Outro": ["Bbm7", "Gbmaj7", "Db", "Ab"],
+                  "Outro": ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7"],
               },
               advanced={
-                  "Intro": ["Bbm9", "Gbmaj9", "Dbmaj9", "Ab13"],
-                  "Verse": ["Bbm9", "Gbmaj9", "Dbmaj9", "Ab13", "Bbm11", "Gbmaj9", "Dbmaj9", "Ab13"],
-                  "Pre-Chorus": ["Gbmaj9", "Ab13", "Bbm9", "Bbm11", "Gbmaj9", "Ab13", "Dbmaj9", "Ab13"],
-                  "Chorus": ["Dbmaj9", "Ab13", "Bbm9", "Gbmaj9", "Dbmaj9", "Ab13", "Gbmaj9", "Ab13"],
+                  "Intro": ["Gbmaj9", "Ab13", "Dbmaj9", "Bbm9"],
+                  "Verse": ["Gbmaj9", "Ab13", "Dbmaj9", "Bbm9", "Gbmaj9", "Ab13", "Db6", "Bbm11"],
+                  "Pre-Chorus": ["Gbmaj9", "Ab13", "Dbmaj9", "Bbm9", "Gbmaj9", "Ab13", "Db6", "Bbm11"],
+                  "Chorus": ["Gbmaj9", "Ab13", "Dbmaj9", "Bbm9", "Gbmaj9", "Ab13", "Db6", "Bbm11"],
                   "Solo": [
-                      "Bbm9", "Gbmaj9", "Dbmaj9", "Ab13", "Bbm11", "Gbmaj9", "Dbmaj9", "Ab13",
-                      "Dbmaj9", "Ab13", "Bbm9", "Gbmaj9", "Dbmaj9", "Ab13", "Gbmaj9", "Ab13",
+                      "Gbmaj9", "Ab13", "Dbmaj9", "Bbm9", "Gbmaj9", "Ab13", "Db6", "Bbm11",
+                      "Gbmaj9", "Ab13", "Dbmaj9", "Bbm9", "Gbmaj9", "Ab13", "Db6", "Bbm11",
                   ],
-                  "Outro": ["Bbm9", "Gbmaj9", "Dbmaj9", "Ab13"],
+                  "Outro": ["Gbmaj9", "Ab13", "Dbmaj9", "Bbm9"],
               },
           ),
           lyric_cues={
-              "Intro": ["Four bars of the loop at a brisk 144 - the quickest reggae feel here"],
-              "Verse": ["Conversational verse over i - VI - III - VII"],
-              "Pre-Chorus": ["Starts on the VI and climbs to the dominant"],
-              "Chorus": ["Opens on the relative major, which is the lift the hook needs"],
-              "Solo": ["16 bars; five flats, so this is the reading workout of the batch"],
-              "Outro": ["Loop tag"],
+              "Intro": ["One chord per bar at a relaxed 72 - the loop starts on the IV, not the tonic"],
+              "Verse": ["Same four chords. The harmony does not change anywhere in this song"],
+              "Pre-Chorus": ["Still the same loop; on the record this section thins out instead"],
+              "Chorus": ["Still the same loop; the hook sits over it"],
+              "Solo": ["16 bars, four passes of the loop - a good place to work on sitting back"],
+              "Outro": ["One last pass"],
           },
           extensions=_ext(
               additional_genres=["Pop"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
-                  "**Sourced:** **4/4**, described by its publisher as a **reggae "
-                  "pop** feel, at about **144 BPM** (the 72 figure some editions "
-                  "print is the same pulse in half time). **The key is disputed:** "
-                  "the publisher's original-key edition gives **B flat minor**, "
-                  "which this chart uses, while a second analysis gives **B "
-                  "minor** - a semitone apart, the classic transposition "
-                  "disagreement - and other published editions appear in C and D. "
-                  "The alternatives are named rather than hidden. **Ours, and the "
-                  "harmonic sourcing is weak:** no verified progression for the "
-                  "recording was available, so **every bar below is our own "
-                  "arrangement** - a i - VI - III - VII minor loop with a chorus "
-                  "that opens on the relative major. **Groove limitation, "
-                  "temporary:** the engine has **no reggae grammar**, so 'Reggae' "
-                  "resolves to **Pop groove** - a development stand-in, not "
-                  "authentic reggae, which corrects itself when a reggae groove "
-                  "ships. No melody or lyric is reproduced."
+                  "**Sourced:** the tonal centre is **D flat major**, agreed by "
+                  "multiple references, and the song runs on one four-chord loop "
+                  "in the **same order in every section**: **Gb - Ab - Db - Bbm**, "
+                  "that is **IV - V - I - vi**, described as a rotation of the "
+                  "so-called 50s progression and starting on the IV rather than "
+                  "the tonic. Metre **4/4**. A theory text uses this song as its "
+                  "example of sections differentiated by texture and articulation "
+                  "while the harmony stays almost unchanged, which is why nothing "
+                  "here varies between verse, pre-chorus and chorus. **Tempo:** "
+                  "the recording's pulse is about **144 BPM** and **72** is the "
+                  "half-time count; this chart holds **one chord per bar at 72**, "
+                  "which is what produces the relaxed feel the record has - at "
+                  "144 the loop would turn over twice as fast as it sounds. "
+                  "**Corrected 2026-12-08:** an earlier version of this chart was "
+                  "in **B flat minor** at 144 with invented section-by-section "
+                  "reorderings. B flat minor is D flat major's **relative "
+                  "minor**, which is why published sources split between them and "
+                  "why others appear in C and D; the Db reading is the one the "
+                  "references support and the relative-minor ambiguity is "
+                  "recorded here rather than resolved silently. **Ours:** the "
+                  "section lengths, the 16-bar solo and the tier colours. "
+                  "**Groove limitation, temporary:** the engine has **no reggae "
+                  "grammar**, so 'Reggae' resolves to **Pop groove** - a "
+                  "development stand-in, not authentic reggae, which corrects "
+                  "itself when a reggae groove ships. No melody or lyric is "
+                  "reproduced."
               ),
-              default_bpm=144,
+              default_bpm=72,
               default_groove="Reggae",
               time_signature="4/4",
-              form="Verse / pre-chorus / chorus loop; 16-bar solo (harmony arranged)",
+              form="One IV-V-I-vi loop throughout; 16-bar solo (section lengths arranged)",
               full_form_levels=["Beginner", "Intermediate", "Advanced"],
-              repertoire_tags=["Reggae", "Pop", "Minor Key", "Five Flats",
+              repertoire_tags=["Reggae", "Pop", "Four Chords", "Beginner Friendly",
                                "Saxophone Friendly", "Clarinet Friendly"],
               groove_based=True,
               groove_is_temporary_substitute=True,

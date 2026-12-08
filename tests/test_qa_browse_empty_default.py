@@ -5,7 +5,7 @@ Removing one criterion removes only its unique contribution; removing the last o
 """
 import unittest
 
-from song_catalog.catalog import _merge_records, format_pick_key
+from song_catalog.catalog import _merge_records, format_pick_key, song_genres
 from songs.picker_session import (
     CATALOG_FAVORITES_KEY,
     SONG_PICKER_FAVORITES_ONLY_KEY,
@@ -43,7 +43,10 @@ def _keys(state):
 
 
 MAYER = {_pk(r) for r in compose_browse_results(RECORDS, query=QUERY)}
-JAZZ = {_pk(r) for r in RECORDS if r["genre"] == GENRE}
+# Membership, not primary genre: a Jazz filter also returns Chameleon
+# (Funk+Jazz) and Besame Mucho (Latin+Jazz). The pick key itself still
+# uses the primary genre, which is why _pk is unchanged.
+JAZZ = {_pk(r) for r in RECORDS if GENRE in song_genres(r)}
 
 
 class TestEmptyDefault(unittest.TestCase):

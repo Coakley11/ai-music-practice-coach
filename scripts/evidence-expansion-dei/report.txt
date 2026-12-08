@@ -1,10 +1,10 @@
-2026-12-08 14:59:36.605 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:59:36.605 WARNING streamlit.runtime.state.session_state_proxy: Session state does not function when running a script without `streamlit run`
-2026-12-08 14:59:36.665 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:59:36.670 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:59:36.670 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:59:36.674 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:59:36.676 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.293 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.294 WARNING streamlit.runtime.state.session_state_proxy: Session state does not function when running a script without `streamlit run`
+2026-12-08 16:08:26.322 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.326 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.326 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.328 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.332 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
 ======================================================================================================================================================
 CATALOG EXPANSION D-I - CONSOLIDATED REPORT (35 requested titles)
 ======================================================================================================================================================
@@ -32,18 +32,18 @@ F  Straight, No Chaser          Thelonious Monk                    Jazz+Blues   
 F  Freddie Freeloader           Miles Davis                        Jazz+Blues             Bb    132 4/4  Blues groove  Blues groove B/I/A  sourced, high        groove approximated
 F  Equinox                      John Coltrane                      Jazz+Blues             C#m    64 4/4  Blues groove  Blues groove B/I/A  sourced, high        groove approximated
 G  Georgia on My Mind           Hoagy Carmichael & Stuart Gorrell  Jazz+Soul+Blues        F      80 4/4  Ballad        Ballad       B/I/A  sourced, disputed    -
-G  Donna Lee                    Charlie Parker (authorship also cl Jazz                   Ab    220 4/4  Jazz swing    Jazz swing   B/I/A  harmony ours (weak)  -
+G  Donna Lee                    Charlie Parker (authorship also cl Jazz                   Ab    226 4/4  Jazz swing    Jazz swing   B/I/A  sourced, moderate    -
 G  Solar                        Miles Davis (widely attributed to  Jazz                   Cm    152 4/4  Jazz swing    Jazz swing   B/I/A  sourced, high        -
 G  Song for My Father           Horace Silver                      Jazz+Latin             Fm    140 4/4  Bossa nova    Bossa nova   B/I/A  sourced, high        section omitted
 H  Besame Mucho                 Consuelo Velazquez                 Latin+Jazz             Dm    112 4/4  Bossa nova    Bossa nova   B/I/A  sourced, disputed    groove = temporary stand-in
-H  Sway                         Pablo Beltran Ruiz & Luis Demetrio Latin+Pop+Jazz         Dm    120 4/4  Bossa nova    Bossa nova   B/I/A  harmony ours (weak)  groove = temporary stand-in
+H  Sway                         Pablo Beltran Ruiz & Luis Demetrio Latin+Pop+Jazz         Dm    120 4/4  Bossa nova    Bossa nova   B/I/A  sourced, moderate    groove = temporary stand-in
 H  Corcovado                    Antonio Carlos Jobim               Jazz+Latin             C       - -    (none)        Bossa nova   -      pre-existing record  -
 H  Desafinado                   Antonio Carlos Jobim               Jazz+Latin             F       - -    (none)        Bossa nova   -      pre-existing record  -
 H  Agua de Beber                Antonio Carlos Jobim               Jazz+Latin             Am      - -    (none)        Bossa nova   -      pre-existing record  -
 H  Blue Bossa                   Kenny Dorham                       Jazz+Latin             Cm    135 4/4  Bossa nova    Bossa nova   B/I/A  pre-existing record  -
 I  No Woman, No Cry             Vincent Ford (credited) / Bob Marl Reggae                 C      78 4/4  Reggae        Pop groove   B/I/A  sourced, high        groove = temporary stand-in
-I  One Love / People Get Ready  Bob Marley; incorporates People Ge Reggae                 Bb     76 4/4  Reggae        Pop groove   B/I/A  harmony ours (weak)  groove = temporary stand-in
-I  Rude                         MAGIC! (Nasri Atweh, Mark Pellizze Reggae+Pop             Bbm   144 4/4  Reggae        Pop groove   B/I/A  harmony ours (weak)  groove = temporary stand-in
+I  One Love / People Get Ready  Bob Marley; incorporates People Ge Reggae                 Bb     76 4/4  Reggae        Pop groove   B/I/A  sourced, moderate    groove = temporary stand-in
+I  Rude                         MAGIC! (Nasri Atweh, Mark Pellizze Reggae+Pop             Db     72 4/4  Reggae        Pop groove   B/I/A  sourced, moderate    groove = temporary stand-in
 I  Oh, Pretty Woman             Roy Orbison & Bill Dees            Rock+Pop               A     127 4/4  Rock groove   Rock groove  B/I/A  sourced, moderate    -
 ------------------------------------------------------------------------------------------------------------------------------------------------------
 requested titles : 35
@@ -73,7 +73,7 @@ genres offered (12)        : Jazz, Pop, Rock, Funk, Blues, Jewish, Holiday, Clas
     Rock          29 songs
     Soul          11 songs
 OR-filter pairs duplicating  : none (66 pairs tested)
-distinct chord symbols       : 436
+distinct chord symbols       : 439
 chords that do not voice     : none
 non-canonical stored grooves : 9 (3 in this expansion, 6 pre-existing)
   in this expansion - every one must be a flagged, deliberate stand-in:

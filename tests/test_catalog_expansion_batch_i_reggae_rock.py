@@ -51,7 +51,11 @@ REGGAE = {
         "genres": ["Reggae"],
     },
     "Rude": {
-        "artist": "MAGIC!", "key": "Bbm", "bpm": 144,
+        # Corrected 2026-12-08. Every reference gives Db major as the tonal
+        # centre; Bb minor is its relative minor, which is why sources split.
+        # 144 is the recording pulse and 72 the half-time count, and at one
+        # chord per bar 72 is what produces the feel the record has.
+        "artist": "MAGIC!", "key": "Db", "bpm": 72,
         "genres": ["Reggae", "Pop"],
     },
 }
@@ -99,6 +103,14 @@ class TestGenres:
     @pytest.mark.parametrize("title", sorted(BATCH_I))
     def test_memberships_in_order(self, by_title, title):
         assert song_genres(by_title[title]) == BATCH_I[title]["genres"]
+
+    @pytest.mark.parametrize("title", sorted(BATCH_I))
+    def test_key_and_tempo(self, by_title, title):
+        """The fixture carried these but nothing asserted them, so Rude's
+        wrong key and tempo would not have failed this suite at all."""
+        rec = by_title[title]
+        assert rec["key"] == BATCH_I[title]["key"]
+        assert (rec["extensions"] or {})["default_bpm"] == BATCH_I[title]["bpm"]
 
     def test_the_reggae_genre_now_exists(self, records):
         _library, _picker, genres, _recs = build_libraries(records)
@@ -263,13 +275,17 @@ class TestHonesty:
     def test_names_the_writers(self, by_title, title):
         assert (by_title[title].get("composer") or "").strip()
 
-    def test_no_woman_no_cry_is_the_only_high_confidence_chart_here(self, by_title):
-        notes = (by_title["No Woman, No Cry"]["extensions"] or {})["arrangement_notes"]
-        assert "high confidence" in notes
-        for title in ("One Love / People Get Ready", "Rude"):
-            other = (by_title[title]["extensions"] or {})["arrangement_notes"]
-            assert "high confidence" not in other, title
-            assert "harmonic sourcing is weak" in other, title
+    def test_every_chart_here_now_cites_a_source(self, by_title):
+        """All three started with unsourced harmony. References were located
+        for One Love and Rude, so neither still claims its harmony is ours."""
+        for title in sorted(BATCH_I):
+            notes = (by_title[title]["extensions"] or {})["arrangement_notes"]
+            # "**Sourced and high confidence:**" counts too - that record is
+            # more strongly sourced, not less.
+            assert "**Sourced" in notes, title
+            assert "harmonic sourcing is weak" not in notes, title
+        assert "high confidence" in (
+            by_title["No Woman, No Cry"]["extensions"] or {})["arrangement_notes"]
 
     def test_the_vincent_ford_credit_is_recorded(self, by_title):
         """Widely discussed; flattening it to Marley alone would be wrong."""
@@ -283,12 +299,34 @@ class TestHonesty:
         assert "medley" in notes.lower()
         assert "either song in the medley is reproduced" in notes
 
-    def test_disputed_keys_name_the_alternative(self, by_title):
-        one_love = (by_title["One Love / People Get Ready"]["extensions"] or {})["arrangement_notes"]
-        assert "key is disputed" in one_love
-        rude = (by_title["Rude"]["extensions"] or {})["arrangement_notes"]
-        assert "key is disputed" in rude
-        assert "B minor" in rude, "the semitone-apart alternative must be named"
+    def test_one_love_now_cites_the_published_key(self, by_title):
+        notes = (by_title["One Love / People Get Ready"]["extensions"] or {})["arrangement_notes"]
+        assert "original published key as B flat major" in notes
+        assert "G minor in the verse is therefore confirmed" in notes
+        assert "Corrected 2026-12-08" in notes
+
+    def test_rude_records_the_relative_minor_ambiguity(self, by_title):
+        """Db major is the tonal centre and Bb minor is its relative minor.
+        That relationship is WHY the sources split, so it is on the record
+        rather than resolved silently."""
+        notes = (by_title["Rude"]["extensions"] or {})["arrangement_notes"]
+        assert "D flat major" in notes
+        assert "relative" in notes and "minor" in notes
+        assert "B flat minor" in notes, "the rejected reading must be named"
+        assert "Corrected 2026-12-08" in notes
+        assert "144" in notes and "72" in notes, "both tempo readings"
+
+    def test_rudes_harmony_is_identical_in_every_section_on_purpose(self, by_title):
+        """A theory text uses this song as its example of sections that differ
+        by texture while the harmony barely moves. A later tidy-up that made
+        sections differ would break the song, so this pins the sameness."""
+        rec = by_title["Rude"]
+        loop = ["Gbmaj7", "Ab", "Dbmaj7", "Bbm7"]
+        for section in ("Intro", "Outro"):
+            assert rec["sections"][section] == loop, section
+        for section in ("Verse", "Pre-Chorus", "Chorus"):
+            assert rec["sections"][section] == loop * 2, section
+        assert rec["sections"]["Solo"] == loop * 4
 
     def test_the_famous_riff_is_declared_not_reproduced(self, by_title):
         notes = (by_title["Oh, Pretty Woman"]["extensions"] or {})["arrangement_notes"]

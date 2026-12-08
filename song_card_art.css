@@ -139,6 +139,20 @@
   --chip-bg:rgba(11,42,107,.92);--chip-line:#fcd34d;--tile-radius:18px;--play-bg:linear-gradient(120deg,#fcd34d,#b91c1c);--play-ink:#3b0a0a;--accent-text:#fde68a}
 .g-holiday .sc-logo{border-radius:50%;border-color:#fcd34d;box-shadow:0 0 0 3px #0b2a6b,0 0 0 6px #b91c1c,0 0 24px rgba(252,211,77,.55)}
 
+/* Latin: the Latin repertoire world. Terracotta, burnt orange and amber, matching
+   practice_studio.genre_visual_style("latin") and static/song_art/latin.svg. */
+.g-latin{--accent:#fb923c;--accent-ink:#3b0a0a;--accent2:#fde68a;--logo-bg:linear-gradient(145deg,#7f1d1d,#c2410c 45%,#b45309);--title:'Playfair Display',serif;--title-weight:800;--title-size:56px;--title-ink:#fff7ed;--radius:30px;--frame:5px solid #c2410c;--panel:rgba(59,10,10,.86);--panel-line:rgba(251,146,60,.6);--key:'Playfair Display',serif;--key-size:34px;--scrim:rgba(55,10,6,.72);
+  --k-bg:linear-gradient(180deg,#7f1d1d,#9a3412);--k-border:3px solid #fb923c;--k-radius:26px;--kp-bg:linear-gradient(180deg,#c2410c,#b45309);
+  --chip-bg:rgba(90,22,10,.92);--chip-line:#fb923c;--tile-radius:22px;--play-bg:linear-gradient(120deg,#fde68a,#c2410c);--play-ink:#3b0a0a;--accent-text:#fed7aa}
+.g-latin .sc-logo{border-radius:50%;border-color:#fde68a;box-shadow:0 0 0 3px #7f1d1d,0 0 0 6px #b45309,0 0 24px rgba(251,146,60,.5)}
+
+/* Reggae: the Reggae repertoire world. Green, gold and red, matching
+   practice_studio.genre_visual_style("reggae") and static/song_art/reggae.svg. */
+.g-reggae{--accent:#facc15;--accent-ink:#06281a;--accent2:#bbf7d0;--logo-bg:linear-gradient(145deg,#14532d,#ca8a04 55%,#991b1b);--title:'Anton',sans-serif;--title-weight:400;--title-size:58px;--title-ink:#fef9c3;--radius:18px;--frame:5px solid #15803d;--panel:rgba(6,40,26,.86);--panel-line:rgba(250,204,21,.6);--key:'Anton',sans-serif;--key-weight:400;--key-size:38px;--scrim:rgba(5,32,20,.72);
+  --k-bg:linear-gradient(180deg,#14532d,#166534);--k-border:3px solid #facc15;--k-radius:16px;--kp-bg:linear-gradient(180deg,#991b1b,#b91c1c);
+  --chip-bg:rgba(6,40,26,.92);--chip-line:#facc15;--tile-radius:16px;--play-bg:linear-gradient(120deg,#facc15,#15803d);--play-ink:#06281a;--accent-text:#bbf7d0}
+.g-reggae .sc-logo{border-radius:50%;border-color:#facc15;box-shadow:0 0 0 3px #14532d,0 0 0 6px #991b1b,0 0 24px rgba(250,204,21,.5)}
+
 .g-classical{--ink:#1f2937;--muted:#3f3a2d;--accent:#854d0e;--accent-ink:#fffbeb;--accent2:#fde68a;--accent-text:#7a4a0c;--logo-bg:linear-gradient(145deg,#0f172a,#1f2937 38%,#334155 72%,#0b1220);--title:'Cormorant Garamond',serif;--title-weight:700;--title-size:66px;--title-ink:#fef3c7;--radius:6px;--frame:6px double #a16207;--panel:rgba(255,251,240,.92);--panel-line:rgba(133,77,14,.5);--key:'Cormorant Garamond',serif;--key-weight:700;--key-size:44px;--label:'Cormorant Garamond',serif;--label-size:18px;--label-weight:700;--scrim:rgba(8,13,28,.76);
   --k-bg:#fffbf0;--k-ink:#1f2937;--k-border:2px solid #a16207;--k-radius:999px/70px;--k-shadow:inset 0 0 0 6px #fffbf0,inset 0 0 0 7px #a16207;--kp-bg:linear-gradient(145deg,#1f2937,#334155);--kp-ink:#fef3c7;--kp-border:3px solid #ca8a04;--kp-shadow:inset 0 0 0 6px #1f2937,inset 0 0 0 7px #fde68a;--dd-bg:transparent;--dd-border:1.5px solid #fde68a;--dd-radius:999px;--chev-bg:#ca8a04;--chev-ink:#111827;
   --chip-bg:#fffbf0;--chip-line:#a16207;--chip-ink:#1f2937;--tile-radius:6px;--play-bg:linear-gradient(145deg,#1f2937,#334155);--play-ink:#fef3c7;--thumb:#fde68a}
@@ -243,6 +257,8 @@
 .g-jewish{--cn:"\2721";--cn-ink:#fde68a;--cn-size:30px;--line:2px solid #eab308}
 .g-holiday{--cn:"\2744";--cn-ink:#bfdbfe;--cn-size:28px;--line:1.5px solid #fcd34d}
 .g-classical{--cn:"\2767";--cn-ink:#fde68a;--line:1.5px solid #ca8a04}
+.g-latin{--cn:"\273B";--cn-ink:#fed7aa;--line:2px solid rgba(251,146,60,.7)}
+.g-reggae{--cn:"\2748";--cn-ink:#bbf7d0;--cn-size:28px;--line:3px solid #facc15}
 .g-custom{--cn:"\270E";--cn-ink:#fef08a;--line:2px dashed #fde047}
 .g-composition{--cn:"\2712";--cn-ink:#e9c46a;--line:1px solid #e9c46a}
 .sc-top{left:46px;right:46px}
@@ -306,6 +322,8 @@
 .g-funk{--t1:#7c2d12;--t2:#9a3412;--t3:#713f12;--t4:#fde047;--k4:#3a1b05}
 .g-jewish{--t1:#1e3a8a;--t2:#4c1d95;--t3:#312e81;--t4:#eab308;--k4:#1b1860}
 .g-holiday{--t1:#0b2a6b;--t2:#1e3a8a;--t3:#7f1d1d;--t4:#b91c1c}
+.g-latin{--t1:#7f1d1d;--t2:#9a3412;--t3:#b45309;--t4:#fde68a;--k4:#3b0a0a}
+.g-reggae{--t1:#14532d;--t2:#166534;--t3:#991b1b;--t4:#facc15;--k4:#06281a}
 .g-classical{--t1:#fffbf0;--k1:#1f2937;--t2:#f6e9c8;--k2:#1f2937;--t3:#1f2937;--k3:#fef3c7;--t4:#334155;--k4:#fef3c7}
 .g-custom{--t1:#ecfdf5;--k1:#064e3b;--t2:#fef9c3;--k2:#064e3b;--t3:#d1fae5;--k3:#064e3b;--t4:#047857}
 .g-composition{--t1:#0f172a;--k1:#fde68a;--t2:#1e293b;--k2:#fef3c7;--t3:#020617;--k3:#fde68a;--t4:#e9c46a;--k4:#020617}

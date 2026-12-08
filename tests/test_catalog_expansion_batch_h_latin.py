@@ -238,12 +238,25 @@ class TestPlayable:
         for level, sections in rec["chart_versions"].items():
             assert {s: len(c) for s, c in sections.items()} == shape, f"{title}/{level}"
 
-    @pytest.mark.parametrize("title", sorted(NEW_LATIN))
-    def test_thirty_two_bar_aaba_with_a_full_solo_chorus(self, by_title, title):
-        rec = by_title[title]
-        assert {s: len(c) for s, c in rec["sections"].items()} == {
+    def test_besame_mucho_is_a_32_bar_aaba_with_a_full_solo_chorus(self, by_title):
+        assert {s: len(c) for s, c in by_title["Besame Mucho"]["sections"].items()} == {
             "A1": 8, "A2": 8, "Bridge": 8, "A3": 8, "Solo": 32,
         }
+
+    def test_sway_follows_its_sourced_verse_chorus_shape(self, by_title):
+        """Not AABA. The source gives a verse loop and a chorus that leaves
+        the tonic, so the chart is intro/verse/chorus/solo/outro."""
+        rec = by_title["Sway"]
+        assert {s: len(c) for s, c in rec["sections"].items()} == {
+            "Intro": 4, "Verse": 8, "Chorus": 8, "Solo": 16, "Outro": 4,
+        }
+        # The verse never leaves the tonic-dominant rock.
+        assert set(rec["sections"]["Verse"]) <= {"Dm6", "A", "A7"}
+        # The chorus does, and that is the whole point of it.
+        chorus = rec["sections"]["Chorus"]
+        for expected in ("C", "F", "Bb"):
+            assert expected in chorus, chorus
+        assert "Dm6" not in chorus
 
     @pytest.mark.parametrize("title", sorted(NEW_LATIN))
     def test_beginner_is_triads_only(self, by_title, title):
@@ -261,15 +274,18 @@ class TestPlayable:
         assert [c for c in adv if any(x in c for x in ("9", "11", "13"))]
 
     def test_the_two_new_songs_are_not_the_same_chart(self, by_title):
-        a = tuple(by_title["Besame Mucho"]["sections"]["A1"])
-        b = tuple(by_title["Sway"]["sections"]["A1"])
-        assert a != b
-        bridge_a = set(by_title["Besame Mucho"]["sections"]["Bridge"])
-        bridge_b = set(by_title["Sway"]["sections"]["Bridge"])
-        assert bridge_a != bridge_b, "the bridges are what separate them"
-        # Besame Mucho lifts to the relative major; Sway stays minor.
-        assert any(c.startswith(("Fmaj", "Bbmaj")) for c in bridge_a)
-        assert not any(c.startswith(("Fmaj", "Bbmaj")) for c in bridge_b)
+        """They share a key - both D minor, because their sources say so - and
+        nothing else: different forms, different sections, different harmony."""
+        besame = by_title["Besame Mucho"]["sections"]
+        sway = by_title["Sway"]["sections"]
+        assert set(besame) != set(sway)
+        assert tuple(besame["Solo"]) != tuple(sway["Solo"])
+        # Besame Mucho turns on its minor iv; Sway has no Gm anywhere now.
+        assert any("Gm" in c for bars in besame.values() for c in bars)
+        assert not any("Gm" in c for bars in sway.values() for c in bars)
+        # Besame Mucho lifts in a major-key bridge; Sway lifts in its chorus.
+        assert any(c.startswith(("Fmaj", "Bbmaj")) for c in besame["Bridge"])
+        assert "F" in sway["Chorus"]
 
 
 class TestHonesty:
@@ -296,11 +312,16 @@ class TestHonesty:
         assert "not settled in the sources" in notes
         assert "ABA" in notes and "AABC" in notes
 
-    def test_sway_admits_its_harmony_is_unsourced(self, by_title):
+    def test_sway_records_the_source_disagreement(self, by_title):
+        """Its harmony is sourced now, but a second reference puts the whole
+        tune in G minor with a different chord set. That belongs on the
+        record, not quietly dropped for being inconvenient."""
         notes = (by_title["Sway"]["extensions"] or {})["arrangement_notes"]
-        assert "sourcing here is weak" in notes
-        assert "no reliable transcription" in notes
+        assert "sourcing here is weak" not in notes
+        assert "source disagreement" in notes
+        assert "G minor" in notes, "the rejected reading must be named"
         assert "Quien sera" in notes, "the Spanish original should be credited"
+        assert "Corrected 2026-12-08" in notes
 
     def test_the_shared_key_is_explained_not_hidden(self, by_title):
         """Both are in D minor. That needs to read as a source fact, not a

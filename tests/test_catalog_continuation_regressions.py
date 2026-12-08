@@ -4,6 +4,7 @@ from songs.picker_session import canonical_favorite_pick_keys, compose_browse_re
 from song_catalog.catalog import load_song_catalog, format_pick_key, search_records
 from songs.music_source import last_authoritative_catalog_snapshot, queue_last_catalog_restore, apply_pending_previous_catalog_restore_before_widgets
 from tests.test_r11_key_convergence_and_index import _Base, _FakeSt
+from song_catalog.catalog import song_genres
 
 
 def rows():return load_song_catalog()[3]
@@ -19,7 +20,7 @@ def test_legacy_favorites_share_canonical_count_filter_and_identity():
 def test_search_genres_favorites_union_has_no_duplicates_or_hidden_members():
     records=rows();favs=[pick(r) for r in records if r['title'] in ('Blue Bossa','Perfect','Let It Be')]
     actual=compose_browse_results(records,query='Shalom',genres=['Jazz','Rock'],favorite_pick_keys=favs,favorites_enabled=True)
-    expected={pick(r) for r in search_records(records,'Shalom')}|{pick(r) for r in records if r['genre'] in ('Jazz','Rock')}|set(favs)
+    expected={pick(r) for r in search_records(records,'Shalom')}|{pick(r) for r in records if {'Jazz','Rock'} & set(song_genres(r))}|set(favs)
     assert len(actual)==len(expected)
     assert {pick(r) for r in actual}==expected
 

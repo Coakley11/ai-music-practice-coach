@@ -1,0 +1,7 @@
+tests/test_catalog_expansion_batch_d_funk.py
+tests/test_catalog_expansion_batch_e_soul.py
+tests/test_catalog_expansion_batch_f_jazz_blues.py
+tests/test_catalog_expansion_batch_g_standards.py
+tests/test_catalog_expansion_batch_h_latin.py
+tests/test_catalog_expansion_batch_i_reggae_rock.py
+tests/test_catalog_expansion_genre_artwork.py
