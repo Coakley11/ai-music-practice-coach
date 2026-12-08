@@ -17,6 +17,7 @@ Nothing here writes song, key, instrument, level or source state.
 from __future__ import annotations
 
 import copy
+import re
 from fractions import Fraction
 from typing import Any, Mapping, MutableMapping
 
@@ -117,13 +118,219 @@ def _tonic(key: str) -> str:
     return k[:-1] if k.endswith("m") and len(k) > 1 else k
 
 
-def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
+def exercise_concert_key(exd: Mapping[str, Any] | None) -> str:
+    """The concert (sounding) key the exercise itself is in now - after any transposition the player asked for."""
+    if not isinstance(exd, Mapping):
+        return ""
+    prov = exd.get("provenance") or {}
+    if is_adapted_import(exd):
+        from music_coach_ami import imported_ops as ops
+
+        state = dict(prov.get("state") or {})
+        plan = state.get("adapt") or {}
+        return _clean(ops.moved_song_key(plan, int(state.get("song_move") or 0))) or _clean(plan.get("song_key"))
+    return _clean(prov.get("practice_concert_key")) or _clean((exd.get("context") or {}).get("concert_key"))
+
+
+def _key_id(token: str) -> tuple[int, bool] | None:
+    t = _clean(token)
+    if not t:
+        return None
+    minor = t.endswith("m") and not t.endswith("maj") and len(t) > 1
+    try:
+        return _pc(t[:-1] if minor else t) % 12, minor
+    except Exception:
+        return None
+
+
+def key_label(token: str) -> str:
+    """'Bbm' -> 'B♭ minor', 'Eb' -> 'E♭ major' (the musician-facing name of a key token)."""
+    t = _clean(token)
+    minor = t.endswith("m") and not t.endswith("maj") and len(t) > 1
+    tonic = t[:-1] if minor else t
+    return (tonic[:1] + tonic[1:].replace("b", "♭").replace("#", "♯")) + (" minor" if minor else " major") if tonic else ""
+
+
+def same_key(a: str, b: str) -> bool:
+    """Enharmonic-aware key equality (A#m == Bbm; Am != C)."""
+    ka, kb = _key_id(a), _key_id(b)
+    return ka is not None and ka == kb
+
+
+def live_practice_key(session: Mapping[str, Any]) -> str:
+    """The saved / live Practice (concert) Key - never Key Cycling's temporary key."""
+    try:
+        from music_coach_ami.chart_context_reader import resolve_live_coach_practice_key
+
+        key, _src = resolve_live_coach_practice_key(dict(session) if not isinstance(session, dict) else session)
+        if _clean(key):
+            return _clean(key)
+    except Exception:
+        pass
+    return _clean(session.get("display_key"))
+
+
+PK_QUEUE_KEY = "_ami_pending_practice_key"      # an AMI-requested Practice Key change, committed at the start of the next run
+PK_RESULT_KEY = "_ami_practice_key_result"
+
+
+def _song_identity(session: Mapping[str, Any]) -> str:
+    try:
+        from songs.music_source import resolve_active_song_identity
+
+        return _clean(resolve_active_song_identity(session))
+    except Exception:
+        return ""
+
+
+def queue_practice_key(session: MutableMapping[str, Any], token: str, *, reason: str) -> dict[str, Any]:
+    """Ask for a Practice Key change. It cannot be written from inside a run that has already drawn the Practice Key controls
+    (Streamlit refuses to change a widget's value after the widget exists - browser run 12-07: StreamlitAPIException), so it is
+    committed by ``apply_queued_practice_key`` at the start of the next run, before any key control is drawn - the same moment a
+    user's own change on a key control is committed."""
+    rec = {"token": _clean(token), "from": live_practice_key(session), "reason": reason, "song_identity": _song_identity(session)}
+    session[PK_QUEUE_KEY] = rec
+    session.pop(PK_RESULT_KEY, None)
+    return rec
+
+
+_PK_MAX_DEFERRALS = 3
+FIXED_KEY_REFUSAL = "Fixed Key is on"
+
+
+def practice_key_locked(session: Mapping[str, Any]) -> bool:
+    """Fixed Key decides the song's Practice Key: its key controls are read-only, so AMI does not change it either (Backing, 12-07:
+    the key controls' callback would put the old key straight back)."""
+    try:
+        from creative_key_sync import resolve_practice_key_write_owner
+
+        if resolve_practice_key_write_owner(session) in {"mission", "entry_jam"}:
+            return False
+    except Exception:
+        pass
+    try:
+        from practice_key_mode import practice_key_edit_locked
+
+        return bool(practice_key_edit_locked(session))
+    except Exception:
+        return False
+
+
+def pk_waits_for_handoff(session: Mapping[str, Any]) -> bool:
+    """A Practice-with-Backing key change waits until Backing has taken the hand-off: the hand-off re-opens the song on Backing
+    (source choice + song rebuild), and a key committed before that is overwritten by the song's key (browser run 12-07)."""
+    rec = session.get(PK_QUEUE_KEY)
+    return (isinstance(rec, dict) and rec.get("reason") == "practice_with_backing" and PENDING_KEY in session
+            and int(rec.get("deferred") or 0) < _PK_MAX_DEFERRALS)
+
+
+def practice_key_mode_refusal(session: Mapping[str, Any], token: str) -> str:
+    """The Practice Key controls offer only keys of the song's mode (``music_theory.display_key_options``: a major song shows major
+    keys only), so a key of the other mode cannot be set - it is put back (browser run 12-07: "C minor" on Say, B♭ major, ended as C).
+    The key on the control now is always one of its options, so its mode is the control's mode; with no key on the control there is
+    nothing to compare (never a resolver's default "C"). "" = allowed."""
+    try:
+        from music_theory import key_mode
+
+        live = _clean(session.get("display_key") or session.get("concert_key"))
+        want = _clean(token)
+        if live and want and key_mode(live) != key_mode(want):
+            return f"this song's Practice Key can only be a {key_mode(live)} key"
+    except Exception:
+        pass
+    return ""
+
+
+def apply_queued_practice_key(session: MutableMapping[str, Any], **_ignored: Any) -> dict[str, Any] | None:
+    """Commit a queued Practice Key change through Backing's own write, ``commit_backing_practice_key``, at the start of a run before
+    any key control is drawn. Dropped if the song changed in between; refused under Fixed Key or for a key the song's control does
+    not offer. Never writes the Original Key. (The key controls' change callback is NOT replayed: in the browser run 12-07 it made a
+    stale song record authoritative and switched the song - a Backing defect, reported - while the commit alone holds.)"""
+    if pk_waits_for_handoff(session):
+        session[PK_QUEUE_KEY]["deferred"] = int(session[PK_QUEUE_KEY].get("deferred") or 0) + 1
+        return None
+    rec = session.pop(PK_QUEUE_KEY, None)
+    if not isinstance(rec, dict) or not _clean(rec.get("token")):
+        return None
+    out = {"from": _clean(rec.get("from")), "to": _clean(rec.get("token")), "reason": rec.get("reason"), "changed": False}
+    if rec.get("song_identity") and _song_identity(session) not in ("", rec["song_identity"]):
+        out["dropped"] = "the song changed before the key could be set"
+    elif practice_key_locked(session):
+        out["refused"] = FIXED_KEY_REFUSAL
+    elif practice_key_mode_refusal(session, out["to"]):
+        out["refused"] = practice_key_mode_refusal(session, out["to"])
+    else:
+        try:
+            from backing_practice_key_control import commit_backing_practice_key
+
+            out["to"] = _clean(commit_backing_practice_key(session, out["to"])) or out["to"]
+            out["changed"] = True
+        except Exception as exc:
+            out["error"] = f"{type(exc).__name__}: {exc}"[:200]
+    session[PK_RESULT_KEY] = out
+    for key in (PENDING_KEY, ACTIVE_KEY):        # the Backing badge says what was set
+        if rec.get("reason") == "practice_with_backing" and isinstance(session.get(key), dict):
+            session[key]["practice_key"] = out
+    return out
+
+
+def adopt_exercise_key(session: MutableMapping[str, Any], exd: Mapping[str, Any]) -> dict[str, Any]:
+    """Practice with Backing (owner 2026-12-07): the session Practice Key becomes the exercise's sounding key, through Backing's own
+    Practice Key control (the same write as choosing it on Backing), so the accompaniment, chords, lead sheet, Key Cycling and the
+    exercise all agree. The song's Original Key is never written, and nothing restores the previous Practice Key afterwards.
+    Queued here, committed at the start of the next run (see ``queue_practice_key``)."""
+    want, live = exercise_concert_key(exd), live_practice_key(session)
+    out = {"from": live, "to": want, "changed": False}
+    if not want or same_key(want, live):
+        return out
+    if practice_key_locked(session):
+        return {**out, "refused": FIXED_KEY_REFUSAL}
+    if practice_key_mode_refusal(session, want):
+        return {**out, "refused": practice_key_mode_refusal(session, want)}
+    queue_practice_key(session, want, reason="practice_with_backing")
+    return {**out, "changed": True, "queued": True}
+
+
+def written_view_on(session: Mapping[str, Any]) -> bool:
+    """Show the exercise as the instrument reads it? A transposing instrument with Written Key Charts OFF reads it in concert pitch -
+    turning the charts off changes what is shown, never the sounding key."""
+    try:
+        from instrument_transposition import chart_in_instrument_key, is_transposing_instrument
+
+        inst = _clean(session.get("instrument"))
+        return not is_transposing_instrument(inst) or bool(chart_in_instrument_key(dict(session)))
+    except Exception:
+        return True
+
+
+def card_view(data: Mapping[str, Any], session: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The AMI card's staff in the chart view now on screen (owner 2026-12-07): Written Key Charts off -> the SAME stored version shown
+    at concert pitch, in its own sounding key (notes, chord symbols and key signature together). A display only: no new version, the
+    stored written answer is untouched. None when the stored staff is already the right one."""
+    action = data.get("practice_with_backing") if isinstance(data, Mapping) else None
+    if not isinstance(action, Mapping) or not action.get("exercise_id") or written_view_on(session):
+        return None
+    from music_coach_ami import conversation_state as cs
+
+    exd = cs.find_exercise(session, _clean(action.get("exercise_id")))
+    if not isinstance(exd, Mapping) or not practice_target(exd):
+        return None
+    if not is_adapted_import(exd) and not int((exd.get("provenance") or {}).get("offset") or 0):
+        return None                                   # a concert-pitch instrument: the stored staff is already concert
+    key = exercise_concert_key(exd)
+    view = project(exd, key, concert_view=True)
+    return {"sections": [view["abc"]], "caption": f"Shown at concert pitch, sounding in **{key_label(key)}** (Written Key Charts are "
+                                                 "off) - the notes, chords and Practice Key are unchanged."}
+
+
+def project(exd: Mapping[str, Any], concert_key: str, *, concert_view: bool = False) -> dict[str, Any]:
     """The stored exercise in ``concert_key`` (the Backing's current sounding key): written events, chords, ABC. Always from the
-    stored concert base; the written part is base + the instrument's verified offset, octave-shifted as a whole to stay playable."""
+    stored concert base; the written part is base + the instrument's verified offset, octave-shifted as a whole to stay playable.
+    ``concert_view``: the page shows the SOUNDING line (Written Key Charts off) - same notes, rhythm and bars, concert chord names."""
     if is_adapted_import(exd):        # Stage E4: realized from the imported ORIGINAL, adapted in the song's key, then moved
         from music_coach_ami.exercise_imported import project_for_backing
 
-        return project_for_backing(exd, concert_key)
+        return project_for_backing(exd, concert_key, concert_view=concert_view)
     from dataclasses import replace
 
     from music_coach_ami import scale_pattern_harmony as sph
@@ -223,6 +430,17 @@ def project(exd: Mapping[str, Any], concert_key: str) -> dict[str, Any]:
              "written_tonic": shift_key(prov.get("written_tonic") or ""),
              "written_reference_key": shift_key(prov.get("written_reference_key") or ""),
              "practice_concert_key": target}
+    if concert_view and int(prov.get("offset") or 0):
+        # The sounding line on the page: concert notes and chord names, the concert key signature, the clef its register needs.
+        c_rows = serialize(moved)
+        c_midis = [sph.midi_of(e.spelled, int(e.octave)) for e in moved if not _is_rest(e)]
+        tonic = _tonic(target)
+        prov2 = {**prov2, "written_events": c_rows, "chord_map": {c: c for c in chord_map},
+                 "written_tonic": tonic, "written_reference_key": target,
+                 "written_tonality": prov.get("written_tonality") or (prov.get("key") or {}).get("tonality") or "",
+                 "written_scale_spelling": [], "clef": "bass" if c_midis and sorted(c_midis)[len(c_midis) // 2] < 57 else "treble",
+                 "title": re.sub(r"\s+—\s+Written in .*$", "", _clean(prov.get("title"))) + f" — concert pitch, {key_label(target)}"}
+        written = list(moved)
     view = replace(ex, provenance=prov2)
     abc = render(view, bpm=int(ex.tempo_bpm or 96))
     return {"abc": abc, "concert_key": target, "semitones": semis, "octave_shift": shift,
@@ -311,7 +529,17 @@ def clear(session: MutableMapping[str, Any]) -> None:
 
 # ------------------------------------------------------------------------------------------------------------- Backing UI
 def sounding_key(session: Mapping[str, Any]) -> str:
-    """The key Backing is sounding now: Key Cycling's temporary key while it runs, else the live Practice (concert) Key."""
+    """The key Backing is sounding now: Key Cycling's temporary key while it runs, else the live Practice (concert) Key. Read first
+    from Backing's own musical state (``progression_key_audio`` - the key its audio, card and banner use): the coach resolver can
+    lag a Practice Key just committed (cloud browser run 12-07: banner B♭m, exercise drawn for Am)."""
+    try:
+        from backing_musical_state import resolve_current_backing_musical_state
+
+        k = _clean(getattr(resolve_current_backing_musical_state(session), "progression_key_audio", ""))
+        if k:
+            return k
+    except Exception:
+        pass
     try:
         from backing_key_cycle import is_cycle_active, temporary_playback_key
 
@@ -342,10 +570,13 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
         return False
     if not active:
         return False
+    if isinstance(session.get(PK_QUEUE_KEY), dict) and session[PK_QUEUE_KEY].get("reason") == "practice_with_backing":
+        st.rerun()   # Backing has taken the hand-off: the exercise's key is committed at the start of the next run
     exd = active.get("exercise") or {}
     key = sounding_key(session)
+    concert_view = not written_view_on(session)
     try:
-        view = project(exd, key)
+        view = project(exd, key, concert_view=concert_view)
     except Exception as exc:
         st.info(f"Your AMI exercise can't be shown in {key or 'this key'} ({exc}).")
         return False
@@ -355,8 +586,18 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
              f"{'–' + str(passage['last_bar']) if passage['last_bar'] > passage['first_bar'] else ''} of {passage['section']}"
              if isinstance(passage, dict) and passage.get("first_bar") else (active.get("section") or view["section"]))
     note = f"**AMI exercise — {title}** · looping **{where}**"
-    if view["semitones"]:
+    own = exercise_concert_key(exd)
+    if own and not same_key(own, view["concert_key"]):
         note += f" · moved to **{view['concert_key']}** (concert) with the backing"
+    adopted = active.get("practice_key") or {}
+    if adopted.get("refused"):
+        note += (f"  \nPractice Key stays **{adopted.get('from') or view['concert_key']}** ({adopted['refused']}), so the exercise "
+                 "is shown in that key")
+    elif adopted.get("changed"):
+        note += (f"  \nPractice Key set to **{adopted.get('to')}** for this exercise (was {adopted.get('from') or 'not set'}) · "
+                 "the song's Original Key is unchanged")
+    if concert_view:
+        note += f"  \nShown at concert pitch, sounding in **{key_label(view['concert_key'])}** (Written Key Charts are off)"
     st.markdown(note)
     sync = None
     try:
@@ -403,7 +644,13 @@ def start_from_card(session: MutableMapping[str, Any], action: Mapping[str, Any]
         identity = resolve_active_song_identity(session)
     except Exception as exc:
         return False, f"Couldn't identify the active song ({type(exc).__name__})."
+    try:
+        adopted = adopt_exercise_key(session, exd)
+    except Exception as exc:
+        return False, f"Couldn't set the Practice Key to {exercise_concert_key(exd) or 'the exercise key'} ({type(exc).__name__})."
     begin_handoff(session, exercise=exd, song_identity=identity, tempo_bpm=int((ver or {}).get("tempo_bpm") or 0))
+    if isinstance(session.get(PENDING_KEY), dict):
+        session[PENDING_KEY]["practice_key"] = adopted
     try:
         from app_ui import navigate_studio_page
 

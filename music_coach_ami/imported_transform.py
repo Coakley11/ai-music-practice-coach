@@ -321,6 +321,14 @@ def relayout(sc: ImportedScore, events: list[tuple[tuple[str, int, int] | None, 
     return new
 
 
+def retrograde(sc: ImportedScore) -> ImportedScore:
+    """The pitches in reverse order on the SAME rhythm (every note and rest keeps its length and place): a rising line descends."""
+    ev = sounding_events(sc)
+    pitches = [p for p, _d in ev if p is not None][::-1]
+    it = iter(pitches)
+    return relayout(sc, [((next(it) if p is not None else None), d) for p, d in ev])
+
+
 def uniform(sc: ImportedScore, value: Fraction) -> ImportedScore:
     """Every note becomes ``value`` long, in order (tied notes count once); every rest keeps its own length."""
     return relayout(sc, [(p, Fraction(value) if p is not None else d) for p, d in sounding_events(sc)])

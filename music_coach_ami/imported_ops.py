@@ -69,6 +69,34 @@ def parse_rhythm(low: str) -> dict[str, Any] | None:
     return None
 
 
+_NUM_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11,
+              "twelve": 12, "sixteen": 16}
+_NUM = r"(\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|sixteen)"
+
+
+def parse_develop(low: str) -> dict[str, Any] | None:
+    """M2 (owner 2026-12-05): make a phrase LONGER over the song's chords - "extend this four-bar lick to eight bars", "develop this
+    two-bar idea into a complete eight-bar improvisation", "make this phrase longer" - a different request from slower note values
+    (E2) or a slower tempo. Also "another variation" and "make it descend / ascend"."""
+    if re.search(r"\b(?:another|a\s+new|a\s+different|one\s+more)\s+variation\b|\bvary\s+(?:it|this|the\s+(?:lick|line|idea|phrase))\b"
+                 r"|\bmake\s+a\s+variation\b", low):
+        return {"kind": "variation"}
+    m = re.search(r"\bmake\s+(?:it|this|the\s+(?:lick|line|idea|phrase|melody))\s+(descend|go\s+down|descending|ascend|go\s+up|ascending)\b"
+                  r"|\b(descending|ascending)\s+version\b", low)
+    if m:
+        word = m.group(1) or m.group(2)
+        return {"kind": "direction", "dir": "down" if re.match(r"desc|go\s+down", word) else "up"}
+    verb = re.search(r"\b(?:extend|develop|expand|lengthen|grow|turn|make|stretch|build)\b", low)
+    m = re.search(r"\b(?:to|into)\s+(?:an?\s+)?(?:(?:complete|full|whole|longer|new|proper)\s+)?" + _NUM + r"[\s-]*bars?\b", low)
+    if verb and m:
+        n = m.group(1)
+        return {"kind": "develop", "bars": int(n) if n.isdigit() else _NUM_WORDS[n]}
+    if re.search(r"\b(?:make|extend)\s+(?:it|this|the|my)\s*(?:phrase|lick|line|idea|melody|exercise)?\s*longer\b"
+                 r"|\bextend\s+(?:it|this|the\s+(?:lick|line|idea|phrase|melody))\b|\b(?:a\s+)?longer\s+(?:phrase|version|line)\b", low):
+        return {"kind": "develop", "bars": None}
+    return None
+
+
 def parse(question: str) -> dict[str, Any] | None:
     """The transformation asked for, or None. Never claims a request it does not understand."""
     q = _clean(question).replace("♯", "#").replace("♭", "b")
@@ -76,6 +104,9 @@ def parse(question: str) -> dict[str, Any] | None:
     rhythm = parse_rhythm(low)
     if rhythm is not None:
         return rhythm
+    grow = parse_develop(low)
+    if grow is not None:
+        return grow
     adapt = parse_adapt(q)
     if adapt is not None:
         return adapt
@@ -107,7 +138,10 @@ def parse(question: str) -> dict[str, Any] | None:
         letters, semis = tx.INTERVALS[name]
         sign = 1 if m.group(1) == "up" else -1
         return {"kind": "interval", "letters": sign * letters, "semis": sign * semis, "label": f"{m.group(1)} a {name}"}
-    m = re.search(r"\b(?:to|into|in)\s+(?:the\s+key\s+of\s+)?([A-Ga-g])\s*(#|b|sharp|flat)?(?:\s*(major|minor|maj|min|m)\b)?", q, re.I)
+    # A frame word may sit before the key ("to concert B flat minor"), and the key letter must not be the start of a word: without the
+    # guard "to concert ..." read as "to C" (unit test 12-08). "E-flat" with a hyphen is the same as "E flat".
+    m = re.search(r"\b(?:to|into|in)\s+(?:the\s+key\s+of\s+)?(?:(?:concert|sounding|written)\s+(?:pitch\s+)?)?"
+                  r"([A-Ga-g])[\s-]*(#|b|sharp|flat)?(?:\s*(major|minor|maj|min|m)\b)?(?![A-Za-z])", q, re.I)
     if m:
         tonic = m.group(1).upper() + {"#": "#", "sharp": "#", "b": "b", "flat": "b"}.get((m.group(2) or "").lower(), "")
         mode = {"major": "major", "maj": "major", "minor": "minor", "min": "minor", "m": "minor"}.get((m.group(3) or "").lower(), "")
@@ -197,9 +231,12 @@ def _shape(origin: ImportedScore, state: Mapping[str, Any], notes: list[str]) ->
                      f"{'s' if after != 1 else ''}" + (f" (the original took {before})." if after != before else ", as before."))
         if origin.harmonies:
             notes.append("The file's chord symbols are not carried over to the new rhythm (they belonged to the old beat positions).")
-    if state.get("notes") == "invert":
+    if state.get("notes") in ("invert", "invert_retrograde"):
         sc = tx.inverted(sc)
         notes.append("Every note now sits in the key signature; chromatic notes of the original become the key's own notes.")
+    if state.get("notes") in ("retrograde", "invert_retrograde"):
+        sc = tx.retrograde(sc)
+        notes.append("The pitches run in reverse order on the same rhythm.")
     return sc
 
 
@@ -225,8 +262,8 @@ def realize(origin: ImportedScore, state: Mapping[str, Any], player: Mapping[str
         notes += rep["steps"] + rep["notes"]
         if rep["changes"]:
             notes.append("Changed: " + "; ".join(rep["changes"]) + ".")
-        kc = int(state.get("kc_semis") or 0)
-        if kc:                       # Key Cycling on Backing: the adapted line and its chords move with the backing, from the original
+        kc = int(state["kc_semis"] if "kc_semis" in state else (state.get("song_move") or 0))
+        if kc:                       # Key Cycling on Backing / a requested key: the adapted line and its chords move together, from the original
             adapted = tx.transpose_score(adapted, *_readable_move(adapted, round(kc * 7 / 12), kc))
         sc = tx.for_instrument(adapted, page)
         sc = _place(sc, state, player, notes=notes)
@@ -306,6 +343,24 @@ def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, An
         state.pop("transpose", None)       # the song's chart decides the key now
         state.pop("key_set", None)
         return state, what + option_words(plan), notes
+    if kind == "develop":
+        plan, what, notes = develop_plan(op, chart or {}, state.get("adapt"), _lick_beats(origin, state))
+        state["adapt"] = plan
+        state.pop("transpose", None)
+        state.pop("key_set", None)
+        return state, what + option_words(plan), notes
+    if kind == "variation":
+        plan = dict(state.get("adapt") or {})
+        if not plan or plan.get("mode") == "each_chord":
+            raise tx.Untransposable("a variation is made over the song's chords - adapt it to a passage or develop it first (for example "
+                                    "“adapt this lick to the ii–V–I in this song” or “extend it to eight bars”), then ask for another "
+                                    "variation" if not plan else "the motif-on-every-chord version has no variations yet - ask to develop "
+                                    "it into eight bars instead")
+        plan["variant"] = int(plan.get("variant") or 0) + 1
+        state["adapt"] = plan
+        return state, f"Another variation ({variant_words(plan)}) over the same chords ({plan['label']})", []
+    if kind == "direction":
+        return _set_direction(op, origin, state)
     if kind == "adapt_option":
         if not state.get("adapt"):
             raise tx.Untransposable("adapt it to a passage or section of the song first (for example “adapt this lick to the ii–V–I in "
@@ -335,14 +390,16 @@ def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, An
         what = ("Shown at concert pitch (as it sounds)" if offset == (0, 0)
                 else f"Written for {inst.title()} (it reads {offset[1]} semitones above concert pitch)")
         return state, what, []
-    if kind in ("key_set", "interval", "key") and state.get("adapt"):
-        # Found in the Stage F browser run (2026-12-02): an adapted version ignored a transposition yet said "Moved to D major".
-        # It is fitted to the song's chords in the key Backing plays; moving it would take it off that harmony - so it is refused.
+    if kind in ("interval", "key") and state.get("adapt"):
+        # 2026-12-05 (owner): an adapted version CAN be transposed - the line and the song's chords move together (Key Cycling's own
+        # path, always from the original), so it never leaves the harmony. Before, this was refused (Stage F browser run 12-02).
+        return _move_adapted(op, state)
+    if kind == "key_set" and state.get("adapt"):
         plan = state["adapt"]
         raise tx.Untransposable(
-            f"this version is fitted to {plan.get('song')}'s chords in the song's key ({plan.get('song_key')}), so moving it to another "
-            "key would take it off the harmony the backing plays - to practice it in other keys, use Key Cycling on Backing (the line "
-            "and the chords move together); to transpose the melody itself, say “show me the original” first")
+            f"this version is fitted to {plan.get('song')}'s chords; to play it through all twelve keys with the backing, use Key Cycling "
+            "on Backing (the line and the chords move together, key by key) - or ask for one key at a time, for example “transpose it "
+            "to E flat”")
     if kind == "key_set":
         state["key_set"] = op["order"]
         label = {"fourths": "through the circle of fourths", "fifths": "through the circle of fifths",
@@ -363,6 +420,54 @@ def apply(op: Mapping[str, Any], exd: Mapping[str, Any], player: Mapping[str, An
         state["transpose"] = list(_concert_move(base, tonic))
         return state, f"Moved to {tonic} {mode} (concert)", notes
     raise tx.Untransposable("that change isn't supported")
+
+
+def _song_tonic(plan: Mapping[str, Any]) -> tuple[str, str]:
+    token = _clean(plan.get("song_key"))
+    minor = token.endswith("m") and not token.endswith("maj")
+    return (token[:-1] if minor else token), ("minor" if minor else "major")
+
+
+def moved_song_key(plan: Mapping[str, Any], semis: int) -> str:
+    """The song key the adapted passage is shown in after a move of ``semis`` (readable spelling), e.g. ("Am", 3) -> "Cm"."""
+    tonic, mode = _song_tonic(plan)
+    if not tonic:
+        return ""
+    pc = (tx.PC[tonic[0].upper()] + {"": 0, "#": 1, "b": -1}.get(tonic[1:], 0) + int(semis)) % 12
+    name = tx.readable_tonic(pc, mode)
+    return name + ("m" if mode == "minor" else "")
+
+
+def _move_adapted(op: Mapping[str, Any], state: dict[str, Any]) -> tuple[dict[str, Any], str, list[str]]:
+    plan = state["adapt"]
+    tonic, mode = _song_tonic(plan)
+    if not tonic:
+        raise tx.Untransposable("I don't know which key this adaptation's chords are in, so I can't move them exactly")
+    cur = int(state.get("song_move") or 0)
+    notes: list[str] = []
+    if op["kind"] == "interval":
+        new = cur + int(op["semis"])
+        what_move = f"Moved {op['label']}"
+    else:
+        target = tx.parse_tonic(op["tonic"])
+        if op.get("mode") and op["mode"] != mode:
+            notes.append(f"{plan.get('song') or 'The song'} is in a {mode} key here, so the passage goes to {target} {mode} — changing "
+                         "major to minor (or back) is not a transposition.")
+        src = (tx.PC[tonic[0].upper()] + {"": 0, "#": 1, "b": -1}.get(tonic[1:], 0)) % 12
+        dst = (tx.PC[target[0].upper()] + {"": 0, "#": 1, "b": -1}.get(target[1:], 0)) % 12
+        new = (dst - src) % 12
+        new = new - 12 if new > 6 else new
+        what_move = "Moved"
+    new = max(-24, min(24, new))
+    if new:
+        state["song_move"] = new
+    else:
+        state.pop("song_move", None)
+    shown = moved_song_key(plan, new)
+    head = f"{what_move} — the line and {plan.get('song') or 'the song'}'s chords together, to {shown} (concert)"
+    notes.append(f"Practice with Backing plays it in {shown}: it sets the Practice Key to {shown} for {plan.get('song') or 'the song'} "
+                 "(the song's saved Original Key is never changed), and Key Cycling starts from there.")
+    return state, head, notes
 
 
 def describe(scores: list[tuple[str, ImportedScore]], player: Mapping[str, Any]) -> list[str]:
@@ -505,6 +610,101 @@ def adapt_plan(op: Mapping[str, Any], chart: Mapping[str, Any], prior: Mapping[s
     what = {"through": f"Taken through the whole {section} ({len(tokens)} bars), fitted to every chord",
             "each_chord": f"The motif on every chord of the {section}"}[plan["mode"]]
     return plan, what, notes
+
+
+def _lick_beats(origin: ImportedScore, state: Mapping[str, Any]):
+    from music_coach_ami import imported_adapt as ad
+
+    line, _n = ad.line_of(_shape(origin, {k: v for k, v in state.items() if k in ("rhythm", "notes")}, []))
+    return sum((e["dur"] for e in line), 0)
+
+
+def develop_plan(op: Mapping[str, Any], chart: Mapping[str, Any], prior: Mapping[str, Any] | None, lick_beats: Any) -> tuple[dict[str, Any], str, list[str]]:
+    """M2: the melody developed into a longer phrase over consecutive bars of ONE section of the active song's verified chart. The
+    phrase ENDS where the earlier adaptation ended (or the section's last bar), so it still resolves where the song resolves; the
+    earlier bars are developed from the idea (see imported_adapt "develop")."""
+    import math
+
+    if not chart.get("sections"):
+        raise tx.Untransposable("I need the active song's verified chart to make the phrase longer over its chords, and there isn't one")
+    if not chart.get("bpb"):
+        raise tx.Untransposable(f"the song is in {chart.get('meter')}, and developing a phrase is only supported in x/4 time so far")
+    bpb = int(chart["bpb"])
+    lick_bars = max(1, math.ceil(float(lick_beats) / bpb))
+    want = int(op.get("bars") or 0) or min(16, max(2 * lick_bars, lick_bars + 2))
+    if want * bpb < lick_beats:
+        raise tx.Untransposable(f"the melody already takes {lick_bars} bar{'s' if lick_bars != 1 else ''}, so {want} bars would cut it "
+                                "short - ask for more bars")
+    if want > 32:
+        raise tx.Untransposable("that is longer than I build in one go - ask for up to 32 bars")
+    notes: list[str] = []
+    key = chart["key"]
+    if prior and prior.get("section") in chart["sections"]:
+        section, end = prior["section"], int(prior.get("last_bar") or len(chart["sections"][prior["section"]]))
+        key_pc, key_mode = int(prior["key_pc"]), prior.get("key_mode") or "major"
+    else:
+        section, word = _named_section(str(op.get("q") or ""), chart)
+        if not section:
+            section = chart.get("active") or next(iter(chart["sections"]))
+        end = len(chart["sections"].get(section) or [])
+        key_pc = (tx.PC[key.tonic[0]] + {"": 0, "#": 1, "b": -1}.get(key.tonic[1:], 0)) % 12
+        key_mode = "minor" if "minor" in key.tonality else "major"
+    all_tokens = list(chart["sections"].get(section) or [])
+    if not all_tokens or end < 1:
+        raise tx.Untransposable(f"the {section} has no chords in the chart")
+    start = end - want + 1
+    if start < 1:
+        start = 1
+        if end * bpb < lick_beats:
+            raise tx.Untransposable(f"the {section} has only {end} bars up to there - not enough for the melody")
+        notes.append(f"The {section} has only {end} bar{'s' if end != 1 else ''} up to bar {end}, so the phrase is {end} bars long, "
+                     f"not {want} (a phrase stays inside one section so Backing can loop it exactly).")
+    tokens = all_tokens[start - 1:end]
+    base = {"song": chart.get("title"), "song_key": key.token, "beats_per_bar": bpb,
+            "start": (prior or {}).get("start"), "approach": bool((prior or {}).get("approach")), "guide": bool((prior or {}).get("guide"))}
+    plan = {**base, "mode": "develop", "scope": "passage", "section": section, "first_bar": start, "last_bar": end, "tokens": tokens,
+            "key_pc": key_pc, "key_mode": key_mode, "label": f"{section}, bars {start}–{end}", "variant": 0, "lick_bars": lick_bars}
+    what = (f"Developed into {len(tokens)} bars over {section}, bars {start}–{end} of {chart.get('title') or 'the song'} "
+            f"({' | '.join(tokens)}): the idea, a sequence onto the next chord and its mirror image, ending where "
+            + ("the earlier adaptation resolved" if prior else "the section ends"))
+    return plan, what, notes
+
+
+def variant_words(plan: Mapping[str, Any]) -> str:
+    v = int(plan.get("variant") or 0)
+    if plan.get("mode") == "fit":
+        return ["the idea as it is", "the idea moved onto the chord's root", "the idea's contour turned upside down"][v % 3]
+    return f"variation {v}: the same pieces in a new order" if v else "the original order"
+
+
+def _set_direction(op: Mapping[str, Any], origin: ImportedScore, state: dict[str, Any]) -> tuple[dict[str, Any], str, list[str]]:
+    """"Make it descend / ascend": the orientation (as is, reversed, mirrored, both) whose line runs the asked way - same rhythm."""
+    from music_coach_ami import imported_adapt as ad
+
+    want_down = op["dir"] == "down"
+    order = [None, "retrograde", "invert", "invert_retrograde"]
+    cur = state.get("notes") if state.get("notes") in order else None
+    for o in order[order.index(cur):] + order[:order.index(cur)]:
+        trial = {k: v for k, v in state.items() if k == "rhythm"}
+        if o:
+            trial["notes"] = o
+        line, _n = ad.line_of(_shape(origin, trial, []))
+        ms = [e["midi"] for e in line if e["midi"] is not None]
+        if len(ms) < 2:
+            raise tx.Untransposable("the melody has fewer than two notes, so it can't rise or fall")
+        if (ms[-1] < ms[0]) == want_down and ms[-1] != ms[0]:
+            if o == cur:
+                raise tx.Untransposable(f"it already {'descends' if want_down else 'rises'} (it starts on {_name(ms[0])} and ends on "
+                                        f"{_name(ms[-1])}), so nothing needed changing")
+            if o:
+                state["notes"] = o
+            else:
+                state.pop("notes", None)
+            how = {None: "the original order", "retrograde": "the pitches in reverse order", "invert": "the contour turned upside down",
+                   "invert_retrograde": "the contour upside down and reversed"}[o]
+            return state, (f"{'Descending' if want_down else 'Ascending'}: {how}, on the same rhythm "
+                           f"({_name(ms[0])} → {_name(ms[-1])})"), []
+    raise tx.Untransposable("this melody starts and ends on the same note every way round, so I can't make it simply rise or fall")
 
 
 def option_words(plan: Mapping[str, Any]) -> str:

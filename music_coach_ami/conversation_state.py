@@ -89,6 +89,20 @@ def current_version(session_ref: Any) -> dict[str, Any] | None:
     return ver
 
 
+def find_exercise(session_ref: Any, exercise_id: str) -> dict[str, Any] | None:
+    """Read-only: the stored exercise with this id from this owner's version history (newest first), or None."""
+    session = _mutable(session_ref)
+    st = _state(session) if session is not None else None
+    want = str(exercise_id or "").strip()
+    if not st or not want:
+        return None
+    for ver in reversed(st["versions"]):
+        ex = ver.get("exercise") or {}
+        if str(ex.get("id") or "") == want:
+            return ex
+    return None
+
+
 def working_tempo(session_ref: Any) -> int:
     ver = current_version(session_ref)
     return int(ver["tempo_bpm"]) if ver and ver.get("tempo_bpm") else 0
