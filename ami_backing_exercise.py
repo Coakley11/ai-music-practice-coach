@@ -227,11 +227,12 @@ def pk_waits_for_handoff(session: Mapping[str, Any]) -> bool:
 def practice_key_mode_refusal(session: Mapping[str, Any], token: str) -> str:
     """The Practice Key controls offer only keys of the song's mode (``music_theory.display_key_options``: a major song shows major
     keys only), so a key of the other mode cannot be set - it is put back (browser run 12-07: "C minor" on Say, B♭ major, ended as C).
-    The live Practice Key is always one of the control's options, so its mode is the control's mode. "" = allowed."""
+    The key on the control now is always one of its options, so its mode is the control's mode; with no key on the control there is
+    nothing to compare (never a resolver's default "C"). "" = allowed."""
     try:
         from music_theory import key_mode
 
-        live = live_practice_key(session)
+        live = _clean(session.get("display_key") or session.get("concert_key"))
         want = _clean(token)
         if live and want and key_mode(live) != key_mode(want):
             return f"this song's Practice Key can only be a {key_mode(live)} key"

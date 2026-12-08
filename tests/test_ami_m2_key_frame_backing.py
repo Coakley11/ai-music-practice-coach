@@ -285,6 +285,7 @@ def test_a_key_of_the_other_mode_is_refused_like_the_songs_own_key_control(monke
     monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
     monkeypatch.setattr(abe, "live_practice_key", lambda session: "Bb")
     s = _sess("tenor", True)
+    s.update(display_key="Bb", concert_key="Bb")                                     # the key on the song's control: major
     r = _ask(s, "Set the Practice Key to C minor now", HEAD_CTX)
     assert r.diagnostics["practice_key_changed"] is False and "major key" in r.diagnostics["practice_key_refused"]
     assert "stays **B♭ major**" in r.direct_answer and abe.PK_QUEUE_KEY not in s
@@ -295,6 +296,7 @@ def test_a_key_of_the_other_mode_is_refused_like_the_songs_own_key_control(monke
     abe.queue_practice_key(s, "Cm", reason="ami_command")                             # queued, then the song's mode is major
     assert "major key" in abe.apply_queued_practice_key(s)["refused"] and calls == []
     assert abe.practice_key_mode_refusal(s, "Eb") == ""                               # same mode: allowed
+    assert abe.practice_key_mode_refusal({}, "Cm") == ""                              # no key on the control: no false refusal
 
 
 def test_fixed_key_refuses_every_ami_practice_key_change(monkeypatch):
