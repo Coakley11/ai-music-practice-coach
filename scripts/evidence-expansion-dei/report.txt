@@ -1,10 +1,10 @@
-2026-12-08 14:52:11.836 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:52:11.837 WARNING streamlit.runtime.state.session_state_proxy: Session state does not function when running a script without `streamlit run`
-2026-12-08 14:52:11.902 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:52:11.908 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:52:11.909 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:52:11.914 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
-2026-12-08 14:52:11.917 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 14:59:36.605 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 14:59:36.605 WARNING streamlit.runtime.state.session_state_proxy: Session state does not function when running a script without `streamlit run`
+2026-12-08 14:59:36.665 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 14:59:36.670 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 14:59:36.670 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 14:59:36.674 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 14:59:36.676 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
 ======================================================================================================================================================
 CATALOG EXPANSION D-I - CONSOLIDATED REPORT (35 requested titles)
 ======================================================================================================================================================
@@ -36,7 +36,7 @@ G  Donna Lee                    Charlie Parker (authorship also cl Jazz         
 G  Solar                        Miles Davis (widely attributed to  Jazz                   Cm    152 4/4  Jazz swing    Jazz swing   B/I/A  sourced, high        -
 G  Song for My Father           Horace Silver                      Jazz+Latin             Fm    140 4/4  Bossa nova    Bossa nova   B/I/A  sourced, high        section omitted
 H  Besame Mucho                 Consuelo Velazquez                 Latin+Jazz             Dm    112 4/4  Bossa nova    Bossa nova   B/I/A  sourced, disputed    groove = temporary stand-in
-H  Sway                         Pablo Beltran Ruiz & Luis Demetrio Latin+Pop+Jazz         Dm    120 4/4  Samba         Bossa nova   B/I/A  harmony ours (weak)  groove = temporary stand-in
+H  Sway                         Pablo Beltran Ruiz & Luis Demetrio Latin+Pop+Jazz         Dm    120 4/4  Bossa nova    Bossa nova   B/I/A  harmony ours (weak)  groove = temporary stand-in
 H  Corcovado                    Antonio Carlos Jobim               Jazz+Latin             C       - -    (none)        Bossa nova   -      pre-existing record  -
 H  Desafinado                   Antonio Carlos Jobim               Jazz+Latin             F       - -    (none)        Bossa nova   -      pre-existing record  -
 H  Agua de Beber                Antonio Carlos Jobim               Jazz+Latin             Am      - -    (none)        Bossa nova   -      pre-existing record  -
@@ -75,9 +75,8 @@ genres offered (12)        : Jazz, Pop, Rock, Funk, Blues, Jewish, Holiday, Clas
 OR-filter pairs duplicating  : none (66 pairs tested)
 distinct chord symbols       : 436
 chords that do not voice     : none
-non-canonical stored grooves : 10 (4 in this expansion, 6 pre-existing)
+non-canonical stored grooves : 9 (3 in this expansion, 6 pre-existing)
   in this expansion - every one must be a flagged, deliberate stand-in:
-    Sway                           Samba        -> Bossa nova   flagged temporary
     No Woman, No Cry               Reggae       -> Pop groove   flagged temporary
     One Love / People Get Ready    Reggae       -> Pop groove   flagged temporary
     Rude                           Reggae       -> Pop groove   flagged temporary

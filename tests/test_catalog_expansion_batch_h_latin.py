@@ -49,7 +49,7 @@ NEW_LATIN = {
     },
     "Sway": {
         "artist": "Dean Martin", "key": "Dm", "bpm": 120,
-        "genres": ["Latin", "Pop", "Jazz"], "stored": "Samba", "rendered": "Bossa nova",
+        "genres": ["Latin", "Pop", "Jazz"], "stored": "Bossa nova", "rendered": "Bossa nova",
     },
 }
 
@@ -169,7 +169,9 @@ class TestTheGrooveNamesThatWouldHaveBeenWrong:
         the engine grew the groove and these two songs should be re-pointed."""
         assert normalize_groove_label(style_name) == "Pop groove"
 
-    def test_samba_and_latin_jazz_at_least_stay_latin(self):
+    def test_samba_and_latin_jazz_at_least_stay_latin_today(self):
+        """True only while MUSIC_LATIN_GROOVES is off. Both are real grooves
+        behind that switch, which is exactly why neither is stored."""
         assert normalize_groove_label("Samba") == "Bossa nova"
         assert normalize_groove_label("Latin jazz") == "Bossa nova"
 
@@ -183,20 +185,26 @@ class TestTheGrooveNamesThatWouldHaveBeenWrong:
         stored = (by_title[title]["extensions"] or {}).get("default_groove")
         assert stored == NEW_LATIN[title]["stored"]
 
-    def test_besame_mucho_stores_a_canonical_label(self, by_title):
-        stored = (by_title["Besame Mucho"]["extensions"] or {})["default_groove"]
+    @pytest.mark.parametrize("title", sorted(NEW_LATIN))
+    def test_both_store_a_canonical_label(self, by_title, title):
+        stored = (by_title[title]["extensions"] or {})["default_groove"]
         assert normalize_groove_label(stored) == stored
 
-    def test_sway_is_the_one_deliberate_non_canonical_label(self, by_title):
-        """"Samba" is not canonical today - it resolves to Bossa nova - but it
-        upgrades to a real samba when MUSIC_LATIN_GROOVES is on, which is
-        closer to a cha-cha than bossa. The exception is intentional."""
+    def test_sway_does_not_store_samba_even_though_it_would_look_clever(self, by_title):
+        """"Samba" renders as Bossa nova today, so storing it would look like a
+        free self-correcting upgrade. It is not: Samba is a REAL groove behind
+        MUSIC_LATIN_GROOVES, so promoting that switch would turn Sway into a
+        Brazilian samba (surdo, partido alto), which is further from the
+        record's cha-cha than bossa nova is. Flagged by Backing Claude, and the
+        reason it must stay out of this record."""
         stored = (by_title["Sway"]["extensions"] or {})["default_groove"]
-        assert stored == "Samba"
-        assert normalize_groove_label(stored) != stored, (
-            "if Samba became canonical, drop this test rather than the label"
+        assert stored == "Bossa nova"
+        assert stored != "Samba"
+        notes = (by_title["Sway"]["extensions"] or {})["arrangement_notes"]
+        assert "Why not the label 'Samba'" in notes
+        assert "explicit" in notes and "re-point" in notes, (
+            "this one cannot fix itself, so the record has to say so"
         )
-        assert normalize_groove_label(stored) == "Bossa nova"
 
     @pytest.mark.parametrize("title", sorted(NEW_LATIN))
     def test_the_substitution_is_flagged_in_the_data(self, by_title, title):

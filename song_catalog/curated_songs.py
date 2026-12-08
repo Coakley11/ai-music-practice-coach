@@ -12240,17 +12240,21 @@ def _latin_expansion_songs() -> list[dict[str, Any]]:
                   "limitation, temporary:** the recording is a **cha-cha**, and "
                   "the engine has neither cha-cha nor mambo; writing either label "
                   "would silently resolve to **Pop groove**. This song is "
-                  "therefore set to **Samba**, which plays as Bossa nova today "
-                  "and becomes a genuine samba as soon as the Latin grooves are "
-                  "switched on - rhythmically much closer to a cha-cha than bossa "
-                  "is. It is a stand-in and should be re-pointed when a cha-cha "
-                  "groove ships. **Note the key coincidence:** this and Besame "
+                  "therefore set to **Bossa nova**, the nearest Latin grammar "
+                  "that exists, and it is a stand-in that needs an **explicit "
+                  "re-point** when a cha-cha groove ships - it will not fix "
+                  "itself. **Why not the label 'Samba':** Samba is a real groove "
+                  "behind the MUSIC_LATIN_GROOVES switch, so that label would "
+                  "look self-correcting while in fact resolving to a **Brazilian "
+                  "samba** - surdo, partido alto - the moment the switch is "
+                  "promoted, and Brazilian samba is further from a cha-cha than "
+                  "bossa nova is. **Note the key coincidence:** this and Besame "
                   "Mucho are both in D minor because the sources say so, not "
                   "because they were made to match. No melody or lyric is "
                   "reproduced."
               ),
               default_bpm=120,
-              default_groove="Samba",
+              default_groove="Bossa nova",
               time_signature="4/4",
               form="32-bar AABA (harmony arranged)",
               full_form_levels=["Beginner", "Intermediate", "Advanced"],
