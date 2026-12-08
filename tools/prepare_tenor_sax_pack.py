@@ -68,7 +68,8 @@ def measure_cents(x: np.ndarray, sr: int, midi: int, start: int, stop: int, span
         y0, y1, y2 = r[k - 1], r[k], r[k + 1]
         den = y0 - 2 * y1 + y2
         lag = (lo - 1 + k) + (0.5 * (y0 - y2) / den if den else 0.0)
-        found.append(1200.0 * np.log2((sr / lag) / f_nom))
+        if lag > 0:  # a degenerate interpolation (a decayed, near-silent frame) gives no pitch, not NaN
+            found.append(1200.0 * np.log2((sr / lag) / f_nom))
     if not found:
         raise ValueError("no pitch frames")
     return float(np.median(found))

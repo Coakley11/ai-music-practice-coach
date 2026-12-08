@@ -1,0 +1,1112 @@
+{
+ "sr": 44100,
+ "source": "Nylon-string guitar, Meta Nylon Guitar (Meta Open Sound), CC0",
+ "range": [
+  40,
+  83
+ ],
+ "zones": [
+  {
+   "key": 40,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "e2_v1.flac",
+       "cents": -5.8,
+       "gain": 0.1897,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringLowE_Vel01Finger_E2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "e2_v2.flac",
+       "cents": -2.8,
+       "gain": 0.2484,
+       "onset_sec": 0.0033,
+       "seconds": 4.003,
+       "source_file": "INSGuitarNylon_StringLowE_Vel02Pick_E2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "e2_v3.flac",
+       "cents": 0.1,
+       "gain": 0.527,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringLowE_Vel03Pick_E2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 42,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "fs2_v1.flac",
+       "cents": -9.2,
+       "gain": 0.1974,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringLowE_Vel01Finger_Fs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "fs2_v2.flac",
+       "cents": -2.4,
+       "gain": 0.2475,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringLowE_Vel02Pick_Fs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "fs2_v3.flac",
+       "cents": 1.6,
+       "gain": 0.4638,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringLowE_Vel03Pick_Fs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 44,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "gs2_v1.flac",
+       "cents": 3.8,
+       "gain": 0.1709,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringLowE_Vel01Finger_Gs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "gs2_v2.flac",
+       "cents": 0.7,
+       "gain": 0.239,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringLowE_Vel02Pick_Gs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "gs2_v3.flac",
+       "cents": 3.1,
+       "gain": 0.4222,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringLowE_Vel03Pick_Gs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 46,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "as2_v1.flac",
+       "cents": 0.7,
+       "gain": 0.1877,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringA_Vel01Finger_As2_01.wav",
+       "string": "A"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "as2_v2.flac",
+       "cents": 2.5,
+       "gain": 0.2463,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringA_Vel02Pick_As2_01.wav",
+       "string": "A"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "as2_v3.flac",
+       "cents": 4.2,
+       "gain": 0.6192,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringA_Vel03Pick_As2_01.wav",
+       "string": "A"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 48,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "c3_v1.flac",
+       "cents": -2.3,
+       "gain": 0.1684,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringA_Vel01Finger_C3_01.wav",
+       "string": "A"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "c3_v2.flac",
+       "cents": -1.0,
+       "gain": 0.2644,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringA_Vel02Pick_C3_01.wav",
+       "string": "A"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "c3_v3.flac",
+       "cents": 2.0,
+       "gain": 0.4405,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringA_Vel03Pick_C3_01.wav",
+       "string": "A"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 50,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "d3_v1.flac",
+       "cents": -0.9,
+       "gain": 0.1612,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringD_Vel01Finger_D3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "d3_v2.flac",
+       "cents": 0.8,
+       "gain": 0.2301,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringD_Vel02Pick_D3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "d3_v3.flac",
+       "cents": 2.2,
+       "gain": 0.4805,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringD_Vel03Pick_D3_01.wav",
+       "string": "D"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 52,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "e3_v1.flac",
+       "cents": -3.8,
+       "gain": 0.1771,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringD_Vel01Finger_E3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "e3_v2.flac",
+       "cents": -2.0,
+       "gain": 0.2342,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringD_Vel02Pick_E3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "e3_v3.flac",
+       "cents": -1.0,
+       "gain": 0.4402,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringD_Vel03Pick_E3_01.wav",
+       "string": "D"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 54,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "fs3_v1.flac",
+       "cents": 0.4,
+       "gain": 0.1773,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringD_Vel01Finger_Fs3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "fs3_v2.flac",
+       "cents": 0.9,
+       "gain": 0.2259,
+       "onset_sec": 0.0039,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringD_Vel02Pick_Fs3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "fs3_v3.flac",
+       "cents": 3.1,
+       "gain": 0.416,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringD_Vel03Pick_Fs3_01.wav",
+       "string": "D"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 56,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "gs3_v1.flac",
+       "cents": -3.1,
+       "gain": 0.2168,
+       "onset_sec": 0.004,
+       "seconds": 3.833,
+       "source_file": "INSGuitarNylon_StringG_Vel01Finger_Gs3_01.wav",
+       "string": "G"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "gs3_v2.flac",
+       "cents": -4.6,
+       "gain": 0.2567,
+       "onset_sec": 0.0023,
+       "seconds": 3.765,
+       "source_file": "INSGuitarNylon_StringG_Vel02Pick_Gs3_01.wav",
+       "string": "G"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "gs3_v3.flac",
+       "cents": -2.5,
+       "gain": 0.4626,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringG_Vel03Pick_Gs3_01.wav",
+       "string": "G"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 58,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "as3_v1.flac",
+       "cents": -4.5,
+       "gain": 0.2607,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringG_Vel01Finger_As3_01.wav",
+       "string": "G"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "as3_v2.flac",
+       "cents": -4.6,
+       "gain": 0.3434,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarNylon_StringG_Vel02Pick_As3_01.wav",
+       "string": "G"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "as3_v3.flac",
+       "cents": -3.0,
+       "gain": 0.5875,
+       "onset_sec": 0.0019,
+       "seconds": 4.002,
+       "source_file": "INSGuitarNylon_StringG_Vel03Pick_As3_01.wav",
+       "string": "G"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 60,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "c4_v1.flac",
+       "cents": -6.7,
+       "gain": 0.1243,
+       "onset_sec": 0.0023,
+       "seconds": 3.002,
+       "source_file": "INSGuitarNylon_StringB_Vel01Finger_C4_01.wav",
+       "string": "B"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "c4_v2.flac",
+       "cents": -6.6,
+       "gain": 0.1973,
+       "onset_sec": 0.002,
+       "seconds": 3.002,
+       "source_file": "INSGuitarNylon_StringB_Vel02Pick_C4_01.wav",
+       "string": "B"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "c4_v3.flac",
+       "cents": -3.4,
+       "gain": 0.5095,
+       "onset_sec": 0.0009,
+       "seconds": 3.001,
+       "source_file": "INSGuitarNylon_StringB_Vel03Pick_C4_01.wav",
+       "string": "B"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 62,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "d4_v1.flac",
+       "cents": -14.4,
+       "gain": 0.1775,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringB_Vel01Finger_D4_01.wav",
+       "string": "B"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "d4_v2.flac",
+       "cents": -12.4,
+       "gain": 0.2651,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringB_Vel02Pick_D4_01.wav",
+       "string": "B"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "d4_v3.flac",
+       "cents": -11.0,
+       "gain": 0.591,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringB_Vel03Pick_D4_01.wav",
+       "string": "B"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 64,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "e4_v1.flac",
+       "cents": -8.7,
+       "gain": 0.1656,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_E4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "e4_v2.flac",
+       "cents": -8.6,
+       "gain": 0.2351,
+       "onset_sec": 0.0007,
+       "seconds": 3.001,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_E4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "e4_v3.flac",
+       "cents": -8.3,
+       "gain": 0.6206,
+       "onset_sec": 0.0021,
+       "seconds": 3.002,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_E4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 66,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "fs4_v1.flac",
+       "cents": -9.0,
+       "gain": 0.2894,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_Fs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "fs4_v2.flac",
+       "cents": -9.0,
+       "gain": 0.3803,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_Fs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "fs4_v3.flac",
+       "cents": -6.8,
+       "gain": 1.0129,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_Fs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 68,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "gs4_v1.flac",
+       "cents": -14.0,
+       "gain": 0.1472,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_Gs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "gs4_v2.flac",
+       "cents": -13.4,
+       "gain": 0.1805,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_Gs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "gs4_v3.flac",
+       "cents": -12.2,
+       "gain": 0.5666,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_Gs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 70,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "as4_v1.flac",
+       "cents": -19.8,
+       "gain": 0.382,
+       "onset_sec": 0.0,
+       "seconds": 2.084,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_As4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "as4_v2.flac",
+       "cents": -21.6,
+       "gain": 0.3244,
+       "onset_sec": 0.0018,
+       "seconds": 3.002,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_As4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "as4_v3.flac",
+       "cents": -21.1,
+       "gain": 0.7359,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_As4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 72,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "c5_v1.flac",
+       "cents": -14.8,
+       "gain": 0.3345,
+       "onset_sec": 0.0,
+       "seconds": 2.091,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_C5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "c5_v2.flac",
+       "cents": -15.6,
+       "gain": 0.3167,
+       "onset_sec": 0.0016,
+       "seconds": 2.592,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_C5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "c5_v3.flac",
+       "cents": -15.2,
+       "gain": 1.1749,
+       "onset_sec": 0.0016,
+       "seconds": 2.627,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_C5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 74,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "d5_v1.flac",
+       "cents": -22.4,
+       "gain": 0.3355,
+       "onset_sec": 0.004,
+       "seconds": 1.514,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_D5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "d5_v2.flac",
+       "cents": -29.4,
+       "gain": 0.1907,
+       "onset_sec": 0.004,
+       "seconds": 2.497,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_D5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "d5_v3.flac",
+       "cents": -29.3,
+       "gain": 0.53,
+       "onset_sec": 0.0033,
+       "seconds": 2.647,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_D5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 76,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "e5_v1.flac",
+       "cents": -8.7,
+       "gain": 0.4145,
+       "onset_sec": 0.004,
+       "seconds": 1.63,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_E5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "e5_v2.flac",
+       "cents": -23.8,
+       "gain": 0.2898,
+       "onset_sec": 0.0012,
+       "seconds": 2.512,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_E5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "e5_v3.flac",
+       "cents": -22.2,
+       "gain": 0.9317,
+       "onset_sec": 0.0007,
+       "seconds": 2.284,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_E5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 78,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "fs5_v1.flac",
+       "cents": -20.5,
+       "gain": 0.3159,
+       "onset_sec": 0.004,
+       "seconds": 1.864,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_Fs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "fs5_v2.flac",
+       "cents": -24.0,
+       "gain": 0.3635,
+       "onset_sec": 0.004,
+       "seconds": 2.249,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_Fs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "fs5_v3.flac",
+       "cents": -22.0,
+       "gain": 0.9545,
+       "onset_sec": 0.004,
+       "seconds": 2.078,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_Fs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 80,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "gs5_v1.flac",
+       "cents": -29.9,
+       "gain": 0.3449,
+       "onset_sec": 0.004,
+       "seconds": 1.212,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_Gs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "gs5_v2.flac",
+       "cents": -22.9,
+       "gain": 0.5442,
+       "onset_sec": 0.004,
+       "seconds": 2.093,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_Gs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "gs5_v3.flac",
+       "cents": -18.1,
+       "gain": 1.2226,
+       "onset_sec": 0.004,
+       "seconds": 2.247,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_Gs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 82,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "fingerstyle (Vel01Finger)",
+     "takes": [
+      {
+       "file": "as5_v1.flac",
+       "cents": -24.0,
+       "gain": 0.3826,
+       "onset_sec": 0.004,
+       "seconds": 1.711,
+       "source_file": "INSGuitarNylon_StringHighE_Vel01Finger_As5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "light pick (Vel02Pick)",
+     "takes": [
+      {
+       "file": "as5_v2.flac",
+       "cents": -19.1,
+       "gain": 0.5495,
+       "onset_sec": 0.0012,
+       "seconds": 1.745,
+       "source_file": "INSGuitarNylon_StringHighE_Vel02Pick_As5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "firm pick (Vel03Pick)",
+     "takes": [
+      {
+       "file": "as5_v3.flac",
+       "cents": -13.2,
+       "gain": 1.0942,
+       "onset_sec": 0.004,
+       "seconds": 1.962,
+       "source_file": "INSGuitarNylon_StringHighE_Vel03Pick_As5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "dead": [],
+ "release": []
+}

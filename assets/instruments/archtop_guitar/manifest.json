@@ -1,0 +1,1311 @@
+{
+ "sr": 44100,
+ "source": "Archtop jazz guitar (magnetic pickup), Shinyguitar by Karoryfer Lecolds, D. Smolken, CC0",
+ "range": [
+  37,
+  84
+ ],
+ "zones": [
+  {
+   "key": 37,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "db2_vl1_1.flac",
+       "cents": -10.5,
+       "gain": 0.3044,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "db2_vl1_rr1_2.wav"
+      },
+      {
+       "file": "db2_vl1_2.flac",
+       "cents": -10.7,
+       "gain": 0.2906,
+       "onset_sec": 0.0006,
+       "seconds": 3.001,
+       "source_file": "db2_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "db2_vl3_1.flac",
+       "cents": 0.3,
+       "gain": 0.7428,
+       "onset_sec": 0.0007,
+       "seconds": 3.001,
+       "source_file": "db2_vl3_rr1_2.wav"
+      },
+      {
+       "file": "db2_vl3_2.flac",
+       "cents": 1.7,
+       "gain": 0.585,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "db2_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "db2_vl4_1.flac",
+       "cents": 7.1,
+       "gain": 0.8064,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "db2_vl4_rr1_2.wav"
+      },
+      {
+       "file": "db2_vl4_2.flac",
+       "cents": 6.2,
+       "gain": 0.8094,
+       "onset_sec": 0.0004,
+       "seconds": 3.0,
+       "source_file": "db2_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 40,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "e2_vl1_1.flac",
+       "cents": -1.6,
+       "gain": 0.2643,
+       "onset_sec": 0.0005,
+       "seconds": 3.001,
+       "source_file": "e2_vl1_rr1_2.wav"
+      },
+      {
+       "file": "e2_vl1_2.flac",
+       "cents": -0.7,
+       "gain": 0.2994,
+       "onset_sec": 0.0006,
+       "seconds": 3.001,
+       "source_file": "e2_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "e2_vl3_1.flac",
+       "cents": 3.4,
+       "gain": 0.5476,
+       "onset_sec": 0.0006,
+       "seconds": 3.001,
+       "source_file": "e2_vl3_rr1_2.wav"
+      },
+      {
+       "file": "e2_vl3_2.flac",
+       "cents": 3.8,
+       "gain": 0.5623,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "e2_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "e2_vl4_1.flac",
+       "cents": 6.1,
+       "gain": 0.8699,
+       "onset_sec": 0.0003,
+       "seconds": 3.0,
+       "source_file": "e2_vl4_rr1_2.wav"
+      },
+      {
+       "file": "e2_vl4_2.flac",
+       "cents": 5.0,
+       "gain": 0.9605,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "e2_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 42,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "gb2_vl1_1.flac",
+       "cents": -9.6,
+       "gain": 0.3043,
+       "onset_sec": 0.0007,
+       "seconds": 3.001,
+       "source_file": "gb2_vl1_rr1_2.wav"
+      },
+      {
+       "file": "gb2_vl1_2.flac",
+       "cents": -9.0,
+       "gain": 0.3139,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "gb2_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "gb2_vl3_1.flac",
+       "cents": -3.4,
+       "gain": 0.6969,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "gb2_vl3_rr1_2.wav"
+      },
+      {
+       "file": "gb2_vl3_2.flac",
+       "cents": -2.6,
+       "gain": 0.773,
+       "onset_sec": 0.0004,
+       "seconds": 3.0,
+       "source_file": "gb2_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "gb2_vl4_1.flac",
+       "cents": -0.0,
+       "gain": 0.7165,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "gb2_vl4_rr1_2.wav"
+      },
+      {
+       "file": "gb2_vl4_2.flac",
+       "cents": 0.1,
+       "gain": 0.9128,
+       "onset_sec": 0.0003,
+       "seconds": 3.0,
+       "source_file": "gb2_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 45,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "a2_vl1_1.flac",
+       "cents": -11.7,
+       "gain": 0.2881,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a2_vl1_rr1_2.wav"
+      },
+      {
+       "file": "a2_vl1_2.flac",
+       "cents": -11.0,
+       "gain": 0.2599,
+       "onset_sec": 0.0003,
+       "seconds": 3.0,
+       "source_file": "a2_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "a2_vl3_1.flac",
+       "cents": -3.2,
+       "gain": 0.6249,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "a2_vl3_rr1_2.wav"
+      },
+      {
+       "file": "a2_vl3_2.flac",
+       "cents": -3.4,
+       "gain": 0.6141,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a2_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "a2_vl4_1.flac",
+       "cents": -1.7,
+       "gain": 0.7134,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a2_vl4_rr1_2.wav"
+      },
+      {
+       "file": "a2_vl4_2.flac",
+       "cents": -0.4,
+       "gain": 0.6523,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "a2_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 48,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "c3_vl1_1.flac",
+       "cents": -9.9,
+       "gain": 0.2444,
+       "onset_sec": 0.0007,
+       "seconds": 3.001,
+       "source_file": "c3_vl1_rr1_2.wav"
+      },
+      {
+       "file": "c3_vl1_2.flac",
+       "cents": -9.9,
+       "gain": 0.2463,
+       "onset_sec": 0.0006,
+       "seconds": 3.001,
+       "source_file": "c3_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "c3_vl3_1.flac",
+       "cents": -6.1,
+       "gain": 0.6774,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "c3_vl3_rr1_2.wav"
+      },
+      {
+       "file": "c3_vl3_2.flac",
+       "cents": -6.2,
+       "gain": 0.6567,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "c3_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "c3_vl4_1.flac",
+       "cents": -5.8,
+       "gain": 0.8785,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "c3_vl4_rr1_2.wav"
+      },
+      {
+       "file": "c3_vl4_2.flac",
+       "cents": -5.0,
+       "gain": 0.7393,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "c3_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 51,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "eb3_vl1_1.flac",
+       "cents": -2.5,
+       "gain": 0.2744,
+       "onset_sec": 0.0008,
+       "seconds": 3.001,
+       "source_file": "eb3_vl1_rr1_2.wav"
+      },
+      {
+       "file": "eb3_vl1_2.flac",
+       "cents": -1.9,
+       "gain": 0.3057,
+       "onset_sec": 0.0005,
+       "seconds": 3.0,
+       "source_file": "eb3_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "eb3_vl3_1.flac",
+       "cents": 0.9,
+       "gain": 0.6839,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "eb3_vl3_rr1_2.wav"
+      },
+      {
+       "file": "eb3_vl3_2.flac",
+       "cents": 0.4,
+       "gain": 0.7455,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb3_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "eb3_vl4_1.flac",
+       "cents": -6.7,
+       "gain": 0.8613,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb3_vl4_rr1_2.wav"
+      },
+      {
+       "file": "eb3_vl4_2.flac",
+       "cents": -8.4,
+       "gain": 1.0616,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "eb3_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 54,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "gb3_vl1_1.flac",
+       "cents": 1.2,
+       "gain": 0.2697,
+       "onset_sec": 0.0005,
+       "seconds": 3.001,
+       "source_file": "gb3_vl1_rr1_2.wav"
+      },
+      {
+       "file": "gb3_vl1_2.flac",
+       "cents": 1.2,
+       "gain": 0.2673,
+       "onset_sec": 0.0006,
+       "seconds": 3.001,
+       "source_file": "gb3_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "gb3_vl3_1.flac",
+       "cents": 1.9,
+       "gain": 0.5188,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb3_vl3_rr1_2.wav"
+      },
+      {
+       "file": "gb3_vl3_2.flac",
+       "cents": 1.6,
+       "gain": 0.6124,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb3_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "gb3_vl4_1.flac",
+       "cents": 2.7,
+       "gain": 0.8718,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb3_vl4_rr1_2.wav"
+      },
+      {
+       "file": "gb3_vl4_2.flac",
+       "cents": 2.1,
+       "gain": 0.9547,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb3_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 57,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "a3_vl1_1.flac",
+       "cents": -4.3,
+       "gain": 0.2335,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a3_vl1_rr1_2.wav"
+      },
+      {
+       "file": "a3_vl1_2.flac",
+       "cents": -4.2,
+       "gain": 0.2218,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a3_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "a3_vl3_1.flac",
+       "cents": -2.2,
+       "gain": 0.4892,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a3_vl3_rr1_2.wav"
+      },
+      {
+       "file": "a3_vl3_2.flac",
+       "cents": -1.8,
+       "gain": 0.4917,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a3_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "a3_vl4_1.flac",
+       "cents": -3.7,
+       "gain": 0.7025,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a3_vl4_rr1_2.wav"
+      },
+      {
+       "file": "a3_vl4_2.flac",
+       "cents": -2.7,
+       "gain": 0.8597,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a3_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 60,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "c4_vl1_1.flac",
+       "cents": -1.1,
+       "gain": 0.2608,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "c4_vl1_rr1_2.wav"
+      },
+      {
+       "file": "c4_vl1_2.flac",
+       "cents": -1.5,
+       "gain": 0.2445,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "c4_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "c4_vl3_1.flac",
+       "cents": 2.8,
+       "gain": 0.5401,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "c4_vl3_rr1_2.wav"
+      },
+      {
+       "file": "c4_vl3_2.flac",
+       "cents": 3.5,
+       "gain": 0.5238,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "c4_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "c4_vl4_1.flac",
+       "cents": 3.6,
+       "gain": 0.8556,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "c4_vl4_rr1_2.wav"
+      },
+      {
+       "file": "c4_vl4_2.flac",
+       "cents": 2.9,
+       "gain": 0.7979,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "c4_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 63,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "eb4_vl1_1.flac",
+       "cents": 0.2,
+       "gain": 0.2343,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb4_vl1_rr1_2.wav"
+      },
+      {
+       "file": "eb4_vl1_2.flac",
+       "cents": -0.0,
+       "gain": 0.2407,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "eb4_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "eb4_vl3_1.flac",
+       "cents": 6.0,
+       "gain": 0.5762,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb4_vl3_rr1_2.wav"
+      },
+      {
+       "file": "eb4_vl3_2.flac",
+       "cents": 6.2,
+       "gain": 0.6196,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb4_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "eb4_vl4_1.flac",
+       "cents": 1.3,
+       "gain": 0.8336,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb4_vl4_rr1_2.wav"
+      },
+      {
+       "file": "eb4_vl4_2.flac",
+       "cents": 2.6,
+       "gain": 0.9756,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb4_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 66,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "gb4_vl1_1.flac",
+       "cents": 2.8,
+       "gain": 0.2309,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "gb4_vl1_rr1_2.wav"
+      },
+      {
+       "file": "gb4_vl1_2.flac",
+       "cents": 3.0,
+       "gain": 0.2056,
+       "onset_sec": 0.0003,
+       "seconds": 3.0,
+       "source_file": "gb4_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "gb4_vl3_1.flac",
+       "cents": 5.8,
+       "gain": 0.5736,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb4_vl3_rr1_2.wav"
+      },
+      {
+       "file": "gb4_vl3_2.flac",
+       "cents": 6.1,
+       "gain": 0.8055,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb4_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "gb4_vl4_1.flac",
+       "cents": 4.7,
+       "gain": 1.3162,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb4_vl4_rr1_2.wav"
+      },
+      {
+       "file": "gb4_vl4_2.flac",
+       "cents": 4.2,
+       "gain": 1.507,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb4_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 69,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "a4_vl1_1.flac",
+       "cents": -2.9,
+       "gain": 0.2078,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a4_vl1_rr1_2.wav"
+      },
+      {
+       "file": "a4_vl1_2.flac",
+       "cents": -2.5,
+       "gain": 0.2206,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a4_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "a4_vl3_1.flac",
+       "cents": -0.3,
+       "gain": 0.8066,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a4_vl3_rr1_2.wav"
+      },
+      {
+       "file": "a4_vl3_2.flac",
+       "cents": 0.7,
+       "gain": 0.6675,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a4_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "a4_vl4_1.flac",
+       "cents": 1.8,
+       "gain": 1.0224,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a4_vl4_rr1_2.wav"
+      },
+      {
+       "file": "a4_vl4_2.flac",
+       "cents": 1.4,
+       "gain": 0.7525,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a4_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 72,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "c5_vl1_1.flac",
+       "cents": -4.4,
+       "gain": 0.1939,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "c5_vl1_rr1_2.wav"
+      },
+      {
+       "file": "c5_vl1_2.flac",
+       "cents": -4.6,
+       "gain": 0.1689,
+       "onset_sec": 0.0002,
+       "seconds": 3.0,
+       "source_file": "c5_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "c5_vl3_1.flac",
+       "cents": -1.7,
+       "gain": 0.5052,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "c5_vl3_rr1_2.wav"
+      },
+      {
+       "file": "c5_vl3_2.flac",
+       "cents": -1.4,
+       "gain": 0.539,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "c5_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "c5_vl4_1.flac",
+       "cents": 0.5,
+       "gain": 0.8102,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "c5_vl4_rr1_2.wav"
+      },
+      {
+       "file": "c5_vl4_2.flac",
+       "cents": -0.5,
+       "gain": 0.8955,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "c5_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 75,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "eb5_vl1_1.flac",
+       "cents": -0.3,
+       "gain": 0.1837,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb5_vl1_rr1_2.wav"
+      },
+      {
+       "file": "eb5_vl1_2.flac",
+       "cents": 1.1,
+       "gain": 0.1766,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb5_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "eb5_vl3_1.flac",
+       "cents": 3.6,
+       "gain": 0.5338,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb5_vl3_rr1_2.wav"
+      },
+      {
+       "file": "eb5_vl3_2.flac",
+       "cents": 2.6,
+       "gain": 0.4427,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "eb5_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "eb5_vl4_1.flac",
+       "cents": 3.3,
+       "gain": 0.6213,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb5_vl4_rr1_2.wav"
+      },
+      {
+       "file": "eb5_vl4_2.flac",
+       "cents": 3.9,
+       "gain": 0.8804,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "eb5_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 78,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "gb5_vl1_1.flac",
+       "cents": 0.1,
+       "gain": 0.1489,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "gb5_vl1_rr1_2.wav"
+      },
+      {
+       "file": "gb5_vl1_2.flac",
+       "cents": 0.4,
+       "gain": 0.1921,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb5_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "gb5_vl3_1.flac",
+       "cents": 2.7,
+       "gain": 0.4634,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb5_vl3_rr1_2.wav"
+      },
+      {
+       "file": "gb5_vl3_2.flac",
+       "cents": 1.2,
+       "gain": 0.4875,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb5_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "gb5_vl4_1.flac",
+       "cents": 1.9,
+       "gain": 1.0271,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb5_vl4_rr1_2.wav"
+      },
+      {
+       "file": "gb5_vl4_2.flac",
+       "cents": 3.8,
+       "gain": 1.106,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "gb5_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 81,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "a5_vl1_1.flac",
+       "cents": -0.4,
+       "gain": 0.1642,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a5_vl1_rr1_2.wav"
+      },
+      {
+       "file": "a5_vl1_2.flac",
+       "cents": 0.1,
+       "gain": 0.19,
+       "onset_sec": 0.0001,
+       "seconds": 3.0,
+       "source_file": "a5_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "a5_vl3_1.flac",
+       "cents": 1.1,
+       "gain": 0.5009,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a5_vl3_rr1_2.wav"
+      },
+      {
+       "file": "a5_vl3_2.flac",
+       "cents": 0.2,
+       "gain": 0.4792,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a5_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "a5_vl4_1.flac",
+       "cents": 1.2,
+       "gain": 0.8407,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a5_vl4_rr1_2.wav"
+      },
+      {
+       "file": "a5_vl4_2.flac",
+       "cents": 0.9,
+       "gain": 0.9543,
+       "onset_sec": 0.0,
+       "seconds": 3.0,
+       "source_file": "a5_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 84,
+   "layers": [
+    {
+     "velocity": 0.4,
+     "name": "vl1",
+     "takes": [
+      {
+       "file": "c6_vl1_1.flac",
+       "cents": -0.2,
+       "gain": 0.2954,
+       "onset_sec": 0.0,
+       "seconds": 2.8,
+       "source_file": "c6_vl1_rr1_2.wav"
+      },
+      {
+       "file": "c6_vl1_2.flac",
+       "cents": 0.4,
+       "gain": 0.276,
+       "onset_sec": 0.0,
+       "seconds": 2.966,
+       "source_file": "c6_vl1_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.65,
+     "name": "vl3",
+     "takes": [
+      {
+       "file": "c6_vl3_1.flac",
+       "cents": -1.2,
+       "gain": 0.4715,
+       "onset_sec": 0.0001,
+       "seconds": 2.869,
+       "source_file": "c6_vl3_rr1_2.wav"
+      },
+      {
+       "file": "c6_vl3_2.flac",
+       "cents": -1.6,
+       "gain": 0.4929,
+       "onset_sec": 0.0002,
+       "seconds": 2.834,
+       "source_file": "c6_vl3_rr2_2.wav"
+      }
+     ]
+    },
+    {
+     "velocity": 0.9,
+     "name": "vl4",
+     "takes": [
+      {
+       "file": "c6_vl4_1.flac",
+       "cents": -1.7,
+       "gain": 0.6075,
+       "onset_sec": 0.0,
+       "seconds": 2.734,
+       "source_file": "c6_vl4_rr1_2.wav"
+      },
+      {
+       "file": "c6_vl4_2.flac",
+       "cents": -1.5,
+       "gain": 0.5456,
+       "onset_sec": 0.0,
+       "seconds": 2.712,
+       "source_file": "c6_vl4_rr2_2.wav"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "dead": [
+  {
+   "file": "dead_strings1.flac",
+   "gain": 0.6634,
+   "seconds": 0.435,
+   "source_file": "mute_strings1_rr1_2.wav"
+  },
+  {
+   "file": "dead_strings2.flac",
+   "gain": 0.6074,
+   "seconds": 0.163,
+   "source_file": "mute_strings2_rr1_2.wav"
+  },
+  {
+   "file": "dead_strings3.flac",
+   "gain": 0.8473,
+   "seconds": 0.096,
+   "source_file": "mute_strings3_rr1_2.wav"
+  },
+  {
+   "file": "dead_strings4.flac",
+   "gain": 0.5396,
+   "seconds": 0.167,
+   "source_file": "mute_strings4_rr1_2.wav"
+  },
+  {
+   "file": "dead_string1.flac",
+   "gain": 0.518,
+   "seconds": 0.418,
+   "source_file": "mute_string1_rr1_2.wav"
+  },
+  {
+   "file": "dead_string2.flac",
+   "gain": 0.6337,
+   "seconds": 0.158,
+   "source_file": "mute_string2_rr1_2.wav"
+  },
+  {
+   "file": "dead_string3.flac",
+   "gain": 0.8149,
+   "seconds": 0.113,
+   "source_file": "mute_string3_rr1_2.wav"
+  },
+  {
+   "file": "dead_string4.flac",
+   "gain": 0.9526,
+   "seconds": 0.216,
+   "source_file": "mute_string4_rr1_2.wav"
+  },
+  {
+   "file": "dead_string5.flac",
+   "gain": 0.4933,
+   "seconds": 0.063,
+   "source_file": "mute_string5_rr1_2.wav"
+  },
+  {
+   "file": "dead_string6.flac",
+   "gain": 0.6394,
+   "seconds": 0.124,
+   "source_file": "mute_string6_rr1_2.wav"
+  }
+ ],
+ "release": [
+  {
+   "file": "release_e2.flac",
+   "gain": 0.0108,
+   "seconds": 0.227,
+   "source_file": "e2_release_rr1_2.wav"
+  },
+  {
+   "file": "release_a2.flac",
+   "gain": 0.0132,
+   "seconds": 0.275,
+   "source_file": "a2_release_rr1_2.wav"
+  },
+  {
+   "file": "release_c3.flac",
+   "gain": 0.0198,
+   "seconds": 0.26,
+   "source_file": "c3_release_rr1_2.wav"
+  },
+  {
+   "file": "release_gb3.flac",
+   "gain": 0.0201,
+   "seconds": 0.272,
+   "source_file": "gb3_release_rr1_2.wav"
+  },
+  {
+   "file": "release_c4.flac",
+   "gain": 0.0189,
+   "seconds": 0.194,
+   "source_file": "c4_release_rr1_2.wav"
+  }
+ ]
+}

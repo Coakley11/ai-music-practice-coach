@@ -11,13 +11,16 @@ app's credits. Every other pack is CC0; its credit line is given as a courtesy.
 
 | Pack | Instrument | Source (library, URL, commit) | Licence (SPDX) | Commercial use | Modification | Redistribution | Attribution required | Files kept | Audio files | Size (MB) |
 |---|---|---|---|---|---|---|---|---|---|---|
+| `acoustic_guitar_nylon` | Nylon-string (classical) guitar (E2-B5) | Meta Nylon Guitar (Meta Open Sound); https://github.com/facebookincubator/Meta-open-sound/tree/main/systems/instruments/meta-nylon-guitar; commit 514c926efecdb3c7812bf00eedf8e5c8d61dd681 (release meta-nylon-guitar-v1.0.0, asset meta-open-sound-meta-nylon-guitar-wav.zip) | CC0-1.0 | yes | yes | yes | no | 22 zones every 2 semitones MIDI 40-82 (B5 = 83 played from A#5), one string per zone (first position), layers Vel01Finger / Vel02Pick / Vel03Pick, 1 take; per-take tuning (high E string up to ~-37 cents) | 66 | 5.71 |
+| `acoustic_guitar_steel` | Steel-string acoustic guitar (E2-C6) | Meta Steel Guitar (Meta Open Sound); https://github.com/facebookincubator/Meta-open-sound/tree/main/systems/instruments/meta-steel-guitar; commit 514c926efecdb3c7812bf00eedf8e5c8d61dd681 (release meta-steel-guitar-v1.0.0, asset meta-open-sound-meta-steel-guitar-wav.zip) | CC0-1.0 | yes | yes | yes | no | 23 zones every 2 semitones MIDI 40-84, one string per zone (first position: low E 40-44, A 46-48, D 50-54, G 56-58, B 60-62, high E 64-84), all 3 layers, 1 take; L+R summed; cut 4.0 s / 3.0 s | 69 | 7.09 |
 | `alto_sax` | Alto saxophone (concert Db3-Ab5) | Weresax by Karoryfer Lecolds; https://github.com/sfzinstruments/karoryfer.weresax; commit a4d756b21d2a573aca0d840cce7e71ba5effd4c6 (licence commit 8cdbcf4f06, 2022-11-04) | CC0-1.0 | yes | yes | yes | no | Condenser mic, rr1, p and f layers, every whole tone MIDI 49-79 (Ab5 = 80 played from G5); sustain only | 32 | 4.56 |
+| `archtop_guitar` | Archtop jazz guitar, magnetic pickup (Db2-C6) | Shinyguitar by Karoryfer Lecolds, played and mapped by D. Smolken; https://github.com/sfzinstruments/karoryfer.shinyguitar; commit 57243cca85277dbcc120ce17c6178032f93c80f3 (licence commit 2ccfc756c2, 2022-11-04) | CC0-1.0 | yes | yes | yes | no | Pickup signal: 17 zones MIDI 37-84 (every 3 semitones), layers vl1/vl3/vl4 x rr1-rr2, plus 10 muted strokes (dead) and 5 release noises; cut 3.0 s | 117 | 5.95 |
 | `baritone_sax` | Baritone saxophone (concert C2-A4) | MTG Solo Saxophones (sfzinstruments/MTG.SoloSax, mapped by kinwie), from Freesound pack 20253 "Sax Baritone single notes" by MTG; https://github.com/sfzinstruments/MTG.SoloSax ; upstream https://freesound.org/people/MTG/packs/20253/; commit b494d256549b3d088fdec176ce82867f8a1f58b2 | CC-BY-3.0 (upstream samples) AND CC-BY-4.0 (sfz packaging/edits) | yes | yes | yes | yes | bar_p, bar_m and bar_f (three takes, one layer; p missing at C2 and D2) every whole tone MIDI 36-68 (A4 = 69 played from G#4); sustain only | 49 | 4.49 |
 | `brazilian_percussion` | Samba percussion stand-ins (bass drums, frame drums, tambourines, shakers, agogo) | Versilian Community Sample Library (VCSL); https://github.com/sgossner/VCSL; commit upstream revision not pinned at import (added to this repo in dd50b8ec, 2026-11-24); CC0 confirmed from the pack LICENSE | CC0-1.0 | yes | yes | yes | no | 11 voices (see README table): VCSL recordings standing in for surdo, pandeiro, tamborim, ganza, agogo | 49 | 0.68 |
 | `clarinet` | Clarinet (B-flat, concert D3-F6) | VS Chamber Orchestra 2: Community Edition (Versilian Studios), Woodwinds/Clarinet; https://github.com/sgossner/VSCO-2-CE; commit 440300901dfe9275fd84e0b7763af1f8443ae62e | CC0-1.0 | yes | yes | yes | no | susLong 11 notes x 3 layers (incl. the file named F#5, which sounds F6) + stac 11 notes x 3 layers x 2 round robins (D6 has no soft layer); MIDI 50-89; one channel | 97 | 5.98 |
 | `double_bass` | Double bass, pizzicato (1958 Otto Rubner) | dsmolken.double-bass, played and mapped by D. Smolken; https://github.com/sfzinstruments/dsmolken.double-bass; commit upstream revision not pinned at import (added to this repo in 6ec3ce9d, 2026-11-06); CC0 confirmed from the pack LICENSE | CC0-1.0 | yes | yes | yes | no | 8 zones (MIDI 27-52), 3 layers x 3 takes, pizzicato | 71 | 4.07 |
 | `electric_guitar` | Electric guitar, direct (Epiphone Emily the Strange) | Karoryfer Emily guitar (karoryfer.emilyguitar), played and mapped by D. Smolken; https://github.com/sfzinstruments/karoryfer.emilyguitar; commit upstream revision not pinned at import (added to this repo in 683066eb, 2026-11-06); CC0 confirmed from the pack LICENSE | CC0-1.0 | yes | yes | yes | no | 12 zones (MIDI 37-69), 3 layers x 3 takes, plus 10 dead strokes and 6 release noises | 124 | 7.41 |
-| `flute` | Flute (concert C4-C7) | VS Chamber Orchestra 2: Community Edition (Versilian Studios), Woodwinds/Flute; https://github.com/sgossner/VSCO-2-CE; commit 440300901dfe9275fd84e0b7763af1f8443ae62e | CC0-1.0 | yes | yes | yes | no | susNV (non-vibrato) 10 notes, 1-2 layers + stac A4-C7 8 notes x 2-3 layers x 2 round robins (C4/E4 short notes play the sustain head); MIDI 60-96; one channel; vibrato sustain, expressive vibrato and the single v4 staccato layer left out | 65 | 3.06 |
+| `flute` | Flute (concert C4-C7) | VS Chamber Orchestra 2: Community Edition (Versilian Studios), Woodwinds/Flute; https://github.com/sgossner/VSCO-2-CE; commit 440300901dfe9275fd84e0b7763af1f8443ae62e | CC0-1.0 | yes | yes | yes | no | susNV (non-vibrato) 10 notes, 1-2 layers + stac A4-C7 8 notes x 2-3 layers x 2 round robins (C4/E4 short notes play the sustain head) + susvib (vibrato sustain) 10 notes, 1 layer, 13 files; MIDI 60-96; one channel; expressive vibrato and the single v4 staccato layer left out | 65 | 3.06 |
 | `grand_piano` | Grand piano (Steinway B, close mic, no pedal) | Versilian Community Sample Library (VCSL); https://github.com/sgossner/VCSL; commit upstream revision not pinned at import (added to this repo in 1948f1de, 2026-11-06); CC0 confirmed from the pack LICENSE | CC0-1.0 | yes | yes | yes | no | 12 zones (MIDI 40-84), 3 layers | 36 | 4.12 |
 | `latin_percussion` | Latin percussion (conga, tumba, bongos, claves, shaker, cowbell, agogo, tambourine, cabasa) | Versilian Community Sample Library (VCSL); https://github.com/sgossner/VCSL; commit upstream revision not pinned at import (added to this repo in f1ebc7cd, 2026-11-24); CC0 confirmed from the pack LICENSE | CC0-1.0 | yes | yes | yes | no | 14 voices (see README table), one-shot hits | 49 | 0.5 |
 | `samba_authentic` | Samba percussion: surdos, pandeiro, tamborim (real instruments) | Freesound recordings by Vivabarca1899 (CC BY 3.0), MeanRaccoon (CC0), igorfiche01 (CC0); https://freesound.org (per-file URLs in CREDITS.md and ATTRIBUTION.json); commit n/a (Freesound HQ previews, sound ids in ATTRIBUTION.json) | CC-BY-3.0 (surdo_low_open_* only) AND CC0-1.0 (all other files) | yes | yes | yes | yes | 5 voices: surdo low (4, CC BY 3.0), surdo high (8), pandeiro bass (5), pandeiro jingle (14), tamborim (10) | 41 | 0.32 |
@@ -28,6 +31,22 @@ app's credits. Every other pack is CC0; its credit line is given as a courtesy.
 
 ## Credit lines and conditions
 
+### `acoustic_guitar_nylon`
+
+* Licence file: LICENSE (Meta Nylon Guitar's CC0 1.0 text)
+* Conditions: None. CC0 grants no trademark rights: Meta's name and logo are not used in a way that suggests endorsement.
+* Credit:
+
+  > Optional (not required): Nylon-string guitar samples from Meta Nylon Guitar, Meta Open Sound (github.com/facebookincubator/Meta-open-sound), CC0 1.0.
+
+### `acoustic_guitar_steel`
+
+* Licence file: LICENSE (Meta Steel Guitar's CC0 1.0 text)
+* Conditions: None. CC0 grants no trademark rights: Meta's name and logo are not used in a way that suggests endorsement.
+* Credit:
+
+  > Optional (not required): Steel-string guitar samples from Meta Steel Guitar, Meta Open Sound (github.com/facebookincubator/Meta-open-sound), CC0 1.0.
+
 ### `alto_sax`
 
 * Licence file: LICENSE (Weresax's CC0 1.0 text)
@@ -35,6 +54,14 @@ app's credits. Every other pack is CC0; its credit line is given as a courtesy.
 * Credit:
 
   > Optional (not required): Alto saxophone samples from Weresax by Karoryfer Lecolds (github.com/sfzinstruments/karoryfer.weresax), CC0 1.0.
+
+### `archtop_guitar`
+
+* Licence file: LICENSE (Shinyguitar's CC0 1.0 text)
+* Conditions: None for the samples. The signature in Shinyguitar.bank.xml (not shipped) is a Sforzando GUI lock with no licence effect.
+* Credit:
+
+  > Optional (not required): Archtop guitar samples from Shinyguitar by Karoryfer Lecolds, played and mapped by D. Smolken (github.com/sfzinstruments/karoryfer.shinyguitar), CC0 1.0.
 
 ### `baritone_sax`
 

@@ -71,6 +71,7 @@ SR = 44100
 PITCH_SPAN = 0.8  # semitones searched around the mapped note
 REJECT_CENTS = 50.0  # more than half a semitone away: the file is refused
 MAX_LAYER_SPREAD_DB = 9.0  # guitar layers are genuine dynamics: kept wider than the horns' 8 dB
+MIN_LAYER_STEP_DB = 2.0  # each velocity layer at least this much under the next firmer one
 DECAY_FADE_SEC = 0.6
 DECAY_FLOOR_DB = -75.0  # a note that has died under this (re its peak) is cut there (+50 ms)
 PLUCK_SEC = 0.3  # the pluck's loudness window
@@ -272,6 +273,28 @@ def shape_noise(x):
     return x, on
 
 
+def spectrum_cents(x, midi: int, a: int, b: int) -> float | None:
+    """The fundamental's offset from ``midi`` in cents from the magnitude spectrum of ``x[a:b]`` (Hann window, zero-padded,
+    the strongest peak within +-0.8 semitone of the nominal pitch, refined by parabolic interpolation). None if silent."""
+    np = _np()
+    seg = np.asarray(x[a:b], dtype=np.float64)
+    if seg.size < 1024 or not np.any(seg):
+        return None
+    n = 1 << int(np.ceil(np.log2(seg.size * 4)))
+    mag = np.abs(np.fft.rfft(seg * np.hanning(seg.size), n))
+    f_nom = 440.0 * 2.0 ** ((midi - 69) / 12.0)
+    lo = int(f_nom * 2 ** (-0.8 / 12) * n / SR)
+    hi = int(f_nom * 2 ** (0.8 / 12) * n / SR) + 1
+    if hi - lo < 3:
+        return None
+    k = lo + int(np.argmax(mag[lo:hi]))
+    if 0 < k < len(mag) - 1:
+        y0, y1, y2 = np.log(mag[k - 1] + 1e-12), np.log(mag[k] + 1e-12), np.log(mag[k + 1] + 1e-12)
+        den = y0 - 2 * y1 + y2
+        k = k + (0.5 * (y0 - y2) / den if den else 0.0)
+    return float(1200.0 * np.log2((k * SR / n) / f_nom))
+
+
 def checked_cents(x, on: int, midi: int, label: str, octave_check: bool = True) -> float:
     """The note's pitch against ``midi`` in cents; the file is refused if it is more than half a semitone away or an
     octave off (``octave_ok``, the brass tool's YIN check, looking for the measured pitch's period). With
@@ -284,8 +307,17 @@ def checked_cents(x, on: int, midi: int, label: str, octave_check: bool = True) 
     if b - a < int(0.25 * SR):
         b = len(x)
     cents = measure_cents(x, SR, midi, a, b, span=PITCH_SPAN)
+    # A second, independent reading (2026-12-08: Meta nylon A#5 fingerstyle read +54 c and G#5 +50 c by
+    # autocorrelation; their spectra put the fundamentals at about -24 c, in line with the other layers). Playback
+    # retunes every note by its measured cents, so a misreading is audible: when the two readings disagree by more than
+    # 25 c the spectrum's is used, and a file is refused only when the reading used is more than half a semitone away.
+    spec = spectrum_cents(x, midi, a, b)
+    if spec is not None and abs(spec - cents) > 25.0:
+        print(f"NOTE {label}: autocorrelation read {cents:+.1f} c, spectrum {spec:+.1f} c: the spectrum's reading is used")
+        cents = spec
     if abs(cents) > REJECT_CENTS:
-        raise SystemExit(f"REFUSED {label}: not MIDI {midi} (measured {cents:+.1f} cents)")
+        raise SystemExit(f"REFUSED {label}: not MIDI {midi} (measured {cents:+.1f} cents, spectrum "
+                         f"{'n/a' if spec is None else f'{spec:+.1f}'} cents)")
     if not octave_ok(x, SR, midi + cents / 100.0, a, b):
         if octave_check:
             raise SystemExit(f"REFUSED {label}: MIDI {midi} fails the octave check (measured {cents:+.1f} cents)")
@@ -384,6 +416,14 @@ def build(pack: str, source_dir: str, out_dir: str, *, licence: str | None = Non
     order = sorted(spec["layers"], key=lambda la: spec["layers"][la])
     if [target[la] for la in order] != sorted(target[la] for la in order):
         print(f"WARNING: layer loudness out of velocity order: { {la: round(20 * np.log10(target[la]), 1) for la in order} }")
+        # 2026-12-08: a softer layer must never play louder than a firmer one (Meta's soft takes were recorded hotter
+        # than the medium ones): each layer at least MIN_LAYER_STEP_DB under the next firmer one, within the spread.
+        for i in range(len(order) - 2, -1, -1):
+            cap = target[order[i + 1]] * 10 ** (-MIN_LAYER_STEP_DB / 20)
+            target[order[i]] = min(target[order[i]], cap)
+        floor = max(target.values()) * 10 ** (-MAX_LAYER_SPREAD_DB / 20)
+        target = {la: max(v, floor) for la, v in target.items()}
+        print(f"   velocity order restored: { {la: round(20 * np.log10(target[la]), 1) for la in order} }")
     ref = max(target.values())
     zones: dict[int, dict[int, list]] = {}
     for n in sorted(notes, key=lambda n: (n["midi"], n["layer"], n["take"])):
