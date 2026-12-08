@@ -12,6 +12,7 @@ from .catalog import (
     resolve_picker_catalog_selection,
     build_search_blob,
     record_for_pick_key,
+    song_genres,
     PICK_KEY_SEP,
 )
 
@@ -27,5 +28,6 @@ __all__ = [
     "resolve_picker_catalog_selection",
     "build_search_blob",
     "record_for_pick_key",
+    "song_genres",
     "PICK_KEY_SEP",
 ]

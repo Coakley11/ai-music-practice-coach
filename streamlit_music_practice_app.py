@@ -338,6 +338,7 @@ from song_catalog import (
     parse_pick_key,
     resolve_pick_key,
     record_for_pick_key,
+    song_genres,
 )
 from songs.bpm_state import request_backing_bpm, sync_backing_bpm_before_widget
 from songs.form import (
@@ -1297,6 +1298,7 @@ _PRIMARY_GENRE_PILLS: tuple[str, ...] = (
     "Rock",
     "Jazz",
     "Jewish",
+    "Holiday",
     "Blues",
     "Funk",
     "Classical",
@@ -11005,7 +11007,9 @@ def _pick_keys_from_records(
 ) -> list[str]:
     rows = records
     if genre and genre != _ALL_GENRE_FILTER:
-        rows = [r for r in rows if r.get("genre") == genre]
+        rows = [r for r in rows if genre in song_genres(r)]
+    # The pick key always encodes the PRIMARY genre, whichever genre was
+    # filtered on, so one song keeps exactly one pick key.
     return [
         format_pick_key(r["genre"], f"{r['title']} — {r['artist']}")
         for r in rows
@@ -11648,6 +11652,7 @@ def _render_backing_art_head_for_card(
             bars=list(info.get("bars") or []), bars_note=str(info.get("bars_note") or ""),
         )
         return
+    _art_world = ""  # a catalog song's own artwork world; Custom/Composition have none
     if kind in {"custom", "composition"} and ctx is not None and str(getattr(ctx, "source", "") or "") != "":
         title = str(getattr(ctx, "song_title", "") or ("My Composition" if kind == "composition" else "Custom progression"))
         artist = ""
@@ -11661,12 +11666,15 @@ def _render_backing_art_head_for_card(
     else:
         facts = catalog_card_facts(record or {}, source_label=source_label, session=st.session_state)
         title, artist, style = facts["title"], facts["artist"], facts["style"]
+        _art_world = str(facts.get("artwork") or "")
     karaoke = False
     try:
         karaoke = bool(km.is_karaoke_session_active(st.session_state))
     except Exception:
         karaoke = False
-    _backing_art_identity = identity_for(kind, source_label=source_label, style=style)
+    _backing_art_identity = identity_for(
+        kind, source_label=source_label, style=style, artwork=_art_world
+    )
     render_backing_art_head(st, _backing_art_identity, title=title, artist=artist, karaoke=karaoke)
 
 
@@ -13026,7 +13034,19 @@ def _render_active_song_card(
         from song_card_art import card_identity as _card_identity, song_art_cards_enabled as _art_on
 
         if _art_on():
-            _songs_art_identity = _card_identity(_source_label, _songs_art_style(rec, _source_label, _style_label))
+            from song_artwork import artwork_world_for_song as _art_world_for
+
+            _songs_art_identity = _card_identity(
+                _source_label,
+                _songs_art_style(rec, _source_label, _style_label),
+                # The song's own artwork world: a Christmas song wears the
+                # Holiday artwork whatever its groove or practice key.
+                artwork=_art_world_for(
+                    rec,
+                    title=str((rec or {}).get("title") or ""),
+                    pick_key=str((rec or {}).get("pick_key") or ""),
+                ),
+            )
     except Exception:
         _songs_art_identity = None
     card_html = (
@@ -14585,7 +14605,7 @@ def _render_genre_filter_pills(available_genres: list[str]) -> None:
     Desktop keeps wide pill rows. Phone M4 CSS wraps the keyed grid into a
     compact 2–3 column layout. Labels/colors reuse genre_visual_style.
     """
-    from practice_studio import genre_filter_label
+    from practice_studio import genre_filter_label, genre_pill_label
     from responsive_layout import iter_ui_rows
     from songs.picker_session import genre_filter_widget_key
 
@@ -14619,7 +14639,7 @@ def _render_genre_filter_pills(available_genres: list[str]) -> None:
                     is_active = genre in selected
                     genre_key = genre_filter_widget_key(genre)
                     st.button(
-                        genre_filter_label(genre),
+                        genre_pill_label(genre),
                         key=f"{key_prefix}_{genre_key}",
                         use_container_width=True,
                         type="primary" if is_active else "secondary",
@@ -14804,7 +14824,9 @@ def _render_catalog_song_picker_block(
     # Catalog Browse has only Search/Genre/Favorites contributions. Hidden legacy
     # chart/level dropdowns must not remove songs before that union is resolved.
     visible_song_records = list(ALL_SONG_RECORDS) if show_song_cards else _picker_visible_records()
-    available_genres = sorted({r.get("genre") for r in visible_song_records if r.get("genre")})
+    available_genres = sorted(
+        {g for r in visible_song_records for g in song_genres(r)}
+    )
     from songs.picker_session import apply_home_catalog_request
     apply_home_catalog_request(st.session_state, available_genres)
     _migrate_workspace_genre_filters(set(available_genres))

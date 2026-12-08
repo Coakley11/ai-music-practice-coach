@@ -1,0 +1,195 @@
+{
+  "url": "http://127.0.0.1:8733",
+  "viewports": {
+    "1280": {
+      "catalog_library_reached": true,
+      "holiday_pill_present": true,
+      "holiday_pill": {
+        "text": "Holiday",
+        "kind": "secondary",
+        "hasImage": true,
+        "bgImgHead": "url(\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAC"
+      },
+      "holiday_pill_has_logo_image": true,
+      "holiday_pill_label_has_no_emoji": true,
+      "holiday_filter_clicked": true,
+      "christmas_titles_visible_under_holiday": 7,
+      "christmas_titles_missing": [],
+      "christmas_card_hero": {
+        "src": "app/static/song_art/christmas.svg?v=hero-0-0-1600-640#svgView(viewBox(0,0,1600,640);preserveAspectRatio(xMaxYMin%20slice))",
+        "srcset": [
+          "app/static/song_art/christmas.svg?v=phone-0-0-820-680#svgView(viewBox(0,0,820,680);preserveAspectRatio(xMaxYMin%20slice))"
+        ],
+        "file": "christmas.svg",
+        "classes": "sc-frag sc-frag-hero g-holiday st-jazz p-songs",
+        "hero": {
+          "x": 385,
+          "y": 824,
+          "w": 810,
+          "h": 440
+        },
+        "title": {
+          "x": 565,
+          "y": 1142,
+          "w": 474,
+          "h": 59
+        },
+        "artist": {
+          "x": 565,
+          "y": 1208,
+          "w": 474,
+          "h": 26
+        },
+        "titleText": "White Christmas",
+        "artistText": "Bing Crosby"
+      },
+      "christmas_title_overlap_fraction": 1.0,
+      "songs_card_artwork": {
+        "White Christmas": "christmas.svg",
+        "Have Yourself a Merry Little Christmas": "christmas.svg",
+        "The Christmas Song": "christmas.svg",
+        "Let It Snow! Let It Snow! Let It Snow!": "christmas.svg",
+        "Winter Wonderland": "christmas.svg",
+        "Jingle Bell Rock": "christmas.svg",
+        "Rockin' Around the Christmas Tree": "christmas.svg"
+      },
+      "all_seven_use_christmas_svg": true,
+      "backing_page_reached": true,
+      "backing_card_hero": {
+        "src": "app/static/song_art/christmas.svg?v=hero-240-0-1360-640#svgView(viewBox(240,0,1360,640);preserveAspectRatio(xMaxYMin%20slice))",
+        "srcset": [
+          "app/static/song_art/christmas.svg?v=phone-0-0-820-680#svgView(viewBox(0,0,820,680);preserveAspectRatio(xMaxYMin%20slice))"
+        ],
+        "file": "christmas.svg",
+        "classes": "sc-frag sc-frag-hero g-holiday st-jazz p-backing",
+        "hero": {
+          "x": 385,
+          "y": 0,
+          "w": 810,
+          "h": 390
+        },
+        "title": {
+          "x": 565,
+          "y": 269,
+          "w": 474,
+          "h": 59
+        },
+        "artist": {
+          "x": 565,
+          "y": 334,
+          "w": 474,
+          "h": 26
+        },
+        "titleText": "White Christmas",
+        "artistText": "Bing Crosby"
+      },
+      "artwork_stability": {
+        "start": "christmas.svg",
+        "groove": "christmas.svg",
+        "tempo": "christmas.svg",
+        "practice_key": "christmas.svg",
+        "instrument": "christmas.svg"
+      },
+      "artwork_survived_all_changes": true,
+      "jewish_card_art": "jewish.svg",
+      "jewish_title_overlap_fraction": 1.0,
+      "kennyg_card_art": "pop.svg",
+      "kennyg_classes": "sc-frag sc-frag-hero g-pop st-pop p-songs"
+    },
+    "390": {
+      "catalog_library_reached": true,
+      "holiday_pill_present": true,
+      "holiday_pill": {
+        "text": "Holiday",
+        "kind": "secondary",
+        "hasImage": true,
+        "bgImgHead": "url(\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAC"
+      },
+      "holiday_pill_has_logo_image": true,
+      "holiday_pill_label_has_no_emoji": true,
+      "holiday_filter_clicked": true,
+      "christmas_titles_visible_under_holiday": 7,
+      "christmas_titles_missing": [],
+      "christmas_card_hero": {
+        "src": "app/static/song_art/christmas.svg?v=hero-0-0-1600-640#svgView(viewBox(0,0,1600,640);preserveAspectRatio(xMaxYMin%20slice))",
+        "srcset": [
+          "app/static/song_art/christmas.svg?v=phone-0-0-820-680#svgView(viewBox(0,0,820,680);preserveAspectRatio(xMaxYMin%20slice))"
+        ],
+        "file": "christmas.svg",
+        "classes": "sc-frag sc-frag-hero g-holiday st-jazz p-songs",
+        "hero": {
+          "x": 17,
+          "y": 882,
+          "w": 356,
+          "h": 400
+        },
+        "title": {
+          "x": 127,
+          "y": 1155,
+          "w": 224,
+          "h": 73
+        },
+        "artist": {
+          "x": 127,
+          "y": 1234,
+          "w": 224,
+          "h": 22
+        },
+        "titleText": "White Christmas",
+        "artistText": "Bing Crosby"
+      },
+      "christmas_title_overlap_fraction": 1.0,
+      "songs_card_artwork": {
+        "White Christmas": "christmas.svg",
+        "Have Yourself a Merry Little Christmas": "christmas.svg",
+        "The Christmas Song": "christmas.svg",
+        "Let It Snow! Let It Snow! Let It Snow!": "christmas.svg",
+        "Winter Wonderland": "christmas.svg",
+        "Jingle Bell Rock": "christmas.svg",
+        "Rockin' Around the Christmas Tree": "christmas.svg"
+      },
+      "all_seven_use_christmas_svg": true,
+      "backing_page_reached": true,
+      "backing_card_hero": {
+        "src": "app/static/song_art/christmas.svg?v=hero-240-0-1360-640#svgView(viewBox(240,0,1360,640);preserveAspectRatio(xMaxYMin%20slice))",
+        "srcset": [
+          "app/static/song_art/christmas.svg?v=phone-0-0-820-680#svgView(viewBox(0,0,820,680);preserveAspectRatio(xMaxYMin%20slice))"
+        ],
+        "file": "christmas.svg",
+        "classes": "sc-frag sc-frag-hero g-holiday st-jazz p-backing",
+        "hero": {
+          "x": 17,
+          "y": -0.0,
+          "w": 356,
+          "h": 400
+        },
+        "title": {
+          "x": 127,
+          "y": 272,
+          "w": 224,
+          "h": 73
+        },
+        "artist": {
+          "x": 127,
+          "y": 351,
+          "w": 224,
+          "h": 22
+        },
+        "titleText": "White Christmas",
+        "artistText": "Bing Crosby"
+      },
+      "artwork_stability": {
+        "start": "christmas.svg",
+        "groove": "christmas.svg",
+        "tempo": "christmas.svg",
+        "practice_key": "christmas.svg",
+        "instrument": "christmas.svg"
+      },
+      "artwork_survived_all_changes": true,
+      "jewish_card_art": "jewish.svg",
+      "jewish_title_overlap_fraction": 1.0,
+      "kennyg_card_art": "pop.svg",
+      "kennyg_classes": "sc-frag sc-frag-hero g-pop st-pop p-songs"
+    }
+  }
+}
