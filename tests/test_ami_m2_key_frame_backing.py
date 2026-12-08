@@ -105,6 +105,18 @@ def test_alto_written_c_minor_sounds_e_flat_minor():
     assert p["practice_concert_key"] == "Ebm" and p["written_tonic"] == "C"
 
 
+def test_already_in_that_key_names_the_mode_and_the_frame():
+    """Cloud browser run 12-08 (390 px): "it is already in C" for a C minor line read as C major."""
+    s = _sess("tenor", True)
+    _improv(s)
+    _ask(s, "Transpose this exercise to C minor", HEAD_CTX)                          # written C minor = concert B flat minor
+    r = _ask(s, "Transpose this exercise to concert B flat minor", HEAD_CTX)
+    assert "already sounds in Bb minor (concert)" in r.direct_answer or "already sounds in B♭ minor (concert)" in r.direct_answer
+    s.update(instrument="Piano", show_chart_in_instrument_key=False)                  # same key, new instrument: still a version
+    r = _ask(s, "Transpose this exercise to B flat minor for piano", {**HEAD_CTX, "instrument": "Piano"})
+    assert _ex(s)["context"]["notation_instrument"] == "Piano" and "already" not in r.direct_answer
+
+
 def test_switching_tenor_to_piano_keeps_the_sounding_key_and_the_tenor_version():
     s = _sess("tenor", True)
     _improv(s)

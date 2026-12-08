@@ -658,7 +658,7 @@ def op_transpose(ex: GeneratedExercise, op: dict[str, Any]) -> tuple[list[Any], 
     else:
         semis = int(op["semis"])
     if semis % 12 == 0 and op["kind"] == "key":
-        raise Refused(f"it is already in {src}")
+        raise Refused(f"it already sounds in {src} {'minor' if minor else 'major'} (concert)")   # never a bare "C" for C minor
     mode_note = ""
     if op["kind"] == "key" and op.get("mode") and (op["mode"] == "minor") != minor:
         mode_note = (f" (this line is in a {'minor' if minor else 'major'} key, so it went to {tx.parse_tonic(op['tonic'])} "
@@ -962,7 +962,7 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
             try:
                 concert, summary, extra = op_transpose(parent, move)
             except Refused as exc:
-                if not inst_note or not str(exc).startswith("it is already in"):
+                if not inst_note or not str(exc).startswith("it already sounds in"):
                     raise
                 concert, summary, extra = _concert(parent), f"the key stays {_key(parent).tonic} {_key(parent).tonality}", {
                     "semitones": 0, "_context": parent.context}
