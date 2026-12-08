@@ -14,13 +14,27 @@ and checks the things a screenshot alone cannot show:
   * the hero title/artist are not buried under the supplied wordmark, measured
     as the overlap between the title text box and the artwork's bright band.
 
-Run only while holding C:\\tmp\\CLAUDE_HEAVY_JOB. Usage:
+Runs locally or on the shared cloud browser VM.
 
-    python scripts/_accept_holiday_artwork.py http://127.0.0.1:<port>
+Locally, only while holding C:\\tmp\\CLAUDE_HEAVY_JOB:
+
+    python scripts/_accept_holiday_artwork.py http://127.0.0.1:<port> [1280|390]
+
+On the cloud VM (no local lock, no local memory gate) - see
+C:/tmp/mpc-cloud-testing/AGENTS-QUICKSTART.md:
+
+    python mpc_cloud.py submit --worktree <this worktree> \\
+      --command "python scripts/_accept_holiday_artwork.py $APP_URL 390" \\
+      --width 390 --label holiday-390
+
+Output goes to ``MT2_OUT`` when the cloud sets it - that is the folder the job
+downloads as ``out/probe/`` - and to scripts/evidence-holiday-artwork/
+otherwise, which is where the committed evidence lives.
 """
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -46,7 +60,7 @@ from walk_guitar_shape_key import (  # noqa: E402
 )
 
 URL = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8731"
-OUT = SCRIPTS / "evidence-holiday-artwork"
+OUT = Path(os.environ.get("MT2_OUT") or (SCRIPTS / "evidence-holiday-artwork"))
 OUT.mkdir(parents=True, exist_ok=True)
 
 CHRISTMAS = [
