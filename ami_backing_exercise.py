@@ -194,9 +194,24 @@ def queue_practice_key(session: MutableMapping[str, Any], token: str, *, reason:
     return rec
 
 
-def apply_queued_practice_key(session: MutableMapping[str, Any]) -> dict[str, Any] | None:
-    """Commit a queued Practice Key change through Backing's own control (``commit_backing_practice_key`` - the same write as
-    choosing the key on Backing). Dropped if the song changed in between. Never writes the Original Key. Returns the result."""
+_PK_MAX_DEFERRALS = 3
+
+
+def pk_waits_for_handoff(session: Mapping[str, Any]) -> bool:
+    """A Practice-with-Backing key change waits until Backing has taken the hand-off: the hand-off re-opens the song on Backing
+    (source choice + song rebuild), and a key committed before that is overwritten by the song's key (browser run 12-07)."""
+    rec = session.get(PK_QUEUE_KEY)
+    return (isinstance(rec, dict) and rec.get("reason") == "practice_with_backing" and PENDING_KEY in session
+            and int(rec.get("deferred") or 0) < _PK_MAX_DEFERRALS)
+
+
+def apply_queued_practice_key(session: MutableMapping[str, Any], *, in_app: bool = False) -> dict[str, Any] | None:
+    """Commit a queued Practice Key change the way choosing the key on Backing does: ``commit_backing_practice_key``, then (in the
+    app) the key controls' own change callback ``on_sidebar_practice_concert_key_change`` - the same two steps, at the same moment
+    (start of a run, before any key control is drawn). Dropped if the song changed in between. Never writes the Original Key."""
+    if pk_waits_for_handoff(session):
+        session[PK_QUEUE_KEY]["deferred"] = int(session[PK_QUEUE_KEY].get("deferred") or 0) + 1
+        return None
     rec = session.pop(PK_QUEUE_KEY, None)
     if not isinstance(rec, dict) or not _clean(rec.get("token")):
         return None
@@ -211,6 +226,13 @@ def apply_queued_practice_key(session: MutableMapping[str, Any]) -> dict[str, An
             out["changed"] = True
         except Exception as exc:
             out["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        if out["changed"] and in_app:
+            try:
+                from creative_key_sync import on_sidebar_practice_concert_key_change
+
+                on_sidebar_practice_concert_key_change()
+            except Exception as exc:
+                out["follow_up_error"] = f"{type(exc).__name__}: {exc}"[:200]
     session[PK_RESULT_KEY] = out
     for key in (PENDING_KEY, ACTIVE_KEY):        # the Backing badge says what was set
         if rec.get("reason") == "practice_with_backing" and isinstance(session.get(key), dict):
@@ -500,6 +522,8 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
         return False
     if not active:
         return False
+    if isinstance(session.get(PK_QUEUE_KEY), dict) and session[PK_QUEUE_KEY].get("reason") == "practice_with_backing":
+        st.rerun()   # Backing has taken the hand-off: the exercise's key is committed at the start of the next run
     exd = active.get("exercise") or {}
     key = sounding_key(session)
     concert_view = not written_view_on(session)

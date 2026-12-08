@@ -241,6 +241,43 @@ def test_set_the_practice_key_now_commits_through_backing_and_transposing_does_n
     assert "reads **D minor** written" in "\n".join(r.practice_steps)               # tenor: concert C minor reads D minor
 
 
+def test_practice_with_backing_key_waits_until_backing_has_taken_the_handoff(monkeypatch):
+    """Browser run 12-07: committed in the same run as the hand-off, the song's rebuild on Backing put Am back (staff drawn in Bm, a
+    B minor summary line). The key is now committed on the run after Backing consumed the hand-off - like choosing it there."""
+    calls, follow = [], []
+    monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
+    monkeypatch.setattr("creative_key_sync.on_sidebar_practice_concert_key_change", lambda: follow.append(1))
+    monkeypatch.setattr(abe, "_song_identity", lambda session: "song-a")
+    s = {abe.PENDING_KEY: {"song_identity": "song-a"}}
+    abe.queue_practice_key(s, "Bbm", reason="practice_with_backing")
+    assert abe.apply_queued_practice_key(s, in_app=True) is None and calls == []      # hand-off not yet taken: wait
+    s[abe.ACTIVE_KEY] = s.pop(abe.PENDING_KEY)                                        # Backing consumed it
+    res = abe.apply_queued_practice_key(s, in_app=True)
+    assert calls == ["Bbm"] and follow == [1] and res["changed"] is True               # commit + the key control's own callback
+    assert s[abe.ACTIVE_KEY]["practice_key"]["to"] == "Bbm"                            # the Backing badge reads it
+
+
+def test_a_handoff_backing_never_takes_does_not_hold_the_key_forever(monkeypatch):
+    calls = []
+    monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
+    monkeypatch.setattr(abe, "_song_identity", lambda session: "song-a")
+    s = {abe.PENDING_KEY: {"song_identity": "song-a"}}
+    abe.queue_practice_key(s, "Bbm", reason="practice_with_backing")
+    for _ in range(abe._PK_MAX_DEFERRALS):
+        assert abe.apply_queued_practice_key(s) is None
+    assert abe.apply_queued_practice_key(s)["changed"] is True and calls == ["Bbm"]
+
+
+def test_an_explicit_key_command_does_not_wait_and_outside_the_app_skips_the_callback(monkeypatch):
+    calls, follow = [], []
+    monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
+    monkeypatch.setattr("creative_key_sync.on_sidebar_practice_concert_key_change", lambda: follow.append(1))
+    monkeypatch.setattr(abe, "_song_identity", lambda session: "song-a")
+    s = {abe.PENDING_KEY: {"song_identity": "song-a"}}
+    abe.queue_practice_key(s, "Cm", reason="ami_command")
+    assert abe.apply_queued_practice_key(s)["changed"] is True and calls == ["Cm"] and follow == []
+
+
 def test_a_queued_key_is_dropped_when_the_song_changed(monkeypatch):
     calls = []
     monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)

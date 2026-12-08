@@ -116,7 +116,7 @@ except Exception:
 try:  # AMI (owner 2026-12-07): a Practice Key change AMI was asked for, committed through Backing's own control before any key widget
     from ami_backing_exercise import apply_queued_practice_key
 
-    apply_queued_practice_key(st.session_state)
+    apply_queued_practice_key(st.session_state, in_app=True)
 except Exception:
     pass
 
