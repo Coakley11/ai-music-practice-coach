@@ -22,6 +22,8 @@ from backing_audio import chord_notes
 from song_catalog.catalog import curated_song_records, song_genres
 from songs.playback_defaults import normalize_groove_label
 
+from ._catalog_census import EXPECTED_RECORD_COUNT
+
 BATCH_D = {
     "Chameleon": {
         "artist": "Herbie Hancock", "key": "Bbm", "bpm": 96,
@@ -260,5 +262,5 @@ class TestNothingElseMoved:
     def test_the_christmas_songs_keep_holiday(self, by_title):
         assert "Holiday" in song_genres(by_title["White Christmas"])
 
-    def test_the_catalog_grew_by_exactly_four(self, records):
-        assert len(records) == 144
+    def test_the_catalog_matches_the_shared_census(self, records):
+        assert len(records) == EXPECTED_RECORD_COUNT
