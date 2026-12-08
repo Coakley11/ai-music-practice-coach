@@ -1,8 +1,23 @@
 """Generate the Holiday / Christmas artwork from the owner-supplied sources.
 
-The sources in ``static/artwork/source/`` are the 1254x1254 originals supplied
-by the product owner. They are ~2 MB each, far too heavy to ship as-is, so this
-script derives the runtime assets, which are committed alongside it:
+The sources are the 1254x1254 originals supplied by the product owner. They are
+~2 MB each - 4.6 MB together - and they are deliberately **NOT in this
+repository**, because nothing at runtime ever opens them: only this script does,
+and only when the artwork is regenerated. Keeping them out means the deployment
+package does not carry 4.6 MB it never reads.
+
+They are kept privately at::
+
+    C:/Users/danie/Documents/ai-music-artwork-originals/
+        christmas_songs_source.png   sha256 fb0724a1cfef26fb4489904f051f6a5f9...
+        holiday_logo_source.png      sha256 3f60d431d5bdc0c908ecb0a2f7d3da844...
+
+Point ``HOLIDAY_ARTWORK_SOURCE`` at that folder (or at any copy of it) to run
+this script; see ``docs/HOLIDAY_ARTWORK_REGENERATION.md``. The originals are
+also still in this branch's history, in commit b125f816, so they are
+recoverable with ``git show`` even if the private copy is lost.
+
+This script derives the runtime assets, which ARE committed alongside it:
 
   static/song_art/christmas.svg          Christmas songs: the supplied card art
   static/song_art/holiday.svg            every OTHER Holiday song: the supplied
@@ -27,19 +42,42 @@ So both place their subject inside the top band and let the Holiday gradient -
 the one ``practice_studio.genre_visual_style("holiday")`` returns - fill the
 rest, which keeps the card colours and the artwork in step.
 
-Run:  python scripts/gen_holiday_artwork.py
+Run:  HOLIDAY_ARTWORK_SOURCE=<folder with the two originals> \
+      python scripts/gen_holiday_artwork.py
 """
 
 from __future__ import annotations
 
 import base64
 import io
+import os
 from pathlib import Path
 
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "static" / "artwork" / "source"
+
+# Where the owner's originals live. The default is the private folder they were
+# moved to when they were taken out of the deployment package; the in-repo path
+# is still accepted so an older checkout, or a clone that restored them from
+# history, keeps working unchanged.
+_DEFAULT_SOURCES = (
+    Path(r"C:/Users/danie/Documents/ai-music-artwork-originals"),
+    ROOT / "static" / "artwork" / "source",
+)
+
+
+def _resolve_source() -> Path:
+    env = os.environ.get("HOLIDAY_ARTWORK_SOURCE", "").strip()
+    if env:
+        return Path(env).expanduser()
+    for candidate in _DEFAULT_SOURCES:
+        if (candidate / "christmas_songs_source.png").exists():
+            return candidate
+    return _DEFAULT_SOURCES[0]
+
+
+SOURCE = _resolve_source()
 SONG_ART = ROOT / "static" / "song_art"
 ARTWORK = ROOT / "static" / "artwork"
 
@@ -139,8 +177,15 @@ def main() -> int:
     needed = ("christmas_songs_source.png", "holiday_logo_source.png")
     missing = [n for n in needed if not (SOURCE / n).exists()]
     if missing:
-        print("MISSING SOURCE:", ", ".join(missing))
+        print(f"MISSING SOURCE in {SOURCE}: {', '.join(missing)}")
+        print("The originals are not in the repository on purpose - nothing at")
+        print("runtime reads them. Set HOLIDAY_ARTWORK_SOURCE to the folder that")
+        print("holds them, or recover them with:")
+        print("  git show b125f816:static/artwork/source/christmas_songs_source.png > christmas_songs_source.png")
+        print("  git show b125f816:static/artwork/source/holiday_logo_source.png > holiday_logo_source.png")
+        print("See docs/HOLIDAY_ARTWORK_REGENERATION.md.")
         return 1
+    print(f"sources: {SOURCE}")
 
     for name, svg in (("christmas.svg", build_christmas_svg()),
                       ("holiday.svg", build_holiday_svg())):
