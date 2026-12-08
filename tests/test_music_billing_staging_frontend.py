@@ -12,7 +12,7 @@ from staging.music_billing import frontend as f
 
 UID = '11111111-1111-4111-8111-111111111111'
 OTHER = '22222222-2222-4222-8222-222222222222'
-EMAIL = 'music-test@example.invalid'
+EMAIL = 'music-billing-test-a@example.invalid'
 APP = Path(__file__).resolve().parents[1] / 'staging/music_billing/app.py'
 
 
@@ -24,16 +24,21 @@ def token(data):
 def settings():
     return {'MUSIC_BILLING_ROLLOUT': 'test', 'MUSIC_STRIPE_MODE': 'test',
             'MUSIC_BILLING_SUPABASE_URL': f.ORIGIN,
-            'MUSIC_BILLING_SUPABASE_ANON_KEY': token({'ref': f.PROJECT, 'role': 'anon'})}
+            'MUSIC_BILLING_SUPABASE_ANON_KEY': token({'ref': f.PROJECT, 'role': 'anon'}),
+            'MUSIC_BILLING_STAGING_ALLOWED_USERS': json.dumps({
+                EMAIL:UID, 'music-billing-test-b@example.invalid':OTHER})}
 
 
 def access(**changes):
     return token({'sub': UID, 'iss': f.ORIGIN + '/auth/v1', 'role': 'authenticated',
+                  'aud':'authenticated',
                   'exp': time.time() + 3600} | changes)
 
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
+    from music_billing_staging_security import FRONTEND_LIMIT
+    FRONTEND_LIMIT.buckets.clear()
     def forbidden(*args, **kwargs):
         pytest.fail('Unexpected network call')
     monkeypatch.setattr(requests.sessions.Session, 'request', forbidden)
@@ -290,3 +295,77 @@ def test_http_failures_do_not_parse_or_expose_provider_body(monkeypatch,status):
     with pytest.raises(f.StagingError) as error:
         client().call('GET','/auth/v1/user',token='fixture')
     assert str(error.value) == 'Staging sign-in or subscription lookup is unavailable.'
+
+
+@pytest.mark.parametrize('value', ['', 'off', 'true', 'live', 'approved-test'])
+def test_separate_activation_is_explicit_and_test_only(value):
+    supplied = settings() | {'MUSIC_BILLING_STAGING_ACTIVATION': value}
+    if value in ('true', 'live'):
+        with pytest.raises(f.StagingError): f.load_settings(supplied, {})
+    else:
+        assert f.load_settings(supplied, {}).actions_enabled is (value == 'approved-test')
+    with pytest.raises(f.StagingError):
+        f.load_settings(supplied | {'MUSIC_STRIPE_MODE': 'live'}, {})
+
+
+def test_disabled_action_makes_no_identity_or_payment_request(monkeypatch):
+    calls = mock_api(monkeypatch)
+    with pytest.raises(f.StagingError): client().billing_action({}, 'Checkout')
+    assert not calls
+
+
+@pytest.mark.parametrize('label,host', [('Checkout', 'checkout.stripe.com'),
+                                      ('Customer Portal', 'billing.stripe.com')])
+@pytest.mark.parametrize('bad_url', [False, True])
+def test_activated_actions_are_pinned_owned_and_ephemeral(monkeypatch,label,host,bad_url):
+    mock_api(monkeypatch)
+    calls = []
+    class Session:
+        def __enter__(self): return self
+        def __exit__(self,*args): pass
+        def post(self,url,**kwargs):
+            calls.append((url,kwargs,self.trust_env))
+            class Response:
+                status_code = 201
+                def json(self):
+                    return {'url': 'https://' + host + ('.evil.test' if bad_url else '') + '/session'}
+            return Response()
+    monkeypatch.setattr(requests,'Session',Session)
+    active = f.Client(f.load_settings(settings() | {
+        'MUSIC_BILLING_STAGING_ACTIVATION':'approved-test'}, {}))
+    auth = {'id':UID,'access_token':access()}
+    if bad_url:
+        with pytest.raises(f.StagingError): active.billing_action(auth,label)
+    else:
+        assert active.billing_action(auth,label) == 'https://' + host + '/session'
+    url,kwargs,proxy = calls[0]
+    assert url == f.BACKEND + '/billing/' + f.BILLING_ACTIONS[label]
+    assert kwargs['headers'] == {'Authorization':'Bearer ' + auth['access_token']}
+    assert kwargs['json'] == ({'interval':'monthly'} if label == 'Checkout' else {})
+    assert kwargs['allow_redirects'] is False and proxy is False
+    assert set(auth) == {'id','access_token'}
+    with pytest.raises(f.StagingError): active.billing_action(auth | {'id':OTHER},label)
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('label', list(f.BILLING_ACTIONS))
+def test_ui_activation_requires_signin_and_does_not_cache_links(isolated_env,monkeypatch,label):
+    mock_api(monkeypatch)
+    at = app_test()
+    at.secrets['MUSIC_BILLING_STAGING_ACTIVATION'] = 'approved-test'
+    at.run()
+    assert all(b.disabled for b in at.button if b.label in f.BILLING_ACTIONS)
+    at.session_state[f.SESSION] = {'id':UID,'email':EMAIL,'access_token':access()}
+    calls = []
+    def action(self,auth,selected):
+        calls.append((auth['id'],selected))
+        return 'https://billing.stripe.com/session'
+    monkeypatch.setattr(f.Client,'billing_action',action)
+    at.run()
+    assert not any(b.disabled for b in at.button if b.label in f.BILLING_ACTIONS)
+    next(b for b in at.button if b.label == label).click().run()
+    assert not at.exception and calls == [(UID,label)]
+    assert len(at.get('link_button')) == 1
+    at.run()
+    assert not at.get('link_button')
+    assert set(at.session_state[f.SESSION]) == {'id','email','access_token'}

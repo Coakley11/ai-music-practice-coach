@@ -1,4 +1,4 @@
-"""Isolated, read-only client surface for Music billing staging."""
+"""Isolated Music billing client; optional sandbox actions default to off."""
 from __future__ import annotations
 
 import base64
@@ -14,7 +14,11 @@ import requests
 from monetization_config import BillingConfig
 from monetization_entitlements import EntitlementSubject
 from monetization_supabase import SupabaseEntitlementProvider
-from monetization_ui import request_checkout, request_portal
+from urllib.parse import urlparse
+from music_billing_staging_security import (
+    ALLOWLIST_ENV, EMAILS, FRONTEND_LIMIT, AccessDenied, parse_allowed_users,
+    token_subject, require_user,
+)
 
 PROJECT = 'smpyutzfktjgpdibdbqb'
 ORIGIN = f'https://{PROJECT}.supabase.co'
@@ -24,9 +28,11 @@ SESSION = '_music_billing_staging_auth'
 SETTING_NAMES = frozenset({
     'MUSIC_BILLING_ROLLOUT', 'MUSIC_STRIPE_MODE',
     'MUSIC_BILLING_SUPABASE_URL', 'MUSIC_BILLING_SUPABASE_ANON_KEY',
+    'MUSIC_BILLING_STAGING_ACTIVATION',
+    ALLOWLIST_ENV,
 })
-# Reuse the existing client entry points; this build never invokes them.
-BILLING_ACTIONS = {'Checkout': request_checkout, 'Customer Portal': request_portal}
+# These routes reuse the existing trusted backend, with no Suite session adapter.
+BILLING_ACTIONS = {'Checkout': 'checkout', 'Customer Portal': 'portal'}
 
 
 class StagingError(RuntimeError):
@@ -43,6 +49,8 @@ def claims(token):
 @dataclass(frozen=True, repr=False)
 class Settings:
     anon_key: str
+    actions_enabled: bool = False
+    allowed_users: Mapping | None = None
 
     def billing_config(self):
         # Explicit mapping prevents all Suite/environment fallback paths.
@@ -56,7 +64,7 @@ class Settings:
 def load_settings(secrets: Mapping, environment: Mapping | None = None):
     env = os.environ if environment is None else environment
     if set(secrets) - SETTING_NAMES:
-        raise StagingError('Use only the four approved staging frontend settings.')
+        raise StagingError('Use only approved staging frontend settings.')
     for name, value in env.items():
         if value and (name.startswith(('SUITE_', 'STRIPE_', 'SUPABASE_'))
                       or (name.startswith('MUSIC_') and name not in SETTING_NAMES)):
@@ -75,14 +83,50 @@ def load_settings(secrets: Mapping, environment: Mapping | None = None):
     identity = claims(key)
     if not isinstance(identity, dict) or identity.get('ref') != PROJECT or identity.get('role') != 'anon':
         raise StagingError('Only the isolated Music public anon key is allowed.')
-    return Settings(key)
+    activation = values['MUSIC_BILLING_STAGING_ACTIVATION']
+    if activation not in ('', 'off', 'approved-test'):
+        raise StagingError('Invalid staging activation setting.')
+    try:
+        allowed = parse_allowed_users(values[ALLOWLIST_ENV])
+    except AccessDenied:
+        raise StagingError('Approved staging identities are not configured.') from None
+    return Settings(key, activation == 'approved-test', allowed)
 
 
 class Client:
     def __init__(self, settings):
         self.settings = settings
 
+    def billing_action(self, auth, label):
+        if not self.settings.actions_enabled or label not in BILLING_ACTIONS:
+            raise StagingError('Test billing actions are disabled.')
+        identity = self.identity(auth['access_token'])
+        if identity['id'] != auth['id']:
+            raise StagingError('Subscription ownership check failed.')
+        try:
+            with requests.Session() as session:
+                session.trust_env = False
+                response = session.post(
+                    BACKEND + '/billing/' + BILLING_ACTIONS[label],
+                    headers={'Authorization': 'Bearer ' + identity['access_token']},
+                    json={'interval': 'monthly'} if label == 'Checkout' else {},
+                    timeout=15, allow_redirects=False)
+            if response.status_code != 201:
+                raise StagingError('Test billing is unavailable for this account.')
+            payload = response.json()
+            url = payload.get('url', '') if isinstance(payload, dict) else ''
+            parsed = urlparse(url)
+            host = 'checkout.stripe.com' if label == 'Checkout' else 'billing.stripe.com'
+            if (parsed.scheme != 'https' or parsed.netloc != host or parsed.username
+                    or parsed.password or not parsed.path.startswith('/')):
+                raise StagingError('Invalid test billing response.')
+            return url
+        except (requests.RequestException, ValueError, TypeError):
+            raise StagingError('Test billing connection unavailable.') from None
+
     def call(self, method, path, *, token=None, body=None, params=None):
+        if not FRONTEND_LIMIT.take('provider', 120):
+            raise StagingError('Staging request limit reached. Please wait.')
         allowed = {('POST', '/auth/v1/token?grant_type=password'),
                    ('GET', '/auth/v1/user'), ('GET', '/rest/v1/music_billing_entitlements')}
         if (method, path) not in allowed:
@@ -102,26 +146,26 @@ class Client:
             raise StagingError('Staging connection unavailable. Please try again.') from None
 
     def identity(self, token):
-        data = claims(token)
         try:
-            uid = str(uuid.UUID(data['sub']))
-            valid = (data['iss'] == ORIGIN + '/auth/v1' and data['role'] == 'authenticated'
-                     and float(data['exp']) > time.time())
-        except (KeyError, TypeError, ValueError):
+            # Revalidate the configured policy even for manually constructed Settings.
+            users = parse_allowed_users(json.dumps(self.settings.allowed_users))
+            uid = token_subject(token, users)
+        except AccessDenied:
             raise StagingError('Sign in again to continue.') from None
-        if not valid:
-            raise StagingError('Sign in again to continue.')
         # Local decoding is only a guard; Supabase verifies token authenticity.
         user = self.call('GET', '/auth/v1/user', token=token)
-        if (not isinstance(user, dict) or user.get('id') != uid
-                or not str(user.get('email', '')).lower().endswith('@example.invalid')):
+        try:
+            require_user(user, uid, users)
+        except AccessDenied:
             raise StagingError('Use a pre-created synthetic test account.')
         return {'id': uid, 'email': user['email'], 'access_token': token}
 
     def sign_in(self, email, password):
         email = email.strip().lower()
-        if not email.endswith('@example.invalid') or not password:
+        if email not in EMAILS or not password:
             raise StagingError('Use a pre-created synthetic example.invalid account.')
+        if not FRONTEND_LIMIT.take('login', 10):
+            raise StagingError('Staging sign-in limit reached. Please wait.')
         response = self.call('POST', '/auth/v1/token?grant_type=password',
                              body={'email': email, 'password': password})
         if not isinstance(response, dict) or not isinstance(response.get('access_token'), str):
@@ -171,7 +215,7 @@ def consume_return(query):
 def render(st, *, environment=None):
     st.set_page_config(page_title=TITLE, page_icon='\U0001f3b5', layout='centered')
     st.title(TITLE)
-    st.warning('TEST ENVIRONMENT — pre-created synthetic accounts only. Payments are disabled.')
+    st.warning('TEST ENVIRONMENT — pre-created synthetic accounts only.')
     if consume_return(st.query_params):
         st.info('You have returned to billing staging. Sign in to check your current subscription. '
                 'Returning here does not confirm a payment or grant Pro access.')
@@ -213,5 +257,13 @@ def render(st, *, environment=None):
                 st.rerun()
                 return
     for label in BILLING_ACTIONS:
-        st.button(label, disabled=True, key='_music_billing_staging_' + label.replace(' ', '_'))
-    st.caption('Checkout and Customer Portal access are disabled in this staging build.')
+        if st.button(label, disabled=not (settings.actions_enabled and auth),
+                     key='_music_billing_staging_' + label.replace(' ', '_')):
+            try:
+                url = client.billing_action(auth, label)
+                # Keep provider URLs out of session state and query parameters.
+                st.link_button('Continue to ' + label, url)
+            except Exception:
+                st.error('Test billing is unavailable. Check your subscription or try again.')
+    st.caption('Sandbox billing actions enabled.' if settings.actions_enabled else
+               'Checkout and Customer Portal access are disabled in this staging build.')

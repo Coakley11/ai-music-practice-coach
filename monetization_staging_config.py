@@ -7,6 +7,12 @@ ISOLATED_SUPABASE_URL = "https://smpyutzfktjgpdibdbqb.supabase.co"
 
 
 def validate_staging_environment(env: Mapping[str, str]) -> None:
+    from music_billing_staging_security import ALLOWLIST_ENV, PUBLIC_BASE, parse_allowed_users
+    parse_allowed_users(env.get(ALLOWLIST_ENV, ''))
+    if env.get('MUSIC_PUBLIC_BASE_URL', '').rstrip('/') not in ('', PUBLIC_BASE):
+        raise RuntimeError('Music staging requires its exact frontend return URL')
+    if env.get('MUSIC_BILLING_SERVICE_URL'):
+        raise RuntimeError('Music staging backend must not configure client routing')
     if env.get("MUSIC_BILLING_ROLLOUT") != "test" or env.get("MUSIC_STRIPE_MODE") != "test":
         raise RuntimeError("Music staging requires explicit test rollout and Stripe mode")
     if env.get("MUSIC_BILLING_SUPABASE_URL") != ISOLATED_SUPABASE_URL:

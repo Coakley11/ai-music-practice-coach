@@ -60,8 +60,9 @@ class StripeHttpGateway:
             params=dict(data or {}) if method == "GET" else None,
             headers=headers,
             timeout=15,
+            allow_redirects=False,
         )
-        if not response.ok:
+        if not 200 <= response.status_code < 300:
             raise BillingError(f"Stripe request failed ({response.status_code})")
         value = response.json()
         if not isinstance(value, Mapping):
@@ -149,6 +150,15 @@ def verify_supabase_user(config: BillingConfig, access_token: str) -> VerifiedUs
     """Resolve auth.users identity at the trusted boundary from a Supabase JWT."""
     if not access_token or not config.supabase_url or not config.supabase_anon_key:
         raise AuthenticationRequired("A verified Supabase session is required")
+    if config.staging_allowed_users is not None:
+        from music_billing_staging_security import ORIGIN, AccessDenied, verify_token
+        if not config.test_mode or config.supabase_url != ORIGIN:
+            raise AuthenticationRequired('Approved staging sign-in required')
+        try:
+            user = verify_token(access_token, config.staging_allowed_users, config.supabase_anon_key)
+            return VerifiedUser(user['id'], user['email'])
+        except AccessDenied:
+            raise AuthenticationRequired('Approved staging sign-in required') from None
     response = requests.get(
         f"{config.supabase_url}/auth/v1/user",
         headers={
@@ -173,6 +183,17 @@ def _dependencies() -> tuple[BillingConfig, SupabaseBillingStore, StripeHttpGate
     return config, SupabaseBillingStore(config), StripeHttpGateway(config.stripe_secret_key, config.portal_configuration_id)
 
 
+class StagingRateLimited(BillingUnavailable):
+    pass
+
+
+def _limit_staging_action(config, user):
+    if config.staging_allowed_users is not None:
+        from music_billing_staging_security import ACTION_LIMIT
+        if not ACTION_LIMIT.take(user.user_id, 6):
+            raise StagingRateLimited('Please wait before requesting another billing session')
+
+
 async def health(_: Request) -> JSONResponse:
     return JSONResponse(BillingConfig.from_environ().public_status())
 
@@ -181,13 +202,17 @@ async def checkout(request: Request) -> JSONResponse:
     try:
         config, store, stripe = _dependencies()
         user = verify_supabase_user(config, _bearer(request))
+        _limit_staging_action(config, user)
         body = await request.json()
         interval = str(body.get("interval") or "monthly") if isinstance(body, Mapping) else "monthly"
         session = CheckoutService(config, store, stripe).create(user, interval=interval)
         return JSONResponse(
             {"checkout_session_id": session.get("id"), "url": session.get("url")},
-            status_code=201,
+            status_code=201, headers={"Cache-Control": "no-store"},
         )
+    except StagingRateLimited:
+        return JSONResponse({'error': 'Please wait before trying again'}, status_code=429,
+                            headers={'Retry-After': '60', 'Cache-Control': 'no-store'})
     except AuthenticationRequired as exc:
         return JSONResponse({"error": str(exc)}, status_code=401)
     except (BillingUnavailable, BillingError) as exc:
@@ -200,9 +225,13 @@ async def portal(request: Request) -> JSONResponse:
     try:
         config, store, stripe = _dependencies()
         user = verify_supabase_user(config, _bearer(request))
+        _limit_staging_action(config, user)
         # Request bodies cannot choose customer, user or return URL.
         session = CheckoutService(config, store, stripe).portal(user)
         return JSONResponse(session, status_code=201, headers={"Cache-Control": "no-store"})
+    except StagingRateLimited:
+        return JSONResponse({'error': 'Please wait before trying again'}, status_code=429,
+                            headers={'Retry-After': '60', 'Cache-Control': 'no-store'})
     except AuthenticationRequired:
         return JSONResponse({"error": "Sign in is required"}, status_code=401)
     except BillingUnavailable:

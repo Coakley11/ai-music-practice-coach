@@ -65,6 +65,7 @@ class BillingConfig:
     supabase_service_role_key: str
     supabase_anon_key: str
     portal_configuration_id: str = ""
+    staging_allowed_users: Mapping[str, str] | None = None
 
     @classmethod
     def from_environ(
@@ -72,7 +73,10 @@ class BillingConfig:
         environ: Mapping[str, str] | None = None,
     ) -> "BillingConfig":
         env = os.environ if environ is None else environ
+        from music_billing_staging_security import ALLOWLIST_ENV, parse_allowed_users
         return cls(
+            staging_allowed_users=(parse_allowed_users(env[ALLOWLIST_ENV])
+                                   if ALLOWLIST_ENV in env else None),
             portal_configuration_id=_clean(env.get("MUSIC_STRIPE_PORTAL_CONFIGURATION_ID")),
             rollout=rollout_mode(env),
             stripe_mode=_clean(env.get(STRIPE_MODE_ENV)).lower() or "test",
@@ -131,7 +135,7 @@ class BillingConfig:
 
     @property
     def checkout_enabled(self) -> bool:
-        if not self.test_mode:
+        if not self.test_mode or not self.webhook_enabled:
             return False
         return self.credentials_match_mode and bool(self.known_price_ids) and all(
             (

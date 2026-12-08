@@ -1,5 +1,15 @@
 # Music billing staging frontend - deployment handoff
 
+Current public-staging decision and mandatory UUID policy:
+[PUBLIC_SECURITY_REVIEW_20261208.md](PUBLIC_SECURITY_REVIEW_20261208.md).
+The app may remain Public; real UUIDs/project availability and hosted security
+verification are required before activation. No private-app slot change is proposed.
+
+December 7 continuation: see [ACTIVATION_REVIEW_20261207.md](ACTIVATION_REVIEW_20261207.md)
+for current user-reported hosted results, remaining verification, local default-off
+activation preparation, exact return URLs and the proposed webhook-first sequence.
+The November deployment instructions and results below are historical.
+
 ## Local preparation outcome
 
 Branch: feature/music-billing-frontend-20261127, based on committed billing baseline

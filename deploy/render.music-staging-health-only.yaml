@@ -13,6 +13,8 @@ services:
     startCommand: python -m uvicorn monetization_staging:app --host 0.0.0.0 --port $PORT --workers 1 --no-access-log
     healthCheckPath: /billing/health
     envVars:
+      - key: MUSIC_BILLING_STAGING_ALLOWED_USERS
+        sync: false
       - key: PYTHON_VERSION
         value: 3.12.8
       - key: MUSIC_BILLING_ROLLOUT

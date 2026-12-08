@@ -20,7 +20,10 @@ def env():
     return {'MUSIC_BILLING_ROLLOUT':'test','MUSIC_STRIPE_MODE':'test',
             'MUSIC_BILLING_SUPABASE_URL':ISOLATED_SUPABASE_URL,
             'MUSIC_BILLING_SUPABASE_ANON_KEY':key('anon'),
-            'MUSIC_BILLING_SUPABASE_SERVICE_ROLE_KEY':key('service_role')}
+            'MUSIC_BILLING_SUPABASE_SERVICE_ROLE_KEY':key('service_role'),
+            'MUSIC_BILLING_STAGING_ALLOWED_USERS':json.dumps({
+                'music-billing-test-a@example.invalid':'11111111-1111-4111-8111-111111111111',
+                'music-billing-test-b@example.invalid':'22222222-2222-4222-8222-222222222222'})}
 
 
 @pytest.mark.parametrize('changes',[
@@ -88,7 +91,7 @@ def test_staging_wrapper_exports_existing_app(monkeypatch):
     monkeypatch.delenv('STRIPE_SECRET_KEY',raising=False)
     spec=importlib.util.spec_from_file_location('staging_fixture',root/'monetization_staging.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
-    assert module.app is app
+    assert module.app.app is app
 
 
 def test_health_only_rejects_payment_routes_without_provider_calls(monkeypatch):
@@ -122,9 +125,10 @@ def test_health_only_blueprint_has_no_stripe_credentials():
     assert set(re.findall(r'- key: (\w+)', text)) == {
         'PYTHON_VERSION', 'MUSIC_BILLING_ROLLOUT', 'MUSIC_STRIPE_MODE',
         'MUSIC_BILLING_SUPABASE_URL', 'MUSIC_BILLING_SUPABASE_ANON_KEY',
-        'MUSIC_BILLING_SUPABASE_SERVICE_ROLE_KEY'}
+        'MUSIC_BILLING_SUPABASE_SERVICE_ROLE_KEY', 'MUSIC_BILLING_STAGING_ALLOWED_USERS'}
     assert 'value: ' + ISOLATED_SUPABASE_URL in text
     for name in ('MUSIC_BILLING_ROLLOUT', 'MUSIC_STRIPE_MODE'):
         assert re.search(r'key: ' + name + r'\s+value: test', text)
-    for name in ('MUSIC_BILLING_SUPABASE_ANON_KEY', 'MUSIC_BILLING_SUPABASE_SERVICE_ROLE_KEY'):
+    for name in ('MUSIC_BILLING_SUPABASE_ANON_KEY', 'MUSIC_BILLING_SUPABASE_SERVICE_ROLE_KEY',
+                 'MUSIC_BILLING_STAGING_ALLOWED_USERS'):
         assert re.search(r'key: ' + name + r'\s+sync: false', text)
