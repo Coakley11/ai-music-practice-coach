@@ -371,3 +371,16 @@ def test_a_streamlit_like_session_keeps_the_selected_saxophone(kind, concert, wr
     assert not r.diagnostics.get("exercise_revision_failed"), r.diagnostics.get("exercise_revision_failure_reason")
     assert p["practice_concert_key"] == concert and p["written_tonic"] == written
     assert "stays in the history" not in "\n".join(r.practice_steps)              # no phantom instrument switch
+
+
+@pytest.mark.parametrize("q, tonic, mode", [("Transpose this exercise to concert B flat minor", "Bb", "minor"),
+                                            ("Transpose it to concert D minor", "D", "minor"),
+                                            ("Transpose it to written D minor", "D", "minor"),
+                                            ("Transpose this exercise to sounding A minor", "A", "minor"),
+                                            ("Transpose it to E-flat major", "Eb", "major"),
+                                            ("Transpose it to concert C minor", "C", "minor")])
+def test_a_frame_word_before_the_key_is_not_read_as_the_key(q, tonic, mode):
+    """Unit test 12-08: "to concert B flat minor" was read as "to C" (the c of "concert") - hidden while every test said C minor."""
+    from music_coach_ami import imported_ops as ops
+
+    assert ops.parse(q) == {"kind": "key", "tonic": tonic, "mode": mode}

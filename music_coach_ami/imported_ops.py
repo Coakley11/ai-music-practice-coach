@@ -138,7 +138,10 @@ def parse(question: str) -> dict[str, Any] | None:
         letters, semis = tx.INTERVALS[name]
         sign = 1 if m.group(1) == "up" else -1
         return {"kind": "interval", "letters": sign * letters, "semis": sign * semis, "label": f"{m.group(1)} a {name}"}
-    m = re.search(r"\b(?:to|into|in)\s+(?:the\s+key\s+of\s+)?([A-Ga-g])\s*(#|b|sharp|flat)?(?:\s*(major|minor|maj|min|m)\b)?", q, re.I)
+    # A frame word may sit before the key ("to concert B flat minor"), and the key letter must not be the start of a word: without the
+    # guard "to concert ..." read as "to C" (unit test 12-08). "E-flat" with a hyphen is the same as "E flat".
+    m = re.search(r"\b(?:to|into|in)\s+(?:the\s+key\s+of\s+)?(?:(?:concert|sounding|written)\s+(?:pitch\s+)?)?"
+                  r"([A-Ga-g])[\s-]*(#|b|sharp|flat)?(?:\s*(major|minor|maj|min|m)\b)?(?![A-Za-z])", q, re.I)
     if m:
         tonic = m.group(1).upper() + {"#": "#", "sharp": "#", "b": "b", "flat": "b"}.get((m.group(2) or "").lower(), "")
         mode = {"major": "major", "maj": "major", "minor": "minor", "min": "minor", "m": "minor"}.get((m.group(3) or "").lower(), "")
