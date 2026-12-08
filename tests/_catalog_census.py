@@ -18,4 +18,7 @@ from __future__ import annotations
 # 160 : Batch F, nine jazz blues                      (2026-12-08)
 # 164 : Batch G, four further jazz standards          (2026-12-08)
 # 166 : Batch H, two new Latin songs (four were adds)  (2026-12-08)
-EXPECTED_RECORD_COUNT = 166
+# 170 : Batch I, three reggae + one rock               (2026-12-08)
+#       -> the 35-title expansion complete: 30 new records,
+#          5 genre additions, which is what the audit predicted.
+EXPECTED_RECORD_COUNT = 170

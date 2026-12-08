@@ -254,6 +254,14 @@ def genre_visual_style(genre: str) -> dict[str, str]:
             "#ffedd5",
             "#9a3412",
         ),
+        "reggae": (
+            "Reggae",
+            "🌿",
+            "linear-gradient(145deg, #14532d 0%, #ca8a04 55%, #991b1b 100%)",
+            "#15803d",
+            "#dcfce7",
+            "#14532d",
+        ),
     }
     for token, payload in styles.items():
         if token in g:
@@ -284,11 +292,26 @@ def genre_visual_style(genre: str) -> dict[str, str]:
     }
 
 
+# Owner-facing name for a genre whose KEY must not change. The key is what
+# records store, what filters persist and - via genre_visual_style()["label"] -
+# what song_card_header._STYLE is keyed on, so renaming it is not an option.
+# This map is presentation only, read by the two label helpers below.
+_GENRE_DISPLAY_NAMES = {
+    "Soul": "Soul/R&B",
+}
+
+
+def genre_display_name(genre: str) -> str:
+    """What the owner should read for a genre key ('Soul' -> 'Soul/R&B')."""
+    raw = str(genre or "").strip()
+    return _GENRE_DISPLAY_NAMES.get(raw, raw)
+
+
 def genre_filter_label(genre: str) -> str:
     """Button label with canonical genre emoji + name (Songs filter pills)."""
     style = genre_visual_style(genre)
     emoji = str(style.get("emoji") or "🎵").strip()
-    name = str(genre or style.get("label") or "Song").strip()
+    name = (genre_display_name(genre) or str(style.get("label") or "Song")).strip()
     if emoji and not name.startswith(emoji):
         return f"{emoji} {name}"
     return name
@@ -305,7 +328,7 @@ def genre_pill_label(genre: str) -> str:
 
     if genre_logo_data_uri(genre):
         style = genre_visual_style(genre)
-        return str(genre or style.get("label") or "Song").strip()
+        return (genre_display_name(genre) or str(style.get("label") or "Song")).strip()
     return genre_filter_label(genre)
 
 
@@ -329,6 +352,7 @@ def genre_filter_pill_css(*, genres: list[str] | tuple[str, ...] | None = None) 
             "Country",
             "Bossa",
             "Latin",
+            "Reggae",
         )
     )
     chunks: list[str] = [
