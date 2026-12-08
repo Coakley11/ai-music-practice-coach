@@ -94,6 +94,16 @@ def _canonical(label: str) -> str:
     low = label.strip().lower()
     if not low:
         return GROOVE_POP
+    # Named grooves agree with the Backing engine (``groove_ids``): "Jazz Funk" is Funk and
+    # "Smooth Jazz" is not Jazz swing, whatever word comes first.
+    try:
+        from groove_ids import GROOVE_LABELS, explicit_groove_id
+
+        named = GROOVE_LABELS.get(explicit_groove_id(label) or "")
+        if named in ALL_GROOVE_LABELS:
+            return named
+    except ImportError:
+        pass
     if "bossa" in low or "samba" in low or "jobim" in low:
         return GROOVE_BOSSA
     if "jazz" in low or "swing" in low or "shuffle" in low or "bebop" in low:
