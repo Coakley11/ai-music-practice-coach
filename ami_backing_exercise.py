@@ -224,10 +224,27 @@ def pk_waits_for_handoff(session: Mapping[str, Any]) -> bool:
             and int(rec.get("deferred") or 0) < _PK_MAX_DEFERRALS)
 
 
-def apply_queued_practice_key(session: MutableMapping[str, Any], *, in_app: bool = False) -> dict[str, Any] | None:
-    """Commit a queued Practice Key change the way choosing the key on Backing does: ``commit_backing_practice_key``, then (in the
-    app) the key controls' own change callback ``on_sidebar_practice_concert_key_change`` - the same two steps, at the same moment
-    (start of a run, before any key control is drawn). Dropped if the song changed in between. Never writes the Original Key."""
+def practice_key_mode_refusal(session: Mapping[str, Any], token: str) -> str:
+    """The Practice Key controls offer only keys of the song's mode (``music_theory.display_key_options``: a major song shows major
+    keys only), so a key of the other mode cannot be set - it is put back (browser run 12-07: "C minor" on Say, B♭ major, ended as C).
+    The live Practice Key is always one of the control's options, so its mode is the control's mode. "" = allowed."""
+    try:
+        from music_theory import key_mode
+
+        live = live_practice_key(session)
+        want = _clean(token)
+        if live and want and key_mode(live) != key_mode(want):
+            return f"this song's Practice Key can only be a {key_mode(live)} key"
+    except Exception:
+        pass
+    return ""
+
+
+def apply_queued_practice_key(session: MutableMapping[str, Any], **_ignored: Any) -> dict[str, Any] | None:
+    """Commit a queued Practice Key change through Backing's own write, ``commit_backing_practice_key``, at the start of a run before
+    any key control is drawn. Dropped if the song changed in between; refused under Fixed Key or for a key the song's control does
+    not offer. Never writes the Original Key. (The key controls' change callback is NOT replayed: in the browser run 12-07 it made a
+    stale song record authoritative and switched the song - a Backing defect, reported - while the commit alone holds.)"""
     if pk_waits_for_handoff(session):
         session[PK_QUEUE_KEY]["deferred"] = int(session[PK_QUEUE_KEY].get("deferred") or 0) + 1
         return None
@@ -239,6 +256,8 @@ def apply_queued_practice_key(session: MutableMapping[str, Any], *, in_app: bool
         out["dropped"] = "the song changed before the key could be set"
     elif practice_key_locked(session):
         out["refused"] = FIXED_KEY_REFUSAL
+    elif practice_key_mode_refusal(session, out["to"]):
+        out["refused"] = practice_key_mode_refusal(session, out["to"])
     else:
         try:
             from backing_practice_key_control import commit_backing_practice_key
@@ -247,13 +266,6 @@ def apply_queued_practice_key(session: MutableMapping[str, Any], *, in_app: bool
             out["changed"] = True
         except Exception as exc:
             out["error"] = f"{type(exc).__name__}: {exc}"[:200]
-        if out["changed"] and in_app:
-            try:
-                from creative_key_sync import on_sidebar_practice_concert_key_change
-
-                on_sidebar_practice_concert_key_change()
-            except Exception as exc:
-                out["follow_up_error"] = f"{type(exc).__name__}: {exc}"[:200]
     session[PK_RESULT_KEY] = out
     for key in (PENDING_KEY, ACTIVE_KEY):        # the Backing badge says what was set
         if rec.get("reason") == "practice_with_backing" and isinstance(session.get(key), dict):
@@ -272,6 +284,8 @@ def adopt_exercise_key(session: MutableMapping[str, Any], exd: Mapping[str, Any]
         return out
     if practice_key_locked(session):
         return {**out, "refused": FIXED_KEY_REFUSAL}
+    if practice_key_mode_refusal(session, want):
+        return {**out, "refused": practice_key_mode_refusal(session, want)}
     queue_practice_key(session, want, reason="practice_with_backing")
     return {**out, "changed": True, "queued": True}
 

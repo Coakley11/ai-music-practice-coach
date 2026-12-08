@@ -53,6 +53,15 @@ def handle(question: str, session_state: Any) -> Any:
         return _response(f"**Fixed Key is on**, so the Practice Key stays **{abe.key_label(before)}** (concert) — nothing changed.", [],
                          next_action="Turn Fixed Key off on Backing, then ask again.",
                          diag={**base, "practice_key_changed": False, "practice_key_refused": abe.FIXED_KEY_REFUSAL})
+    mode_refusal = abe.practice_key_mode_refusal(session_state, token)
+    if mode_refusal:
+        from music_theory import key_mode
+
+        other = token[:-1] if token.endswith("m") else token + "m"
+        return _response(f"I can't set it to **{label}**: {mode_refusal}, so the Practice Key stays **{abe.key_label(before)}** (concert).",
+                         [f"Ask for **{abe.key_label(other)}** instead (the {key_mode(other)} key on the same note)."],
+                         next_action=f"Say “Set the Practice Key to {abe.key_label(other)} now”, or transpose the exercise instead.",
+                         diag={**base, "practice_key_changed": False, "practice_key_refused": mode_refusal})
     try:   # committed through Backing's own control as this answer appears (the start of the next run, before any key control)
         abe.queue_practice_key(session_state, token, reason="ami_command")
         committed = token

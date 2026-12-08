@@ -243,17 +243,18 @@ def test_set_the_practice_key_now_commits_through_backing_and_transposing_does_n
 
 def test_practice_with_backing_key_waits_until_backing_has_taken_the_handoff(monkeypatch):
     """Browser run 12-07: committed in the same run as the hand-off, the song's rebuild on Backing put Am back (staff drawn in Bm, a
-    B minor summary line). The key is now committed on the run after Backing consumed the hand-off - like choosing it there."""
+    B minor summary line). The key is now committed on the run after Backing consumed the hand-off - with Backing's own write only:
+    replaying the key controls' callback switched the song (browser run 12-07, a Backing defect), so it is never called."""
     calls, follow = [], []
     monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
     monkeypatch.setattr("creative_key_sync.on_sidebar_practice_concert_key_change", lambda: follow.append(1))
     monkeypatch.setattr(abe, "_song_identity", lambda session: "song-a")
     s = {abe.PENDING_KEY: {"song_identity": "song-a"}}
     abe.queue_practice_key(s, "Bbm", reason="practice_with_backing")
-    assert abe.apply_queued_practice_key(s, in_app=True) is None and calls == []      # hand-off not yet taken: wait
+    assert abe.apply_queued_practice_key(s) is None and calls == []                    # hand-off not yet taken: wait
     s[abe.ACTIVE_KEY] = s.pop(abe.PENDING_KEY)                                        # Backing consumed it
-    res = abe.apply_queued_practice_key(s, in_app=True)
-    assert calls == ["Bbm"] and follow == [1] and res["changed"] is True               # commit + the key control's own callback
+    res = abe.apply_queued_practice_key(s)
+    assert calls == ["Bbm"] and follow == [] and res["changed"] is True
     assert s[abe.ACTIVE_KEY]["practice_key"]["to"] == "Bbm"                            # the Backing badge reads it
 
 
@@ -268,14 +269,32 @@ def test_a_handoff_backing_never_takes_does_not_hold_the_key_forever(monkeypatch
     assert abe.apply_queued_practice_key(s)["changed"] is True and calls == ["Bbm"]
 
 
-def test_an_explicit_key_command_does_not_wait_and_outside_the_app_skips_the_callback(monkeypatch):
-    calls, follow = [], []
+def test_an_explicit_key_command_does_not_wait_for_a_handoff(monkeypatch):
+    calls = []
     monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
-    monkeypatch.setattr("creative_key_sync.on_sidebar_practice_concert_key_change", lambda: follow.append(1))
     monkeypatch.setattr(abe, "_song_identity", lambda session: "song-a")
     s = {abe.PENDING_KEY: {"song_identity": "song-a"}}
     abe.queue_practice_key(s, "Cm", reason="ami_command")
-    assert abe.apply_queued_practice_key(s)["changed"] is True and calls == ["Cm"] and follow == []
+    assert abe.apply_queued_practice_key(s)["changed"] is True and calls == ["Cm"]
+
+
+def test_a_key_of_the_other_mode_is_refused_like_the_songs_own_key_control(monkeypatch):
+    """Browser run 12-07: "Set the Practice Key to C minor now" on Say (B flat major) ended as C while the answer said C minor. The
+    song's key control offers only keys of its mode, so AMI refuses the other mode instead of claiming it."""
+    calls = []
+    monkeypatch.setattr("backing_practice_key_control.commit_backing_practice_key", lambda session, token: calls.append(token) or token)
+    monkeypatch.setattr(abe, "live_practice_key", lambda session: "Bb")
+    s = _sess("tenor", True)
+    r = _ask(s, "Set the Practice Key to C minor now", HEAD_CTX)
+    assert r.diagnostics["practice_key_changed"] is False and "major key" in r.diagnostics["practice_key_refused"]
+    assert "stays **B♭ major**" in r.direct_answer and abe.PK_QUEUE_KEY not in s
+    assert "C major" in "\n".join(r.practice_steps)
+    monkeypatch.setattr(abe, "exercise_concert_key", lambda exd: "Cm")
+    out = abe.adopt_exercise_key(s, {})                                               # Practice with Backing: same refusal
+    assert out["changed"] is False and "major key" in out["refused"] and abe.PK_QUEUE_KEY not in s
+    abe.queue_practice_key(s, "Cm", reason="ami_command")                             # queued, then the song's mode is major
+    assert "major key" in abe.apply_queued_practice_key(s)["refused"] and calls == []
+    assert abe.practice_key_mode_refusal(s, "Eb") == ""                               # same mode: allowed
 
 
 def test_fixed_key_refuses_every_ami_practice_key_change(monkeypatch):
