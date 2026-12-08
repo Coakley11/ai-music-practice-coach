@@ -12,10 +12,26 @@ APP = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
 CSS = (ROOT / "song_card_art.css").read_text(encoding="utf-8")
 
 
+def _squash(text: str) -> str:
+    """Drop all whitespace, so these source assertions pin CALLS, not formatting.
+
+    They used to match one exact single-line call. Adding a third argument to it
+    wrapped the call over several lines and every such assertion failed, though
+    nothing about the behaviour they guard had changed. Comparing squashed text
+    keeps the assertion exact in argument terms and immune to line breaks.
+    """
+    return "".join(text.split())
+
+
 def test_the_songs_card_uses_the_artwork_when_the_switch_is_on():
     i = APP.index("def _render_active_song_card(")
     body = APP[i:i + 30000]
-    assert "_songs_art_identity = _card_identity(_source_label, _songs_art_style(rec, _source_label, _style_label))" in body
+    squashed = _squash(body)
+    assert "_songs_art_identity=_card_identity(" in squashed
+    assert "_songs_art_style(rec,_source_label,_style_label)" in squashed
+    # The song's own artwork world is handed to the identity, which is what
+    # makes a Christmas song keep its artwork whatever the groove or key.
+    assert "artwork=_art_world_for(" in squashed
     assert "_card_style_tag(_songs_art_identity) + _hero_html(" in body
     assert "_songs_body_html(" in body
     # Today's card stays for the rollback switch.
@@ -52,5 +68,6 @@ def test_the_songs_card_artwork_follows_the_saved_style_like_backing() -> None:
 
     helper = inspect.getsource(app._songs_art_style)
     assert "song_style_for_card" in helper and "groove" not in helper.lower().replace("never the backing groove", "")
-    card = inspect.getsource(app._render_active_song_card)
-    assert "_card_identity(_source_label, _songs_art_style(rec, _source_label, _style_label))" in card
+    card = _squash(inspect.getsource(app._render_active_song_card))
+    assert "_card_identity(" in card
+    assert "_songs_art_style(rec,_source_label,_style_label)" in card

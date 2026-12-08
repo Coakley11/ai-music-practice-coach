@@ -169,6 +169,27 @@ def reload_song_catalog():
     return load_song_catalog()
 
 
+def song_genres(record: dict[str, Any]) -> list[str]:
+    """Every catalog genre this song belongs to, primary first.
+
+    A song has ONE record. ``genre`` stays its primary genre - it is what the
+    pick key encodes, what the card labels, and what the musical fallbacks in
+    ``songs/playback_defaults.py`` read. ``extensions["additional_genres"]``
+    lists further genres the song should also be FOUND under, which is how a
+    Christmas song appears under both Holiday and Jazz without a second row.
+    """
+    out: list[str] = []
+    primary = str(record.get("genre") or "").strip()
+    if primary:
+        out.append(primary)
+    extra = (record.get("extensions") or {}).get("additional_genres") or []
+    for g in extra:
+        g = str(g).strip()
+        if g and g not in out:
+            out.append(g)
+    return out
+
+
 def build_libraries(records: list[dict[str, Any]]):
     picker: dict[str, dict[str, dict[str, Any]]] = {}
     library: dict[str, dict[str, dict[str, Any]]] = {}
@@ -196,11 +217,15 @@ def build_libraries(records: list[dict[str, Any]]):
             "user_song_content": r.get("user_song_content"),
             "section_order": r.get("section_order"),
         }
-        picker.setdefault(g, {})[label] = dict(_row_common)
+        # One record, many index entries: a song listed under Holiday AND
+        # Jazz is reachable from both without being duplicated in `records`.
+        for index_genre in song_genres(r):
+            picker.setdefault(index_genre, {})[label] = dict(_row_common)
+            library.setdefault(index_genre, {})[title] = dict(_row_common)
 
-        library.setdefault(g, {})[title] = dict(_row_common)
-
-    genres_preferred = ["Jazz", "Pop", "Rock", "Funk", "Blues", "Jewish", "Classical"]
+    genres_preferred = [
+        "Jazz", "Pop", "Rock", "Funk", "Blues", "Jewish", "Holiday", "Classical",
+    ]
     genres = [g for g in genres_preferred if g in library]
     genres.extend(sorted(g for g in library if g not in genres))
     return library, picker, genres, records
@@ -242,7 +267,7 @@ def build_search_blob(r: dict[str, Any]) -> str:
         r.get("title") or "",
         r.get("artist") or "",
         r.get("composer") or "",
-        r.get("genre") or "",
+        " ".join(song_genres(r)),
         ext.get("default_groove") or "",
         ext.get("time_signature") or "",
         r.get("chart_status") or "",
@@ -289,9 +314,11 @@ def search_records(
     q = (query or "").strip().lower()
     genre_set = {g for g in (genres or []) if g}
     if genre_set:
-        pool = [r for r in records if r.get("genre") in genre_set]
+        # OR across selected genres. `records` is iterated once, so a song in
+        # two selected genres is returned ONCE.
+        pool = [r for r in records if genre_set.intersection(song_genres(r))]
     elif genre:
-        pool = [r for r in records if r.get("genre") == genre]
+        pool = [r for r in records if genre in song_genres(r)]
     else:
         pool = list(records)
 

@@ -102,8 +102,11 @@ def test_switch_is_on_by_default_and_rolls_back_with_0(monkeypatch: pytest.Monke
     assert A.song_art_cards_enabled() is True
 
 
+# Holiday is a CATALOG repertoire genre: a Custom progression or a Composition is never "a Holiday song", so
+# there is no custom_holiday.svg or composition_holiday.svg to assert. _STYLE_ART is the list that actually
+# decides which variations exist, and test_holiday_genre_and_artwork pins that Holiday stays out of it.
 @pytest.mark.parametrize("source", ["custom", "composition"])
-@pytest.mark.parametrize("genre", list(A.GENRES))
+@pytest.mark.parametrize("genre", list(A._SOURCE_STYLE_GENRES))
 def test_every_style_has_its_own_variation_inside_the_source_world(source: str, genre: str) -> None:
     """Three distinct families: a Custom or Composition song in any style keeps its source world (its own art file,
     built on the green notebook or the navy-and-gold manuscript) and never shows the Catalog album art."""

@@ -81,10 +81,24 @@ def render_backing_active_song_card(
     default_bpm = int(song_default_bpm if song_default_bpm is not None else bpm)
     groove = html.escape(str(applied_groove or details.get("style_label") or "Auto"))
     meter = html.escape(str(applied_meter or details.get("time_signature") or "4/4"))
-    visual = genre_visual_style(raw_genre)
+    # Artwork and the genre look come from the SONG RECORD only. Nothing
+    # below reads the applied groove, BPM, practice key or instrument, so
+    # changing any of those cannot drop a Christmas song back to generic art.
+    from song_artwork import (
+        song_artwork_css_background,
+        song_artwork_data_uri,
+        song_visual_genre,
+    )
+
+    visual_genre = song_visual_genre(record) or raw_genre
+    visual = genre_visual_style(visual_genre)
     gradient = visual.get("gradient") or "linear-gradient(145deg,#1e3a8a,#312e81)"
     emoji = html.escape(visual.get("emoji") or details.get("visual_emoji") or "🎵")
-    modifier_cls = studio_card_modifier_classes(genre=raw_genre, instrument=_active_instrument)
+    art_background = song_artwork_css_background(record, gradient)
+    has_artwork = bool(song_artwork_data_uri(record))
+    modifier_cls = studio_card_modifier_classes(
+        genre=visual_genre, instrument=_active_instrument
+    )
 
     _voice_mode = False
     _karaoke_active = False
@@ -151,8 +165,9 @@ def render_backing_active_song_card(
 
     st.markdown(
         f'<div class="ui-backing-active-song{modifier_cls}" data-backing-card-owner="catalog">'
-        f'<div class="ui-backing-active-art" style="background:{html.escape(gradient)};">'
-        f"{emoji}<small>{genre}</small></div>"
+        f'<div class="ui-backing-active-art{" has-artwork" if has_artwork else ""}"'
+        f' style="background:{art_background};">'
+        f'{"" if has_artwork else emoji}<small>{genre}</small></div>'
         f'<div class="ui-backing-active-body">'
         f'<p class="ui-backing-active-kicker">{html.escape(kicker_label)}</p>'
         f'<p class="ui-backing-active-title">{title_line}'

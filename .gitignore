@@ -28,3 +28,8 @@ scripts/_source_identity_browser_evidence/
 *.sqlite3
 data/ami_claude_usage.jsonl
 data/ami_claude_usage.jsonl.lock
+
+# The owner's original Holiday/Christmas artwork (4.6 MB) is kept privately and
+# out of the deployment package - nothing at runtime reads it, only
+# scripts/gen_holiday_artwork.py does. See docs/HOLIDAY_ARTWORK_REGENERATION.md.
+static/artwork/source/
