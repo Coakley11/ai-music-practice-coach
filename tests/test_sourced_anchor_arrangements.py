@@ -22,13 +22,17 @@ from song_catalog.catalog import curated_song_records
 LEVELS = ("Beginner", "Intermediate", "Advanced")
 
 SONGS = {
+    # These two were recredited from the catalog's "Jazz Standard" convention to
+    # documented credits. Only the artist string moved: the key, meter, tempo,
+    # groove and bar counts below are the values this file has always asserted,
+    # which is what keeps the recrediting provably free of musical change.
     "Let It Snow! Let It Snow! Let It Snow!": {
-        "artist": "Jazz Standard", "key": "F", "meter": "4/4", "bpm": 140,
+        "artist": "Jule Styne & Sammy Cahn", "key": "F", "meter": "4/4", "bpm": 140,
         "groove": "Jazz swing",
         "bars": {"Intro": 2, "A1": 8, "A2": 8, "Bridge": 8, "A3": 8, "Solo": 16},
     },
     "Winter Wonderland": {
-        "artist": "Jazz Standard", "key": "C", "meter": "4/4", "bpm": 130,
+        "artist": "Dean Martin", "key": "C", "meter": "4/4", "bpm": 130,
         "groove": "Jazz swing",
         "bars": {"Verse 1": 8, "Verse 2": 8, "Bridge": 8, "Verse 3": 8, "Solo": 16},
     },
