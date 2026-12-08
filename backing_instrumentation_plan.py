@@ -86,7 +86,9 @@ _BOSSA = Palette(
     harmonised_roles=(CHORUS, OUTRO),
 )
 _BALLAD = Palette(
-    horns=(ALTO, TENOR, TROMBONE), colour=(FLUTE, CLARINET, ALTO, SOPRANO), guitars=(NYLON, STEEL),
+    # Steel-string first for ballads (user 2026-12-08: steel for Pop, Country, Ballads and Jewish music; nylon for
+    # Bossa / Latin; archtop for Jazz).
+    horns=(ALTO, TENOR, TROMBONE), colour=(FLUTE, CLARINET, ALTO, SOPRANO), guitars=(STEEL, NYLON),
     section_max=2, guitar_textures={INTRO: ARPEGGIO, VERSE: FINGERPICK, CHORUS: ARPEGGIO, BRIDGE: FINGERPICK,
                                     SOLO: FINGERPICK, OUTRO: ARPEGGIO},
     harmonised_roles=(CHORUS, OUTRO),
