@@ -402,6 +402,40 @@ def _match_record_from_plain(
     return None
 
 
+def _one_song_or_none(
+    matches: list[tuple[str, str]],
+    song_picker_catalog: dict[str, dict[str, dict]],
+) -> str | None:
+    """Collapse index hits that are all the SAME song to one canonical key.
+
+    ``build_libraries`` indexes a record under every genre in
+    ``song_genres()``, so one song yields one match per genre. The old code
+    required ``len(matches) == 1`` and therefore returned None for every
+    multi-genre song - the whole catalog's Holiday songs, and the 30 songs of
+    the D-I expansion. Matches that differ only in genre are not ambiguous:
+    they resolve to the song's primary genre. Genuinely different songs that
+    share a display label stay ambiguous and still return None.
+    """
+    if not matches:
+        return None
+    if len(matches) == 1:
+        g, lab = matches[0]
+        return format_pick_key(g, lab)
+
+    identities = set()
+    primary: tuple[str, str] | None = None
+    for g, lab in matches:
+        row = (song_picker_catalog.get(g) or {}).get(lab) or {}
+        identities.add((str(row.get("title") or lab), str(row.get("artist") or "")))
+        if str(row.get("genre") or "") == g:
+            primary = (g, lab)
+    if len(identities) != 1:
+        # Different songs really do collide on this text: still ambiguous.
+        return None
+    g, lab = primary or matches[0]
+    return format_pick_key(g, lab)
+
+
 def resolve_pick_key(
     key: str,
     *,
@@ -425,19 +459,33 @@ def resolve_pick_key(
             labels = song_picker_catalog.get(genre_hint) or {}
             if label_part in labels:
                 return format_pick_key(genre_hint, label_part)
-            # Stale/renamed genre — same display label may live under a new genre.
+            # Stale/renamed genre, OR a genre this song is no longer indexed
+            # under. The same display label may live under several genres now
+            # that a record is indexed under every genre in song_genres(), so
+            # prefer the song's PRIMARY genre (the row carries it) instead of
+            # whichever genre happens to come first in dict order - that order
+            # is Jazz, Pop, Rock, Funk, ..., which resolved Smooth Operator to
+            # Pop and Chameleon to Jazz.
+            fallback: str | None = None
             for g, labels in song_picker_catalog.items():
-                if label_part in labels:
+                row = labels.get(label_part)
+                if row is None:
+                    continue
+                if str(row.get("genre") or "") == g:
                     return format_pick_key(g, label_part)
+                if fallback is None:
+                    fallback = g
+            if fallback is not None:
+                return format_pick_key(fallback, label_part)
 
         exact: list[tuple[str, str]] = []
         for g, labels in song_picker_catalog.items():
             for lab in labels:
                 if lab == search_text:
                     exact.append((g, lab))
-        if len(exact) == 1:
-            g, lab = exact[0]
-            return format_pick_key(g, lab)
+        resolved = _one_song_or_none(exact, song_picker_catalog)
+        if resolved:
+            return resolved
 
         title, _, artist = search_text.partition(" — ")
         title = title.strip()
@@ -452,9 +500,9 @@ def resolve_pick_key(
                 if artist and row_artist != artist:
                     continue
                 by_row.append((g, lab))
-        if len(by_row) == 1:
-            g, lab = by_row[0]
-            return format_pick_key(g, lab)
+        resolved = _one_song_or_none(by_row, song_picker_catalog)
+        if resolved:
+            return resolved
 
         if title:
             by_title: list[tuple[str, str]] = []
@@ -462,9 +510,9 @@ def resolve_pick_key(
                 for lab, data in labels.items():
                     if str(data.get("title") or "") == title:
                         by_title.append((g, lab))
-            if len(by_title) == 1:
-                g, lab = by_title[0]
-                return format_pick_key(g, lab)
+            resolved = _one_song_or_none(by_title, song_picker_catalog)
+            if resolved:
+                return resolved
 
     if records:
         rec = _match_record_from_plain(records, search_text)
