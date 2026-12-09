@@ -199,17 +199,12 @@ class TestRealAmbiguityIsStillRefused:
         assert resolve_pick_key("Removed Song", song_picker_catalog=picker) is None
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Handover to Backing Claude: song_identity_style.catalog_genre still returns the pick key's genre prefix first, so a song reached through a secondary genre wears that genre's Backing card. The fix is a one-line reorder in a Backing-owned file; proposed with this evidence. When it lands these xfails become XPASS - delete the markers then."
-))
 class TestTheBackingCardShowsTheSongsOwnGenre:
     """Defect 3. The owner's rule: identity must not change with the entry
     point.
 
-    NOT YET FIXED - see the xfail reason. These assertions passed against a
-    local change to song_identity_style.py that was reverted because that file
-    is Backing-owned and my edits to it kept breaking the Custom and
-    Composition key guards.
+    Fixed in song_identity_style.catalog_genre (record first, by title AND
+    artist; the pick key's genre part only when no catalog song is named).
     """
 
     @pytest.mark.parametrize("title,expected", [
@@ -312,9 +307,6 @@ class TestTheReportedScenario:
         assert resolve_pick_key(label_of(jbr), song_picker_catalog=picker) != \
             resolve_pick_key(label_of(smooth), song_picker_catalog=picker)
 
-    @pytest.mark.xfail(strict=True, reason=(
-        "Handover to Backing Claude: song_identity_style.catalog_genre still returns the pick key's genre prefix first, so a song reached through a secondary genre wears that genre's Backing card. The fix is a one-line reorder in a Backing-owned file; proposed with this evidence. When it lands these xfails become XPASS - delete the markers then."
-    ))
     def test_the_backing_card_would_have_shown_soul_not_pop(self, by_title):
         """The second half of what the owner saw. Identity must not follow the
         entry point even when the pick key legitimately names a secondary
