@@ -41,6 +41,8 @@ from song_catalog.catalog import (
 )
 from songs.picker_session import compose_browse_results
 
+from ._catalog_census import EXPECTED_RECORD_COUNT
+
 # The seven that really do carry a secondary genre, and the artwork each wears.
 CHRISTMAS_TITLES = {
     "White Christmas",
@@ -280,8 +282,8 @@ class TestArtworkScopeCensus:
                 "%s unexpectedly grew a logo image" % genre)
 
     def test_the_record_count_is_unchanged_and_every_record_is_unique(self, real_records):
-        assert len(real_records) == 140
+        assert len(real_records) == EXPECTED_RECORD_COUNT
         keys = [(r["title"], r["artist"]) for r in real_records]
         dupes = sorted({k for k in keys if keys.count(k) > 1})
         assert dupes == [], "duplicate song records: %s" % dupes
-        assert len(set(keys)) == 140
+        assert len(set(keys)) == EXPECTED_RECORD_COUNT

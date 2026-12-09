@@ -2,7 +2,7 @@
 that hides it from the current view only. Real 119-song catalog."""
 import unittest
 
-from song_catalog.catalog import _merge_records, format_pick_key
+from song_catalog.catalog import _merge_records, format_pick_key, song_genres
 from songs.picker_session import (
     BROWSE_EXCLUDED_PICK_KEYS_KEY,
     CATALOG_FAVORITES_KEY,
@@ -44,7 +44,8 @@ class TestAdditiveWithExclusions(unittest.TestCase):
     def test_union_search_genre_favorites_unique(self):
         mayer = {_pk(r) for r in compose_browse_results(RECORDS, query="Mayer")}
         self.assertTrue(mayer)
-        jazz = {_pk(r) for r in RECORDS if r["genre"] == "Jazz"}
+        # Membership, not primary genre (Chameleon is Funk+Jazz).
+        jazz = {_pk(r) for r in RECORDS if "Jazz" in song_genres(r)}
         self.state.update({SONG_SEARCH_TEXT_KEY: "Mayer"})
         self.assertEqual({_pk(r) for r in _browse(self.state)}, mayer)
         self.state[WORKSPACE_GENRE_FILTERS_KEY] = ["Jazz"]
@@ -115,7 +116,8 @@ class TestAdditiveWithExclusions(unittest.TestCase):
         with_search = len(_browse(self.state))
         self.state[SONG_SEARCH_TEXT_KEY] = ""                                         # Backspace + Enter
         self.assertLess(len(_browse(self.state)), with_search)
-        self.assertEqual(len(_browse(self.state)), len([r for r in RECORDS if r["genre"] == "Jazz"]))
+        self.assertEqual(len(_browse(self.state)),
+                         len([r for r in RECORDS if "Jazz" in song_genres(r)]))
         self.assertEqual(compose_browse_results(RECORDS, query="zzzznotasong"), [])
 
 

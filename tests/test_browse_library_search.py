@@ -12,6 +12,7 @@ from song_catalog.catalog import (
     format_pick_key,
     load_song_catalog,
     search_records,
+    song_genres,
 )
 
 _LIBRARY, _PICKER, _GENRES, _RECORDS = load_song_catalog()
@@ -86,12 +87,16 @@ class TestGenreFilterIntegration(unittest.TestCase):
         unfiltered = search_records(_RECORDS, "a")
         pop_only = search_records(_RECORDS, "a", genres=["Pop"])
         self.assertLessEqual(len(pop_only), len(unfiltered))
-        self.assertTrue(all(r.get("genre") == "Pop" for r in pop_only))
+        # Membership, not primary genre: September is Funk+Soul+Pop and Rude
+        # is Reggae+Pop, so a Pop filter returns rows whose PRIMARY genre is
+        # not Pop. That is the multi-genre architecture working.
+        self.assertTrue(all("Pop" in song_genres(r) for r in pop_only))
 
     def test_genre_filter_alone_no_search_text(self) -> None:
         rows = search_records(_RECORDS, "", genres=["Jazz"])
         self.assertTrue(rows)
-        self.assertTrue(all(r.get("genre") == "Jazz" for r in rows))
+        # Membership: Chameleon is Funk+Jazz, Besame Mucho is Latin+Jazz.
+        self.assertTrue(all("Jazz" in song_genres(r) for r in rows))
 
 
 class TestCustomCompositionIsolation(unittest.TestCase):

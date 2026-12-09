@@ -1,23 +1,17 @@
 {
-  "from_key": "Bb",
-  "to_key": "G",
-  "chord": "G",
+  "from_key": "A",
+  "to_key": "B",
+  "chord": "Bm",
   "notes": [
-    "G",
-    "G",
-    "B",
     "B",
     "D",
-    "B"
+    "F#"
   ],
   "midi": [
-    67,
-    67,
     71,
-    71,
-    74,
-    71
+    62,
+    66
   ],
-  "abc_k": "G",
-  "abc_len": 97
+  "abc_k": "B",
+  "abc_len": 63
 }

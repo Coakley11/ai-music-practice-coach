@@ -53,6 +53,7 @@ _STYLE = {
     "Rock": ("rgba(220,38,38,0.5)", "rgba(30,41,59,0.5)", "#fecaca", "guitar", "guitar"),
     "Bossa": ("rgba(13,148,136,0.5)", "rgba(250,204,21,0.18)", "#99f6e4", "guitar", "wave"),
     "Latin": ("rgba(234,88,12,0.5)", "rgba(185,28,28,0.35)", "#fed7aa", "bars", "bars"),
+    "Reggae": ("rgba(21,128,61,0.55)", "rgba(202,138,4,0.3)", "#bbf7d0", "guitar", "wave"),
     "Classical": ("rgba(148,163,184,0.35)", "rgba(15,23,42,0.5)", "#e2e8f0", "staff", "notes"),
     "Jewish": ("rgba(99,102,241,0.45)", "rgba(202,138,4,0.3)", "#fde68a", "vinyl", "notes"),
 }
