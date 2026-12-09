@@ -2,14 +2,12 @@
 
 Two things here are easy to get wrong and are therefore pinned.
 
-The first is the groove. ``normalize_groove_label`` matches by substring in a
-fixed order, and ``default_groove_for_song`` falls back to a *genre* map when no
-explicit groove is stored - genre ``Soul`` becomes **Funk groove**. So a soul
-ballad with no stored groove would be played as funk, and a descriptive label
-like "R&B ballad" resolves to Funk groove too, because "r&b" is tested before
-"ballad". Every song in this batch therefore stores a canonical string, and
-these tests assert the *rendered* groove through ``default_groove_for_song``,
-not the stored text.
+The first is the groove. ``default_groove_for_song`` falls back to a *genre*
+map when no explicit groove is stored - genre ``Soul`` becomes **Funk groove**
+(unchanged by the groove-name repair). So a soul ballad with no stored groove
+would be played as funk. Every song in this batch therefore stores a canonical
+string, and these tests assert the *rendered* groove through
+``default_groove_for_song``, not the stored text.
 
 The second is Careless Whisper. The brief asked for a second genre membership
 on a song that already exists, which must not become a second record. These
@@ -139,14 +137,23 @@ class TestTheGrooveThatActuallyRenders:
         assert normalize_groove_label(stored) == stored
 
     @pytest.mark.parametrize("label,renders_as", [
-        ("R&B ballad", "Funk groove"),      # "r&b" is tested before "ballad"
-        ("Soul ballad", "Funk groove"),     # so is "soul"
-        ("Motown / Soul", "Funk groove"),
-        ("Smooth Jazz", "Jazz swing"),      # "jazz" wins; wrong for Sade
+        # Before the groove-name repair "r&b" / "soul" were tested before "ballad" (both played Funk); groove_ids
+        # now reads the named phrase as a whole.
+        ("R&B ballad", "Ballad"),
+        ("Soul ballad", "Ballad"),
+    ])
+    def test_descriptive_labels_now_resolve_to_their_own_family_after_the_groove_repair(self, label, renders_as):
+        assert normalize_groove_label(label) == renders_as
+
+    @pytest.mark.parametrize("label,renders_as", [
+        ("Motown / Soul", "Funk groove"),   # "soul" -> the Funk groove: no soul groove of its own
+        # Interim, pending a smooth_jazz groove (was Jazz swing, wrong for Sade). Nothing stored moves: Smooth
+        # Operator stores "Bossa nova".
+        ("Smooth Jazz", "Pop groove"),
         ("Quiet Storm", "Pop groove"),      # unmatched -> Pop fallback
         ("", "Pop groove"),
     ])
-    def test_the_descriptive_labels_would_have_been_wrong(self, label, renders_as):
+    def test_the_labels_that_still_name_no_groove_of_their_own(self, label, renders_as):
         assert normalize_groove_label(label) == renders_as
 
     def test_a_soul_song_with_no_stored_groove_would_be_played_as_funk(self):

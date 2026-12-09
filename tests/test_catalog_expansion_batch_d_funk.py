@@ -6,12 +6,11 @@ differentiation has to live in the charts, and these tests pin that it does:
 four keys, four tempos, four harmonic rhythms.
 
 The groove assertions matter more than they look. ``normalize_groove_label``
-matches by substring in a fixed order, so a descriptive label silently becomes
-something else - "Jazz Funk" renders as Jazz swing because "jazz" is tested
-before "funk", and anything unmatched falls back to Pop groove. Writing the
-canonical string is therefore not a style preference, it is the only way to get
-the intended audio, and these tests check the rendered groove rather than the
-stored string.
+resolves a label through a groove-name mapping, and a label that names no
+groove of its own still falls back to Pop groove - "Smooth Jazz" and "Disco"
+both do. Writing the canonical string is therefore not a style preference, it
+is the only way to get the intended audio, and these tests check the rendered
+groove rather than the stored string.
 """
 
 from __future__ import annotations
@@ -108,19 +107,30 @@ class TestTheGrooveThatActuallyRenders:
     @pytest.mark.parametrize(
         "label,renders_as",
         [
-            ("Jazz Funk", "Jazz swing"),     # "jazz" is tested before "funk"
-            ("Smooth Jazz", "Jazz swing"),
-            ("Disco", "Pop groove"),
-            ("Bebop", "Pop groove"),
-            ("R&B ballad", "Funk groove"),   # "r&b" is tested before "ballad"
+            # Before the groove-name repair these were decided by their first word ("jazz" before "funk", "r&b"
+            # before "ballad") and were wrong; groove_ids now reads a named phrase as a whole.
+            ("Jazz Funk", "Funk groove"),
+            ("Bebop", "Jazz swing"),
+            ("R&B ballad", "Ballad"),
+        ],
+    )
+    def test_descriptive_labels_now_resolve_to_their_own_family_after_the_groove_repair(self, label, renders_as):
+        assert normalize_groove_label(label) == renders_as
+
+    @pytest.mark.parametrize(
+        "label,renders_as",
+        [
+            # Interim, pending a smooth_jazz groove. Nothing stored moves: Smooth Operator stores "Bossa nova".
+            ("Smooth Jazz", "Pop groove"),
+            ("Disco", "Pop groove"),          # no disco groove: the Pop fallback
             ("", "Pop groove"),
         ],
     )
-    def test_the_labels_the_brief_suggested_would_have_been_wrong(self, label, renders_as):
+    def test_the_labels_that_still_name_no_groove_of_their_own(self, label, renders_as):
         """Why these charts store canonical strings and never prose.
 
-        If this ever fails, the substring order in normalize_groove_label has
-        changed and every catalog groove string should be re-checked.
+        If this ever fails, the groove-name mapping (groove_ids) has changed and every catalog groove string
+        should be re-checked.
         """
         assert normalize_groove_label(label) == renders_as
 
