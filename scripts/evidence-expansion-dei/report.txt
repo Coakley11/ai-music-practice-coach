@@ -1,0 +1,94 @@
+2026-12-08 16:08:26.293 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.294 WARNING streamlit.runtime.state.session_state_proxy: Session state does not function when running a script without `streamlit run`
+2026-12-08 16:08:26.322 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.326 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.326 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.328 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-08 16:08:26.332 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+======================================================================================================================================================
+CATALOG EXPANSION D-I - CONSOLIDATED REPORT (35 requested titles)
+======================================================================================================================================================
+B  Title                        Writer / artist                    Genres                 Key   BPM Mtr  Groove stored -> plays     Lv     Confidence           Limitation
+------------------------------------------------------------------------------------------------------------------------------------------------------
+D  Chameleon                    Herbie Hancock, Paul Jackson, Harv Funk+Jazz              Bbm    96 4/4  Funk groove   Funk groove  B/I/A  sourced, high        -
+D  Cantaloupe Island            Herbie Hancock                     Funk+Jazz              Fm    112 4/4  Funk groove   Funk groove  B/I/A  sourced, high        -
+D  Pick Up the Pieces           Average White Band & Alan Gorrie   Funk+Jazz              Bb    102 4/4  Funk groove   Funk groove  B/I/A  sourced, moderate    -
+D  September                    Maurice White, Al McKay & Allee Wi Funk+Soul+Pop          A     126 4/4  Funk groove   Funk groove  B/I/A  sourced, moderate    -
+E  Careless Whisper             George Michael & Andrew Ridgeley   Pop+Soul               Dm     76 -    (none)        Pop groove   B/I/A  pre-existing record  -
+E  Sir Duke                     Stevie Wonder                      Soul+Funk+Pop          B     108 4/4  Funk groove   Funk groove  B/I/A  sourced, moderate    -
+E  Stand by Me                  Ben E. King, Jerry Leiber & Mike S Soul+Pop               A     118 4/4  Pop groove    Pop groove   B/I/A  sourced, high        -
+E  My Girl                      Smokey Robinson & Ronald White     Soul+Pop               C     105 4/4  Pop groove    Pop groove   B/I/A  sourced, moderate    section omitted
+E  Smooth Operator              Sade Adu & Ray St. John            Soul+Pop+Jazz          Am    119 4/4  Bossa nova    Bossa nova   B/I/A  sourced, disputed    groove approximated
+E  I Will Always Love You       Dolly Parton                       Pop+Soul               A      67 4/4  Ballad        Ballad       B/I/A  sourced, moderate    section omitted
+E  Human Nature                 Steve Porcaro & John Bettis        Pop+Soul               D      92 4/4  Pop groove    Pop groove   B/I/A  sourced, moderate    -
+E  Un-Break My Heart            Diane Warren                       Pop+Soul               Bm    110 4/4  Ballad        Ballad       B/I/A  sourced, moderate    half-time feel
+F  C Jam Blues                  Duke Ellington (also credited to B Jazz+Blues             C     168 4/4  Jazz swing    Jazz swing   B/I/A  sourced, high        -
+F  Now's the Time               Charlie Parker                     Jazz+Blues             F     144 4/4  Jazz swing    Jazz swing   B/I/A  sourced, high        -
+F  Billie's Bounce              Charlie Parker                     Jazz+Blues             F     176 4/4  Jazz swing    Jazz swing   B/I/A  sourced, high        -
+F  Au Privave                   Charlie Parker                     Jazz+Blues             F     184 4/4  Jazz swing    Jazz swing   B/I/A  sourced, high        -
+F  Blues for Alice              Charlie Parker                     Jazz+Blues             F     200 4/4  Jazz swing    Jazz swing   B/I/A  sourced, high        -
+F  Blue Monk                    Thelonious Monk                    Jazz+Blues             Bb    108 4/4  Blues groove  Blues groove B/I/A  sourced, high        groove approximated
+F  Straight, No Chaser          Thelonious Monk                    Jazz+Blues             Bb    152 4/4  Jazz swing    Jazz swing   B/I/A  sourced, high        -
+F  Freddie Freeloader           Miles Davis                        Jazz+Blues             Bb    132 4/4  Blues groove  Blues groove B/I/A  sourced, high        groove approximated
+F  Equinox                      John Coltrane                      Jazz+Blues             C#m    64 4/4  Blues groove  Blues groove B/I/A  sourced, high        groove approximated
+G  Georgia on My Mind           Hoagy Carmichael & Stuart Gorrell  Jazz+Soul+Blues        F      80 4/4  Ballad        Ballad       B/I/A  sourced, disputed    -
+G  Donna Lee                    Charlie Parker (authorship also cl Jazz                   Ab    226 4/4  Jazz swing    Jazz swing   B/I/A  sourced, moderate    -
+G  Solar                        Miles Davis (widely attributed to  Jazz                   Cm    152 4/4  Jazz swing    Jazz swing   B/I/A  sourced, high        -
+G  Song for My Father           Horace Silver                      Jazz+Latin             Fm    140 4/4  Bossa nova    Bossa nova   B/I/A  sourced, high        section omitted
+H  Besame Mucho                 Consuelo Velazquez                 Latin+Jazz             Dm    112 4/4  Bossa nova    Bossa nova   B/I/A  sourced, disputed    groove = temporary stand-in
+H  Sway                         Pablo Beltran Ruiz & Luis Demetrio Latin+Pop+Jazz         Dm    120 4/4  Bossa nova    Bossa nova   B/I/A  sourced, moderate    groove = temporary stand-in
+H  Corcovado                    Antonio Carlos Jobim               Jazz+Latin             C       - -    (none)        Bossa nova   -      pre-existing record  -
+H  Desafinado                   Antonio Carlos Jobim               Jazz+Latin             F       - -    (none)        Bossa nova   -      pre-existing record  -
+H  Agua de Beber                Antonio Carlos Jobim               Jazz+Latin             Am      - -    (none)        Bossa nova   -      pre-existing record  -
+H  Blue Bossa                   Kenny Dorham                       Jazz+Latin             Cm    135 4/4  Bossa nova    Bossa nova   B/I/A  pre-existing record  -
+I  No Woman, No Cry             Vincent Ford (credited) / Bob Marl Reggae                 C      78 4/4  Reggae        Pop groove   B/I/A  sourced, high        groove = temporary stand-in
+I  One Love / People Get Ready  Bob Marley; incorporates People Ge Reggae                 Bb     76 4/4  Reggae        Pop groove   B/I/A  sourced, moderate    groove = temporary stand-in
+I  Rude                         MAGIC! (Nasri Atweh, Mark Pellizze Reggae+Pop             Db     72 4/4  Reggae        Pop groove   B/I/A  sourced, moderate    groove = temporary stand-in
+I  Oh, Pretty Woman             Roy Orbison & Bill Dees            Rock+Pop               A     127 4/4  Rock groove   Rock groove  B/I/A  sourced, moderate    -
+------------------------------------------------------------------------------------------------------------------------------------------------------
+requested titles : 35
+new records      : 30
+genre additions  : 5  (Careless Whisper, Corcovado, Desafinado, Agua de Beber, Blue Bossa)
+catalog          : 140 -> 170 (30 added; expected 30)
+
+======================================================================================================================================================
+CATALOG-WIDE INTEGRITY SWEEP (all records, not just the expansion)
+======================================================================================================================================================
+records                      : 170
+unique (title, artist)       : 170
+duplicate records            : none
+records with no primary genre: none
+primary != first membership  : none
+genres offered (12)        : Jazz, Pop, Rock, Funk, Blues, Jewish, Holiday, Classical, Country, Latin, Reggae, Soul
+    Blues         11 songs
+    Classical      1 songs
+    Country        2 songs
+    Funk           9 songs
+    Holiday        7 songs
+    Jazz          55 songs
+    Jewish         9 songs
+    Latin          7 songs
+    Pop           69 songs
+    Reggae         3 songs
+    Rock          29 songs
+    Soul          11 songs
+OR-filter pairs duplicating  : none (66 pairs tested)
+distinct chord symbols       : 439
+chords that do not voice     : none
+non-canonical stored grooves : 9 (3 in this expansion, 6 pre-existing)
+  in this expansion - every one must be a flagged, deliberate stand-in:
+    No Woman, No Cry               Reggae       -> Pop groove   flagged temporary
+    One Love / People Get Ready    Reggae       -> Pop groove   flagged temporary
+    Rude                           Reggae       -> Pop groove   flagged temporary
+  pre-existing, not touched by this work (reported, not fixed):
+    Photograph                     Modern Acoustic Pop Ballad -> Ballad      
+    Baby One More Time             Pop          -> Pop groove  
+    Kiss Me                        Folk Pop     -> Pop groove  
+    Marry You                      Pop          -> Pop groove  
+    Man in the Mirror              Gospel Pop   -> Pop groove  
+    You Belong With Me             Country Pop  -> Pop groove  
+cards asking for missing art : none
+expansion records missing provenance: none
+expansion cues with quoted text    : none
+
+SWEEP RESULT: CLEAN

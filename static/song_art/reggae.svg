@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1600 1800" preserveAspectRatio="xMaxYMin slice">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2=".7"><stop offset="0" stop-color="#14532d"/><stop offset=".55" stop-color="#ca8a04"/><stop offset="1" stop-color="#991b1b"/></linearGradient>
+<linearGradient id="fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#06281a" stop-opacity=".88"/><stop offset=".48" stop-color="#06281a" stop-opacity="0"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".72"><stop offset="0" stop-color="#fef9c3" stop-opacity=".85"/><stop offset=".45" stop-color="#facc15" stop-opacity=".38"/><stop offset="1" stop-color="#14532d" stop-opacity="0"/></radialGradient>
+<linearGradient id="body" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset=".35" stop-color="#b45309"/><stop offset=".75" stop-color="#5a2a06"/><stop offset="1" stop-color="#2a1203"/></linearGradient>
+<linearGradient id="neck" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#4a2309"/><stop offset=".5" stop-color="#c8923f"/><stop offset="1" stop-color="#4a2309"/></linearGradient>
+<radialGradient id="hole" cx=".4" cy=".35" r=".8"><stop offset="0" stop-color="#1c0f03"/><stop offset=".7" stop-color="#0a0601"/><stop offset="1" stop-color="#3f2208"/></radialGradient>
+<linearGradient id="chrome" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#57534e"/><stop offset=".3" stop-color="#fafaf9"/><stop offset=".65" stop-color="#a8a29e"/><stop offset="1" stop-color="#44403c"/></linearGradient>
+<g id="n1"><path d="M0 0a26 18 0 1 0 0 1zM24-6V-96l44 14V-68" fill="none" stroke-width="9" stroke-linecap="round"/></g>
+<g id="bands"><rect x="-300" y="-66" width="600" height="44" fill="#15803d"/><rect x="-300" y="-22" width="600" height="44" fill="#facc15"/><rect x="-300" y="22" width="600" height="44" fill="#b91c1c"/></g>
+<g id="guitar">
+<path d="M-10-470H10L16-150H-16Z" fill="url(#neck)" stroke="#2a1203" stroke-width="3"/>
+<rect x="-34" y="-528" width="68" height="62" rx="10" fill="url(#neck)" stroke="#2a1203" stroke-width="3"/>
+<g stroke="url(#chrome)" stroke-width="6" stroke-linecap="round"><path d="M-34-510H-56"/><path d="M-34-488H-56"/><path d="M34-510H56"/><path d="M34-488H56"/></g>
+<g stroke="#e7cf9a" stroke-opacity=".45" stroke-width="2"><path d="M-7-466V-150"/><path d="M0-466V-150"/><path d="M7-466V-150"/></g>
+<g stroke="#8a5a1e" stroke-opacity=".5" stroke-width="3"><path d="M-12-400H12"/><path d="M-13-330H13"/><path d="M-14-258H14"/><path d="M-15-196H15"/></g>
+<path d="M0-162C-96-162-146-96-134-18-124 46-178 82-182 162-188 272-104 356 0 356S188 272 182 162C178 82 124 46 134-18 146-96 96-162 0-162Z" fill="url(#body)" stroke="#2a1203" stroke-width="5"/>
+<circle cy="118" r="56" fill="url(#hole)"/>
+<circle cy="118" r="56" fill="none" stroke="#fde68a" stroke-opacity=".6" stroke-width="5"/>
+<circle cy="118" r="74" fill="none" stroke="#15803d" stroke-opacity=".55" stroke-width="7"/>
+<rect x="-56" y="236" width="112" height="18" rx="6" fill="#2a1203"/>
+<path d="M-108-120C-128-50-172 60-170 170" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="13" stroke-linecap="round"/>
+</g>
+</defs>
+<rect width="1600" height="1800" fill="url(#bg)"/>
+<circle cx="1190" cy="300" r="520" fill="url(#glow)"/>
+<g transform="translate(1180 300)" opacity=".62"><use xlink:href="#bands"/><use xlink:href="#bands" y="180" opacity=".55"/></g>
+<g fill="none" stroke-linecap="round">
+<path d="M500 660C676 476 780 304 1016 262S1436 324 1660 142" stroke="#bbf7d0" stroke-width="38" opacity=".3"/>
+<path d="M472 672C644 508 748 360 1016 318S1456 380 1660 208" stroke="#fde68a" stroke-width="18" opacity=".46"/>
+</g>
+<g transform="translate(1210 316) rotate(-14) scale(.64)"><use xlink:href="#guitar"/></g>
+<g transform="translate(680 300)" fill="none" stroke="#bbf7d0" stroke-width="6" stroke-linecap="round" opacity=".75">
+<path d="M0 0H56"/><path d="M110 0H166"/><path d="M220 0H276"/>
+<path d="M0 96H56"/><path d="M110 96H166"/><path d="M220 96H276"/>
+</g>
+<g transform="translate(680 180)" fill="#facc15" opacity=".85"><rect x="56" y="-18" width="42" height="36" rx="8"/><rect x="166" y="-18" width="42" height="36" rx="8"/><rect x="276" y="-18" width="42" height="36" rx="8"/></g>
+<g fill="#fef9c3" stroke="#fef9c3"><use xlink:href="#n1" x="620" y="520"/><use xlink:href="#n1" x="880" y="110" fill="#bbf7d0" stroke="#bbf7d0"/></g>
+<rect width="1600" height="700" fill="url(#fade)"/>
+<rect y="640" width="1600" height="1160" fill="#06281a"/>
+<g transform="translate(1290 1190)" opacity=".5">
+<circle r="460" fill="#0a3a24"/>
+<g transform="scale(1.35)"><use xlink:href="#guitar"/></g>
+</g>
+<g transform="translate(200 1240)" opacity=".42"><use xlink:href="#bands" transform="scale(1.25)"/></g>
+<g transform="translate(240 1480)" fill="none" stroke="#15803d" stroke-width="8" stroke-linecap="round" opacity=".55">
+<path d="M0 0H70"/><path d="M140 0H210"/><path d="M280 0H350"/><path d="M420 0H490"/>
+</g>
+<g fill="#15803d" opacity=".55" stroke="#15803d"><use xlink:href="#n1" x="340" y="1660"/><use xlink:href="#n1" x="600" y="1600"/></g>
+</svg>

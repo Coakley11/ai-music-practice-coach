@@ -1314,6 +1314,47 @@ def cpl_user_chose_original_key(
     )
 
 
+def cpl_saved_library_original_key(
+    session_state: dict, active: dict | None = None
+) -> str:
+    """The AUTHORITATIVE saved Original Key for the live draft, from the Custom library.
+
+    The library record is the only durable record of the musician's authoring decision.
+    Every other witness can be rewritten by an automatic repair:
+
+    * ``_cpl_original_key_user_choice`` is session-only - it is never persisted, so a
+      reload leaves a song that was deliberately saved in C with no proof of that choice;
+    * ``user_locked_home_key`` is stamped by ``set_original_key_center`` itself, so a wrong
+      repair marks its own output as "locked" and the flag cannot testify for the key.
+
+    Matched on the stable song id first and only then on a non-generic title, so an
+    incidental widget value or a renamed draft cannot select another song's record.
+    Returns "" when this draft is not in the library (a genuine new draft), which leaves
+    legitimate recovery of a missing key available to the caller.
+    """
+    if active is None:
+        active = session_state.get(CPL_ACTIVE_KEY) or {}
+    if not isinstance(active, dict):
+        return ""
+    saved = session_state.get(CPL_SAVED_KEY)
+    if not isinstance(saved, dict) or not saved:
+        return ""
+    current = str(cpl_working_song_id(active) or "").strip()
+    if current:
+        for blob in saved.values():
+            if isinstance(blob, dict) and str(blob.get("id") or "").strip() == current:
+                return str(blob.get("original_key_center") or "").strip()
+    name = str(active.get("name") or "").strip()
+    if name and name not in _GENERIC_CPL_TITLES:
+        blob = saved.get(name)
+        if isinstance(blob, dict):
+            # Only trust a title match when the record does not name a DIFFERENT song.
+            blob_id = str(blob.get("id") or "").strip()
+            if not blob_id or not current or blob_id == current:
+                return str(blob.get("original_key_center") or "").strip()
+    return ""
+
+
 def cpl_original_key_heal_is_blocked(
     session_state: dict, active: dict | None = None, token: str = ''
 ) -> bool:
@@ -1332,6 +1373,18 @@ def cpl_original_key_heal_is_blocked(
     if cpl_user_chose_original_key(session_state, active):
         return True
     want = str(token or '').strip()
+    # A song already in the library has a durable authoring decision on record. A repair
+    # may never move it to a different key: that is how a song saved in C major was
+    # rewritten to D and its chords transposed with it (measured 2026-12-08). The repair
+    # is still allowed to fill in a key the library itself does not have.
+    saved_orig = cpl_saved_library_original_key(session_state, active)
+    if saved_orig:
+        if not want:
+            return True
+        if (_normalize_cpl_key_token(saved_orig) or saved_orig) != (
+            _normalize_cpl_key_token(want) or want
+        ):
+            return True
     if not want:
         return False
     rec = session_state.get(CPL_ORIGINAL_KEY_OUTGOING)

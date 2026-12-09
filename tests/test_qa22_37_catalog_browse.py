@@ -5,7 +5,7 @@ list starts EMPTY: with no criterion active Browse shows nothing rather than the
 """
 import unittest
 
-from song_catalog.catalog import _merge_records, format_pick_key
+from song_catalog.catalog import _merge_records, format_pick_key, song_genres
 from songs.picker_session import (
     CATALOG_FAVORITES_KEY,
     SONG_PICKER_FAVORITES_ONLY_KEY,
@@ -45,7 +45,9 @@ class TestBrowse(unittest.TestCase):
     def test_genre_filter(self):
         rows = compose_browse_results(RECORDS, genres=["Blues"])
         self.assertTrue(rows)
-        self.assertTrue(all(r["genre"] == "Blues" for r in rows))
+        # Membership: the nine jazz blues are Jazz+Blues, so a Blues filter
+        # returns rows whose primary genre is Jazz.
+        self.assertTrue(all("Blues" in song_genres(r) for r in rows))
 
     def test_favorites_only_shows_favorites_and_disabling_empties_the_list(self):
         favs = [_pk(RECORDS[3]), _pk(RECORDS[40])]

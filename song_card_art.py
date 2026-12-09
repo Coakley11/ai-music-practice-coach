@@ -25,10 +25,14 @@ ART_DIR = HERE / "static" / "song_art"
 ART_URL = "app/static/song_art"
 CHALLENGE_ICON = "\U0001F525"  # the session plan's challenge icon
 CATALOG, CUSTOM, COMPOSITION = "catalog", "custom", "composition"
-GENRES = ("pop", "rock", "jazz", "blues", "country", "soul", "funk", "jewish", "classical", "holiday")
-# Holiday is a catalog repertoire genre. Custom progressions and Compositions have no Holiday world of their
-# own (there is no custom_holiday.svg), so the source worlds keep the original nine.
-_SOURCE_STYLE_GENRES = tuple(g for g in GENRES if g != "holiday")
+GENRES = ("pop", "rock", "jazz", "blues", "country", "soul", "funk", "jewish", "classical", "holiday",
+          "latin", "reggae")
+# Holiday, Latin and Reggae are catalog repertoire genres. Custom progressions and Compositions have no world
+# of their own for them (there is no custom_holiday.svg, custom_latin.svg or custom_reggae.svg), so the source
+# worlds keep the original nine and a Custom/Composition card with one of those styles wears its own source
+# artwork. Adding latin/reggae to GENRES *without* this exclusion would make those cards request files that do
+# not exist. Authoring the six missing source variations is an optional follow-up, not a defect.
+_SOURCE_STYLE_GENRES = tuple(g for g in GENRES if g not in ("holiday", "latin", "reggae"))
 # An artwork world that is not a genre of its own borrows another world's colours:
 # a Christmas song wears christmas.svg inside the Holiday colour family.
 _ART_FAMILY = {"christmas": "holiday"}

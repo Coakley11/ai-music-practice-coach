@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from song_catalog.catalog import format_pick_key, load_song_catalog
+from song_catalog.catalog import format_pick_key, load_song_catalog, song_genres
 from songs.picker_session import (
     CATALOG_FAVORITES_KEY,
     SONG_PICKER_FAVORITES_ONLY_KEY,
@@ -56,11 +56,18 @@ class BrowseUnionAcceptance(unittest.TestCase):
     def test_browse3_one_genre_only(self) -> None:
         rows = self.result(genres=["Jazz"])
         self.assertTrue(rows)
-        self.assertTrue(all(row["genre"] == "Jazz" for row in rows))
+        # Membership, not primary genre.
+        self.assertTrue(all("Jazz" in song_genres(row) for row in rows))
 
     def test_browse4_two_genres_are_union(self) -> None:
         rows = self.result(genres=["Jazz", "Rock"])
-        self.assertEqual({row["genre"] for row in rows}, {"Jazz", "Rock"})
+        # Every row carries at least one of the two; the set of PRIMARY
+        # genres is wider than {Jazz, Rock} now that songs join a second
+        # genre (Chameleon is Funk+Jazz).
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertTrue({"Jazz", "Rock"} & set(song_genres(row)),
+                            f"{row['title']} has {song_genres(row)}")
 
     def test_browse5_favorites_only(self) -> None:
         self.assertEqual(

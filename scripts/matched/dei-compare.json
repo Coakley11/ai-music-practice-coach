@@ -1,0 +1,82 @@
+{
+ "baseline_summary": "128 failed, 5469 passed, 18 skipped, 24 warnings, 1 error, 1481 subtests passed in 1561.77s (0:26:01)",
+ "candidate_summary": "142 failed, 5455 passed, 18 skipped, 22 warnings, 1 error, 1541 subtests passed in 1465.94s (0:24:25)",
+ "baseline_ids": 5365,
+ "candidate_ids": 5365,
+ "only_baseline": [],
+ "only_candidate": [],
+ "changed": {
+  "tests/test_all_fifteen_requested_songs.py::TestAllFifteenArePresent::test_no_unrelated_song_was_added_to_pad_the_count": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_all_fifteen_requested_songs.py::TestAllFifteenArePresent::test_the_catalog_grew_by_exactly_fifteen": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_beginner_chord_simplification.py::CatalogBeginnerChordTests::test_beginner_never_turns_minor_into_major": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_browse_library_search.py::TestGenreFilterIntegration::test_genre_filter_alone_no_search_text": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_browse_library_search.py::TestGenreFilterIntegration::test_search_combined_with_genre_filter_is_AND": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_catalog_continuation_regressions.py::test_search_genres_favorites_union_has_no_duplicates_or_hidden_members": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_qa22_37_catalog_browse.py::TestBrowse::test_genre_filter": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_qa22_37_catalog_exclusions.py::TestAdditiveWithExclusions::test_search_deleted_returns_to_other_sources_and_empty_union_is_empty": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_qa22_37_catalog_exclusions.py::TestAdditiveWithExclusions::test_union_search_genre_favorites_unique": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_qa_browse_empty_default.py::TestEachCriterionAlone::test_genre_alone": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_qa_browse_empty_default.py::TestUnionAndRemoval::test_build_up_then_peel_back": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_song_card_art.py::test_every_catalog_genre_has_lower_body_artwork_css": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_songs_search_query_semantics.py::BrowseUnionAcceptance::test_browse3_one_genre_only": [
+   "PASSED",
+   "FAILED"
+  ],
+  "tests/test_songs_search_query_semantics.py::BrowseUnionAcceptance::test_browse4_two_genres_are_union": [
+   "PASSED",
+   "FAILED"
+  ]
+ },
+ "regressions": [
+  "tests/test_all_fifteen_requested_songs.py::TestAllFifteenArePresent::test_no_unrelated_song_was_added_to_pad_the_count",
+  "tests/test_all_fifteen_requested_songs.py::TestAllFifteenArePresent::test_the_catalog_grew_by_exactly_fifteen",
+  "tests/test_beginner_chord_simplification.py::CatalogBeginnerChordTests::test_beginner_never_turns_minor_into_major",
+  "tests/test_browse_library_search.py::TestGenreFilterIntegration::test_genre_filter_alone_no_search_text",
+  "tests/test_browse_library_search.py::TestGenreFilterIntegration::test_search_combined_with_genre_filter_is_AND",
+  "tests/test_catalog_continuation_regressions.py::test_search_genres_favorites_union_has_no_duplicates_or_hidden_members",
+  "tests/test_qa22_37_catalog_browse.py::TestBrowse::test_genre_filter",
+  "tests/test_qa22_37_catalog_exclusions.py::TestAdditiveWithExclusions::test_search_deleted_returns_to_other_sources_and_empty_union_is_empty",
+  "tests/test_qa22_37_catalog_exclusions.py::TestAdditiveWithExclusions::test_union_search_genre_favorites_unique",
+  "tests/test_qa_browse_empty_default.py::TestEachCriterionAlone::test_genre_alone",
+  "tests/test_qa_browse_empty_default.py::TestUnionAndRemoval::test_build_up_then_peel_back",
+  "tests/test_song_card_art.py::test_every_catalog_genre_has_lower_body_artwork_css",
+  "tests/test_songs_search_query_semantics.py::BrowseUnionAcceptance::test_browse3_one_genre_only",
+  "tests/test_songs_search_query_semantics.py::BrowseUnionAcceptance::test_browse4_two_genres_are_union"
+ ]
+}
