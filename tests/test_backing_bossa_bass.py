@@ -178,11 +178,12 @@ class TestChordDigest(unittest.TestCase):
         src = ROOT.joinpath("streamlit_music_practice_app.py").read_text(encoding="utf-8")
         self.assertIn('_BACKING_RENDERER_TAG = "arr_v5"', src)
         main = src[src.index("def _backing_signature_for_bpm") :][:2600]
-        self.assertIn(
-            "_backing_chord_digest(_backing_digest_sections, _audio_signature_key, selected_section_names),\n"
-            # A generated jam's performance plan is part of the renderer tag (Engine 2.0 slice 2).
-            "            _backing_arrangement_tag(performance=_backing_performance),",
+        # The digest comes right before the renderer tag; a generated jam's performance plan is part of the tag
+        # (Engine 2.0 slice 2) and so is a song's Horn section (BE2 batch 2: further keyword arguments may follow).
+        self.assertRegex(
             main,
+            r"_backing_chord_digest\(_backing_digest_sections, _audio_signature_key, selected_section_names\),\s*\n"
+            r"\s*_backing_arrangement_tag\(performance=_backing_performance[,)]",
         )
         self.assertIn("_backing_chord_digest(_secs, tgt, snap[\"section_names\"]),", src)
         self.assertIn("and _ck[-2] == _pf_digest", src)

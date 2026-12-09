@@ -97,9 +97,15 @@ def test_on_by_default_and_zero_turns_it_off(monkeypatch):
     from backing_sound_defaults import BASE_DEFAULTS, EXPERIMENTAL_SWITCHES
 
     monkeypatch.delenv(sacc.SWITCH, raising=False)
-    assert BASE_DEFAULTS[sacc.SWITCH] == "1" and sacc.SWITCH not in EXPERIMENTAL_SWITCHES
-    assert sacc.enabled() and sacc.renderer_tag() == f"+secarr{sacc.VERSION}.{ip.PLAN_VERSION}"
+    # Batch 2A (2026-12-08): on by default for the guitars and winds only; "1" is the full accompaniment (2B).
+    assert BASE_DEFAULTS[sacc.SWITCH] == "instruments" and sacc.SWITCH not in EXPERIMENTAL_SWITCHES
+    acoustic = sacc._acoustic_tag()
+    assert sacc.enabled() and not sacc.rhythm_enabled() and sacc.mode() == "instruments"
+    assert sacc.renderer_tag() == f"+secarr{sacc.VERSION}.{ip.PLAN_VERSION}i" + acoustic
     assert sacc.renderer_tag() in ba.drum_renderer_tag()
+    monkeypatch.setenv(sacc.SWITCH, "1")
+    assert sacc.enabled() and sacc.rhythm_enabled() and sacc.mode() == "full"
+    assert sacc.renderer_tag() == f"+secarr{sacc.VERSION}.{ip.PLAN_VERSION}" + acoustic
     for off in ("0", "off", "false"):
         monkeypatch.setenv(sacc.SWITCH, off)
         assert not sacc.enabled() and sacc.renderer_tag() == ""
@@ -110,7 +116,7 @@ def test_the_developer_line_lists_the_switch(monkeypatch):
     import backing_sound_status as S
 
     monkeypatch.delenv(sacc.SWITCH, raising=False)
-    assert "SECTION_ARRANGEMENT=1 (default)" in S.switches_line()
+    assert "SECTION_ARRANGEMENT=instruments (default)" in S.switches_line()
     monkeypatch.setenv(sacc.SWITCH, "0")
     assert "SECTION_ARRANGEMENT=0 (server)" in S.switches_line()
 
@@ -375,3 +381,31 @@ def test_render_on_is_finite_different_and_its_cost_is_small(form, monkeypatch):
     assert on.tobytes() != off.tobytes()
     print(f"\n{form}: section arrangement render {t_on:.2f} s vs off {t_off:.2f} s ({100 * (t_on / t_off - 1):+.0f} %)")
     assert t_on < t_off * 1.5 + 1.0
+
+
+# --- Batch 2A (2026-12-08): "instruments" plays the plan's guitars and winds only --------------------------------
+
+
+@pytest.mark.parametrize("form", ["pop", "jazz", "blues"])
+def test_instruments_mode_leaves_the_rhythm_section_exactly_as_off(form, monkeypatch):
+    """With the plan's guitar and winds silenced, "instruments" renders the same bytes as "0": the piano comping, drum
+    textures and fills, bass development and dynamic arc are untouched. Full mode ("1") is not (the test can tell)."""
+    monkeypatch.setenv("MUSIC_ACOUSTIC_GUITARS", "0")
+    monkeypatch.setenv("MUSIC_HORNS", "0")
+    monkeypatch.setenv(sacc.SWITCH, "0")
+    off = _render(form, bars=0)
+    monkeypatch.setenv(sacc.SWITCH, "instruments")
+    instruments = _render(form, bars=0)
+    assert instruments.tobytes() == off.tobytes()
+    monkeypatch.setenv(sacc.SWITCH, "1")
+    full = _render(form, bars=0)
+    assert full.shape == off.shape and not np.array_equal(full, off)
+
+
+def test_instruments_mode_plays_the_plans_guitar(monkeypatch):
+    monkeypatch.setenv(sacc.SWITCH, "instruments")
+    monkeypatch.setenv("MUSIC_HORNS", "0")
+    if not ba._ag.plays("acoustic_steel"):
+        pytest.skip("the acoustic guitar pack is not on this machine")
+    _render("pop", bars=0)
+    assert ba.LAST_MIX_STATS.get("acoustic_guitar") == "acoustic_steel"

@@ -36,7 +36,8 @@ def test_every_generator_ensemble_has_a_real_roster():
     assert rock.roles == ("guitar", "bass", "drums") and not rock.plays("keys")
 
 
-def test_members_without_a_renderer_are_reported_never_faked():
+def test_members_without_a_renderer_are_reported_never_faked(monkeypatch):
+    monkeypatch.setenv("MUSIC_HORNS", "0")  # horns are on by default since BE2 batch 2: "off" is explicit
     quartet = _plan(ensemble="Jazz quartet")
     assert quartet.unavailable == ("horns",)
     assert "horns" not in quartet.roles

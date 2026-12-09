@@ -2494,6 +2494,7 @@ def synthesize_chords_to_numpy(
     # (backing_section_accompaniment). Off and without horns: nothing is planned and the take renders as before.
     _horn_stage = bool(horns) and plan is None and pulses_per_bar == 4
     _sec_on = _sacc.enabled() and bool(chord_list)
+    _sec_rhythm = _sec_on and _sacc.rhythm_enabled()
     take_instrumentation = None
     sec_bars = None
     if _horn_stage or _sec_on:
@@ -2643,9 +2644,11 @@ def synthesize_chords_to_numpy(
             section_tex = plan.texture(section_tex, role)  # the jam's groove intensity, around the form
         # This section's part of the song's plan (MUSIC_SECTION_ARRANGEMENT; None when off: the bar as before).
         _sbar = sec_bars[idx] if sec_bars is not None and idx < len(sec_bars) else None
+        # The rhythm section's part of it (full mode only; "instruments" keeps the guitar's and winds' parts).
+        _sbar_rhythm = _sbar if _sec_rhythm else None
         _shaped_tex = section_tex  # the loudness is shaped from the texture the bar had before the plan's touches
-        if _sbar is not None:
-            section_tex = _sacc.adjust_texture(section_tex, _sbar)
+        if _sbar_rhythm is not None:
+            section_tex = _sacc.adjust_texture(section_tex, _sbar_rhythm)
         tex_bass = section_tex.bass if section_tex is not None else "groove"
         if section_tex is not None:
             if _shaped_tex is not None:
@@ -2654,9 +2657,9 @@ def synthesize_chords_to_numpy(
                     spread_scale=_bv.SECTION_SPREAD if upright_bus is not None else 1.0,
                 ) * fade_mul
             bar_patterns = _sa.apply_to_grid(bar_patterns, section_tex, pulses_per_bar)
-        if _sbar is not None:
-            intensity *= _sbar.dynamic  # the song's arc (a few percent)
-            bar_patterns = _sacc.adjust_grid(bar_patterns, _sbar, pulses_per_bar)
+        if _sbar_rhythm is not None:
+            intensity *= _sbar_rhythm.dynamic  # the song's arc (a few percent)
+            bar_patterns = _sacc.adjust_grid(bar_patterns, _sbar_rhythm, pulses_per_bar)
         # The plan's Rock orchestration (MUSIC_ARRANGEMENT_PLAN): the section's kick / snare / cymbal / bass rhythm, what
         # the right hand plays and the band's dynamic for the section. None for other styles and with the plan off.
         _kit_part = _ap.kit_part(arr_plan, idx) if (arr_plan is not None and pulses_per_bar == 4) else None
@@ -3043,7 +3046,7 @@ def synthesize_chords_to_numpy(
                     bar_index=idx + 1009 * loop_seed,
                     pulses_per_bar=pulses_per_bar,
                     lift=bool(section_tex is not None and section_tex.pad),
-                    **({"comp": _sbar.piano} if _sbar is not None else {}),
+                    **({"comp": _sbar_rhythm.piano} if _sbar_rhythm is not None else {}),
                 )
                 pianist.perform(
                     keys_bus, sr, _played,
@@ -3519,7 +3522,8 @@ def synthesize_chords_to_numpy(
                         fill_rate=float(plan.drums.fills) if plan is not None else 1.0,
                         # The section plan's fill size (not for a jam drummer asked to leave space: their own rate).
                         fill=(_arr_bar.fill if _arr_bar is not None else (
-                            _sbar.fill if _sbar is not None and (plan is None or float(plan.drums.fills) >= 1.0) else "")),
+                            _sbar_rhythm.fill if _sbar_rhythm is not None and (plan is None or float(plan.drums.fills) >= 1.0)
+                            else "")),
                         move_rate=(_arr_bar.move_rate if _arr_bar is not None else 1.0),
                     )
                 ),

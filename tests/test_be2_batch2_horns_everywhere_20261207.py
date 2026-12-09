@@ -38,7 +38,9 @@ def test_the_room_is_part_of_the_take(monkeypatch):
     monkeypatch.setattr(ch, "trombone_playable", lambda: True)
     plain = ch.take_tag(("trumpet", "tenor"))
     roomy = ch.take_tag(horns)
-    assert plain and roomy != plain and roomy.startswith(plain)  # a tenor player's take is never a pianist's
+    # A tenor player's take is never a pianist's (the room marker is in its identity; the flute-vibrato marker, when
+    # present, closes both tags, so the roomy tag need not start with the plain one).
+    assert plain and roomy != plain and "+roomh" in roomy and "+roomh" not in plain
 
 
 def test_a_horn_player_gets_more_rests_shorter_runs_and_a_lower_level():

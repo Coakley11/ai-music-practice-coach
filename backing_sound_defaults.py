@@ -25,7 +25,9 @@ BASE_DEFAULTS: dict[str, str] = {
     # BE2 batch 2 (user 2026-12-07): the song's instrumentation plan played by the rhythm section, section by section
     # (backing_section_accompaniment: piano comping / voicing, drum variations and fills, bass development, Rock
     # guitar parts, the song's dynamic arc). "0" renders every take exactly as before.
-    "MUSIC_SECTION_ARRANGEMENT": "1",
+    # BE2 batch 2A (2026-12-08): "instruments" -- the plan's guitars and winds by section, the rhythm section as before;
+    # "1" (batch 2B) adds the rhythm section's part.
+    "MUSIC_SECTION_ARRANGEMENT": "instruments",
 }
 
 # Shown on the developer line; OFF unless the server sets them.

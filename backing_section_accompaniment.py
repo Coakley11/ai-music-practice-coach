@@ -47,8 +47,28 @@ VERSION = 1
 HEAD, OUT = "head", "out"
 
 
+# "instruments" (BE2 batch 2A): the plan's guitar and winds play section by section, while the rhythm section (piano
+# comping, drum textures and fills, bass development, the dynamic arc) plays exactly as with the switch off.
+# Any other "on" value is the full section-by-section accompaniment (batch 2B).
+INSTRUMENTS = "instruments"
+
+
+def mode() -> str:
+    """'off', 'instruments' or 'full'."""
+    raw = str(_sound_switch(SWITCH) or "").strip().lower()
+    if raw in {"", "0", "off", "false", "no"}:
+        return "off"
+    return INSTRUMENTS if raw in {INSTRUMENTS, "instrument", "instr"} else "full"
+
+
 def enabled() -> bool:
-    return str(_sound_switch(SWITCH) or "").strip().lower() not in {"", "0", "off", "false", "no"}
+    """The plan is made and its guitar plays (instruments or full)."""
+    return mode() != "off"
+
+
+def rhythm_enabled() -> bool:
+    """The rhythm section plays the plan too (full mode only)."""
+    return mode() == "full"
 
 
 def renderer_tag() -> str:
@@ -62,7 +82,7 @@ def renderer_tag() -> str:
     import backing_instrumentation_plan as _ip
 
     # + the recorded acoustic / archtop guitars ('' while none of their packs is on the server: no take changes).
-    return f"+secarr{VERSION}.{_ip.PLAN_VERSION}" + _acoustic_tag()
+    return f"+secarr{VERSION}.{_ip.PLAN_VERSION}" + ("" if rhythm_enabled() else "i") + _acoustic_tag()
 
 
 def _acoustic_tag() -> str:
