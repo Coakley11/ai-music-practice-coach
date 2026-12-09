@@ -9,7 +9,9 @@ LAST_BPM_SONG = "_last_bpm_song"
 BPM_WIDGET_KEY = "backing_track_bpm"
 
 BACKING_BPM_MIN = 20
-BACKING_BPM_MAX = 180
+# 240 (user 2026-12-09): catalog bebop tempos up to 226 (Donna Lee) play as written. 180 is a control range, not
+# an engine limit (the renderer takes any tempo). Multitrack keeps its own range (multitrack_project_tempo).
+BACKING_BPM_MAX = 240
 
 
 def normalize_backing_bpm(bpm: int | float) -> int:

@@ -296,7 +296,11 @@ def test_normalize_backing_bpm_clamps_extremes():
 
     assert normalize_backing_bpm(30) == 30
     assert normalize_backing_bpm(15) == BACKING_BPM_MIN
-    assert normalize_backing_bpm(200) == BACKING_BPM_MAX
+    assert normalize_backing_bpm(300) == BACKING_BPM_MAX
+    # 2026-12-09: the catalog's bebop tempos play as written (Donna Lee 226, Blues for Alice 200, Au Privave 184).
+    assert BACKING_BPM_MAX == 240
+    for bpm in (184, 200, 226):
+        assert normalize_backing_bpm(bpm) == bpm
 
 
 def test_sync_backing_bpm_from_slider_updates_canonical_keys():
