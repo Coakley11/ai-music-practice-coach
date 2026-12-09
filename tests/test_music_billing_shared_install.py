@@ -48,6 +48,7 @@ def test_customer_retry_is_stable_across_email_changes_and_every_request_is_vers
     class Response:
         ok = True
         def json(self): return {'id': 'cus_fixture'}
+        status_code = 200
     monkeypatch.setattr('monetization_service.requests.request', lambda *a, **k: calls.append((a,k)) or Response())
     gateway = StripeHttpGateway('sk_test_fixture')
     gateway.create_customer(app_user_id='private-owner', email='first@example.test')
@@ -66,6 +67,7 @@ def test_checkout_gateway_sends_same_expiry_key_and_app_metadata(monkeypatch):
     class Response:
         ok = True
         def json(self): return {'id': 'cs_test_fixture'}
+        status_code = 200
     monkeypatch.setattr('monetization_service.requests.request', lambda *a, **k: calls.append((a,k)) or Response())
     gateway = StripeHttpGateway('sk_test_fixture')
     kwargs = dict(customer_id='cus_1', price_id='price_pro', app_user_id='owner',
@@ -84,6 +86,7 @@ def test_subscription_lookup_fails_closed_on_incomplete_or_conflicting_list(monk
     class Response:
         ok = True
         def __init__(self, value): self.value = value
+        status_code = 200
         def json(self): return self.value
     monkeypatch.setattr('monetization_service.requests.request', lambda method,url,**k: Response(
         {'id':'cus_1','livemode':False,'metadata':{'app':'music','app_user_id':'owner'}}

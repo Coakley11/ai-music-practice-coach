@@ -65,6 +65,26 @@ def test_free_to_pro_and_renewal_with_current_item_period(runtime):
     assert store.entitlement_for_user('user-1').current_period_end == end + timedelta(days=30)
 
 
+def test_checkout_and_portal_require_webhook_configuration(runtime):
+    store, stripe, _, _ = runtime
+    config = replace(_config(), stripe_webhook_secret='')
+    assert not config.webhook_enabled and not config.checkout_enabled
+    service = CheckoutService(config,store,stripe)
+    with pytest.raises(BillingUnavailable): service.create(VerifiedUser('user-1'),interval='monthly')
+    with pytest.raises(BillingUnavailable): service.portal(VerifiedUser('user-1'))
+    assert not stripe.checkout_calls and not stripe.portal_calls
+
+
+def test_webhook_can_be_ready_while_checkout_stays_disabled(runtime):
+    store, stripe, _, _ = runtime
+    config = replace(_config(), public_base_url='')
+    assert config.webhook_enabled and not config.checkout_enabled
+    event = _event(stripe.subscriptions['sub_1'],event_id='evt_webhook_only',created=100)
+    assert WebhookProcessor(config,store,stripe).process(event) == 'processed'
+    assert store.entitlement_for_user('user-1').as_product_entitlement().grants_pro
+    assert store.entitlement_for_user('user-2') is None
+
+
 def test_scheduled_cancellation_expires_without_final_webhook(runtime):
     store, stripe, _, clock = runtime
     sub = stripe.subscriptions['sub_1']
@@ -255,6 +275,7 @@ def test_gateway_creates_portal_with_server_credentials_only(monkeypatch):
     class Response:
         ok = True
         def __init__(self, method): self.method = method
+        status_code = 200
         def json(self): return ({'id':'cus_1','livemode':False,'metadata':{'app':'music','app_user_id':'owner'}}
                                if self.method=='GET' else {'url': 'https://billing.stripe.com/p/test'})
     monkeypatch.setattr('monetization_service.requests.request', lambda *a, **k: calls.append((a,k)) or Response(a[0]))

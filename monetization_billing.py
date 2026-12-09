@@ -260,6 +260,7 @@ class CheckoutService:
         self.stripe = stripe
 
     def create(self, user: VerifiedUser, *, interval: str) -> Mapping[str, Any]:
+        self._require_staging_user(user)
         if not user.valid:
             raise AuthenticationRequired("A verified account is required for checkout")
         if not self.config.test_mode or not self.config.checkout_enabled:
@@ -297,6 +298,7 @@ class CheckoutService:
         )
 
     def portal(self, user: VerifiedUser) -> Mapping[str, Any]:
+        self._require_staging_user(user)
         if not user.valid:
             raise AuthenticationRequired("A verified account is required")
         if not self.config.test_mode or not self.config.checkout_enabled:
@@ -313,6 +315,11 @@ class CheckoutService:
         if url.scheme != "https" or url.hostname != "billing.stripe.com":
             raise BillingError("Invalid portal session response")
         return {"url": session["url"]}
+
+    def _require_staging_user(self, user):
+        allowed = self.config.staging_allowed_users
+        if allowed is not None and allowed.get(user.email) != user.user_id:
+            raise AuthenticationRequired('Approved staging sign-in required')
 
 
 def verify_stripe_signature(
@@ -468,6 +475,9 @@ class WebhookProcessor:
         owner = self.store.customer_by_stripe_id(customer_id)
         if not owner:
             raise BillingError("Stripe customer has no trusted owner")
+        if (self.config.staging_allowed_users is not None
+                and owner.app_user_id not in self.config.staging_allowed_users.values()):
+            raise BillingError('Subscription owner is outside staging scope')
         for claimed_user in (obj.get("client_reference_id"), (obj.get("metadata") or {}).get("app_user_id")):
             if claimed_user and claimed_user != owner.app_user_id:
                 raise BillingError("Event metadata conflicts with customer ownership")
@@ -527,6 +537,9 @@ class WebhookProcessor:
             raise BillingError("Subscription cannot be bound to a verified application user")
         if customer is None:
             raise BillingError("Stripe customer has no trusted owner")
+        if (self.config.staging_allowed_users is not None
+                and user_id not in self.config.staging_allowed_users.values()):
+            raise BillingError('Subscription owner is outside staging scope')
         product_id, price_id, period_end = _subscription_terms(subscription, self.config.known_price_ids)
         return SubscriptionRecord(
             app_user_id=user_id,

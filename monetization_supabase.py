@@ -75,8 +75,9 @@ class _RestClient:
                 "Prefer": prefer,
             },
             timeout=12,
+            allow_redirects=False,
         )
-        if not response.ok:
+        if not 200 <= response.status_code < 300:
             raise BillingError(f"Supabase billing request failed ({response.status_code})")
         if not response.content:
             return None
