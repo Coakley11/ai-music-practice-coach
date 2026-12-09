@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import sys
 from activity_time import utc_now_iso
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -141,7 +142,7 @@ def save_local_app_state(app: str, state: dict[str, Any]) -> None:
             payload = {}
     payload[app] = {
         **state,
-        "updated_at": utc_now_iso(),  # stored in UTC like every other stamp (was naive server-local)
+        "updated_at": datetime.now().isoformat(timespec="seconds"),
     }
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
