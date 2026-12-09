@@ -17,22 +17,10 @@ from music_billing_staging_middleware import StagingBoundary
 from monetization_billing import CustomerRecord, InMemoryBillingStore
 from monetization_service import app
 from monetization_staging_config import validate_staging_environment
+from staging.music_billing import frontend as f
+from tests.test_music_billing_staging_frontend import UID, OTHER, EMAIL, access, settings, token
 from tests.test_music_staging import env
 from tests.test_monetization_m2 import FakeStripe, _config, _event, _subscription
-
-
-import base64
-UID = '11111111-1111-4111-8111-111111111111'
-OTHER = '22222222-2222-4222-8222-222222222222'
-EMAIL = 'music-billing-test-a@example.invalid'
-
-def token(data):
-    payload = base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip('=')
-    return 'fixture.' + payload + '.fixture'
-
-def access(**changes):
-    return token({'sub': UID, 'iss': ORIGIN + '/auth/v1', 'role': 'authenticated',
-                  'aud': 'authenticated', 'exp': time.time() + 3600} | changes)
 
 THIRD = '33333333-3333-4333-8333-333333333333'
 
@@ -61,11 +49,25 @@ def isolated(monkeypatch):
 ])
 def test_bad_or_missing_policy_blocks_both_sides(raw):
     with pytest.raises(AccessDenied): parse_allowed_users(raw)
+    with pytest.raises(f.StagingError): f.load_settings(settings() | {ALLOWLIST_ENV:raw}, {})
     with pytest.raises(ValueError): validate_staging_environment(env() | {ALLOWLIST_ENV:raw})
 
 
+@pytest.mark.parametrize('changes', [
+    {'sub':THIRD}, {'sub':'invalid'}, {'role':'anon'}, {'role':'service_role'},
+    {'exp':0}, {'exp':float('nan')}, {'exp':float('inf')},
+    {'aud':'other'}, {'iss':'https://other.supabase.co/auth/v1'}, {'is_anonymous':True},
+])
+def test_invalid_or_unapproved_claims_never_reach_provider(changes):
+    client = f.Client(f.load_settings(settings(), {}))
+    with pytest.raises(f.StagingError): client.identity(access(**changes))
+    with pytest.raises(AccessDenied): token_subject(access(**changes), client.settings.allowed_users)
 
 
+@pytest.mark.parametrize('email', ['other@example.invalid','real@example.com',''])
+def test_unapproved_email_never_starts_password_auth(email):
+    client = f.Client(f.load_settings(settings(), {}))
+    with pytest.raises(f.StagingError): client.sign_in(email,'fixture-only')
 
 
 @pytest.fixture
@@ -230,3 +232,15 @@ def test_backend_provider_redirects_are_rejected_without_parsing(monkeypatch,pro
             StripeHttpGateway('sk_test_fixture')._request('GET','customers/cus_fixture')
         else:
             _RestClient(ORIGIN,'fixture-key').request('GET','music_billing_entitlements')
+
+
+def test_frontend_login_budget_blocks_repeated_auth_requests(monkeypatch):
+    client=f.Client(f.load_settings(settings(), {}))
+    calls=[]
+    def fail_login(*args,**kwargs):
+        calls.append(1)
+        raise f.StagingError('Sign-in failed')
+    monkeypatch.setattr(client,'call',fail_login)
+    for _ in range(11):
+        with pytest.raises(f.StagingError): client.sign_in(EMAIL,'fixture-only')
+    assert len(calls) == 10
