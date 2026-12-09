@@ -105,8 +105,9 @@ class OwnerSettingsTests(unittest.TestCase):
         }
         got = owner_jam_performance_settings(session, "jam_session_generator")
         self.assertEqual(got, {"intensity": "Light", "level": "Advanced", "ensemble": "Rock trio"})
-        # Style Jam has no ensemble of its own: its style's band.
-        self.assertEqual(owner_jam_performance_settings(session, "style_jam")["ensemble"], "")
+        # Style Jam has no ensemble of its own: its style's band (with the Horn section off; on, the horn section).
+        with mock.patch.dict(os.environ, {"MUSIC_HORNS": "0"}):  # horns are on by default since BE2 batch 2 (user 2026-12-07): "not available" is the switch-off case
+            self.assertEqual(owner_jam_performance_settings(session, "style_jam")["ensemble"], "")
 
 
 class HandoffTests(unittest.TestCase):
@@ -213,7 +214,8 @@ class PlanGateTests(unittest.TestCase):
         self.assertEqual(a.tag(), b.tag())
 
     def test_card_names_the_band_that_plays_and_what_is_missing(self) -> None:
-        quartet = resolve_performance_plan(style="Jazz swing", ensemble="Jazz quartet")
+        with mock.patch.dict(os.environ, {"MUSIC_HORNS": "0"}):  # horns are on by default since BE2 batch 2 (user 2026-12-07): "not available" is the switch-off case
+            quartet = resolve_performance_plan(style="Jazz swing", ensemble="Jazz quartet")
         self.assertEqual(band_summary(quartet), "Piano, bass, drums · horns not available yet")
         latin = resolve_performance_plan(style="Bossa nova", ensemble="Latin quartet")
         self.assertIn("Latin percussion not available yet", band_summary(latin))
@@ -237,7 +239,8 @@ class CardTests(unittest.TestCase):
         ctx = _sealed_context(session, "jam_session_generator")
         set_backing_context(session, ctx)
         st = MagicMock()
-        render_backing_creative_context_card(st, ctx, session, applied_bpm=120, applied_groove="Jazz swing")
+        with mock.patch.dict(os.environ, {"MUSIC_HORNS": "0"}):  # horns are on by default since BE2 batch 2 (user 2026-12-07): "not available" is the switch-off case
+            render_backing_creative_context_card(st, ctx, session, applied_bpm=120, applied_groove="Jazz swing")
         html = " ".join(str(c.args[0]) for c in st.markdown.call_args_list if c.args)
         self.assertIn("Intensity · Heavy", html)
         self.assertIn("Band · Piano, bass, drums · horns not available yet", html)

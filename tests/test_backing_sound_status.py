@@ -44,7 +44,7 @@ def test_unset_switches_play_the_recorded_band(clean) -> None:
     line = S.switches_line()
     assert "DRUM_KIT_V2=1 (default)" in line and "HORNS=1 (default)" in line and "BAND_BALANCE=off (default)" in line
     # BE2 batch 2: the section-by-section accompaniment is listed with the other default-on switches.
-    assert "SECTION_ARRANGEMENT=1 (default)" in line
+    assert "SECTION_ARRANGEMENT=instruments (default)" in line  # batch 2A default (2026-12-08)
 
 
 def test_the_server_setting_wins_over_the_default(clean) -> None:
