@@ -86,20 +86,21 @@ def staff_html(key: str = "Am", *, cycle: bool = False) -> str:
 
 
 _PAGE = """<!doctype html><html><head><meta charset="utf-8"></head><body><div data-testid="stApp"><div data-testid="stMain">
-<audio id="other" src="/short.wav" preload="auto"></audio>%s<iframe id="staff" style="width:760px;height:700px;border:0"></iframe>
+%s<iframe id="staff" style="width:760px;height:700px;border:0"></iframe>
 </div></div></body></html>"""
 
 # Reads, as often as the page runs, what plays and what is lit; keeps every interval in which they differ.
 _WATCH = r"""(cfg) => {
   const rows = cfg.rows, W = window; W.__bad = []; W.__n = 0; W.__marks = [];
   const open = {};
+  const plain = (s) => s.trim().replace(/\u266d/g, 'b').replace(/\u266f/g, '#');      // abcjs draws Bb7 as B\u266d7
   const shown = () => {
     const d = document.getElementById('staff').contentDocument;
     const c = d.querySelector('.pm-current-chord'), m = d.querySelector('.pm-current-measure');
     const mm = m && [...m.classList].find(x => /^abcjs-mm\d+$/.test(x));
     const paper = d.getElementById('paper');
     const first = paper && paper.querySelector('.abcjs-chord');
-    return { chord: c ? c.textContent.trim() : '', measure: mm ? Number(mm.slice(8)) : -1, tonic: first ? first.textContent.trim() : '' };
+    return { chord: c ? plain(c.textContent) : '', measure: mm ? Number(mm.slice(8)) : -1, tonic: first ? plain(first.textContent) : '' };
   };
   W.__shown = shown;
   const check = (name, ok, now, detail) => {
@@ -128,8 +129,9 @@ def _names() -> dict[str, list[str]]:
     return {k: [transpose_chord(c, semitone_distance("Am", k), reference_key=k) for c in chords] for k in CYCLE}
 
 
-def run(script, *, cycle: bool = False, width: int = 1280, server_key: str = "Am") -> dict:
-    """Open the page, run ``script(page)``, return what differed and for how long."""
+def run(script, *, cycle: bool = False, width: int = 1280, server_key: str = "Am", other: bool = True) -> dict:
+    """Open the page, run ``script(page)``, return what differed and for how long. ``other``: a second player (a
+    recording, an uploaded melody) is on the page before the take, as often happens on Backing."""
     from playwright.sync_api import sync_playwright
 
     html = staff_html(server_key, cycle=cycle)
@@ -150,7 +152,7 @@ def run(script, *, cycle: bool = False, width: int = 1280, server_key: str = "Am
                 "Content-Type": "audio/wav", "Accept-Ranges": "bytes", "Content-Length": str(end - start + 1),
                 **({"Content-Range": f"bytes {start}-{end}/{len(body)}"} if rng else {})})
         else:
-            route.fulfill(status=200, content_type="text/html", body=_PAGE % players)
+            route.fulfill(status=200, content_type="text/html", body=_PAGE % (('<audio id="other" src="/short.wav" preload="auto"></audio>' if other else '') + players))
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True, args=["--autoplay-policy=no-user-gesture-required"])
@@ -309,7 +311,9 @@ class EveryChordHasItsOwnSymbol(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    for title, script, kw in (("ordinary 1280", _play_ordinary, {}), ("ordinary 390", _play_ordinary, {"width": 390}),
+    for title, script, kw in (("ordinary 1280, only the take on the page", _play_ordinary, {"other": False}),
+                              ("cycling 1280, only its takes on the page", _play_cycle, {"cycle": True, "other": False}),
+                              ("ordinary 1280", _play_ordinary, {}), ("ordinary 390", _play_ordinary, {"width": 390}),
                               ("cycling 1280", _play_cycle, {"cycle": True}), ("cycling 390", _play_cycle, {"cycle": True, "width": 390})):
         r = run(script, **kw)
         wrong = {n: round(sum(b["ms"] for b in r["bad"] if b["name"] == n)) for n in ("measure", "chord", "key")}

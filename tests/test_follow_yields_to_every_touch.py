@@ -59,7 +59,7 @@ class TheHandWins(unittest.TestCase):
         act()
         y = app.evaluate("() => window.__y()")
         app.evaluate("() => { document.getElementById('chord').style.top = '5200px'; }")      # the music moves on, far away
-        for _ in range(13):                                                              # 2.6 s
+        for _ in range(10):                                                              # 2 s (the act itself took some)
             page.wait_for_timeout(200)
             self.assertEqual(app.evaluate("() => window.__y()"), y, "the page moved during the hold")
         app.wait_for_function("() => { const t = window.__chordTop(); return t > 0 && t < innerHeight - 60; }", timeout=3000)
@@ -78,7 +78,7 @@ class TheHandWins(unittest.TestCase):
         def act(page):
             page.mouse.move(600, 400)
             page.mouse.wheel(0, -900)
-            page.wait_for_timeout(250)
+            page.wait_for_timeout(700)          # the wheel's own glide is the person's scroll, not ours
 
         _open(self, lambda page, app: self._still_then_back(page, app, lambda: act(page)))
 

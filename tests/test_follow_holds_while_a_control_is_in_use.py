@@ -81,7 +81,9 @@ class TheSettingsButtonIsTheirOwnMove(unittest.TestCase):
     def test_the_anchor_script_keeps_the_jump_and_starts_the_hold(self) -> None:
         src = open(ssa.__file__, encoding="utf-8").read()
         self.assertIn('user_nav_js = "true" if safe in USER_NAV_ANCHORS else "false"', src)
-        self.assertIn("if (!userNav && ctl && ((ctl.suspended && ctl.suspended())", src)
+        # Since controller v9 every press holds, so a jump gives way to the person's scrolling, not to its own press.
+        self.assertIn("const held = ctl && (ctl.handScrolling ? ctl.handScrolling()", src)
+        self.assertIn("if (!userNav && ctl && (held", src)
         self.assertIn("if (userNav && ctl && ctl.userNavigated) ctl.userNavigated('anchor');", src)
 
 
