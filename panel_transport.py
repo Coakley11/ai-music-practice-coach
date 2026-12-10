@@ -94,10 +94,16 @@ __TAKE__
     var c = card();
     if (!c) return "";
     var s = c.btn.getAttribute("data-state");
-    if (s !== "playing" && s !== "paused") return "";
+    if (s === "stopped") return "";
     if (cycling()) {
-      try { return app.__kcCyclePressPauses() ? "playing" : "paused"; } catch (e) { return s; }
+      // The console decides, not the card: between two keys, and while a cycle is held, the card can say "starting",
+      // and a strip that went grey then left no Resume where the musician was reading. Only a cycle whose first take
+      // has not been loaded yet has nothing to control.
+      var take = sounding();
+      if (!take || !(take.el.currentSrc || take.el.src)) return "";
+      try { return app.__kcCyclePressPauses() ? "playing" : "paused"; } catch (e) { return s === "paused" ? "paused" : "playing"; }
     }
+    if (s !== "playing" && s !== "paused") return "";
     if (!c.pause || c.pause.hidden) return "";
     return c.pause.getAttribute("data-mode") === "resume" ? "paused" : "playing";
   }

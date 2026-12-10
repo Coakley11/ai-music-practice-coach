@@ -196,6 +196,16 @@ class KeyCycling(unittest.TestCase):
             _press(page, "original", "toggle")
             page.wait_for_timeout(150)
             self.assertEqual(set(page.evaluate(modes)), {"resume"})
+            # Held for a while: the card, which was not told, says "starting". Every strip still offers Resume.
+            page.wait_for_timeout(1500)
+            self.assertEqual(page.evaluate(_LOOK.replace("'take'", "'kc-buf-0'"))["card"], "starting")
+            self.assertEqual(set(page.evaluate(_LOOK.replace("'take'", "'kc-buf-0'"))["strips"].values()), {"resume"})
+            _press(page, "ami", "toggle")
+            page.wait_for_timeout(150)
+            self.assertEqual(set(page.evaluate(modes)), {"pause"})
+            _press(page, "original", "toggle")
+            page.wait_for_timeout(150)
+            page.evaluate("() => { window.__log = ['press']; }")
             _press(page, "practice", "loop")
             page.wait_for_timeout(200)
             self.assertEqual(page.evaluate("() => window.__log"), ["press", "seek 6"])      # the loop it was in, and it plays
