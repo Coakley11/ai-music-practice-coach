@@ -132,6 +132,25 @@ class TheHandWins(unittest.TestCase):
 
         _open(self, body)
 
+    def test_the_hold_survives_an_open_uploaded_melody(self) -> None:
+        """Measured in the app: with an uploaded melody open and no staff lit for a moment, the hold was forgotten and the
+        next lit measure took the page 1.7 s after a wheel scroll."""
+        def body(page, app):
+            app.evaluate("""() => { const d = document.createElement('div'); d.className = 'st-key-bk_upref_x'; d.innerHTML = '<details open><summary>PDF</summary></details>';
+              document.getElementById('chart').appendChild(d); const p = window.top.__lsFollow.providers[0]; p.priority = 20; window.__lit = true; p.hasCurrent = () => window.__lit; }""")
+            page.mouse.move(600, 400)
+            page.mouse.wheel(0, -900)
+            page.wait_for_timeout(700)
+            y = app.evaluate("() => window.__y()")
+            app.evaluate("() => { window.__lit = false; }")
+            page.wait_for_timeout(600)
+            app.evaluate("() => { window.__lit = true; document.getElementById('chord').style.top = '5200px'; window.top.__lsFollow.request('lead-sheet', document.getElementById('chord'), { why: 'measure' }); }")
+            for _ in range(6):
+                page.wait_for_timeout(200)
+                self.assertEqual(app.evaluate("() => window.__y()"), y)
+
+        _open(self, body)
+
     def test_moving_the_mouse_does_not_stop_the_follow(self) -> None:
         def body(page, app):
             app.evaluate("() => { document.getElementById('chord').style.top = '5200px'; }")

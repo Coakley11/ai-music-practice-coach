@@ -12,7 +12,9 @@ the Backing timeline); otherwise nothing moves the page. Closing the leader hand
 and among several section staves the one that lit a measure most recently leads. A melody with no measure alignment (an uploaded
 PDF, a staff without a timeline) never registers, so it never claims the page. My Uploaded Melodies (user, 2026-11-20):
 while any uploaded panel is open the musician is reading it by hand, so only the Original Melody may lead; with it
-closed nothing moves the page (no hold either -- closing the last panel hands the page to the Lead Sheet at once).
+closed nothing moves the page. The three-second hold counts there too (user, 2026-12-10). It used to be cleared while a
+panel was open and no staff was lit, so the next lit measure took the page from under a scroll 1.7 s old (measured in
+the app, 2026-12-10: 4833 -> 6460 px).
 
 That is the only code that moves the page. It never fights the person: while they scroll -- for as long as they
 like -- it holds still, and it waits three seconds after their LAST manual scroll (user, 2026-11-18: the three
@@ -834,9 +836,6 @@ _CONTROLLER_JS = r"""
   var timer = top.setInterval(function () {
     try {
       watchAll();
-      // Scrolling an uploaded PDF while it is the reason nothing follows leaves no hold behind: closing the last
-      // panel hands the page to the next display at once, not three seconds later (a held pointer still holds).
-      if (C.blocked() && !activeProvider()) { C.lastInteraction = 0; C.wasSuspended = false; }
       keepTick();
       var s = C.suspended();
       // The leading surface changed (the melody opened, closed, or another section's staff lit up): go to
