@@ -19,7 +19,7 @@ PANELS = {"practice": "Practice Melody", "original": "Original Melody", "uploade
 _PAGE = """<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0"><div data-testid="stApp"><div data-testid="stMain" style="height:100vh;overflow:auto">
 <div class="st-key-backing_card_transport_row"><iframe id="card" src="/card" style="width:100%%;height:56px;border:0"></iframe></div>
 <audio id="take" src="/take.wav" preload="auto"></audio>%s<div style="height:2000px"></div></div></div></body></html>"""
-_PANEL = """<details open id="panel-%s"><summary>%s</summary><div class="st-key-bk_panel_transport_%s"><iframe id="strip-%s" src="/strip/%s" style="width:100%%;height:46px;border:0"></iframe></div><div style="height:900px">music</div></details>"""
+_PANEL = """<details open id="panel-%s" style="overflow:hidden"><summary>%s</summary><div data-testid="stLayoutWrapper"><div class="st-key-bk_panel_transport_%s" style="display:flex"><div style="display:flex;width:100%%"><iframe id="strip-%s" src="/strip/%s" style="width:100%%;height:46px;border:0"></iframe></div></div></div><div style="height:900px">music</div></details>"""
 
 # The server's side of the card: it renders with the intent of the last command it was sent.
 _SERVER = """() => { window.__sent = []; const card = document.getElementById('card').contentWindow;
@@ -208,8 +208,17 @@ class KeyCycling(unittest.TestCase):
             page.evaluate("() => { window.__log = ['press']; }")
             _press(page, "practice", "loop")
             page.wait_for_timeout(200)
-            self.assertEqual(page.evaluate("() => window.__log"), ["press", "seek 6"])      # the loop it was in, and it plays
+            self.assertEqual(page.evaluate("() => window.__log"), ["press", "seek 6"])      # paused: the loop it was in, and it plays
             self.assertEqual(set(page.evaluate(modes)), {"pause"})
+            # Playing: the sounding take only moves back, with no pause and no seek-and-play restart.
+            page.evaluate("""() => { const a = document.getElementById('kc-buf-0'); a.currentTime = 8.5; window.__log = []; window.__paused = 0;
+              a.addEventListener('pause', () => { window.__paused += 1; }); }""")
+            page.wait_for_timeout(150)
+            _press(page, "practice", "loop")
+            page.wait_for_timeout(200)
+            after = page.evaluate("() => [window.__log, window.__paused, document.getElementById('kc-buf-0').paused, document.getElementById('kc-buf-0').currentTime]")
+            self.assertEqual(after[:3], [[], 0, False])
+            self.assertTrue(6.0 <= after[3] < 6.6, after[3])
             self.assertEqual(page.evaluate("() => document.getElementById('kc-buf-0').getAttribute('data-kc-sounding')"), "Dm")
 
         _open(self, body)

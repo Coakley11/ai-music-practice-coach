@@ -151,7 +151,16 @@ __TAKE__
     if (!take) return;
     var start = 0;
     (P.loops || [0]).forEach(function (t) { if (t <= take.t + 0.02) start = t; });
-    if (cycling()) { if (typeof app.__kcSeekAndPlay === "function") app.__kcSeekAndPlay(start); }
+    if (cycling() && take.playing) {
+      // Playing: the sounding take only moves, as in ordinary Backing. Key Cycling's seek-and-play pauses it and restarts
+      // it from timers; with the Lead Sheet closed that restart came 1-1.5 s late, or never (full app, 2026-12-10: 1 of 3
+      // presses left both buffers paused at 0:00). The key and the cycle are untouched either way.
+      take.el.currentTime = start;
+      try { app.__kcLastSeekT = start; } catch (e4) {}
+      try { app.document.querySelectorAll("iframe").forEach(function (f) {
+        try { if (f.contentWindow && typeof f.contentWindow.__kcRestartChordFollow === "function") f.contentWindow.__kcRestartChordFollow(start); } catch (e5) {} }); } catch (e6) {}
+    }
+    else if (cycling()) { if (typeof app.__kcSeekAndPlay === "function") app.__kcSeekAndPlay(start); }   // paused: it rewinds and plays
     else {
       take.el.currentTime = start;
       // Resume after a rerun re-created the player starts from the card's record of the place.
@@ -165,14 +174,24 @@ __TAKE__
       if (h && d.open) h.click();
     } catch (e) {}
   });
-  // It stays at the top of the window while its panel is being read: a long melody is many screens tall.
+  // It stays at the top of the window while its panel is being read: a long melody is many screens tall. Streamlit wraps
+  // an element in boxes of its own height, where nothing can stick, so the outermost of those is the one that is pinned;
+  // and a box that clips its content (the panel) is told to clip without becoming a scroller, or it would pin to that.
   function pin() {
     try {
-      var box = window.frameElement.closest('[class*="' + P.slot + '"]'), hd = app.document.querySelector('[data-testid="stHeader"]');
-      if (!box) return;
-      var top = hd ? Math.max(0, Math.round(hd.getBoundingClientRect().bottom)) : 0;
-      if (box.style.position === "sticky" && box.style.top === top + "px") return;
-      box.style.cssText += ";position:sticky;top:" + top + "px;z-index:20;background:rgba(255,255,255,.94);border-radius:10px;";
+      var box = window.frameElement.closest('[class*="' + P.slot + '"]'), panel = box && box.closest("details");
+      var hd = app.document.querySelector('[data-testid="stHeader"]'), main = app.document.querySelector('[data-testid="stMain"]');
+      if (!box || !panel) return;
+      var h = box.getBoundingClientRect().height;
+      while (box.parentElement && box.parentElement !== panel && box.parentElement.getBoundingClientRect().height <= h + 4) box = box.parentElement;
+      for (var n = box.parentElement; n && n !== main && n !== app.document.body; n = n.parentElement) {
+        var cs = app.getComputedStyle(n);
+        if (cs.overflowY === "hidden" || cs.overflowX === "hidden") n.style.setProperty("overflow", "clip", "important");
+      }
+      var top = (hd ? Math.max(0, Math.round(hd.getBoundingClientRect().bottom)) : 0) + "px";
+      if (app.getComputedStyle(box).position === "sticky" && box.style.top === top) return;
+      box.style.setProperty("position", "sticky", "important"); box.style.setProperty("top", top, "important");
+      box.style.zIndex = "20"; box.style.background = "#fff"; box.style.borderRadius = "10px";
     } catch (e) {}
   }
   paint(); pin();
