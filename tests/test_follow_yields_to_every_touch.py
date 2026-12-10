@@ -119,7 +119,15 @@ class TheHandWins(unittest.TestCase):
     def test_a_glide_already_under_way_stops_at_the_touch(self) -> None:
         def body(page, app):
             app.evaluate("() => { window.__log = []; const m = document.getElementById('main'); m.addEventListener('scroll', () => window.__log.push([performance.now(), m.scrollTop])); document.getElementById('chord').style.top = '5600px'; }")
-            app.wait_for_function("() => window.__log.length > 2", timeout=3000)               # the automatic glide is moving
+            try:
+                app.wait_for_function("() => window.__log.length > 2", timeout=3000)           # the automatic glide is moving
+            except Exception:
+                # Some headless Chromium builds finish a smooth scrollTo in one jump (measured on a Windows laptop,
+                # 2026-12-10: one scroll event, straight to the target). Then no glide exists to interrupt, so this
+                # browser cannot test it; a skip says so instead of a pass or a false failure.
+                if app.evaluate("() => window.__log.length") <= 1:
+                    self.skipTest("this browser jumps instead of gliding: no glide to interrupt")
+                raise
             app.evaluate("() => { document.addEventListener('pointerdown', () => { window.__down = performance.now(); }, true); }")
             page.mouse.move(600, 400)
             page.mouse.down()
@@ -160,6 +168,30 @@ class TheHandWins(unittest.TestCase):
             app.wait_for_function("() => { const t = window.__chordTop(); return t > 0 && t < innerHeight - 60; }", timeout=2500)
 
         _open(self, body)
+
+
+class AStaffMeasureInView(unittest.TestCase):
+    """The staves' follow target is a box drawn BEHIND the measure's notes (melody_staff_follow.positionBox). Its own
+    notes are on top of it and must not count as covering it; a box pinned over it on the page still does."""
+
+    def test_its_own_notes_do_not_hide_it_but_a_pinned_strip_does(self) -> None:
+        def body(page, app):
+            return app.evaluate("""() => { const C = window.top.__lsFollow, NS = 'http://www.w3.org/2000/svg', m = document.getElementById('main');
+              const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', '400'); svg.setAttribute('height', '120');
+              svg.style.cssText = 'position:absolute;left:0;top:' + (m.scrollTop + 300) + 'px';
+              const box = document.createElementNS(NS, 'rect'); box.setAttribute('x', '10'); box.setAttribute('y', '10'); box.setAttribute('width', '300'); box.setAttribute('height', '100'); box.setAttribute('fill', '#fde');
+              svg.appendChild(box);
+              [[40, 60], [160, 60], [160, 35], [160, 85]].forEach(([x, y]) => { const n = document.createElementNS(NS, 'rect'); n.setAttribute('x', x - 30); n.setAttribute('y', y - 14); n.setAttribute('width', '60'); n.setAttribute('height', '28'); n.setAttribute('fill', '#000'); svg.appendChild(n); });
+              document.getElementById('chart').appendChild(svg);
+              const own = C.notVisible(box);
+              const strip = document.createElement('div'); strip.style.cssText = 'position:fixed;left:0;width:100%;height:120px;background:#fff;top:' + Math.round(svg.getBoundingClientRect().top) + 'px';
+              document.body.appendChild(strip);
+              const pinned = C.notVisible(box);
+              return [own, pinned && pinned.why]; }""")
+
+        own, pinned = _open(self, body)
+        self.assertIsNone(own, "its own notes were taken for something covering it")
+        self.assertEqual(pinned, "covered")
 
 
 class TheInnerChartToo(unittest.TestCase):

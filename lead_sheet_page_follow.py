@@ -332,7 +332,13 @@ _CONTROLLER_JS = r"""
       if (!d) return null;
     }
     var e = d.elementFromPoint(x - ox, y - oy);
-    return (e && (e === el || el.contains(e))) ? null : (e || d.documentElement);
+    if (e && (e === el || el.contains(e))) return null;
+    // A staff's highlight box is drawn behind its own measure, so the notes, chord names and lines of that drawing are
+    // on top of it without hiding it (measured 2026-12-10, Original Melody: "covered" by its own notes while in full
+    // view, so the catch-up re-centred a measure that could be read).
+    var svg = e && el.ownerSVGElement;
+    if (svg && svg.contains(e)) return null;
+    return e || d.documentElement;
   }
   // The fixed / sticky box a covering element belongs to, in top-window coordinates, or null. ``inFrame``: that box is
   // pinned inside a frame, not on the page -- Karaoke's Live Follow-Along Player is sticky at the top of its own
