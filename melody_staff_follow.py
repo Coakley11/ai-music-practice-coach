@@ -28,15 +28,9 @@ from typing import Any, Callable, Mapping, Sequence
 #: Outside the frame on purpose -- the frame's own HTML is then the same in every key, so a key change never reloads it.
 CYCLE_KEY_MARKER_CLASS = "pm-cycle-key"
 
-_FOLLOW_JS = r"""
-(function () {
-  var PM = __PM__;
-  var measureTimeline = PM.timeline || [];
-  if (!measureTimeline.length) return;
-  var app;
-  try { app = window.parent; void app.document.body; } catch (e) { return; }
-
-  // ---- the take that sounds now -------------------------------------------------------------------------------
+#: JavaScript shared with the panels' transport strip (``panel_transport``): which take sounds, where, in which key.
+#: Uses ``app`` (the window that holds the Streamlit app) and ``lastEnd`` (seconds) from the code around it.
+SOUNDING_TAKE_JS = r"""  // ---- the take that sounds now -------------------------------------------------------------------------------
   function audible(a) {
     try { return !!a && !a.paused && !a.ended && !a.muted && Number(a.volume) > 0.01; } catch (e) { return false; }
   }
@@ -50,10 +44,8 @@ _FOLLOW_JS = r"""
       return String(a.getAttribute("data-kc-sounding") || "").trim();
     } catch (e) { return ""; }
   }
-  var lastEnd = 0;
-  measureTimeline.forEach(function (m) { lastEnd = Math.max(lastEnd, Number(m.end) || 0); });
-  // Ordinary Backing: the page's own player, or the Lead Sheet's in its frame. A take shorter than this staff's
-  // timeline is something else (an uploaded melody, a recording, a preview) and never moves the staff.
+  // Ordinary Backing: the page's own player, or the Lead Sheet's in its frame. A take shorter than
+  // ``lastEnd``, the timeline of whoever asks, is something else (an uploaded melody, a recording, a preview) and is never taken for the backing.
   function isBackingTake(a) {
     try {
       if (String(a.id || "").indexOf("kc-") === 0) return false;
@@ -97,7 +89,19 @@ _FOLLOW_JS = r"""
     if (!el) { current = null; return null; }
     return { el: el, t: Number(el.currentTime) || 0, playing: audible(el), key: "", cycle: false };
   }
+"""
 
+_FOLLOW_JS = r"""
+(function () {
+  var PM = __PM__;
+  var measureTimeline = PM.timeline || [];
+  if (!measureTimeline.length) return;
+  var app;
+  try { app = window.parent; void app.document.body; } catch (e) { return; }
+
+  var lastEnd = 0;
+  measureTimeline.forEach(function (m) { lastEnd = Math.max(lastEnd, Number(m.end) || 0); });
+__TAKE__
   // ---- the key on the staff -----------------------------------------------------------------------------------
   var LETTER = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   function keyId(k) {
@@ -295,12 +299,16 @@ _FOLLOW_JS = r"""
     highlightChord(match, t);
   }
 
+  // Paused at 0:00 (Back to loop start while paused) is a place in the music; stopped at 0:00 is not.
+  function pausedNow() {
+    try { return String((app.__backingTransportState || {}).transport || "") === "paused"; } catch (e) { return false; }
+  }
   function tick() {
     try {
       var take = sounding();
       if (order.length) showKey(keyNow(take));
       pmPlaying = !!(take && take.playing);
-      if (!take || (!take.playing && !(take.t > 0.05))) {       // stopped, or not started
+      if (!take || (!take.playing && !(take.t > 0.05) && !pausedNow())) {       // stopped, or not started
         pmMatched = false;
         if (lastKey !== null) clearHighlight();
       } else highlightFor(take.t);                              // playing, or paused / moved to this place
@@ -353,7 +361,8 @@ def staff_follow_js(
         "keys": [dict(k) for k in keys],
     }
     payload = json.dumps(config).replace("</", "<\\u002f")
-    return _FOLLOW_JS.replace("__MARKER__", CYCLE_KEY_MARKER_CLASS).replace("__PM__", payload)
+    code = _FOLLOW_JS.replace("__TAKE__", SOUNDING_TAKE_JS).replace("__MARKER__", CYCLE_KEY_MARKER_CLASS)
+    return code.replace("__PM__", payload)
 
 
 def cycle_key_marker_html(key: str) -> str:

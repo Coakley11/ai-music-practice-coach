@@ -28577,6 +28577,9 @@ elif _studio_page == "backing":
         with _pmb_expander(
             st, feature_label("practice_melody_generated", "Practice Melody"), _PMB_PANEL, _pmb_song_identity
         ):
+            from panel_transport import render_panel_transport as _pmb_transport
+
+            _pmb_transport(st, "Practice Melody", slot="practice", timeline=_follow_timeline, loops=form_loops)
             # Section-Focus-scoped display (Slice F1): if Backing is looping
             # specific section(s), show the matching melody section(s) --
             # the same structured sections from Slice A, never a second
@@ -28691,7 +28694,7 @@ elif _studio_page == "backing":
         try:
             from backing_melody_modes import render_uploaded_references
 
-            render_uploaded_references(st, st.session_state)
+            render_uploaded_references(st, st.session_state, timeline=_follow_timeline, loops=form_loops)
         except Exception:
             st.caption("Uploaded melodies could not be shown right now. The music is unaffected.")
 
@@ -28700,7 +28703,9 @@ elif _studio_page == "backing":
     try:
         from ami_backing_exercise import render_on_backing as _ami_bk_render
 
-        _ami_bk_render(st, song_identity=_pmb_song_identity, follow_timeline=_follow_timeline, render_abc_fn=render_abc)
+        _ami_bk_render(
+            st, song_identity=_pmb_song_identity, follow_timeline=_follow_timeline, render_abc_fn=render_abc, loops=form_loops
+        )
     except Exception:
         pass
 
@@ -28768,6 +28773,9 @@ elif _studio_page == "backing":
             _BK_OM_PANEL,
             f"{_bk_om_source}::{song}",
         ):
+            from panel_transport import render_panel_transport as _bk_om_transport
+
+            _bk_om_transport(st, "Original Melody", slot="original", timeline=_follow_timeline, loops=form_loops)
             st.caption(
                 f"The {'composed' if _bk_om_source == 'composition' else 'original'} melody for **{song}** · "
                 f"key **{chart_display_key}**. Chords, notes and lyrics follow the backing track."

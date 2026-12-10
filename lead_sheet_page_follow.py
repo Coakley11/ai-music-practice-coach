@@ -678,6 +678,7 @@ _CONTROLLER_JS = r"""
   var KEEP_MS = 15000, KEEP_SLACK = 24;
   var TRANSPORT_SEL = '[class*="st-key-backing_key_cycle_"], [class*="st-key-kc_transport_row"], '
     + '[class*="st-key-stop_backing_btn"], [class*="st-key-backing_card_transport"], #ls-mini-transport, '
+    + '[class*="st-key-bk_panel_transport_"], '
     + '#live-stop-btn, #live-loop-start-btn';
   C.keep = null; C.keeps = []; C.place = null; C.wasPlaying = false;
   // "" when not keeping; else why: "user-stop" (the person paused / stopped the music) or "stop" (it stopped by itself).

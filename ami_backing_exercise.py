@@ -560,7 +560,7 @@ def sounding_key(session: Mapping[str, Any]) -> str:
     return _clean(session.get("display_key"))
 
 
-def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, render_abc_fn: Any) -> bool:
+def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, render_abc_fn: Any, loops: Any = 1) -> bool:
     """Show the handed-over AMI exercise on Backing (rendered with AMI's own writer, measure-level follow on Backing's clock).
     Returns True when something was shown. Never raises into the page."""
     session = st.session_state
@@ -598,22 +598,29 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
                  "the song's Original Key is unchanged")
     if concert_view:
         note += f"  \nShown at concert pitch, sounding in **{key_label(view['concert_key'])}** (Written Key Charts are off)"
-    st.markdown(note)
-    sync = None
-    try:
-        from practice_melody_sync import resolve_melody_measure_timing
+    # A panel like the other melodies': Close folds it (the exercise stays); "Stop showing" below takes it off Backing.
+    from melody_panel_visibility import melody_expander
 
-        if follow_timeline:
-            entries = measure_sync_entries(view["written_events"], section=active.get("section") or view["section"],
-                                           meter=str(exd.get("meter") or "4/4"),
-                                           first_bar=int(passage["first_bar"]) if isinstance(passage, dict) and passage.get("first_bar") else 1)
-            sync = resolve_melody_measure_timing(entries, follow_timeline)
-    except Exception:
+    with melody_expander(st, f"AMI exercise — {title}", "ami", f"{song_identity}::{_clean(exd.get('id')) or title}"):
+        from panel_transport import render_panel_transport
+
+        render_panel_transport(st, "AMI exercise", slot="ami", timeline=follow_timeline, loops=loops)
+        st.markdown(note)
         sync = None
-    render_abc_fn(view["abc"], measure_sync=sync, follow_role="practice-melody")
-    if st.button("Stop showing the AMI exercise", key="backing_ami_exercise_close"):
-        clear(session)
-        st.rerun()
+        try:
+            from practice_melody_sync import resolve_melody_measure_timing
+
+            if follow_timeline:
+                entries = measure_sync_entries(view["written_events"], section=active.get("section") or view["section"],
+                                               meter=str(exd.get("meter") or "4/4"),
+                                               first_bar=int(passage["first_bar"]) if isinstance(passage, dict) and passage.get("first_bar") else 1)
+                sync = resolve_melody_measure_timing(entries, follow_timeline)
+        except Exception:
+            sync = None
+        render_abc_fn(view["abc"], measure_sync=sync, follow_role="practice-melody")
+        if st.button("Stop showing the AMI exercise", key="backing_ami_exercise_close"):
+            clear(session)
+            st.rerun()
     return True
 
 
