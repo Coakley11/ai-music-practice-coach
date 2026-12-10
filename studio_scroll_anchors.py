@@ -253,7 +253,10 @@ def render_pending_scroll_script(st: Any) -> None:
                 // straight back (measured on 092f6855, 390 px, playing: Advanced settings, then 'catchup-outside').
                 const userNav = {user_nav_js};
                 try {{
-                  if (!userNav && ctl && ((ctl.suspended && ctl.suspended())
+                  // Every press holds the follow since controller v9, the press that asked for this jump included: only
+                  // the person's own scrolling drops it.
+                  const held = ctl && (ctl.handScrolling ? ctl.handScrolling() : (ctl.suspended && ctl.suspended()));
+                  if (!userNav && ctl && (held
                       || (ctl.keeping && ctl.keeping() === 'user-stop'))) return true;
                 }} catch (eSus) {{}}
                 const sc = doc.querySelector('[data-testid="stMain"]');
@@ -268,8 +271,10 @@ def render_pending_scroll_script(st: Any) -> None:
                       ctl.moves.push({{ t: Date.now(), from: Math.round(sc.scrollTop), to: Math.round(dest), why: 'anchor:' + target }});
                     }}
                   }} catch (eMv) {{}}
-                  sc.scrollTo({{ top: Math.max(0, Math.min(top, max)), behavior: 'smooth' }});
                   try {{ if (userNav && ctl && ctl.userNavigated) ctl.userNavigated('anchor'); }} catch (eUn) {{}}
+                  // A touch during this glide stops it, like the controller's own moves.
+                  try {{ if (ctl) ctl.selfScrollUntil = Date.now() + 1200; }} catch (eGl) {{}}
+                  sc.scrollTo({{ top: Math.max(0, Math.min(top, max)), behavior: 'smooth' }});
                 }} else {{
                   el.scrollIntoView({{ behavior: 'smooth', block: 'nearest' }});
                 }}

@@ -7666,13 +7666,14 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         const act = activeAudio();
         let t = act ? Number(act.currentTime || 0) : 0;
         try {{
-          // What is heard, not the media clock (the lead sheet's own follower measures the device latency).
-          // Same rule as the lead sheet's follower: an override, else an adopted estimate, else nothing.
+          // The audio element's own clock, as the lead sheet's follower reads it since 2026-11-27 (it already counts
+          // the output device's delay). This still subtracted the retired estimate when a page had one, so the two
+          // charts could light different chords. Only the diagnosis override shifts it, the same in both.
           const w = window.top || parentWin;
           const ov = Number(w.__bkHeardLatencyOverride);
-          const lat = (w.__bkHeardLatencyOverride != null && isFinite(ov) && ov >= 0) ? Math.min(ov, 0.5)
-            : Math.min(Number(w.__bkHeardLatency) || 0, 0.35);
-          if (act && !act.paused && isFinite(lat) && lat > 0) t = Math.max(0, t - lat);
+          if (act && !act.paused && w.__bkHeardLatencyOverride != null && isFinite(ov) && ov > 0) {{
+            t = Math.max(0, t - Math.min(ov, 0.5));
+          }}
         }} catch (eLat) {{}}
         try {{
           if ((!act || act.paused) && parentWin.__kcFollowForceTime != null
@@ -7788,6 +7789,12 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
     function kcScrollChartCell(cell, scope) {{
       try {{
         if (!cell) return;
+        // The musician's hand wins inside the chart too (user, 2026-12-10): the same hold as the page, from the one
+        // controller. This box was scrolled at every chord, whatever the musician was doing.
+        try {{
+          const ctl = (window.top || parentWin).__lsFollow;
+          if (ctl && ctl.suspended && ctl.suspended()) return;
+        }} catch (eHold) {{}}
         const doc = (cell.ownerDocument || parentDoc);
         const win = doc.defaultView || parentWin;
         const chartRoot = cell.closest('#kc-lead-sheet-host')

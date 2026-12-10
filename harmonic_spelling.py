@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any
 
 SPELLING_DIAG_KEY = "_harmonic_spelling_diag"
@@ -259,6 +260,17 @@ def spell_pitch_classes_for_chord(
 ) -> list[str]:
     from music_theory import spell_pitch_class
 
+    mode, own = _chord_spelling(str(chord or ""), str(song_display_key or ""))
+    return [own.get(int(pc) % 12) or spell_pitch_class(int(pc) % 12, mode=mode) for pc in pitch_classes]
+
+
+@lru_cache(maxsize=4096)
+def _chord_spelling(chord: str, song_display_key: str) -> tuple[str, dict[int, str]]:
+    """Accidental family and the chord's own tone names. A function of its two strings only; read, never changed.
+
+    Cached because a melody asks once per note: one 306-bar song in one key asked about 2,000 times for a few dozen
+    different chords, and that was most of the time a Key Cycling key change spent on the server (2026-12-10).
+    """
     mode = notation_spelling_mode_for_chord(chord, song_display_key=song_display_key)
     # A chord tone keeps the chord's own spelling (G#7 -> B#, not C), unless that needs a double accidental.
     own: dict[int, str] = {}
@@ -270,7 +282,7 @@ def spell_pitch_classes_for_chord(
                 own.setdefault(pitch_class_from_spelled_note(tone) % 12, tone)
     except Exception:
         own = {}
-    return [own.get(int(pc) % 12) or spell_pitch_class(int(pc) % 12, mode=mode) for pc in pitch_classes]
+    return mode, own
 
 
 def apply_motif_chord_spelling(

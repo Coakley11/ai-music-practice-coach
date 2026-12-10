@@ -27,7 +27,7 @@ from practice_melody_transpose import transpose_practice_melody
 
 LIBRARY_KEY = "practice_melody_library"
 MEMO_KEY = "_practice_melody_memo"
-_MAX_SOURCES, _MAX_ALTS, _MAX_KEPT, _MAX_MEMO = 30, 24, 12, 24
+_MAX_SOURCES, _MAX_ALTS, _MAX_KEPT, _MAX_MEMO = 30, 24, 12, 40
 
 # Written ranges of instruments whose register the wind tables do not describe (bass reads bass clef; the guitar is
 # written an octave above where it sounds). Derived from their comfortable-register profiles (one source of truth):
@@ -436,11 +436,17 @@ def resolve(
         at_home = {n: list(c) for n, c in sections.items()}
         if home != sections_key:
             at_home = {n: list(c) for n, c in transpose_sections_dict(at_home, sections_key, home).items()}
-        base = generate_practice_melody(
-            song_id=identity, song_title=title, sections=at_home, section_order=order, key_center=home, level=level,
+        # One composition, shown in any key: composed once in its home key, not again for every key of a cycle.
+        args = dict(
+            song_id=identity, song_title=title, key_center=home, level=level,
             tempo_bpm=float(recipe.get("tempo") or tempo_bpm or 100), style=str(recipe.get("style") or style), meter=meter,
             alt_index=alts[at], focus=focus,
         )
+        composed = repr(("composed", sorted(args.items()), _form(at_home, order), GENERATOR_VERSION))
+        base = memo.get(composed) if isinstance(memo, dict) else None
+        if base is None:
+            base = generate_practice_melody(sections=at_home, section_order=order, **args)
+            _remember(session, composed, base)
     melody = base
     if shown and base.key_center != shown:
         melody = transpose_practice_melody(base, new_key_center=shown)

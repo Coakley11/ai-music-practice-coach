@@ -52,6 +52,8 @@ def build_melody_measure_sync_data(sections: Sequence[MelodySection]) -> list[di
             out.append(
                 {
                     "section": section.section_id,
+                    # Its place on the staff (abcjs numbers measures from 0): finds a bar that has no notes too.
+                    "measure_index": len(out),
                     # Backing's follow_timeline bar_in_section is 1-based.
                     "bar_in_section": measure_index + 1,
                     "note_start_index": note_cursor,
@@ -80,7 +82,7 @@ def resolve_melody_measure_timing(
     """Join melody measures against Backing's own follow_timeline rows.
 
     Returns a JS-ready, time-sorted list of
-    ``{start, end, note_start, note_end, key}`` windows, one per actual
+    ``{start, end, note_start, note_end, key, chords}`` windows, one per actual
     sounding occurrence of each measure (so a measure played twice by a
     loop, or revisited across Key Cycle passes, gets two separate windows
     pointing at the same note range). Rows whose ``(section,
@@ -101,9 +103,10 @@ def resolve_melody_measure_timing(
         abs_bar = row.get("absolute_bar")
         start = float(row.get("start_time") or 0.0)
         end = float(row.get("end_time") or start)
-        group = groups.setdefault(abs_bar, {"start": start, "end": end, "key": key})
+        group = groups.setdefault(abs_bar, {"start": start, "end": end, "key": key, "chords": []})
         group["start"] = min(group["start"], start)
         group["end"] = max(group["end"], end)
+        group["chords"].append(start)
 
     out: list[dict[str, Any]] = []
     for window in groups.values():
@@ -118,6 +121,12 @@ def resolve_melody_measure_timing(
         offsets = melody_entry.get("note_offsets")
         if offsets:
             row["notes"] = [list(o) for o in offsets]
+        if isinstance(melody_entry.get("measure_index"), int):
+            row["measure"] = melody_entry["measure_index"]
+        # When each chord of this bar starts sounding: the Lead Sheet's own rows, so both light the same chord from
+        # the same moment. The staff used to move its chord only when a melody note started, so a note held over a
+        # change kept the previous chord lit (2026-12-10: 37-46 % of the catalog's mid-bar changes, up to 1.8 s late).
+        row["chords"] = [round(c, 4) for c in sorted(window["chords"])]
         out.append(row)
     out.sort(key=lambda e: e["start"])
     return out

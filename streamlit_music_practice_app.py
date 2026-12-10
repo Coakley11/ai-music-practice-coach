@@ -2794,40 +2794,26 @@ def _pm_measures_per_line_for_density(abc_text: str, bar_count: int) -> int:
     return _PM_MEASURES_PER_LINE
 
 
-def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody"):
-    """Render ABC notation via abcjs. ``measure_sync`` (Slice F2, optional)
-    is a JSON-serializable list of ``{start, end, note_start, note_end,
-    key}`` windows (see practice_melody_sync.py) that, when given, adds
-    current-measure highlighting driven by Backing's own authoritative
-    playback position.
+def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody", cycle_keys=None):
+    """Render ABC notation via abcjs.
 
-    Position arrives via ``window.top.__pmBackingPosition`` -- a plain
-    object ``{t, paused, ts}`` that Backing's own chord-chart follow-along
-    (``live_follow_along_component_html``'s ``updateHighlight()``) writes
-    on every position update it already computes for itself (native
-    timeupdate + its own watchdog interval, covering the Key Cycle dual-
-    buffer case too since it's writing the *same* ``audioTime`` value its
-    own chord highlighting uses). This iframe only *reads* that property;
-    it never reaches into Backing's iframe DOM. An earlier version of this
-    tried exactly that (cross-iframe ``getElementById('live-audio')`` via
-    ``window.top``) and it was unreliable in practice -- confirmed by
-    direct instrumentation to return null consistently even with the
-    element verifiably present elsewhere on the page, most likely because
-    Streamlit's own per-component iframe identity does not line up cleanly
-    with a sibling iframe reaching in from outside. A plain property write/
-    read on the shared top window sidesteps that entirely, and mirrors the
-    same ``window.parent.__kcFollowForceTime`` / ``__kcActiveAudio``
-    mechanism Key Cycle's own cross-iframe bridge already uses successfully
-    in production. No Python-side polling, no second clock: position is
-    still Backing's own, just transported more reliably. Omitting
-    ``measure_sync`` (the default) renders byte-identical plain notation,
-    unchanged from every other existing call site.
+    ``measure_sync`` (optional) is the list of windows ``practice_melody_sync.resolve_melody_measure_timing`` builds from
+    Backing's own timeline. With it the staff follows the take that is sounding (see ``melody_staff_follow``): its
+    measure, note and chord, read from that audio element on every frame. Without it the notation is plain.
+
+    ``cycle_keys`` (Key Cycling, optional): ``{key, label, abc}`` for every key of the running cycle. The staff then shows
+    the key whose take sounds, changing with the audio instead of after the server's next run. ``abc_text`` is what
+    is drawn when none of them applies.
 
     ``follow_role`` names the staff to the one page-follow controller: ``"practice-melody"`` (default) or
     ``"original-melody"`` (a Composition's own melody, which leads the page ahead of the Practice Melody and the
     Lead Sheet -- user, 2026-11-16).
     """
 
+    if measure_sync and cycle_keys:
+        # The frame must be the same HTML whichever key the server last ran in: any difference would reload it (and
+        # blank the staff) in the middle of the music. The key to show is chosen in the browser.
+        abc_text = cycle_keys[0]["abc"]
     escaped = (
         abc_text
         .replace("\\", "\\\\")
@@ -2837,11 +2823,7 @@ def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody"):
 
     sync_script = ""
     if measure_sync:
-        import json as _json
-        import os as _os
-
-        sync_json = _json.dumps(measure_sync)
-        _pm_debug = "true" if _os.environ.get("PM_SYNC_DEBUG") else "false"
+        from melody_staff_follow import staff_follow_js as _pm_staff_follow_js
         from lead_sheet_page_follow import FOLLOW_ROLES as _pm_follow_roles
 
         _pm_follow_id = follow_role if follow_role in _pm_follow_roles else "practice-melody"
@@ -2849,6 +2831,9 @@ def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody"):
         from lead_sheet_page_follow import page_follow_controller_js as _pm_follow_ctl
 
         _pm_follow_js = _pm_follow_ctl()
+        _pm_staff_js = _pm_staff_follow_js(
+            measure_sync, follow_id=_pm_follow_id, follow_priority=_pm_follow_priority, keys=list(cycle_keys or ())
+        )
         from lead_sheet_page_follow import FRAME_HOST_FIT_JS as _pm_frame_host_fit_js
         sync_script = f"""
     <style>
@@ -2865,7 +2850,8 @@ def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody"):
         display: none;
         pointer-events: none;
       }}
-      #pm-debug-readout {{ font: 11px monospace; background: #111; color: #0f0; padding: 4px; white-space: pre-wrap; }}
+      #pm-key-label {{ font: 700 15px system-ui, -apple-system, Segoe UI, sans-serif; color: #1e293b; padding: 2px 4px; }}
+      #pm-key-label:empty {{ display: none; }}
     </style>
     <script>{_pm_follow_js}</script>
     <script>
@@ -2894,302 +2880,14 @@ def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody"):
         }} catch (eFit) {{}}
       }};
       fit();
+      window.__pmFit = fit;
       try {{ new ResizeObserver(fit).observe(document.getElementById('paper')); }} catch (eRo) {{}}
       lsWatchFrameHost(fe, fit);
       window.addEventListener('load', fit);
       window.setInterval(fit, 1000);
     }})();
     </script>
-    <script>
-    (function() {{
-      const DEBUG = {_pm_debug};
-      const measureTimeline = {sync_json};
-      let lastKey = null;
-      let lastNoteKey = null;
-      let debugEl = null;
-      let boxEl = null;
-      let pmPlaying = false;   // the Backing take this staff follows is playing
-      let pmMatched = false;   // a measure of this staff is playing now
-      // What the page follows: the measure's highlight box (the whole measure, not one notehead).
-      function pmFollowTarget() {{
-        return (boxEl && boxEl.isConnected && boxEl.style.display !== 'none') ? boxEl : null;
-      }}
-      if (DEBUG) {{
-        debugEl = document.createElement('div');
-        debugEl.id = 'pm-debug-readout';
-        debugEl.textContent = 'pm-debug: mounted, rows=' + measureTimeline.length;
-        document.body.insertBefore(debugEl, document.body.firstChild);
-      }}
-      if (!measureTimeline || !measureTimeline.length) return;
-
-      // A note-color change alone reads as effectively invisible on a
-      // musician's screen (confirmed by direct user report even with the
-      // class reliably applied) -- a translucent bounding-box region
-      // behind the current measure's noteheads is the actual "which
-      // measure do I play now" signal. Drawn as one <rect> positioned via
-      // getBBox() over the current measure's note elements (unioned, with
-      // padding so it visually reads as the whole measure, not just the
-      // notehead glyphs) and inserted as the SVG's first child so it
-      // renders behind the notation, not on top of it.
-      function ensureBox() {{
-        if (boxEl && boxEl.isConnected) return boxEl;
-        const svg = document.querySelector('#paper svg');
-        if (!svg) return null;
-        boxEl = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-        boxEl.id = 'pm-highlight-box';
-        svg.insertBefore(boxEl, svg.firstChild);
-        return boxEl;
-      }}
-
-      function positionBoxFor(notes) {{
-        const box = ensureBox();
-        if (!box || !notes.length) return;
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        notes.forEach((el) => {{
-          try {{
-            const b = el.getBBox();
-            minX = Math.min(minX, b.x);
-            minY = Math.min(minY, b.y);
-            maxX = Math.max(maxX, b.x + b.width);
-            maxY = Math.max(maxY, b.y + b.height);
-          }} catch (e) {{}}
-        }});
-        if (!isFinite(minX)) return;
-        const padX = 10, padY = 14;
-        box.setAttribute('x', minX - padX);
-        box.setAttribute('y', minY - padY);
-        box.setAttribute('width', Math.max(1, (maxX - minX) + padX * 2));
-        box.setAttribute('height', Math.max(1, (maxY - minY) + padY * 2));
-        box.style.display = 'block';
-      }}
-
-      function clearNoteHighlight() {{
-        document.querySelectorAll('.pm-current-note, .pm-current-chord, .pm-current-lyric').forEach((el) => {{
-          el.classList.remove('pm-current-note', 'pm-current-chord', 'pm-current-lyric');
-        }});
-      }}
-
-      function clearHighlight() {{
-        document.querySelectorAll('.pm-current-measure').forEach((el) => {{
-          el.classList.remove('pm-current-measure');
-        }});
-        clearNoteHighlight();
-        lastNoteKey = null;
-        if (boxEl) boxEl.style.display = 'none';
-      }}
-
-      function classLike(el, re) {{
-        return Array.from(el.classList).find((c) => re.test(c)) || null;
-      }}
-
-      // Note, lyric syllable and chord that sound "now". ``match.notes`` holds each
-      // sounding note's [offset, length] as fractions of its measure; the measure
-      // window itself comes from Backing's own timeline, so tempo changes, loops,
-      // seeking and section changes need no second clock here.
-      function highlightNote(match, t) {{
-        if (!match.notes || !match.notes.length) return;
-        const span = Math.max(0.001, match.end - match.start);
-        const f = (t - match.start) / span;
-        let idx = 0;
-        for (let i = 0; i < match.notes.length; i++) {{
-          if (f >= match.notes[i][0] - 1e-6) idx = i;
-        }}
-        const noteKey = match.key + '#' + idx;
-        if (noteKey === lastNoteKey) return;
-        lastNoteKey = noteKey;
-        clearNoteHighlight();
-        const noteEls = document.querySelectorAll('#paper .abcjs-note');
-        const el = noteEls[match.note_start + idx];
-        if (!el) return;
-        el.classList.add('pm-current-note');
-        const mm = classLike(el, /^abcjs-mm[0-9]+$/);
-        const nn = classLike(el, /^abcjs-n[0-9]+$/);
-        if (mm && nn) {{
-          const lyric = document.querySelector('#paper .abcjs-lyric.' + mm + '.' + nn);
-          if (lyric) lyric.classList.add('pm-current-lyric');
-        }}
-        if (mm) {{
-          // The note group's rect also spans its lyric, so use the notehead itself.
-          const head = el.querySelector('.abcjs-notehead') || el;
-          const hb = head.getBoundingClientRect();
-          const center = (hb.left + hb.right) / 2;
-          let chosen = null;
-          document.querySelectorAll('#paper .abcjs-chord.' + mm).forEach((c) => {{
-            if (c.getBoundingClientRect().left <= center + 3) chosen = c;
-          }});
-          if (chosen) chosen.classList.add('pm-current-chord');
-        }}
-      }}
-
-      function highlightFor(t) {{
-        let match = null;
-        for (let i = 0; i < measureTimeline.length; i++) {{
-          const m = measureTimeline[i];
-          if (t >= m.start && t < m.end) {{ match = m; break; }}
-        }}
-        if (!match) {{
-          // Nothing of this staff plays now (an intro bar, a section another staff shows): the page
-          // controller lets the Lead Sheet lead meanwhile, and the next lit measure asks for the page again.
-          pmMatched = false;
-          lastKey = null;
-          return 'no-match-for-t=' + t.toFixed(2);
-        }}
-        pmMatched = true;
-        if (match.key === lastKey) {{
-          highlightNote(match, t);
-          return 'same-key=' + match.key;
-        }}
-        lastKey = match.key;
-        clearHighlight();
-        const notes = document.querySelectorAll('#paper .abcjs-note');
-        const current = [];
-        for (let i = match.note_start; i < match.note_end && i < notes.length; i++) {{
-          notes[i].classList.add('pm-current-measure');
-          current.push(notes[i]);
-        }}
-        positionBoxFor(current);
-        highlightNote(match, t);
-        const firstCurrent = document.querySelector('.pm-current-measure');
-        if (firstCurrent) {{
-          // M4: scrollIntoView here also scrolled the PAGE, pulling it back every measure (even over a
-          // manual scroll). This frame now only scrolls itself; the page moves through the one page
-          // controller, which honours the three-second manual hold. An open, lit melody staff leads the page
-          // over the Lead Sheet (user, 2026-11-14).
-          try {{
-            const de = document.scrollingElement || document.documentElement;
-            if (de.scrollHeight > de.clientHeight + 4) {{
-              const r = firstCurrent.getBoundingClientRect();
-              if (r.top < 0 || r.bottom > window.innerHeight) de.scrollTop += r.top - window.innerHeight * 0.3;
-            }}
-          }} catch (eIn) {{}}
-          try {{
-            if (window.top.__lsFollow) window.top.__lsFollow.request('{_pm_follow_id}', pmFollowTarget() || firstCurrent, {{why: 'measure'}});
-          }} catch (ePf) {{}}
-        }}
-        return 'NEW-HIGHLIGHT key=' + match.key + ' notes=' + (match.note_end - match.note_start);
-      }}
-
-      // window.top.__pmBackingPosition is only ever WRITTEN by the
-      // optional "Live Follow-Along Player" (mounted on "Open lead
-      // sheet"), never by the plain st.audio() player Backing shows by
-      // default -- so a user who never opens the lead sheet (the normal
-      // Practice Melody -> Practice with Backing -> Play path) saw no
-      // broadcast and therefore no highlight at all, regardless of
-      // whether the DOM class/box mechanism worked. This mirrors the
-      // same gap backing_key_cycle.py's own
-      // cycle_st_audio_ended_bridge_html() already found and fixed for
-      // its own "ended" handler by reaching into window.parent.document
-      // directly for the native <audio> element -- same technique here,
-      // reused rather than reinvented. The broadcast is still preferred
-      // when fresh (handles Key Cycle's dual-buffer position override
-      // correctly); this is a fallback for the plain-audio path, not a
-      // second competing clock -- both ultimately read the SAME audio
-      // element's own currentTime.
-      let cachedAudio = null;
-      function findLiveAudio() {{
-        if (cachedAudio && cachedAudio.isConnected) return cachedAudio;
-        cachedAudio = null;
-        try {{
-          const parentDoc = window.parent.document;
-          const seen = new Set();
-          let found = null;
-          function walk(node) {{
-            if (!node || seen.has(node) || found) return;
-            seen.add(node);
-            if (node.querySelectorAll) {{
-              const auds = node.querySelectorAll('audio');
-              for (const a of auds) {{
-                if (!a.paused && a.currentTime > 0) {{ found = a; return; }}
-                if (!found && a.src) found = a;
-              }}
-            }}
-            const children = node.children || [];
-            for (const child of children) {{
-              if (child.shadowRoot) walk(child.shadowRoot);
-              walk(child);
-            }}
-          }}
-          walk(parentDoc);
-          if (!found) {{
-            parentDoc.querySelectorAll('iframe').forEach((frame) => {{
-              try {{
-                const doc = frame.contentDocument;
-                if (doc) {{
-                  const auds = doc.querySelectorAll('audio');
-                  for (const a of auds) {{
-                    if (!a.paused && a.currentTime > 0) found = a;
-                    else if (!found && a.src) found = a;
-                  }}
-                  if (!found && doc.body) walk(doc.body);
-                }}
-              }} catch (e) {{}}
-            }});
-          }}
-          cachedAudio = found;
-        }} catch (e) {{}}
-        return cachedAudio;
-      }}
-
-      function tick() {{
-        let status = 'no-source';
-        let t = null;
-        let paused = true;
-        try {{
-          const pos = window.top.__pmBackingPosition;
-          const fresh = pos && typeof pos.t === 'number' && (Date.now() - (pos.ts || 0)) < 1000;
-          if (fresh) {{
-            // The broadcast is at most one poll old: carry it forward to now, so this staff is not 0-100 ms late.
-            t = pos.t + (pos.paused ? 0 : Math.max(0, Math.min(0.25, (Date.now() - (pos.ts || 0)) / 1000)));
-            paused = !!pos.paused;
-            status = 'broadcast pos.t=' + t.toFixed(2) + ' paused=' + paused;
-          }} else {{
-            const audio = findLiveAudio();
-            if (audio) {{
-              let lat = 0;
-              try {{ lat = Math.min(0.5, Math.max(0, Number(window.top.__bkHeardLatency) || 0)); }} catch (eL) {{}}
-              t = Math.max(0, (audio.currentTime || 0) - (audio.paused ? 0 : lat));
-              paused = !!audio.paused;
-              status = 'direct pos.t=' + t.toFixed(2) + ' paused=' + paused;
-            }}
-          }}
-          pmPlaying = t !== null && !paused;
-          if (t !== null && !paused) {{
-            status += ' -> ' + highlightFor(t);
-          }}
-        }} catch (e) {{
-          status = 'ERROR: ' + String(e);
-        }}
-        if (debugEl) {{
-          const highlighted = document.querySelectorAll('.pm-current-measure').length;
-          const totalNotes = document.querySelectorAll('#paper .abcjs-note').length;
-          debugEl.textContent = 'pm-debug: ' + status + ' | highlighted=' + highlighted + '/' + totalNotes + ' notes | lastKey=' + lastKey;
-        }}
-      }}
-      // Same cadence as Backing's own watchdog interval (100ms) -- cheap
-      // property read + DOM class toggles only, not a competing clock.
-      const watchdog = setInterval(tick, 100);
-      window.addEventListener('beforeunload', () => clearInterval(watchdog));
-      // This staff is aligned to the Backing timeline: it registers with the one page controller, which
-      // follows it ahead of the Lead Sheet while it is open on screen and has a measure lit.
-      let pmRegTries = 0;
-      function pmRegister() {{
-        try {{
-          const ctl = window.top.__lsFollow, fe = window.frameElement;
-          if (ctl && fe && ctl.register) {{
-            ctl.register({{
-              id: '{_pm_follow_id}', priority: {_pm_follow_priority}, frame: fe, transport: false,
-              playing: () => pmPlaying,
-              hasCurrent: () => pmMatched && !!document.querySelector('.pm-current-measure'),
-              current: () => (pmMatched ? (pmFollowTarget() || document.querySelector('.pm-current-measure')) : null),
-            }});
-            return;
-          }}
-        }} catch (eReg) {{}}
-        if (++pmRegTries < 40) setTimeout(pmRegister, 250);
-      }}
-      pmRegister();
-    }})();
-    </script>
+    <script>{_pm_staff_js}</script>
     """
 
     _bar_count = max(1, abc_text.count("|"))
@@ -3206,12 +2904,13 @@ def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody"):
     <script src="https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js"></script>
     </head>
     <body>
+    <div id="pm-key-label"></div>
     <div id="paper"></div>
     <script>
-    function pmRenderAbc(measuresPerLine) {{
+    function pmRenderAbc(measuresPerLine, abcText, target) {{
         ABCJS.renderAbc(
-            "paper",
-            `{escaped}`,
+            target || "paper",
+            abcText || `{escaped}`,
             {{
                 responsive:"resize",
                 // Fit the real width: scaling a 760px staff down to a phone made the
@@ -3237,7 +2936,9 @@ def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody"):
         const nowNarrow = pmIsNarrowViewport();
         if (nowNarrow !== pmLastNarrow) {{
             pmLastNarrow = nowNarrow;
-            pmRenderAbc(nowNarrow ? pmMobileMeasuresPerLine : pmDesktopMeasuresPerLine);
+            if (document.getElementById("paper") && !document.querySelector(".pm-paper#paper"))
+                pmRenderAbc(nowNarrow ? pmMobileMeasuresPerLine : pmDesktopMeasuresPerLine);
+            if (window.__pmRelayout) window.__pmRelayout();
         }}
     }});
     </script>
@@ -28827,7 +28528,7 @@ elif _studio_page == "backing":
         _pmb_recipe = _pml.recipe_for(_pmb_level, _pmb_style, focus, _pmb_meter)
         _pmb_reg = _pmb_register_args(st.session_state, str(instrument or ""))
 
-        def _pmb_choose(**_kw):
+        def _pmb_choose(key_center="", **_kw):
             return _pml.resolve(
                 st.session_state,
                 identity=_pmb_song_identity,
@@ -28835,7 +28536,7 @@ elif _studio_page == "backing":
                 sections=_pmb_chords,
                 section_order=_pmb_order,
                 sections_key=_pmb_chords_key,
-                key_center=_pmb_target_key,
+                key_center=key_center or _pmb_target_key,
                 level=_pmb_level,
                 tempo_bpm=float(st.session_state.get("backing_track_bpm") or bpm or 100),
                 style=_pmb_style,
@@ -28891,6 +28592,31 @@ elif _studio_page == "backing":
             except NameError:
                 _pmb_scope_sections = []
             _pmb_display_sections = _pmb_scope_sections or list(_pmb_melody.sections)
+            # Key Cycling: this melody in every key of the cycle, so the staff changes key with the audio.
+            _pmb_cycle_keys, _pmb_cycle_now = [], ""
+            try:
+                from backing_key_cycle import (
+                    cycle_key_sequence as _pmb_sequence,
+                    is_cycle_active as _pmb_cycling,
+                    project_cycle_display_key as _pmb_project,
+                    temporary_playback_key as _pmb_sounding,
+                )
+
+                if _pmb_cycling(st.session_state):
+                    from melody_staff_follow import cycle_staves
+
+                    _pmb_cycle_now = str(_pmb_sounding(st.session_state) or "")
+                    _pmb_scope_ids = [s.section_id for s in _pmb_display_sections]
+                    _pmb_cycle_keys = cycle_staves(
+                        _pmb_melody,
+                        _pmb_sequence(st.session_state),
+                        display_key=lambda k: _pmb_project(st.session_state, k),
+                        in_key=(lambda k: _pmb_choose(key_center=k)) if _pmb_choose is not None else None,
+                        section_ids=_pmb_scope_ids,
+                        clef=_pmb_clef(str(instrument or "")),
+                    )
+            except Exception:
+                _pmb_cycle_keys = []
             _pmb_scope_label = (
                 " / ".join(s.section_id for s in _pmb_scope_sections)
                 if _pmb_scope_sections
@@ -28909,7 +28635,8 @@ elif _studio_page == "backing":
                 f"{_pmb_kind_label} **{_pmb_melody.song_title or song}** · "
                 f"section **{_pmb_scope_label}** · "
                 f"level **{level_label(_pmb_melody.level)}** · "
-                f"key **{_pmb_melody.key_center}** · "
+                # While cycling, the staff itself names the key that sounds; a key written here would trail it.
+                f"{'' if _pmb_cycle_keys else f'key **{_pmb_melody.key_center}** · '}"
                 f"{_pmb_melody.tempo_bpm:g} BPM · "
                 f"alternative #{_pmb_melody.alt_index + 1} — composed for this "
                 "song's harmony/form, not the original recorded melody."
@@ -28950,9 +28677,14 @@ elif _studio_page == "backing":
                     ) or None
             except Exception:
                 _pmb_measure_sync = None
+            if _pmb_cycle_keys and _pmb_measure_sync:
+                from melody_staff_follow import cycle_key_marker_html
+
+                st.markdown(cycle_key_marker_html(_pmb_cycle_now), unsafe_allow_html=True)
             render_abc(
                 practice_melody_sections_abc(_pmb_melody, _pmb_display_sections, clef=_pmb_clef(str(instrument or ""))),
                 measure_sync=_pmb_measure_sync,
+                cycle_keys=_pmb_cycle_keys,
             )
     if _bk_melodies_on:
         # Independent of the Practice Melody above: open or closed by its own buttons only.

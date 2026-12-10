@@ -19,7 +19,10 @@ Slice A event schema.
 
 from __future__ import annotations
 
-from composition_melody_notation import build_abc_from_melody_events
+import re
+
+from chord_subdivisions import parse_subdivisions
+from composition_melody_notation import _duration_to_abc_eighths, build_abc_from_melody_events
 from practice_melody_model import MelodySection, PracticeMelody
 
 # The stored MIDI is written pitch with scientific octaves (MIDI 60 = C4). ``build_abc_from_melody_events`` writes
@@ -55,6 +58,46 @@ def _section_to_event_dicts(section: MelodySection) -> list[dict[str, object]]:
         }
         for event in section.events
     ]
+
+
+def _chords_on_their_own_beats(abc_text: str, sections: list[MelodySection], *, meter: str) -> str:
+    """Every chord of a bar is drawn above the beat it starts on, also under a held note.
+
+    The builder hangs a chord symbol on a melody event, so a chord that changes while a note is held had nowhere to
+    go and was left out ("Db6|Gb7|Fm7b5|Bb7" was drawn without its Bb7 or its Gb7), and the staff could not light the
+    chord Backing was playing. Such a bar keeps its notes and carries its chords on an invisible second voice
+    (``& "Db6"x2"Gb7"x2...``). Every other bar is returned exactly as the builder wrote it.
+    """
+    head, sep, music = abc_text.rpartition("\n")
+    bars = music.split("|")
+    unit = _duration_to_abc_eighths(1.0, meter=meter)
+    index = 0
+    for section in sections:
+        starts: dict[int, set[float]] = {}
+        for event in section.events:
+            starts.setdefault(int(event.measure), set()).add(round(float(event.beat), 3))
+        beats = float(section.beats_per_measure or 4.0)
+        for measure in range(section.measures):
+            at, index = index, index + 1
+            token = str(section.chords[measure]) if measure < len(section.chords) else ""
+            subs = parse_subdivisions(token, beats_per_bar=beats) if token.strip() else []
+            if len(subs) < 2 or at >= len(bars):
+                continue
+            onsets, cursor = [], 0.0
+            for sub in subs:
+                onsets.append(cursor)
+                cursor += float(sub.weight)
+            if all(round(o, 3) in starts.get(measure, set()) for o in onsets):
+                continue
+            # Whole eighths that always add up to the bar, also for three chords in four beats.
+            edges = [int(round(o * unit)) for o in onsets] + [int(round(beats * unit))]
+            cells = []
+            for i, sub in enumerate(subs):
+                length = edges[i + 1] - edges[i]
+                if length > 0:
+                    cells.append(f'"{sub.chord}"x{length if length != 1 else ""}')
+            bars[at] = re.sub(r'"[^"]*"', "", bars[at]).rstrip() + " & " + " ".join(cells) + " "
+    return head + sep + "|".join(bars)
 
 
 def _wrap_abc_music_line(abc_text: str, *, bars_per_line: int = 4) -> str:
@@ -95,6 +138,7 @@ def practice_melody_section_abc(
         clef=clef,
         octave_shift=PRACTICE_MELODY_ABC_OCTAVE_SHIFT,
     )
+    abc = _chords_on_their_own_beats(abc, [section], meter=f"{melody.meter[0]}/{melody.meter[1]}")
     return _wrap_abc_music_line(abc)
 
 
@@ -126,6 +170,7 @@ def practice_melody_sections_abc(
         clef=clef,
         octave_shift=PRACTICE_MELODY_ABC_OCTAVE_SHIFT,
     )
+    abc = _chords_on_their_own_beats(abc, list(sections), meter=f"{melody.meter[0]}/{melody.meter[1]}")
     return _wrap_abc_music_line(abc)
 
 
