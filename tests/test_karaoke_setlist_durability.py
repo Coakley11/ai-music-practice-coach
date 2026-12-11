@@ -118,7 +118,8 @@ class DiskSave(unittest.TestCase):
 
     def test_reset_to_default_forgets_the_file(self):
         self.sup.save_user_state("music", full(SET, STAMP_OLD))
-        self.sup.reset_user_state("music")
+        with mock.patch("music_reset_pause.refuse_reset"):  # Reset is paused; this covers the mechanism itself
+            self.sup.reset_user_state("music")
         self.sup.save_user_state("music", full([], STAMP_NEW))
         state, _w, _t = self.sup._load_raw("music")
         self.assertEqual(ksd.setlist_of(state)[0], [])

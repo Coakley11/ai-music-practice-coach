@@ -225,18 +225,11 @@ except Exception:
 try:
     from suite_app_shell import render_suite_sidebar_account_shell
 
-    try:
-        from music_persistent_state import default_reset_music_session
-
-        _saved_session_on_reset = default_reset_music_session
-    except ImportError:
-        _saved_session_on_reset = None
-
     render_suite_sidebar_account_shell(
         st,
         command_center_divider=False,
         nest_account_utilities=True,
-        saved_session_on_reset=_saved_session_on_reset,
+        saved_session_on_reset=None,  # Reset to default is paused: see music_reset_pause.py
         saved_session_app_id="music",
         saved_session_label="Reset to default",
         saved_session_help=(

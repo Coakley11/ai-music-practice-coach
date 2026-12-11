@@ -318,7 +318,14 @@ def _adopt(session: Any, setlist: tuple[list | None, dict | None], *, where: str
 
 
 def forget_disk_file(path_key: str) -> None:
-    """The file was deleted on purpose (Reset to default): forget what it held."""
+    """The file was deleted on purpose (Reset to default): forget what it held.
+
+    Only a reset calls this, as its first step. While Reset is paused, a Music reset stops here (music_reset_pause).
+    """
+    from music_reset_pause import is_music_state_file, refuse_reset
+
+    if is_music_state_file(path_key):
+        refuse_reset()
     with _LOCK:
         _DISK_SETLIST.pop(path_key, None)
 

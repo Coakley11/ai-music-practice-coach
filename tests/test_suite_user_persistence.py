@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from unittest.mock import patch
+
 import pytest
 
 from suite_user_persistence import (
@@ -73,7 +75,8 @@ def test_execute_suite_reset_clears_confirm_and_sets_banner(persist_dir):
     def _on_reset(fake_st):
         called.append("reset")
 
-    execute_suite_reset(st, "music", _on_reset)
+    with patch("music_reset_pause.refuse_reset"):  # Music's reset is paused; this covers the mechanism itself
+        execute_suite_reset(st, "music", _on_reset)
     assert called == ["reset"]
     assert reset_confirm_session_key("music") not in st.session_state
     assert st.session_state[_SESSION_BANNER_KEY] == "Reset to defaults"

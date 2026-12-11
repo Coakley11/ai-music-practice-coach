@@ -5763,6 +5763,9 @@ def apply_music_session_defaults(st: Any) -> None:
 
 def default_reset_music_session(st: Any) -> None:
     """Full music reset: session, disk, and cloud ``full_session`` when available."""
+    from music_reset_pause import refuse_reset
+
+    refuse_reset(st)
     apply_music_session_defaults(st)
     # Reset to default is a deliberate choice to start over, so it clears the Karaoke setlist the
     # way Clear Setlist does - stamped, so the copies on disk and in the cloud yield to it.
