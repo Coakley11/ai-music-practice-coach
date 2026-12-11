@@ -1621,7 +1621,8 @@ class AColdKeyWaitIsNotAPause(unittest.TestCase):
         got = self._run([("eval", self._WAIT % 1500), ("eval", _HEARD_JS), ("eval", self._STATE)])
         self.assertEqual(got[1], "cold", got)
         heard, st = got[-2], got[-1]
-        self.assertEqual(heard["heard"], [], heard)
+        # The key that sounded plays on while the new one is prepared (user, 2026-12-11; it used to go silent).
+        self.assertEqual(heard["heard"], ["gm.wav"], heard)
         self.assertFalse(st["up"], st)
         self.assertNotEqual(st["ss"], "1", st)
         self.assertEqual(st["label"], "Pause", st)
@@ -1714,7 +1715,10 @@ class AColdKeyWaitIsNotAPause(unittest.TestCase):
             ("eval", self._WAIT % 300), ("eval", self._COLD_NEXT % ("Cm", 7, "Cm", 7)),
             ("eval", self._WAIT % 2500), ("eval", _HEARD_JS), ("eval", self._STATE)])
         heard, st = snaps[-2]["eval"], snaps[-1]["eval"]
-        self.assertEqual(heard["heard"], [], heard)
+        # The key that sounded plays on while Cm is prepared (user, 2026-12-11), and the retry queued for its start
+        # does not restart it: it is well into its take, not back at its first chord.
+        self.assertEqual(heard["heard"], ["gm.wav"], heard)
+        self.assertGreater(st["activeCt"], 2.0, st)
         self.assertEqual((st["label"], st["up"], st["pressPauses"]), ("Pause", False, True), st)
 
     def test_the_left_take_running_silently_for_a_moment_does_not_end_the_wait(self) -> None:

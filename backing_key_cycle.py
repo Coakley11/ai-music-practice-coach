@@ -6218,6 +6218,37 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }};
       }} catch (eSpt) {{}}
     }}
+    // While a Next / Previous waits for its take, the console says so, and keeps naming the key that sounds
+    // (user, 2026-12-11: "show the requested key as Preparing, but continue displaying the actual sounding key").
+    // Painted from the player's own tick, so a rerun that re-renders the console cannot lose it.
+    function kcPaintPreparing() {{
+      try {{
+        const bar = parentDoc.querySelector('.ui-key-cycle-playbar.kc-console');
+        if (!bar) return;
+        const pt = kcPendingTake();
+        const act = activeAudio();
+        const cur = act ? String(act.getAttribute('data-kc-sounding') || '').trim() : '';
+        const want = (pt && pt.why === 'cold_nav' && pt.key && pt.key !== cur) ? pt.key : '';
+        let note = bar.querySelector('.kc-preparing-note');
+        if (!want) {{ if (note) note.remove(); return; }}
+        const seq = String(bar.getAttribute('data-seq') || '').split(',').map((k) => k.trim());
+        let labs = [];
+        try {{ labs = JSON.parse(bar.getAttribute('data-kc-labels') || '[]'); }} catch (eJ) {{ labs = []; }}
+        const label = (k) => {{ const i = seq.indexOf(k); return (i >= 0 && labs[i]) ? String(labs[i]) : k; }};
+        const playing = !!(act && !act.paused && !act.ended);
+        const text = 'Preparing ' + label(want) + '…' + (playing && cur ? ' ' + label(cur) + ' plays until it is ready.' : '');
+        if (!note) {{
+          note = parentDoc.createElement('div');
+          note.className = 'kc-console-note kc-preparing-note';
+          note.setAttribute('role', 'status');
+          note.setAttribute('aria-live', 'polite');
+          note.setAttribute('data-kc-preparing', want);
+          bar.appendChild(note);
+        }}
+        if (note.getAttribute('data-kc-preparing') !== want) note.setAttribute('data-kc-preparing', want);
+        if (note.textContent !== text) note.textContent = text;
+      }} catch (ePp) {{}}
+    }}
     function kcClearPendingTake() {{
       try {{ if (parentWin.__kcPendingTake) parentWin.__kcPendingTake = null; }} catch (eCpt) {{}}
     }}
@@ -9432,19 +9463,29 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }};
         noteAudioResp('key', parentWin.__kcLastSwitch);
         if (navSeq) {{
-          // No prepared take for the target. The old key must not keep sounding
-          // under a page that is about to show the new one: silence it and let
-          // Python prepare the target, which it then starts from the first chord.
+          // No prepared take for the target. Python prepares it and starts it from the first chord. Until then
+          // the key that sounds keeps sounding (user, 2026-12-11: "KEEP THE OLD KEY PLAYING until the new key is
+          // ready ... do not abruptly silence the music just because preparation is incomplete"); the page keeps
+          // showing that key and marks the requested one as preparing (kcPaintPreparing). It used to silence
+          // everything here: 10-17 s of silence after a press on a cold key (cloud and laptop runs 2026-12-10/11).
           if (navStale()) return false;
-          // Retries and kicks queued for the old take die with it (one restarted it 0.8 s
-          // later in runs seqfix_3 / seqfix_6, which ended the wait below).
+          // Retries and kicks queued for any take die here (one restarted a silenced take 0.8 s later in runs
+          // seqfix_3 / seqfix_6); the take that sounds needs none.
           cancelPendingPlays();
+          const keep = (() => {{
+            const a = activeAudio();
+            return (a && !a.paused && !a.ended && !stayPaused) ? a : null;
+          }})();
           try {{
-            parentDoc.querySelectorAll('audio[id^="kc-"]').forEach((a) => {{ try {{ a.pause(); }} catch (eP0) {{}} }});
+            parentDoc.querySelectorAll('audio[id^="kc-"]').forEach((a) => {{
+              if (a === keep) return;
+              try {{ a.pause(); }} catch (eP0) {{}}
+            }});
           }} catch (eSil0) {{}}
-          // The musician now waits for this key: that silence is not a Pause, and a Resume plays
-          // this key, not the one just silenced (see kcPendingTake).
+          // The musician now waits for this key: a Resume plays this key (see kcPendingTake), and the old take's
+          // natural end does not move the cycle on (onEnded).
           kcSetPendingTake(target, '', navSeq, 'cold_nav');
+          kcPaintPreparing();
           kcNavAck(target, audible, navSeq, true, stayPaused);
           return true;
         }}
@@ -10830,6 +10871,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
               parentWin.__kcPinTransportRow();
             }}
             enforceAudibleSurfaces();
+            kcPaintPreparing();
             // Key Cycling Stop retry (see __kcOnTransportClick).
             if (parentWin.__kcStopWanted) {{
               const consoleUp = !!parentDoc.querySelector('.ui-key-cycle-playbar.kc-console');
@@ -12271,6 +12313,19 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }} catch (e) {{}}
         return;
       }}
+      // A Next / Previous is waiting for its take while the old key played on: the old key's end moves nothing.
+      // The musician asked for that key; the natural next key (or the end of the cycle) would undo the press.
+      // Quiet until the server starts the requested take (no extra loop of the old key either).
+      try {{
+        const ptE = kcPendingTake();
+        const actP = activeAudio();
+        const curP = actP ? String(actP.getAttribute('data-kc-sounding') || '').trim() : '';
+        if (ptE && ptE.why === 'cold_nav' && ptE.key && ptE.key !== curP) {{
+          parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
+          parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'onEnded_waits_for_requested_key', from: curP, want: ptE.key }});
+          return;
+        }}
+      }} catch (ePt) {{}}
       // Final key: never seamless-swap to the wrap neighbor (first key).
       if (isAtFinalCycleKey()) {{
         state._onEndedGate = true;
