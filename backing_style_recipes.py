@@ -34,8 +34,24 @@ STYLE_RECIPE_IDS: frozenset[str] = frozenset(
 )
 
 
+#: Grooves that keep their own rhythm grid (``backing_latin_grooves``) and have no style recipe.
+OWN_GRID_GROOVE_IDS: frozenset[str] = frozenset({"samba", "latin_jazz"})
+
+
 def style_recipe_id(style: str) -> str:
-    """Map canonical groove label to recipe id."""
+    """Map canonical groove label to recipe id.
+
+    Named grooves use their explicit id (``groove_ids``): "Latin jazz" is ``latin_jazz``, never the
+    Jazz swing recipe because its name contains "jazz"; "Samba" is ``samba``, not Bossa nova.
+    """
+    try:
+        from groove_ids import explicit_groove_id
+
+        named = explicit_groove_id(style)
+        if named in STYLE_RECIPE_IDS or named in OWN_GRID_GROOVE_IDS:
+            return named
+    except ImportError:
+        pass
     low = str(style or "").strip().lower()
     if "blues" in low:
         return "blues_groove"
@@ -500,6 +516,12 @@ def apply_profile_to_synthesis(
     sp = deepcopy(song_profile)
     canonical = profile.canonical_style() or style
     recipe = style_recipe_id(canonical)
+    if recipe in OWN_GRID_GROOVE_IDS:
+        # Samba / Latin jazz: their own grid and flags (straight eighths on the clave or partido alto);
+        # no recipe may replace them.
+        sp["style_locked"] = True
+        sp["recipe_id"] = recipe
+        return sp, patterns
     recipe_flags = _base_style_flags(recipe)
     pulses = len(patterns.get("hat_beats", [])) or 4
     pat = style_pattern_for_recipe(recipe, pulses=pulses)

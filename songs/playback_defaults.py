@@ -1125,59 +1125,25 @@ def normalize_groove_label(
     song_data: dict[str, Any] | None = None,
     infer_fn: Callable[..., str] | None = None,
 ) -> str:
-    """Map metadata / inferred labels to ``GROOVE_STYLE_CHOICES`` values."""
+    """Map metadata / inferred labels to ``GROOVE_STYLE_CHOICES`` values.
+
+    One mapping for every source (``groove_ids``): an exact groove id or engine label, then a named
+    phrase decided as a whole ("Jazz Funk" is Funk, "Smooth Jazz" is not Jazz swing), then single
+    style words. Unknown names fall back to Pop groove.
+    """
     raw = str(groove or "").strip()
     if raw in GROOVE_STYLE_CHOICES:
         return raw
-    try:
-        from backing_latin_grooves import engine_style_for
+    if raw.lower() == "auto":
+        if infer_fn and song_data is not None:
+            return normalize_groove_label(infer_fn(song_data, "Auto"), song_data=song_data, infer_fn=infer_fn)
+        return "Auto"
+    from groove_ids import label_for_id, resolve_groove_id
 
-        latin = engine_style_for(raw)  # MUSIC_LATIN_GROOVES: Samba / Latin jazz are their own grooves
-        if latin:
-            return latin
-    except ImportError:
-        pass
-    low = raw.lower().replace("nova", "nova").replace("groove", "groove")
-    if "bossa" in low or "samba" in low:
-        return "Bossa nova"
-    # Creative jam styles without their own Backing groove: nearest supported
-    # feel instead of the generic Pop fallback (a Latin jam played as Pop).
-    if "latin" in low:
-        return "Bossa nova"
-    if "fusion" in low:
-        return "Funk groove"
-    if "modal" in low:
-        return "Jazz swing"
-    if "lo-fi" in low or "lofi" in low or "lo fi" in low:
-        return "Ballad"
-    if "jazz" in low or "swing" in low:
-        return "Jazz swing"
-    if "rock" in low:
-        return "Rock groove"
-    if "funk" in low:
-        return "Funk groove"
-    if "blues" in low:
-        return "Blues groove"
-    if "soul" in low or "r&b" in low or "rnb" in low:
-        return "Funk groove"
-    if "ballad" in low:
-        return "Ballad"
-    if "jewish" in low or "klezmer" in low or "hora" in low or "freylekh" in low:
-        if "ballad" in low or "prayer" in low:
-            return "Jewish ballad"
-        if "hora" in low:
-            return "Jewish hora"
-        if "klezmer" in low or "freylekh" in low:
-            return "Klezmer groove"
-        return "Jewish groove"
-    if "pop" in low:
+    groove_id = resolve_groove_id(raw)
+    if groove_id is None:
         return "Pop groove"
-    if raw.lower() == "auto" and infer_fn and song_data is not None:
-        return normalize_groove_label(infer_fn(song_data, "Auto"), song_data=song_data, infer_fn=infer_fn)
-    for choice in GROOVE_STYLE_CHOICES:
-        if choice.lower() == low:
-            return choice
-    return "Pop groove"
+    return label_for_id(groove_id)  # Samba / Latin jazz follow MUSIC_LATIN_GROOVES (Bossa nova while off)
 
 
 def apply_backing_defaults_for_song(

@@ -4152,7 +4152,19 @@ def cpl_default_groove_for_active(active: dict) -> str:
         mapped = str(preset.get("groove_style") or "").strip()
         if mapped:
             return mapped
-    return _CPL_STYLE_GROOVE_FALLBACK.get(style, "Auto")
+    if style in _CPL_STYLE_GROOVE_FALLBACK:
+        return _CPL_STYLE_GROOVE_FALLBACK[style]
+    # Styles without a preset (Latin jazz, Samba) resolve through the one groove mapping instead of
+    # leaving the groove to a title / genre guess.
+    try:
+        from groove_ids import resolve_groove_id
+        from songs.playback_defaults import normalize_groove_label
+
+        if resolve_groove_id(style):
+            return normalize_groove_label(style)
+    except ImportError:
+        pass
+    return "Auto"
 
 
 CPL_KEY_OPTIONS: list[str] = list(ENHARMONIC_MAJOR_KEYS) + list(ENHARMONIC_MINOR_KEYS)
