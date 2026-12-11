@@ -10986,7 +10986,11 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
       const fromKey = String(parentWin.__kcLastSounding || '');
       let sounding = String(state.nextSounding || '');
       let chartHtml = String(state.nextChartHtml || '');
-      let nextTl = Array.isArray(state.nextFollowTimeline) ? state.nextFollowTimeline : [];
+      // The prepared chord timeline is used only for the key it was made for (checked below, once the incoming
+      // key is known). The next key is re-pointed in many places and its timeline in a few: after a Pause /
+      // Resume or rapid presses the two parted, and the swap stored one key's chords under another (cloud
+      // 2026-12-10: F#m chords on the Lead Sheet while Fm played; Bbm / C#m chords under Ebm, a whole pass).
+      let nextTl = [];
       try {{
         const idleEl = idle || idleAudio();
         if (!sounding && idleEl) {{
@@ -11012,6 +11016,16 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
               && parentWin.__kcChartByKey[String(sounding)];
             if (mapped && String(mapped).trim()) chartHtml = String(mapped).trim();
           }} catch (eCh) {{ chartHtml = ''; }}
+        }}
+        const tlKey = String(state.nextFollowTimelineKey || '').trim();
+        if (sounding && Array.isArray(state.nextFollowTimeline) && state.nextFollowTimeline.length) {{
+          if (tlKey === String(sounding).trim()) nextTl = state.nextFollowTimeline;
+          else {{
+            try {{
+              parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
+              parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'next_timeline_refused', sounding: String(sounding), timelineKey: tlKey }});
+            }} catch (eTd) {{}}
+          }}
         }}
         if ((!nextTl || !nextTl.length) && sounding && parentWin.__kcTimelineByKey) {{
           const cached = parentWin.__kcTimelineByKey[String(sounding)];
@@ -11315,10 +11329,11 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           // clock under a new chart after settings Play.
           if ((!tl || !tl.length) && prevSounding && prevSounding !== key) {{
             try {{
-              const prevTl = (parentWin.__kcTimelineByKey && parentWin.__kcTimelineByKey[prevSounding])
-                || parentWin.__kcFollowTimeline
-                || state.currentFollowTimeline
-                || [];
+              // Only the timeline stored under the previous key itself. The page's current follow timeline is not
+              // known to be that key's: after a Next whose key had no timeline yet it still held the key before,
+              // and transposing it by the previous key's distance stored Dm's chords as Gm's (page test, 2026-12-11).
+              // With nothing for the previous key the new key waits for its own timeline (no chords, never wrong ones).
+              const prevTl = (parentWin.__kcTimelineByKey && parentWin.__kcTimelineByKey[prevSounding]) || [];
               const fpMap = parentWin.__kcArrangeFpByKey || {{}};
               const prevCmd = parentWin.__kcLastCmd || {{}};
               const prevFp = fpMap[prevSounding]
@@ -11471,10 +11486,11 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           // just adopted (reusing nextTl left Am labels under the Gm pass).
           try {{
             state.nextFollowTimeline = [];
+            state.nextFollowTimelineKey = '';
             const fk = String(followKey || state.nextSounding || '').trim();
             if (fk && parentWin.__kcTimelineByKey) {{
               const ftl = parentWin.__kcTimelineByKey[fk];
-              if (Array.isArray(ftl) && ftl.length) state.nextFollowTimeline = ftl;
+              if (Array.isArray(ftl) && ftl.length) {{ state.nextFollowTimeline = ftl; state.nextFollowTimelineKey = fk; }}
             }}
           }} catch (eNxt) {{}}
         }} catch (eTl) {{}}
@@ -12157,6 +12173,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         state.aheadUrl = '';
         state.aheadSounding = '';
         state.nextFollowTimeline = [];
+        state.nextFollowTimelineKey = '';
         const idle = idleAudio();
         if (idle) {{
           try {{ idle.pause(); }} catch (eP) {{}}
@@ -13568,6 +13585,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           if (cmd.nextChartHtml) state.nextChartHtml = String(cmd.nextChartHtml);
           if (Array.isArray(cmd.nextFollowTimeline) && cmd.nextFollowTimeline.length) {{
             state.nextFollowTimeline = cmd.nextFollowTimeline;
+            state.nextFollowTimelineKey = String(cmd.nextSounding || '').trim();
             try {{
               parentWin.__kcTimelineByKey = parentWin.__kcTimelineByKey || {{}};
               parentWin.__kcTimelineByKey[String(cmd.nextSounding || '')] = cmd.nextFollowTimeline;
