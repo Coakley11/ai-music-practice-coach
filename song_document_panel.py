@@ -477,14 +477,21 @@ def _manage(st: Any, row: dict) -> None:
                 st.session_state[SELECTED_KEY] = None
                 st.session_state[NOTICE_KEY] = [
                     ("ok", "Deleted.") if result.get("ok")
-                    else ("error", "Could not delete: " + (
-                        _explain(result.get("error")) if result.get("error") == "workspace_unavailable" else str(result.get("error"))))
+                    else ("error", _delete_failure_text(result.get("error")))
                 ]
                 st.rerun()
             if no.button("Keep it", key=f"{KEY_PREFIX}del_no_{did}",
                          use_container_width=True):
                 st.session_state[CONFIRM_KEY] = ""
                 st.rerun()
+
+
+def _delete_failure_text(error: Any) -> str:
+    from media_file_use import NOT_CONFIRMED
+
+    if error == NOT_CONFIRMED:
+        return NOT_CONFIRMED
+    return "Could not delete: " + (_explain(error) if error == "workspace_unavailable" else str(error))
 
 
 def _preview(st: Any, row: dict, *, compact: bool, reader: str = "") -> None:

@@ -2119,5 +2119,14 @@ def delete_catalog_multitrack_session(multitrack_id: str, *, st: Any | None = No
     # can leave an unused file, never a project whose audio is gone.
     ok = delete_multitrack_session(st, mid)
     if ok and isinstance(existing, dict):
-        delete_multitrack_session_files(existing, st=st, keep_refs=frozenset(in_use))
-    return ok, "" if ok else "delete_failed"
+        from media_file_use import files_in_use
+
+        # Read again after the removal, and across every kind of entry, not only the projects listed above.
+        used_now = files_in_use(st)
+        if used_now is not None:
+            delete_multitrack_session_files(existing, st=st, keep_refs=frozenset(in_use | used_now))
+    if ok:
+        return True, ""
+    from media_file_use import NOT_CONFIRMED
+
+    return False, NOT_CONFIRMED

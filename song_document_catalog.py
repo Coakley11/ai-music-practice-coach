@@ -347,7 +347,9 @@ def delete_song_document(document_id: str, *, st: Any | None = None) -> dict[str
 
     result = _tombstone(st, did)
     if not result.get("ok"):
-        return {"ok": False, "error": str(result.get("error") or "delete_failed")}
+        from media_file_use import NOT_CONFIRMED
+
+        return {"ok": False, "error": NOT_CONFIRMED}  # the removal waits on this server for the next save
 
     digest = str(row.get("sha256") or "")
     shared = any(
@@ -356,6 +358,12 @@ def delete_song_document(document_id: str, *, st: Any | None = None) -> dict[str
         if digest
     )
     files: dict[str, str] = {}
+    from media_file_use import files_in_use
+
+    # ``rows`` was read before the deletion: ask again, so a document saved meanwhile elsewhere keeps its file.
+    used_now = files_in_use(st)
+    shared = shared or used_now is None or bool(
+        used_now & {str(row.get("local_path") or "").strip(), str(row.get("storage_ref") or "").strip()})
     if not shared:
         files = delete_song_document_files(
             ws,

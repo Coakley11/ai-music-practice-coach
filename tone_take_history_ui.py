@@ -283,7 +283,9 @@ def _render_tone_take_history_body(
                         st_module.success("Tone take deleted.")
                         st_module.rerun()
                     else:
-                        st_module.error("Delete failed.")
+                        from media_file_use import NOT_CONFIRMED
+
+                        st_module.error(NOT_CONFIRMED)
 
     if _dev_mode(st_module, session_state):
         diag = tone_catalog_diagnostics(session_state, st=st_module, active_instrument=active_label)

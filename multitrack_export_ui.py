@@ -240,7 +240,9 @@ def render_multitrack_export_library(
                         st_module.success("Export deleted.")
                         st_module.rerun()
                     else:
-                        st_module.error("Delete failed.")
+                        from media_file_use import NOT_CONFIRMED
+
+                        st_module.error(NOT_CONFIRMED)
 
     if _dev_mode(st_module, session_state):
         diag = export_catalog_diagnostics(session_state, st=st_module)

@@ -176,7 +176,7 @@ def build_upload_recording_fields(
             fields["song_title"] = str(handoff.get("song_title") or fields.get("song") or "").strip()
             fields["duration_seconds"] = handoff.get("duration_seconds")
             fields["format"] = str(handoff.get("format") or "wav").strip()
-            fields["storage_ref"] = handoff.get("storage_ref")
+            # Not the mix's storage_ref: that file belongs to the mix. The analysis stores its own copy of the audio.
             fields["track_count"] = handoff.get("track_count")
             fields["included_tracks"] = handoff.get("included_tracks")
             if handoff.get("song_title"):
@@ -636,7 +636,9 @@ def delete_catalog_upload_recording(recording_id: str, *, st: Any | None = None)
     catalog = load_media_catalog(st=st)
     rows = catalog.get("uploaded_recordings") if isinstance(catalog.get("uploaded_recordings"), list) else []
     existing = next((r for r in rows if isinstance(r, dict) and str(r.get("recording_id") or "") == rid), None)
-    if isinstance(existing, dict):
-        delete_recording_files(existing, st=st)
-    ok = delete_uploaded_recording(st, rid)
-    return ok, "" if ok else "delete_failed"
+    from media_file_use import NOT_CONFIRMED, delete_entry_then_files
+
+    ok = delete_entry_then_files(existing if isinstance(existing, dict) else None, st=st,
+                                 remove_entry=lambda: delete_uploaded_recording(st, rid),
+                                 delete_files=lambda row: delete_recording_files(row, st=st))
+    return ok, "" if ok else NOT_CONFIRMED
