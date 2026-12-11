@@ -220,6 +220,20 @@ class KeyCycling(unittest.TestCase):
             self.assertEqual(after[:3], [[], 0, False])
             self.assertTrue(6.0 <= after[3] < 6.6, after[3])
             self.assertEqual(page.evaluate("() => document.getElementById('kc-buf-0').getAttribute('data-kc-sounding')"), "Dm")
+            # The Lead Sheet open: its own Loop start goes through seek-and-play (cloud 2026-12-10: silent, or the next key's
+            # buffer). Playing, the strip still only moves the sounding take, and never presses the sheet's button.
+            page.evaluate("""() => { document.querySelector('[data-testid="stMain"]').insertAdjacentHTML('beforeend',
+                '<iframe id="sheet" style="height:40px" srcdoc="<button id=live-loop-start-btn>Loop</button>"></iframe>'); }""")
+            page.wait_for_timeout(400)
+            page.evaluate("""() => { const b = document.getElementById('sheet').contentDocument.getElementById('live-loop-start-btn');
+                b.addEventListener('click', () => window.__log.push('sheet loop')); const a = document.getElementById('kc-buf-0');
+                a.currentTime = 8.5; window.__log = []; window.__paused = 0; }""")
+            page.wait_for_timeout(150)
+            _press(page, "practice", "loop")
+            page.wait_for_timeout(200)
+            after = page.evaluate("() => [window.__log, window.__paused, document.getElementById('kc-buf-0').paused, document.getElementById('kc-buf-0').currentTime]")
+            self.assertEqual(after[:3], [[], 0, False])
+            self.assertTrue(6.0 <= after[3] < 6.6, after[3])
 
         _open(self, body)
 

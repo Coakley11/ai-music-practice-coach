@@ -140,9 +140,13 @@ __TAKE__
   loop.addEventListener("click", function () {
     var s = state();
     if (!s) return;
-    var sheet = sheetLoopButton();
-    if (sheet) { sheet.click(); paintAll(); return; }
     var take = sounding(), paused = null;
+    // Key Cycling playing: the take that sounds is moved here, Lead Sheet open or not. The sheet's own Loop start goes
+    // through Key Cycling's seek-and-play, which pauses whichever buffer the cycle calls active and restarts it from
+    // timers (cloud, 2026-12-10, Lead Sheet open: 4 of 4 presses failed, twice silent, once the next key's buffer started).
+    var cycPlaying = cycling() && take && take.playing;
+    var sheet = cycPlaying ? null : sheetLoopButton();
+    if (sheet) { sheet.click(); paintAll(); return; }
     if (!take && !cycling()) {
       // Paused before this strip was drawn: the card keeps the paused take.
       try { paused = app.__backingPausedTake; } catch (e) {}
