@@ -6194,6 +6194,17 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
     function cancelPendingPlays() {{
       state.playGen = Number(state.playGen || 0) + 1;
     }}
+    // The other Key Cycling buffer stays silent while ``act`` resumes: muted. It is not paused: a muted warm-up of the
+    // next take (how it is decoded ahead) may run on, and the one-audible-take sweep handles anything else.
+    function kcKeepOthersMuted(act) {{
+      try {{
+        ['kc-buf-0', 'kc-buf-1'].forEach((id) => {{
+          const el = parentDoc.getElementById(id);
+          if (!el || el === act) return;
+          try {{ el.muted = true; }} catch (eM) {{}}
+        }});
+      }} catch (eAll) {{}}
+    }}
     // The take the musician is waiting for, which the active element does not hold yet: the key a
     // Previous / Next moved to while the server prepares it ("cold"), or a new take whose start was
     // held by a later Pause. Browser traces 2026-11-17 (390 px, seq390_3 / seq390_11): the silence
@@ -8564,20 +8575,20 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
             || parentDoc.getElementById('kc-buf-1');
         }} catch (eA) {{ act = null; }}
       }}
-      try {{
-        ['kc-buf-0', 'kc-buf-1'].forEach((id) => {{
-          const el = parentDoc.getElementById(id);
-          if (!el) return;
-          try {{ el.muted = false; el.volume = 1; }} catch (eU0) {{}}
-        }});
-      }} catch (eUmAll) {{}}
+      // Only the take that plays is unmuted (as the console Resume does).
+      if (act) kcKeepOthersMuted(act);
       if (act) {{
         try {{ act.pause(); }} catch (eP) {{}}
         try {{ act.muted = false; act.volume = 1; }} catch (eUm) {{}}
         try {{ restartChordFollow(t); }} catch (eR) {{}}
         const myGen = state.playGen;
+        // Once the take plays from t it is left alone: the follow-up kicks (0.25 / 0.6 / 1.2 / 2 s) re-seeked it to
+        // t whenever it had moved 0.35 s on -- the first half second played three times (page test 2026-12-11).
+        let startedAtT = false;
+        try {{ act.addEventListener('playing', () => {{ startedAtT = true; }}, {{ once: true }}); }} catch (eSt) {{}}
         const kick = () => {{
           if (!state.enabled || myGen !== state.playGen) return;
+          if (startedAtT && !act.paused) return;
           try {{
             state.userPaused = false;
             parentWin.sessionStorage.setItem('kc_user_paused', '0');
@@ -8585,7 +8596,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           }} catch (eClr2) {{}}
           try {{ act.muted = false; act.volume = 1; }} catch (eU2) {{}}
           try {{
-            if (Math.abs(Number(act.currentTime || 0) - t) > 0.35) {{
+            if (!startedAtT && Math.abs(Number(act.currentTime || 0) - t) > 0.35) {{
               act.currentTime = t;
             }}
           }} catch (eSeek) {{}}
@@ -8638,6 +8649,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         window.setTimeout(kick, 1200);
         window.setTimeout(kick, 2000);
         window.setTimeout(() => {{
+          if (!state.enabled || myGen !== state.playGen) return;   // a Pause / Stop since: it stays
           try {{
             act.muted = false; act.volume = 1;
             if (act.paused) {{
@@ -8648,6 +8660,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           }} catch (eLate) {{}}
         }}, 400);
         window.setTimeout(() => {{
+          if (!state.enabled || myGen !== state.playGen) return;   // a Pause / Stop since: it stays
           try {{
             act.muted = false; act.volume = 1;
             if (act.paused) {{
@@ -8814,14 +8827,10 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
       try {{ parentWin.__kcTransportPaused = false; }} catch (eTP) {{}}
       try {{ parentWin.__kcHadAudible = true; }} catch (eHad) {{}}
       try {{ state._silentSince = 0; }} catch (eSil) {{}}
-      // Unmute both buffers before selecting active — Pause mutes idle+active.
-      try {{
-        ['kc-buf-0', 'kc-buf-1'].forEach((id) => {{
-          const el = parentDoc.getElementById(id);
-          if (!el) return;
-          try {{ el.muted = false; el.volume = 1; }} catch (eU) {{}}
-        }});
-      }} catch (eUmAll) {{}}
+      // Only the take that resumes is unmuted (below, once chosen). Unmuting both buffers made the idle one -- the
+      // next key, which Pause also moved to the held time -- audible whenever its muted warm-up was running: both
+      // keys at once at the held place, and the page could then take the next key for the one heard (Resume
+      // "continued in the next key", cloud 2026-12-10; page test 2026-12-11: Gm+Cm at 3.4 s on Dev).
       let act = activeAudio();
       if (!act) {{
         try {{
@@ -8834,6 +8843,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }} catch (eFb) {{ act = null; }}
       }}
       if (!act) return;
+      kcKeepOthersMuted(act);
       // A take the musician is waiting for (a cold Previous / Next, or a start a Pause held):
       // Resume plays that key from its start. The active element still holds the key that was
       // left, and un-pausing it played that key (trace seq390_11). Not named by the server yet:
