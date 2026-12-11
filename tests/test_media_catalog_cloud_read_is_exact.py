@@ -47,6 +47,22 @@ class Table:
         self.put(item_type, item_key, payload or {})
         return {"write_mode": "upsert"}
 
+    def request(self, method, path, *, params=None, json_body=None, prefer="", **_k):
+        """The same table one level lower, where saved_list_store reads and writes one exact row."""
+        assert path == "suite_saved_items"
+        key = tuple(params[k][3:] if k in params else json_body[k] for k in ("item_type", "item_key"))
+        row = self.rows.get(key)
+        if method == "GET":
+            if self.fail_reads:
+                raise RuntimeError("503 simulated outage")
+            return [copy.deepcopy(row)] if row else []
+        if method == "PATCH" and (row is None or params["updated_at"] != f"eq.{row['updated_at']}"):
+            return []
+        if method == "POST" and row is not None:
+            return []
+        self.rows[key] = {"item_type": key[0], "item_key": key[1], **copy.deepcopy(json_body)}
+        return [{"item_key": key[1]}]
+
 
 @pytest.fixture
 def table(monkeypatch):
@@ -58,6 +74,11 @@ def table(monkeypatch):
     monkeypatch.setattr(shc, "active_workspace_id", lambda **_k: "daniel")
     for name in ("load_saved_items", "load_saved_item_state", "remember_saved_item"):
         monkeypatch.setattr(suite_account, name, getattr(t, name))
+    import suite_storage_supabase as sss
+
+    monkeypatch.setattr(sss, "_request", t.request)
+    monkeypatch.setattr(sss, "_scoped_user_id", lambda: "u-1")
+    monkeypatch.setattr(sss, "_scoped_storage_app", lambda app: app)
     local = {"cat": {}}
     monkeypatch.setattr(mp, "_resolve_workspace_id", lambda **_k: "daniel")
     monkeypatch.setattr(mp, "_load_local_catalog", lambda **_k: copy.deepcopy(local["cat"]) or mp._empty_catalog(workspace_id="daniel"))

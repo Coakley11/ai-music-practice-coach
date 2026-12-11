@@ -7,7 +7,11 @@ from typing import Any
 
 from media_persistence import (
     add_tone_take,
+    AUDIO_NOT_UPLOADED,
+    NOT_IN_ACCOUNT,
+    audio_is_in_account,
     delete_tone_take,
+    last_media_catalog_save_ok,
     load_media_catalog,
     update_tone_take,
 )
@@ -28,6 +32,8 @@ from tuner_tone import NOTE_NAMES, TonePracticeResult, parse_note_token
 _PENDING_TONE_AUDIO_KEY = "_pending_tone_take_audio"
 _PENDING_TONE_RESULT_KEY = "_pending_tone_practice_result"
 _PENDING_TONE_META_KEY = "_pending_tone_take_meta"
+#: The id a take got when its save was not confirmed, so saving it again is a retry and not a second take.
+_UNCONFIRMED_TONE_ID_KEY = "_pending_tone_take_unconfirmed_id"
 _LAST_TONE_SAVE_STATUS_KEY = "_tone_take_last_save_status"
 _LAST_TONE_LOAD_STATUS_KEY = "_tone_take_last_load_status"
 _LAST_TONE_PLAYBACK_STATUS_KEY = "_tone_take_last_playback_status"
@@ -755,6 +761,7 @@ def cache_pending_tone_take(
         "measurement": dict(getattr(result, "measurement", {}) or {}),
     }
     session_state[_PENDING_TONE_AUDIO_KEY] = bytes(audio_bytes)
+    session_state.pop(_UNCONFIRMED_TONE_ID_KEY, None)
     if meta:
         session_state[_PENDING_TONE_META_KEY] = dict(meta)
 
@@ -763,6 +770,7 @@ def clear_pending_tone_take(session_state: dict[str, Any]) -> None:
     session_state.pop(_PENDING_TONE_RESULT_KEY, None)
     session_state.pop(_PENDING_TONE_AUDIO_KEY, None)
     session_state.pop(_PENDING_TONE_META_KEY, None)
+    session_state.pop(_UNCONFIRMED_TONE_ID_KEY, None)
 
 
 def pending_tone_take_ready(session_state: dict[str, Any]) -> bool:
@@ -840,7 +848,8 @@ def save_pending_tone_take(
         notes=notes,
         selected_pitch_class=selected_pitch_class,
     )
-    row = add_tone_take(st, fields)
+    again = str(session_state.get(_UNCONFIRMED_TONE_ID_KEY) or "")
+    row = (update_tone_take(st, again, fields) if again else {}) or add_tone_take(st, fields)
     tid = str(row.get("tone_take_id") or "")
     if not tid:
         session_state[_LAST_TONE_SAVE_STATUS_KEY] = {"ok": False, "error": "catalog_save_failed"}
@@ -860,6 +869,11 @@ def save_pending_tone_take(
             },
         )
 
+    if not last_media_catalog_save_ok():
+        # Keep the take on screen: "saved" may only be said once the account has confirmed it.
+        session_state[_UNCONFIRMED_TONE_ID_KEY] = tid
+        session_state[_LAST_TONE_SAVE_STATUS_KEY] = {"ok": False, "tone_take_id": tid, "error": "not_in_account"}
+        return False, "", NOT_IN_ACCOUNT
     session_state[_LAST_TONE_SAVE_STATUS_KEY] = {
         "ok": True,
         "tone_take_id": tid,
@@ -868,7 +882,7 @@ def save_pending_tone_take(
         "local_path": bool(row.get("local_path")),
     }
     clear_pending_tone_take(session_state)
-    return True, tid, ""
+    return True, tid, "" if audio_is_in_account(row, has_audio=True) else AUDIO_NOT_UPLOADED
 
 
 def list_tone_takes(

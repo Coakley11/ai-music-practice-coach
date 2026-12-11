@@ -709,9 +709,12 @@ def render_session_list(
                 with cc2:
                     if st.button("Delete", key=f"plog_delete_confirm_{sid}", type="primary", use_container_width=True):
                         session_state.pop(PENDING_DELETE_KEY, None)
-                        delete_practice_log_entry(session_state, sid)
-                        st.success("Session deleted.")
-                        st.rerun()
+                        if delete_practice_log_entry(session_state, sid):
+                            st.success("Session deleted.")
+                            st.rerun()
+                        else:
+                            st.error("The deletion is not in your account yet. Reload this page in a moment; if the "
+                                     "session is back, please delete it again.")
             else:
                 bc1, bc2, _bc_gap = st.columns([1, 1, 6])
                 with bc1:
@@ -749,6 +752,14 @@ def render_practice_log_page(
     session_state.setdefault("_plog_practice_analysis_open", False)
 
     entries = load_entries(session_state)
+    from practice_log_persistence import LOAD_ERROR_KEY, UNSENT_COUNT_KEY
+
+    if session_state.get(UNSENT_COUNT_KEY) == 0:  # what failed earlier has been uploaded: stop saying it failed
+        session_state.pop("_practice_log_quick_log_error", None)
+        session_state.pop("_practice_log_manual_save_error", None)
+    if session_state.get(LOAD_ERROR_KEY):
+        st.warning("Your saved practice log could not be loaded just now, so entries may be missing below. "
+                   "Nothing has been deleted. Reload the page to try again.")
     render_summary_cards(st, entries, session_state)
     render_quick_actions(st, session_state, on_saved=on_saved)
     render_entry_forms(st, session_state, on_saved=on_saved)

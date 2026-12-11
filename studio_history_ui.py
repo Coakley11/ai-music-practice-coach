@@ -40,6 +40,11 @@ from media_upload_catalog import (
 )
 
 
+def _audio_note(err: str) -> str:
+    return (" Its audio could not be uploaded, so it may stop playing after the app restarts."
+            if err == "audio_not_uploaded" else "")
+
+
 def _format_save_error(err: str) -> str:
     code = str(err or "").strip()
     mapping = {
@@ -276,7 +281,7 @@ def render_upload_history_panel(st_obj: Any) -> None:
                             f"Updated saved analysis ({item_key})."
                             if editing_saved
                             else f"Saved to media catalog ({item_key})."
-                        )
+                        ) + _audio_note(err)
                         ss["upload_hist_active_item"] = item_key
                         ss["upload_catalog_active_recording_id"] = item_key
                         st_obj.rerun()
@@ -297,7 +302,7 @@ def render_upload_history_panel(st_obj: Any) -> None:
                             save_mode="new",
                         )
                         if ok:
-                            ss[UPLOAD_FLASH_KEY] = f"Saved new copy ({item_key})."
+                            ss[UPLOAD_FLASH_KEY] = f"Saved new copy ({item_key})." + _audio_note(err)
                             ss["upload_hist_active_item"] = item_key
                             ss["upload_catalog_active_recording_id"] = item_key
                             st_obj.rerun()

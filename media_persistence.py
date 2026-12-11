@@ -168,18 +168,23 @@ def _load_cloud_catalog(*, st: Any | None = None) -> tuple[dict[str, Any], str |
 
 
 def _save_cloud_catalog(catalog: dict[str, Any], *, st: Any | None = None) -> tuple[bool, str]:
+    """Merge the catalog onto a fresh read of the stored one and write it only if that has not changed meanwhile
+    (saved_list_store): a recording or Tone take another device saved at the same moment is kept."""
     try:
-        from studio_history_cloud import cloud_enabled, save_history_item
+        from saved_list_store import store_merged
+        from studio_history_cloud import active_workspace_id, cloud_enabled
 
         if not cloud_enabled():
             return False, "cloud_disabled"
-        ok, err = save_history_item(
+        store_merged(
             item_type=MEDIA_ITEM_TYPE,
             item_key=MEDIA_ITEM_KEY,
             title="Music media catalog",
-            payload=catalog,
+            workspace_id=str(catalog.get("workspace_id") or active_workspace_id(st=st)),
+            merge=lambda stored: {**merge_catalog(stored, catalog), "workspace_id": catalog.get("workspace_id"),
+                                  "updated_at": catalog.get("updated_at")} if stored else catalog,
         )
-        return bool(ok), str(err or "")
+        return True, ""
     except Exception as exc:
         return False, str(exc)
 
@@ -263,6 +268,20 @@ _LAST_SAVE = threading.local()
 def last_media_catalog_save_ok() -> bool:
     """Whether this thread's most recent ``save_media_catalog`` was stored (True if none ran)."""
     return bool(getattr(_LAST_SAVE, "ok", True))
+
+
+#: Shown instead of "saved" when the account did not confirm the save.
+NOT_IN_ACCOUNT = "It is not in your account yet. Please try saving again in a moment, before closing this page."
+AUDIO_NOT_UPLOADED = "audio_not_uploaded"
+
+
+def audio_is_in_account(row: dict[str, Any] | None, *, has_audio: bool | None = None) -> bool:
+    """Whether the audio itself is stored in the account (a file on the app's server is only temporary). True when
+    there is no audio to store; ``has_audio`` says so when the row alone cannot."""
+    r = row or {}
+    if has_audio is None:
+        has_audio = bool(r.get("local_path") or r.get("storage_error"))
+    return bool(r.get("storage_ref")) or not has_audio or not _cloud_authoritative()
 
 
 def save_media_catalog(catalog: dict[str, Any], *, st: Any | None = None) -> dict[str, Any]:

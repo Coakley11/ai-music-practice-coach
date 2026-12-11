@@ -9,8 +9,10 @@ from datetime import datetime, timezone
 from typing import Any
 
 from media_persistence import (
+    NOT_IN_ACCOUNT,
     add_multitrack_export,
     delete_multitrack_export,
+    last_media_catalog_save_ok,
     load_media_catalog,
     update_multitrack_export,
 )
@@ -306,7 +308,8 @@ def save_multitrack_export_from_session(
 
     prev = ss.get(_LAST_EXPORT_SAVE_STATUS_KEY)
     reused: dict[str, Any] | None = None
-    if isinstance(prev, dict) and prev.get("ok") and prev.get("digest") == digest and prev.get("export_id"):
+    if (isinstance(prev, dict) and (prev.get("ok") or prev.get("unconfirmed")) and prev.get("digest") == digest
+            and prev.get("export_id")):
         reused = _live_export_row(str(prev["export_id"]), st=st)
 
     if reused is not None:
@@ -380,6 +383,12 @@ def save_multitrack_export_from_session(
             "updated_at": _utc_now_iso(),
         },
     ) or row
+    if not last_media_catalog_save_ok():
+        # The audio may be stored, but the library entry that points to it is not: pressing Save again retries this one.
+        ss[_LAST_EXPORT_SAVE_STATUS_KEY] = {"ok": False, "unconfirmed": True, "export_id": eid, "export_name": name,
+                                            "where": "none", "error": "not_in_account", "cloud_enabled": cloud_on,
+                                            "digest": digest}
+        return False, "", NOT_IN_ACCOUNT
     ss[_LAST_EXPORT_SAVE_STATUS_KEY] = {
         "ok": True,
         "export_id": eid,
@@ -421,6 +430,9 @@ def export_save_message(status: dict[str, Any] | None, export_name: str = "") ->
     if not isinstance(status, dict):
         return ("warning", f"{name}: where it was stored could not be confirmed. The mix is still here - "
                            "use **Download mixed track WAV** to keep a copy, or press **Save Export** again.")
+    if status.get("unconfirmed"):
+        return ("error", f"{name} is not in your account yet. The mix is still here - use **Download mixed track WAV** "
+                         "to keep a copy, then press **Save Export** again in a moment.")
     if not status.get("ok"):
         return ("error", f"Could not save {name.lower() if name == 'The export' else name} "
                          f"({status.get('error') or 'unknown error'}). Nothing was added to your Export Library. "

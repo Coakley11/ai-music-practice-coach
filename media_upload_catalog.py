@@ -6,8 +6,12 @@ from datetime import datetime, timezone
 from typing import Any
 
 from media_persistence import (
+    AUDIO_NOT_UPLOADED,
+    NOT_IN_ACCOUNT,
     add_uploaded_recording,
+    audio_is_in_account,
     delete_uploaded_recording,
+    last_media_catalog_save_ok,
     load_media_catalog,
     save_media_catalog,
     update_uploaded_recording,
@@ -267,6 +271,23 @@ def register_upload_analysis_in_catalog(
     return row
 
 
+#: ``{"id", "analysis"}`` of a NEW save the account did not confirm. Only the same analysis may be saved to that id again.
+_UNCONFIRMED_UPLOAD_KEY = "_upload_recording_unconfirmed"
+
+
+def _analysis_fingerprint(session_state: dict[str, Any]) -> str:
+    """Identifies the analysis on screen: its result, its file name and its audio."""
+    import hashlib
+    import json
+
+    audio = session_state.get("last_analysis_audio")
+    digest = hashlib.sha256(json.dumps(
+        [session_state.get("last_analysis_result"), session_state.get("last_analysis_source_label")],
+        sort_keys=True, default=str).encode("utf-8"))
+    digest.update(bytes(audio) if isinstance(audio, (bytes, bytearray)) else b"")
+    return digest.hexdigest()
+
+
 def save_upload_recording_with_notes(
     session_state: dict[str, Any],
     *,
@@ -286,8 +307,11 @@ def save_upload_recording_with_notes(
     mode = str(save_mode or "auto").strip().lower()
     creating_new = mode == "new" or (mode == "auto" and not active_rid)
 
-    if creating_new:
-        row = add_uploaded_recording(st, fields)
+    analysis = _analysis_fingerprint(session_state)
+    waiting = session_state.get(_UNCONFIRMED_UPLOAD_KEY) or {}
+    again = str(waiting.get("id") or "") if waiting.get("analysis") == analysis else ""
+    if creating_new:  # saving the same analysis again after an unconfirmed save is a retry, not a second copy
+        row = (update_uploaded_recording(st, again, fields) if again else {}) or add_uploaded_recording(st, fields)
     else:
         row = update_uploaded_recording(st, active_rid, fields)
         if not row:
@@ -316,9 +340,17 @@ def save_upload_recording_with_notes(
             {"legacy_item_key": legacy_key, "updated_at": _utc_now_iso()},
         )
 
-    if rid:
-        return True, rid, legacy_err if not legacy_ok else ""
-    return False, "", "catalog_save_failed"
+    if not rid:
+        return False, "", "catalog_save_failed"
+    if not last_media_catalog_save_ok():
+        if creating_new:
+            session_state[_UNCONFIRMED_UPLOAD_KEY] = {"id": rid, "analysis": analysis}
+        return False, rid, NOT_IN_ACCOUNT
+    if again:
+        session_state.pop(_UNCONFIRMED_UPLOAD_KEY, None)
+    if not audio_is_in_account(row):
+        return True, rid, AUDIO_NOT_UPLOADED
+    return True, rid, legacy_err if not legacy_ok else ""
 
 
 def migrate_legacy_upload_history(*, st: Any | None = None) -> int:

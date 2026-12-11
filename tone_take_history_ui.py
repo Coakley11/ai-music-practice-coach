@@ -78,7 +78,10 @@ def render_pending_tone_save(
             transposing_type=transposing_type,
             notes=str(notes or ""),
         )
-        if ok:
+        if ok and err:
+            st_module.warning("The analysis is saved to your library, but its audio could not be uploaded. The "
+                              "recording may stop playing after the app restarts.")
+        elif ok:
             st_module.success("Tone take saved to your library.")
             st_module.rerun()
         else:

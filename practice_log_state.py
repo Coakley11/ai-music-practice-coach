@@ -879,12 +879,18 @@ def load_entries(
 
 
 def _persist_raw(session_state: dict[str, Any] | None, raw_rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    from practice_log_persistence import load_practice_logs, save_practice_logs
+    from practice_log_persistence import UNSENT_COUNT_KEY, load_practice_logs, save_practice_logs
 
     migrated = [migrate_practice_log_entry(e) for e in (raw_rows or []) if isinstance(e, dict)]
     ok, err = save_practice_logs(migrated, st=_st_wrapper(session_state))
     raw_reloaded = load_practice_logs(st=_st_wrapper(session_state))
     visible = normalize_practice_log_entries(raw_reloaded)
+    if not ok and session_state is not None and session_state.get(UNSENT_COUNT_KEY) == 0:
+        # The cloud answered again at once. Only call it saved if every row of THIS save is there, as new as it was sent.
+        now = {str(e.get("session_id") or ""): str(e.get("updated_at") or "") for e in raw_reloaded}
+        if all(now.get(str(e.get("session_id") or ""), "") >= str(e.get("updated_at") or "") and e.get("session_id") in now
+               for e in migrated):
+            ok, err = True, ""
     if session_state is not None:
         session_state["_practice_log_last_save_ok"] = bool(ok)
         session_state[PRACTICE_LOG_LOADED_WS_KEY] = _current_workspace_id(session_state)
@@ -1039,10 +1045,20 @@ def _new_entry_fields(session_state: dict[str, Any], fields: dict[str, Any]) -> 
 
 def add_practice_log_entry(session_state: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     entry = _new_entry_fields(session_state, fields)
+    from practice_log_persistence import failed_save_of
+
+    # Saving the same thing again after a failed save is a retry: keep its identity and time, so it cannot become a
+    # second entry, and cannot undo a change or deletion made elsewhere if the first save had arrived after all.
+    earlier = failed_save_of(entry, st=_st_wrapper(session_state))
+    if earlier is not None:
+        entry.update({k: earlier[k] for k in ("session_id", "created_at", "updated_at") if earlier.get(k)})
     visible = load_entries(session_state)
     visible = [entry] + [e for e in visible if e.get("session_id") != entry.get("session_id")]
     saved = save_entries(session_state, visible)
     sid = str(entry.get("session_id") or "")
+    if earlier is not None and session_state.get("_practice_log_last_save_ok") and not any(
+            str(row.get("session_id") or "") == sid for row in saved):
+        raise RuntimeError("this session had already been saved, and was then deleted on another device")
     if sid and not any(str(row.get("session_id") or "") == sid for row in saved):
         raise RuntimeError(
             str(session_state.get("_practice_log_last_save_error") or "practice_log_save_failed")
@@ -1098,7 +1114,7 @@ def delete_practice_log_entry(session_state: dict[str, Any], session_id: str) ->
     tombstones = [t for t in tombstones if t.get("session_id") != sid]
     tombstones.append(tombstone)
     _persist_raw(session_state, remaining + tombstones)
-    return True
+    return session_state.get("_practice_log_last_save_ok") is not False
 
 
 def filter_practice_log_entries(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from typing import Any
 
 APP_ID = "music"
@@ -11,6 +12,18 @@ PRACTICE_LOG_ITEM_TYPE = "practice_log"
 PRACTICE_LOG_ITEM_KEY = "workspace_practice_log"
 PRACTICE_LOG_PERSIST_VERSION = "practice-log-persist-v3-cloud-readback-2026-06-27"
 _TRACE_KEY = "_practice_log_persist_trace"
+#: Why the cloud log could not be read in this session's last load ("" when it was read).
+LOAD_ERROR_KEY = "_practice_log_load_error"
+#: When this session last tried to upload entries that had not reached the cloud (epoch seconds).
+_UPLOAD_TRIED_KEY = "_practice_log_unsent_upload_tried"
+_UPLOAD_RETRY_SECONDS = 30.0
+#: After a load: how many local entries the cloud still lacks; None when the cloud could not be read.
+UNSENT_COUNT_KEY = "_practice_log_unsent_count"
+#: Marks an entry in the LOCAL file whose save was reported as failed. Never stored in the cloud.
+UNSENT_FIELD = "_upload_pending"
+#: What the user typed or chose: the same values again after a failed save are a retry, not a second session.
+_RETRY_FIELDS = ("date", "active_song", "duration_minutes", "practice_type", "focus_area", "section_name", "instrument",
+                 "notes", "what_went_well", "what_was_hard", "next_step")
 
 
 def _resolve_workspace_id(*, st: Any | None = None) -> str:
@@ -53,6 +66,41 @@ def _append_trace(st: Any | None, event: dict[str, Any]) -> None:
         ss[_TRACE_KEY] = trace[-12:]
     except Exception:
         pass
+
+
+def _session_put(st: Any | None, key: str, value: Any) -> None:
+    try:
+        (st.session_state if hasattr(st, "session_state") else st)[key] = value
+    except Exception:
+        pass
+
+
+def _session_get(st: Any | None, key: str) -> Any:
+    try:
+        return (st.session_state if hasattr(st, "session_state") else st).get(key)
+    except Exception:
+        return None
+
+
+def failed_save_of(entry: dict[str, Any], *, st: Any | None = None) -> dict[str, Any] | None:
+    """The entry this one repeats, when its save was reported as failed and the user saves the same thing again."""
+    same = [str(entry.get(f) or "").strip() for f in _RETRY_FIELDS]
+    for row in _load_local_logs(st=st):
+        if isinstance(row, dict) and row.get(UNSENT_FIELD) and [str(row.get(f) or "").strip() for f in _RETRY_FIELDS] == same:
+            return row
+    return None
+
+
+def _without_local_marks(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{k: v for k, v in e.items() if k != UNSENT_FIELD} for e in entries]
+
+
+def _unsent_entries(local: list[dict[str, Any]], cloud: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Local entries the cloud does not hold, or holds in an older version. Found by comparing, not by a flag in the
+    session, so they are noticed by any later session that has the same local file."""
+    stored = {_entry_session_id(e): _parse_updated_at(e) for e in _merge_logs(cloud)}
+    return [e for e in _merge_logs(local)
+            if _entry_session_id(e) not in stored or _parse_updated_at(e) > stored[_entry_session_id(e)]]
 
 
 def _load_local_logs(*, st: Any | None = None) -> list[dict[str, Any]]:
@@ -167,7 +215,20 @@ def load_practice_logs(*, st: Any | None = None) -> list[dict[str, Any]]:
 
     local = _load_local_logs(st=st)
     cloud, cloud_load_err = _load_cloud_logs(st=st)
+    # A failed read is not an empty log: say so (practice_log_ui), and never let a save treat it as one.
+    _session_put(st, LOAD_ERROR_KEY, str(cloud_load_err or ""))
     merged = _merge_logs(local, cloud)
+    unsent: int | None = None
+    if not cloud_load_err and _cloud_authoritative():
+        unsent = len(_unsent_entries(local, cloud))
+        if unsent and time.time() - float(_session_get(st, _UPLOAD_TRIED_KEY) or 0) > _UPLOAD_RETRY_SECONDS:
+            _session_put(st, _UPLOAD_TRIED_KEY, time.time())
+            if save_practice_logs(local, st=st)[0]:  # an earlier save could not reach the cloud: upload it now
+                unsent = 0
+        elif not unsent and any(e.get(UNSENT_FIELD) for e in local if isinstance(e, dict)):
+            _save_local_logs(_without_local_marks(merged), st=st)  # it had arrived after all
+    _session_put(st, UNSENT_COUNT_KEY, unsent)
+    merged = _without_local_marks(merged)
     try:
         from practice_log_state import is_tombstone, normalize_practice_log_entries
 
@@ -210,7 +271,13 @@ def load_practice_logs(*, st: Any | None = None) -> list[dict[str, Any]]:
 
 
 def save_practice_logs(logs: list[dict[str, Any]], *, st: Any | None = None) -> tuple[bool, str]:
-    """Persist practice log to local disk and cloud saved_item."""
+    """Persist practice log to local disk and cloud saved_item.
+
+    The cloud holds the whole log as one record. This device's entries are merged onto a fresh read of it and written
+    only if it has not changed meanwhile (saved_list_store); a log that cannot be read is never replaced. The entries
+    then stay in the local file, the save is reported as failed, and the next load that can read the cloud uploads
+    them. On Streamlit Cloud a restart can clear that file, so the message does not promise they are safe.
+    """
     ws = _resolve_workspace_id(st=st)
     incoming = [e for e in (logs or []) if isinstance(e, dict)]
     local_before = _load_local_logs(st=st)
@@ -226,28 +293,40 @@ def save_practice_logs(logs: list[dict[str, Any]], *, st: Any | None = None) -> 
     cloud_enabled_flag = False
     cloud_block = None
     try:
-        from studio_history_cloud import cloud_block_reason, cloud_enabled, save_history_item
+        from saved_list_store import SavedListUnreadable, store_merged
+        from studio_history_cloud import cloud_block_reason, cloud_enabled
 
         cloud_enabled_flag = bool(cloud_enabled())
         cloud_block = cloud_block_reason()
         if cloud_enabled_flag:
-            ok, err = save_history_item(
-                item_type=PRACTICE_LOG_ITEM_TYPE,
-                item_key=PRACTICE_LOG_ITEM_KEY,
-                title="Practice Log",
-                payload={
-                    "workspace_id": ws,
-                    "entries": safe,
-                },
-            )
-            cloud_ok = bool(ok)
-            cloud_err = str(err or "")
-            if cloud_ok:
-                cloud_count = len(safe)
-                cloud_after, cloud_load_err = _load_cloud_logs(st=st)
-                cloud_readback_count = len(cloud_after)
-                if cloud_readback_count < len(safe):
-                    cloud_err = cloud_load_err or f"cloud_readback_short:{cloud_readback_count}<{len(safe)}"
+            kept = ("It is not in your account yet. Reload this page in a moment and the app will try again; if the "
+                    "entry is missing then, please enter it again.")
+            mine = _without_local_marks(safe)
+
+            def merge(stored: dict[str, Any]) -> dict[str, Any]:
+                entries = stored.get("entries")
+                if stored and not isinstance(entries, list):
+                    raise SavedListUnreadable("the stored log has no entry list")
+                # On equal times the stored row wins: it is the same save, and may have been confirmed already.
+                return {**stored, "workspace_id": ws, "entries": _merge_logs(mine, entries or [])}
+
+            try:
+                stored_now = store_merged(item_type=PRACTICE_LOG_ITEM_TYPE, item_key=PRACTICE_LOG_ITEM_KEY,
+                                          title="Practice Log", workspace_id=ws, merge=merge,
+                                          holds_all=lambda p: not _unsent_entries(mine, p.get("entries") or []))
+                safe = list(stored_now.get("entries") or [])
+                cloud_count = cloud_readback_count = len(safe)
+                _save_local_logs(safe, st=st)  # this device now also holds what other devices had saved
+            except SavedListUnreadable as exc:
+                cloud_ok = False
+                cloud_err = f"your saved log could not be read just now, so it was left unchanged ({exc}). {kept}"
+            except Exception as exc:
+                cloud_ok = False
+                cloud_err = f"{exc}. {kept}"
+            if not cloud_ok:
+                known = {_entry_session_id(e): _parse_updated_at(e) for e in local_before if not e.get(UNSENT_FIELD)}
+                _save_local_logs([{**e, UNSENT_FIELD: True} if known.get(_entry_session_id(e)) != _parse_updated_at(e)
+                                  else e for e in safe], st=st)
     except Exception as exc:
         cloud_ok = False
         cloud_err = str(exc)
