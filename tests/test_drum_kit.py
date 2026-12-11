@@ -301,6 +301,8 @@ def test_a_song_uses_only_a_fraction_of_the_library(monkeypatch: pytest.MonkeyPa
 
 
 def test_saved_audio_is_named_for_the_drum_sound(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The section-by-section accompaniment (BE2 batch 2, on by default) adds its own part: tested on its own.
+    monkeypatch.setenv("MUSIC_SECTION_ARRANGEMENT", "0")
     monkeypatch.setenv("MUSIC_DRUM_KIT_V2", "0")
     assert ba.drum_renderer_tag() == ""
     monkeypatch.setenv("MUSIC_DRUM_KIT_V2", "1")
@@ -311,6 +313,8 @@ def test_saved_audio_is_named_for_the_drum_sound(monkeypatch: pytest.MonkeyPatch
     assert ba.drum_renderer_tag() == "+drums2-synth+dv1" != recorded
     monkeypatch.setenv("MUSIC_DRUM_VOICING", "0")
     assert ba.drum_renderer_tag() == "+drums2-synth"
+    monkeypatch.setenv("MUSIC_SECTION_ARRANGEMENT", "1")
+    assert ba.drum_renderer_tag().startswith("+drums2-synth+secarr")
 
 
 def test_rock_hits_harder_than_jazz_with_the_recorded_kit() -> None:

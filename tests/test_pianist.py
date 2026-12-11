@@ -522,6 +522,9 @@ def test_a_harder_note_uses_a_harder_recording():
 
 def test_a_song_costs_little_memory(monkeypatch):
     monkeypatch.setenv("MUSIC_PIANO_V2", "recorded")
+    # The pianist's own budget: batch 2A's recorded acoustic guitar shares the sample cache (its cost is measured
+    # with the whole band in the render-cost benchmark, not here).
+    monkeypatch.setenv("MUSIC_ACOUSTIC_GUITARS", "0")
     sc.SHARED.clear()
     render()
     assert 0 < sc.SHARED.bytes < 20 * 1024 * 1024

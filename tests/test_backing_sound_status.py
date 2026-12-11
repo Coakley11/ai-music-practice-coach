@@ -14,9 +14,9 @@ SWITCHES = ("MUSIC_DRUM_KIT_V2", "MUSIC_UPRIGHT_BASS", "MUSIC_PIANO_V2", "MUSIC_
 
 @pytest.fixture()
 def clean(monkeypatch):
-    from backing_sound_defaults import EXPERIMENTAL_SWITCHES
+    from backing_sound_defaults import BASE_DEFAULTS, EXPERIMENTAL_SWITCHES
 
-    for k in (*SWITCHES, *EXPERIMENTAL_SWITCHES):
+    for k in (*SWITCHES, *BASE_DEFAULTS, *EXPERIMENTAL_SWITCHES):
         monkeypatch.delenv(k, raising=False)
     return monkeypatch
 
@@ -42,7 +42,9 @@ def test_unset_switches_play_the_recorded_band(clean) -> None:
     assert S.switch_values() == {"MUSIC_DRUM_KIT_V2": "1", "MUSIC_UPRIGHT_BASS": "recorded", "MUSIC_PIANO_V2": "recorded",
                                  "MUSIC_ROCK_GUITAR": "recorded", "MUSIC_BACKING_LOUDNESS": "match"}
     line = S.switches_line()
-    assert "DRUM_KIT_V2=1 (default)" in line and "HORNS=off (default)" in line and "BAND_BALANCE=off (default)" in line
+    assert "DRUM_KIT_V2=1 (default)" in line and "HORNS=1 (default)" in line and "BAND_BALANCE=off (default)" in line
+    # BE2 batch 2: the section-by-section accompaniment is listed with the other default-on switches.
+    assert "SECTION_ARRANGEMENT=instruments (default)" in line  # batch 2A default (2026-12-08)
 
 
 def test_the_server_setting_wins_over_the_default(clean) -> None:

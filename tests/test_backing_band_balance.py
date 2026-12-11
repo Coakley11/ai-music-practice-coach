@@ -41,7 +41,7 @@ def test_off_by_default_and_byte_identical(monkeypatch, recorded_kit):
 
 def test_on_the_drums_are_placed_and_the_take_is_its_own(monkeypatch, recorded_kit):
     monkeypatch.setenv("MUSIC_BAND_BALANCE", "1")
-    assert ba.drum_renderer_tag().endswith("+bal1")
+    assert "+bal1" in ba.drum_renderer_tag()  # later markers (the section plan's, batch 2) may follow it
     _, stats = _render("Jazz swing")
     assert stats["balance_drum_gain_db"] <= 0.0  # never louder than today
     assert stats["balance_drums_lu_after"] <= stats["balance_drums_lu_before"]

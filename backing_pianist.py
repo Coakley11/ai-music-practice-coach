@@ -358,6 +358,12 @@ class Pianist:
         self.pushed_in: str | None = None  # the chord the last bar pushed into this one
         self._came_in: str | None = None
         self.pool: list[int] = []
+        # Playing from the song's section plan (Pianist.bar(..., comp=)): the phrase within the section, the ideas
+        # this section has used, and the bar's voicing colour ("" = as always).
+        self._sec_phrase = 0
+        self._sec_recent: list[int] = []
+        self._sec_id: tuple | None = None
+        self._voicing = ""
         self.floor, self.with_melody, self.without_melody = REGISTERS.get(style, _DEFAULT_REGISTER)
         if has_guitar:
             self.floor = max(self.floor, GUITAR_FLOOR)
@@ -407,8 +413,47 @@ class Pianist:
         step = _roll(self.seed, "reg", self.phrase_no)
         self.register = (-2 if step < 0.28 else 2 if step > 0.72 else 0) + (2 if role_full else 0)
 
-    def _vary(self, cells: list, tag) -> list:
-        """A person does not play one bar twice: sometimes a contrasting bar, a hit moved by an eighth, an answer."""
+    def _new_section_phrase(self, role_full: bool, lift: bool, comp) -> None:
+        """A new phrase played from the song's section plan (``comp``: backing_section_accompaniment.PianoComp).
+
+        The phrase's length and idea come from (section role, phrase within the section), so a repeated verse or
+        chorus keeps its rhythmic structure; its ``variant`` (which repeat this is) changes every second phrase's
+        idea and the smaller choices (contour, arc, register, and in :meth:`_bar` the hits left out, moved or added),
+        so the repeat is varied but recognisably the same section."""
+        self.phrase_no += 1
+        k = self._sec_phrase
+        self._sec_phrase += 1
+        key = (comp.section_key, k)
+        v = int(comp.variant)
+        lengths = self.hands.bars
+        self.phrase_left = lengths[int(_roll(self.seed, "sphrase", key) * len(lengths)) % len(lengths)]
+        sizes = sorted(len(i) for i in self.hands.ideas)
+        if comp.light or self._sparse:
+            # Under a soloist (or a light band): the plainest third of the style's ideas.
+            plain = sizes[(len(sizes) - 1) // 3]
+            pool = [i for i, idea in enumerate(self.hands.ideas) if len(idea) <= plain]
+            if comp.light:
+                pool = [i for i in pool if i in self.hands.sparse_ideas] or pool
+        elif role_full:
+            middle = sizes[-2] if lift and len(sizes) > 1 else sizes[(len(sizes) - 1) // 2]
+            pool = [i for i, idea in enumerate(self.hands.ideas) if len(idea) >= middle]
+        else:
+            pool = list(self.hands.sparse_ideas)
+        pool = [p for p in pool if p < len(self.hands.ideas)] or [0]
+        self.pool = pool
+        self.contour = _CONTOURS[int(_roll(self.seed, "scontour", key, v) * len(_CONTOURS)) % len(_CONTOURS)]
+        fresh = [p for p in pool if p not in self._sec_recent[-2:]] or pool
+        pick = _roll(self.seed, "sidea", key) if (v == 0 or k % 2 == 0) else _roll(self.seed, "sidea", key, v)
+        self.idea = fresh[int(pick * len(fresh)) % len(fresh)]
+        self._sec_recent.append(self.idea)
+        self.recent.append(self.idea)
+        self.arc = 0.92 + 0.16 * _roll(self.seed, "sarc", key, v)
+        step = _roll(self.seed, "sreg", key, v)
+        self.register = (-2 if step < 0.28 else 2 if step > 0.72 else 0) + (2 if role_full else 0) + int(comp.register)
+
+    def _vary(self, cells: list, tag, *, answer_ok: bool = True) -> list:
+        """A person does not play one bar twice: sometimes a contrasting bar, a hit moved by an eighth, an answer.
+        ``answer_ok`` False (under a soloist, from the section plan): no answering hit is added."""
         change, displace, answer = _LIFE.get(self.style, (0.2, 0.25, 0.2))
         if self._motion != 1.0:
             # The jam's rhythmic life: an energetic or advanced player varies more, a mellow or beginner one less.
@@ -426,7 +471,7 @@ class Pianist:
                 if 0.5 <= to <= 3.5 and not any(abs(c[0] - to) < 0.3 for j, c in enumerate(cells) if j != i):
                     cells = list(cells)
                     cells[i] = (to, min(held, 4.0 - to), voice, accent * 0.96)
-        if _roll(self.seed, "answer", tag) < answer:
+        if answer_ok and _roll(self.seed, "answer", tag) < answer:
             free = [b for b in (1.5, 2.0, 2.5, 3.0, 3.5) if not any(abs(c[0] - b) < 0.45 for c in cells)]
             if free:
                 at = free[int(_roll(self.seed, "answerat", tag) * len(free)) % len(free)]
@@ -460,6 +505,8 @@ class Pianist:
         hands = self.hands
         centre = hands.centre + self.register + self.song_centre
         kind = "shell" if voice == "S" else hands.voicing
+        if self._voicing == "shell" and voice == "C":
+            kind = "shell"  # the section plan's guide tones only (under a soloist)
         if self.simple and kind == "rootless":
             kind = "chord"
         choices = voicing_choices(h, kind)
@@ -480,6 +527,16 @@ class Pianist:
             notes = list(min(ranked, key=lambda r: (muddy(r[1]), r[0]))[1])
         floor = self.floor
         r = _roll(self.seed, "shape", tag)
+        mode = self._voicing
+        if mode and voice in {"C", "R"}:
+            # The section plan's colour: close (no doubling, no spread), open (a fuller, doubled chord more often),
+            # spread (the open, dropped voicing where it stays clear; doubled in compact rootless comping).
+            if mode == "close" and 0.30 <= r < 0.62:
+                r = 0.99
+            elif mode == "open" and r >= 0.62:
+                r = 0.40
+            elif mode == "spread" and r >= 0.30:
+                r = 0.55 if kind != "rootless" else 0.40
         if voice in {"C", "R"} and h.extensions and hands.colour and r < 0.30 and kind != "rootless" and h.third in {n % 12 for n in notes}:
             # A colour on top, when the chord welcomes one.
             extra = stack([notes[-1] % 12, h.extensions[0]], notes[-1])[-1]
@@ -621,19 +678,40 @@ class Pianist:
         self._sounding = str(last) if last is not None else None
         return hits
 
-    def _bar(self, segments, next_chord, *, role: str, quiet: bool, bar_in_section: int, section_end: bool, bar_index: int, pulses_per_bar: int, intensity: float = 1.0, section_bars: int = 0, lift: bool = False) -> list[Hit]:
-        """``lift``: the arrangement's last chorus, which plays everything and adds weight below."""
+    def _bar(self, segments, next_chord, *, role: str, quiet: bool, bar_in_section: int, section_end: bool, bar_index: int, pulses_per_bar: int, intensity: float = 1.0, section_bars: int = 0, lift: bool = False, comp=None) -> list[Hit]:
+        """``lift``: the arrangement's last chorus, which plays everything and adds weight below.
+
+        ``comp`` (backing_section_accompaniment.PianoComp, the song's section plan; None = exactly as before): the
+        section's density, phrase ideas per (role, phrase in the section) varied by its repeat, voicing colour and
+        register; under a solo (``comp.light``) plainer ideas, more space and no added answers, figures or pickups."""
         full = (role in FULL_ROLES or self._busy) and not quiet
+        if comp is not None and comp.full is not None:
+            full = (bool(comp.full) or (self._busy and not comp.light)) and not quiet
         lift = lift and full
         self.full = full
         # Only a bar that ends with a push hands its chord on; every other way out of a bar clears it.
         self._came_in, self.pushed_in = self.pushed_in, None
         # With no melody playing, the hands have more of the keyboard.
         self.ceiling = self.without_melody if role in NO_MELODY_ROLES else self.with_melody
-        if bar_in_section == 0 and section_bars:
-            self.phrase_left = 0  # a new section starts a new phrase
-        if self.phrase_left <= 0:
-            self._new_phrase(full, bar_index, lift)
+        if comp is not None:
+            if comp.keep_ceiling:
+                self.ceiling = self.with_melody  # the soloist's register stays free
+            self._voicing = str(comp.voicing or "")
+            sec_id = (comp.section_key, int(comp.variant))
+            if int(comp.block_bar) == 0 or sec_id != self._sec_id:
+                # A new section starts its first phrase (also when its first bar was a hit / N.C. bar the piano
+                # did not play).
+                self._sec_id = sec_id
+                self.phrase_left = 0
+                self._sec_phrase = 0
+                self._sec_recent = []
+            if self.phrase_left <= 0:
+                self._new_section_phrase(full, lift, comp)
+        else:
+            if bar_in_section == 0 and section_bars:
+                self.phrase_left = 0  # a new section starts a new phrase
+            if self.phrase_left <= 0:
+                self._new_phrase(full, bar_index, lift)
         self.phrase_left -= 1
         ending_phrase = self.phrase_left == 0 or section_end
         hits: list[Hit] = []
@@ -645,23 +723,30 @@ class Pianist:
         if pulses_per_bar != 4:
             return self._other_meter(segments, full, bar_index)
         tag0 = (self.phrase_no, bar_index)
+        light = comp is not None and comp.light
+        space_mul = 1.0
+        if comp is not None:
+            # The section plan's own small choices: the same for the same section and repeat on every render, and
+            # different for another repeat of it.
+            tag0 = ("s", comp.section_key, self._sec_phrase, int(comp.block_bar), int(comp.variant))
+            space_mul = 1.0 / max(0.5, float(comp.density))
         if (
-            self.style == "Blues groove" and section_bars and section_bars % 12 == 0 and bar_in_section % 12 == 10
+            not light and self.style == "Blues groove" and section_bars and section_bars % 12 == 0 and bar_in_section % 12 == 10
             and len(chords) == 1 and not quiet and not self.simple and _roll(self.seed, "turn", bar_index) < 0.6
         ):
             self.filled_last = True
             return self._turnaround(self._h(chords[0][2]))
         cells = list(hands.ideas[self.idea])
         if not quiet and not self.simple:
-            cells = self._vary(cells, tag0)
+            cells = self._vary(cells, tag0, answer_ok=not light)
         if quiet:
             # A quiet texture holds its chord.
             cells = [(0.0, 3.9, "R", 0.72)]
-        rest = not lift and not ending_phrase and _roll(self.seed, "rest", tag0) < hands.rest_bar * (0.5 if full else 1.0)
+        rest = not lift and not ending_phrase and _roll(self.seed, "rest", tag0) < min(0.5, hands.rest_bar * (0.5 if full else 1.0) * space_mul)
         if rest:
             cells = [c for c in cells if c[0] >= 2.5][:1]
         figure_at = None
-        if ending_phrase and next_chord and not self.filled_last and not quiet and _roll(self.seed, "fig", tag0) < hands.fill * (1.5 if section_end else 1.0):
+        if ending_phrase and next_chord and not self.filled_last and not quiet and not light and _roll(self.seed, "fig", tag0) < hands.fill * (1.5 if section_end else 1.0):
             figure_at = 2.5
         self.filled_last = figure_at is not None
         for k, (beat, held, voice, accent) in enumerate(cells):
@@ -671,7 +756,7 @@ class Pianist:
             # Styles that flow keep their downbeat; only the sparse ones may leave it out.
             keeps_downbeat = beat == 0.0 and self.style not in _SPARSE_STYLES
             if not lift and (k > 0 or self.phrase_left > 0) and not keeps_downbeat and voice not in {"L", "R"} and not voice.startswith("A"):
-                keep = 1.0 - hands.space * (0.6 if full else 1.0)
+                keep = 1.0 - min(0.7, hands.space * (0.6 if full else 1.0) * space_mul)
                 if _roll(self.seed, "space", tag0, k) > keep:
                     continue
             if self.simple and accent < 0.82 and k > 0:
@@ -700,6 +785,8 @@ class Pianist:
                 held = min(held, end - at)
             h = self._h(chord)
             vel = accent * (0.97 + 0.08 * _roll(self.seed, "vel", tag0, k)) * self.arc * (1.08 if full else 0.94)
+            if comp is not None:
+                vel *= float(comp.velocity)
             if voice == "L":
                 hits.append(Hit(at, held, self._lh(h), vel * 0.96, "bass"))
             elif voice.startswith("A"):
@@ -712,7 +799,7 @@ class Pianist:
                 notes = self._chord_voicing(h, voice, (tag0, k))
                 hits.append(Hit(at, held, tuple(notes), vel, "chord", push=push, roll=self._roll_extra))
         last_seg = segments[-1]
-        if figure_at is None and not quiet and last_seg[2] is not None and hands.pickup > 0.0 and last_seg[1] - 3.5 > 0.25 and not self.simple:
+        if figure_at is None and not quiet and not light and last_seg[2] is not None and hands.pickup > 0.0 and last_seg[1] - 3.5 > 0.25 and not self.simple:
             r = _roll(self.seed, "pickup", tag0)
             if r < hands.pickup and not any(x.beat >= 3.25 for x in hits):
                 # One chord tone leading to the next bar, on its own, as a hand moves to the next chord.

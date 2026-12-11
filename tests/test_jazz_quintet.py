@@ -65,7 +65,7 @@ ALL = [(rows, inten, mood, seed) for rows in (BB, GM, BLUES) for inten in ("Ligh
 
 
 def test_quintet_is_offered_only_while_both_horns_can_play(monkeypatch):
-    monkeypatch.delenv("MUSIC_HORNS", raising=False)
+    monkeypatch.setenv("MUSIC_HORNS", "0")  # horns are on by default since BE2 batch 2: "off" is explicit
     assert "Jazz quintet" not in jco.jam_ensembles()
     plan = pp.resolve_performance_plan(style="Jazz swing", ensemble="Jazz quintet")
     assert not plan.plays("horns") and "horns" in plan.unavailable and plan.horns == ()
@@ -96,7 +96,7 @@ def test_the_quintets_band_is_what_plays(horns_on):
 def test_a_saved_quintet_choice_is_kept_only_while_offered(monkeypatch):
     monkeypatch.setenv("MUSIC_HORNS", "1")
     assert "Jazz quintet" in jco._control_options()["ensemble"]
-    monkeypatch.delenv("MUSIC_HORNS")
+    monkeypatch.setenv("MUSIC_HORNS", "0")  # horns are on by default since BE2 batch 2: "off" is explicit
     assert "Jazz quintet" not in jco._control_options()["ensemble"]
 
 
@@ -331,7 +331,7 @@ def test_in_the_band_the_horns_sit_under_the_rhythm_section(horns_on, monkeypatc
 
 
 def test_switch_off_the_quintet_plays_no_horn(monkeypatch):
-    monkeypatch.delenv("MUSIC_HORNS", raising=False)
+    monkeypatch.setenv("MUSIC_HORNS", "0")  # horns are on by default since BE2 batch 2: "off" is explicit
     calls = []
     monkeypatch.setattr(bh, "render_line", lambda *a, **k: calls.append(1))
     plan = pp.resolve_performance_plan(style="Jazz swing", ensemble="Jazz quintet")

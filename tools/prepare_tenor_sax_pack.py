@@ -51,10 +51,11 @@ def vcsl_midi(note: str, octave: str) -> int:
     return NOTE[note] + 12 * (int(octave) + 2)  # VCSL: C3 = middle C = MIDI 60
 
 
-def measure_cents(x: np.ndarray, sr: int, midi: int, start: int, stop: int) -> float:
-    """Median pitch of short frames, searched only within half a semitone of the expected note."""
+def measure_cents(x: np.ndarray, sr: int, midi: int, start: int, stop: int, span: float = 0.5) -> float:
+    """Median pitch of short frames, searched only within ``span`` semitones (default half a semitone) of the
+    expected note. A wider span is for recordings known to sit far from A = 440 (the MTG saxophones)."""
     f_nom = 440.0 * 2.0 ** ((midi - 69) / 12.0)
-    lo, hi = int(sr / (f_nom * 2 ** (0.5 / 12))), int(np.ceil(sr / (f_nom * 2 ** (-0.5 / 12))))
+    lo, hi = int(sr / (f_nom * 2 ** (span / 12))), int(np.ceil(sr / (f_nom * 2 ** (-span / 12))))
     frame = max(2048, 4 * hi)
     found = []
     for s in range(start, max(start + 1, stop - frame - hi), frame // 2):
@@ -67,7 +68,8 @@ def measure_cents(x: np.ndarray, sr: int, midi: int, start: int, stop: int) -> f
         y0, y1, y2 = r[k - 1], r[k], r[k + 1]
         den = y0 - 2 * y1 + y2
         lag = (lo - 1 + k) + (0.5 * (y0 - y2) / den if den else 0.0)
-        found.append(1200.0 * np.log2((sr / lag) / f_nom))
+        if lag > 0:  # a degenerate interpolation (a decayed, near-silent frame) gives no pitch, not NaN
+            found.append(1200.0 * np.log2((sr / lag) / f_nom))
     if not found:
         raise ValueError("no pitch frames")
     return float(np.median(found))

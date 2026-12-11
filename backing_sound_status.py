@@ -69,10 +69,12 @@ def switch_values() -> dict[str, str]:
 def switches_line() -> str:
     """Every Backing Engine 2.0 switch, its value and where it comes from ("default" = this build, "server" = the
     app's environment / Secrets). The experimental ones are off unless the server sets them."""
-    from backing_sound_defaults import EXPERIMENTAL_SWITCHES, sound_switch, switch_source
+    from backing_sound_defaults import BASE_DEFAULTS, EXPERIMENTAL_SWITCHES, sound_switch, switch_source
 
     parts = []
-    for k in (*_SWITCHES, *EXPERIMENTAL_SWITCHES):
+    # The base switches, then the later batches' default-on ones (MUSIC_HORNS, MUSIC_SECTION_ARRANGEMENT), then the
+    # experimental ones.
+    for k in (*_SWITCHES, *(k for k in BASE_DEFAULTS if k not in _SWITCHES), *EXPERIMENTAL_SWITCHES):
         v = str(sound_switch(k) or "").strip() or "off"
         parts.append(f"{k.removeprefix('MUSIC_')}={v} ({switch_source(k)})")
     return " · ".join(parts)

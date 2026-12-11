@@ -362,7 +362,8 @@ def test_lineup_follows_what_the_engine_will_play(monkeypatch):
     assert any("uitar" in n for _, n in later)  # named as not available, never as playing
     written, _ = jca.ensemble_lineup("Rock trio")
     assert [n for _, n in written] == ["Electric guitar", "Bass", "Drums"]  # without a groove: the written line-up
-    assert jca.ensemble_lineup("Jazz quartet", "Jazz Swing")[1]  # the horn is still not available on this branch
+    monkeypatch.setenv("MUSIC_HORNS", "0")  # horns are on by default since BE2 batch 2 (user 2026-12-07): "not available" is the switch-off case
+    assert jca.ensemble_lineup("Jazz quartet", "Jazz Swing")[1]  # the horn is not available with the switch off
 
 
 def test_lineup_names_each_horn_the_engine_plays(monkeypatch):

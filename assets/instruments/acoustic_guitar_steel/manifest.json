@@ -1,0 +1,1162 @@
+{
+ "sr": 44100,
+ "source": "Steel-string acoustic guitar, Meta Steel Guitar (Meta Open Sound), CC0",
+ "range": [
+  40,
+  84
+ ],
+ "zones": [
+  {
+   "key": 40,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "e2_v1.flac",
+       "cents": 0.4,
+       "gain": 0.1587,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringLowE_Vel01_E2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "e2_v2.flac",
+       "cents": 3.8,
+       "gain": 0.2306,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringLowE_Vel02_E2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "e2_v3.flac",
+       "cents": 12.3,
+       "gain": 0.4516,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringLowE_Vel03_E2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 42,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "fs2_v1.flac",
+       "cents": 1.8,
+       "gain": 0.1727,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringLowE_Vel01_Fs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "fs2_v2.flac",
+       "cents": 7.7,
+       "gain": 0.2381,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringLowE_Vel02_Fs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "fs2_v3.flac",
+       "cents": 11.6,
+       "gain": 0.3517,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringLowE_Vel03_Fs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 44,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "gs2_v1.flac",
+       "cents": 8.1,
+       "gain": 0.1537,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringLowE_Vel01_Gs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "gs2_v2.flac",
+       "cents": 8.3,
+       "gain": 0.2012,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringLowE_Vel02_Gs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "gs2_v3.flac",
+       "cents": 9.4,
+       "gain": 0.3582,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringLowE_Vel03_Gs2_01.wav",
+       "string": "LowE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 46,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "as2_v1.flac",
+       "cents": 4.1,
+       "gain": 0.1753,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringA_Vel01_As2_01.wav",
+       "string": "A"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "as2_v2.flac",
+       "cents": 4.6,
+       "gain": 0.2632,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringA_Vel02_As2_01.wav",
+       "string": "A"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "as2_v3.flac",
+       "cents": 7.0,
+       "gain": 0.4253,
+       "onset_sec": 0.0028,
+       "seconds": 4.003,
+       "source_file": "INSGuitarSteel_StringA_Vel03_As2_01.wav",
+       "string": "A"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 48,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "c3_v1.flac",
+       "cents": -1.3,
+       "gain": 0.1874,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringA_Vel01_C3_01.wav",
+       "string": "A"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "c3_v2.flac",
+       "cents": 1.9,
+       "gain": 0.3304,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringA_Vel02_C3_01.wav",
+       "string": "A"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "c3_v3.flac",
+       "cents": 3.7,
+       "gain": 0.5159,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringA_Vel03_C3_01.wav",
+       "string": "A"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 50,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "d3_v1.flac",
+       "cents": 0.6,
+       "gain": 0.1663,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringD_Vel01_D3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "d3_v2.flac",
+       "cents": 1.8,
+       "gain": 0.2122,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringD_Vel02_D3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "d3_v3.flac",
+       "cents": 3.1,
+       "gain": 0.4174,
+       "onset_sec": 0.0011,
+       "seconds": 4.001,
+       "source_file": "INSGuitarSteel_StringD_Vel03_D3_01.wav",
+       "string": "D"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 52,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "e3_v1.flac",
+       "cents": -2.2,
+       "gain": 0.1871,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringD_Vel01_E3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "e3_v2.flac",
+       "cents": -0.4,
+       "gain": 0.2325,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringD_Vel02_E3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "e3_v3.flac",
+       "cents": 0.3,
+       "gain": 0.4101,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringD_Vel03_E3_01.wav",
+       "string": "D"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 54,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "fs3_v1.flac",
+       "cents": -0.5,
+       "gain": 0.1799,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringD_Vel01_Fs3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "fs3_v2.flac",
+       "cents": 1.2,
+       "gain": 0.236,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringD_Vel02_Fs3_01.wav",
+       "string": "D"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "fs3_v3.flac",
+       "cents": 1.7,
+       "gain": 0.4037,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringD_Vel03_Fs3_01.wav",
+       "string": "D"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 56,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "gs3_v1.flac",
+       "cents": 6.9,
+       "gain": 0.209,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringG_Vel01_Gs3_01.wav",
+       "string": "G"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "gs3_v2.flac",
+       "cents": 6.1,
+       "gain": 0.2634,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringG_Vel02_Gs3_01.wav",
+       "string": "G"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "gs3_v3.flac",
+       "cents": 8.1,
+       "gain": 0.4387,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringG_Vel03_Gs3_01.wav",
+       "string": "G"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 58,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "as3_v1.flac",
+       "cents": 3.6,
+       "gain": 0.2486,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringG_Vel01_As3_01.wav",
+       "string": "G"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "as3_v2.flac",
+       "cents": 6.4,
+       "gain": 0.275,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringG_Vel02_As3_01.wav",
+       "string": "G"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "as3_v3.flac",
+       "cents": 7.9,
+       "gain": 0.4609,
+       "onset_sec": 0.004,
+       "seconds": 4.004,
+       "source_file": "INSGuitarSteel_StringG_Vel03_As3_01.wav",
+       "string": "G"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 60,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "c4_v1.flac",
+       "cents": 9.5,
+       "gain": 0.2978,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringB_Vel01_C4_01.wav",
+       "string": "B"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "c4_v2.flac",
+       "cents": 14.3,
+       "gain": 0.4175,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringB_Vel02_C4_01.wav",
+       "string": "B"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "c4_v3.flac",
+       "cents": 16.7,
+       "gain": 0.8962,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringB_Vel03_C4_01.wav",
+       "string": "B"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 62,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "d4_v1.flac",
+       "cents": 3.6,
+       "gain": 0.2733,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringB_Vel01_D4_01.wav",
+       "string": "B"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "d4_v2.flac",
+       "cents": 8.0,
+       "gain": 0.3098,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringB_Vel02_D4_01.wav",
+       "string": "B"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "d4_v3.flac",
+       "cents": 8.5,
+       "gain": 0.6355,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringB_Vel03_D4_01.wav",
+       "string": "B"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 64,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "e4_v1.flac",
+       "cents": 1.6,
+       "gain": 0.222,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_E4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "e4_v2.flac",
+       "cents": 4.5,
+       "gain": 0.3574,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_E4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "e4_v3.flac",
+       "cents": 4.4,
+       "gain": 0.6602,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_E4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 66,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "fs4_v1.flac",
+       "cents": 4.8,
+       "gain": 0.2472,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_Fs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "fs4_v2.flac",
+       "cents": 5.8,
+       "gain": 0.299,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_Fs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "fs4_v3.flac",
+       "cents": 7.7,
+       "gain": 0.6912,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_Fs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 68,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "gs4_v1.flac",
+       "cents": 2.9,
+       "gain": 0.2371,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_Gs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "gs4_v2.flac",
+       "cents": 3.7,
+       "gain": 0.3051,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_Gs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "gs4_v3.flac",
+       "cents": 6.2,
+       "gain": 0.5347,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_Gs4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 70,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "as4_v1.flac",
+       "cents": -1.2,
+       "gain": 0.3007,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_As4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "as4_v2.flac",
+       "cents": -0.4,
+       "gain": 0.3481,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_As4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "as4_v3.flac",
+       "cents": -0.3,
+       "gain": 0.5646,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_As4_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 72,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "c5_v1.flac",
+       "cents": -2.1,
+       "gain": 0.2646,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_C5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "c5_v2.flac",
+       "cents": -0.9,
+       "gain": 0.3422,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_C5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "c5_v3.flac",
+       "cents": 1.9,
+       "gain": 0.5904,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_C5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 74,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "d5_v1.flac",
+       "cents": -3.0,
+       "gain": 0.3531,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_D5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "d5_v2.flac",
+       "cents": -0.2,
+       "gain": 0.3532,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_D5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "d5_v3.flac",
+       "cents": -0.5,
+       "gain": 0.7967,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_D5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 76,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "e5_v1.flac",
+       "cents": 3.3,
+       "gain": 0.4589,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_E5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "e5_v2.flac",
+       "cents": 4.6,
+       "gain": 0.4068,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_E5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "e5_v3.flac",
+       "cents": 5.5,
+       "gain": 0.7591,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_E5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 78,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "fs5_v1.flac",
+       "cents": -5.7,
+       "gain": 0.491,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_Fs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "fs5_v2.flac",
+       "cents": -3.2,
+       "gain": 0.3777,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_Fs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "fs5_v3.flac",
+       "cents": -3.1,
+       "gain": 0.6974,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_Fs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 80,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "gs5_v1.flac",
+       "cents": -2.9,
+       "gain": 0.3821,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_Gs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "gs5_v2.flac",
+       "cents": -2.0,
+       "gain": 0.2483,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_Gs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "gs5_v3.flac",
+       "cents": -1.7,
+       "gain": 0.4916,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_Gs5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 82,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "as5_v1.flac",
+       "cents": -4.3,
+       "gain": 0.363,
+       "onset_sec": 0.004,
+       "seconds": 2.066,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_As5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "as5_v2.flac",
+       "cents": -2.2,
+       "gain": 0.2281,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_As5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "as5_v3.flac",
+       "cents": -2.1,
+       "gain": 0.4902,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_As5_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "key": 84,
+   "layers": [
+    {
+     "velocity": 0.35,
+     "name": "Vel01",
+     "takes": [
+      {
+       "file": "c6_v1.flac",
+       "cents": -11.6,
+       "gain": 0.5102,
+       "onset_sec": 0.004,
+       "seconds": 2.053,
+       "source_file": "INSGuitarSteel_StringHighE_Vel01_C6_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.6,
+     "name": "Vel02",
+     "takes": [
+      {
+       "file": "c6_v2.flac",
+       "cents": -6.2,
+       "gain": 0.2661,
+       "onset_sec": 0.004,
+       "seconds": 2.424,
+       "source_file": "INSGuitarSteel_StringHighE_Vel02_C6_01.wav",
+       "string": "HighE"
+      }
+     ]
+    },
+    {
+     "velocity": 0.85,
+     "name": "Vel03",
+     "takes": [
+      {
+       "file": "c6_v3.flac",
+       "cents": -5.5,
+       "gain": 0.4927,
+       "onset_sec": 0.004,
+       "seconds": 3.004,
+       "source_file": "INSGuitarSteel_StringHighE_Vel03_C6_01.wav",
+       "string": "HighE"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "dead": [],
+ "release": []
+}

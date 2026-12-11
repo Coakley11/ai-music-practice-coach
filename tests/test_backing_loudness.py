@@ -74,7 +74,8 @@ def test_the_take_identity_names_the_master(on, monkeypatch) -> None:
     assert L.loudness_renderer_tag() == "+lufs-20c-1"
     app = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
     i = app.index("def _backing_arrangement_tag(")
-    assert "loudness_renderer_tag()" in app[i:i + 900]
+    body = app[i:app.index("\ndef ", i + 1)]  # the whole function (it grew a Horn-section argument in BE2 batch 2)
+    assert "+ loudness_renderer_tag()" in body
 
 
 def _render(**kw):

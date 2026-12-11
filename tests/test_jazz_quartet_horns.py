@@ -35,7 +35,7 @@ def test_switch_on_the_quartet_plays_the_tenor_sax(monkeypatch):
 
 
 def test_switch_off_the_quartet_renders_exactly_as_before(monkeypatch):
-    monkeypatch.delenv("MUSIC_HORNS", raising=False)
+    monkeypatch.setenv("MUSIC_HORNS", "0")  # horns are on by default since BE2 batch 2: "off" is explicit
     plan = pp.resolve_performance_plan(style="Jazz swing", ensemble="Jazz quartet")
     a, stats = _render(plan)
     assert "horns_rms" not in stats
@@ -55,7 +55,7 @@ def test_the_horn_sits_under_the_rhythm_section(monkeypatch):
     # against the whole band (-12.5 LU without plan roles; -9.5 in heads, -14 under solos with them) -- still clearly
     # in the mix, no longer at -7.5 dB against the rhythm section alone.
     assert -17.0 < ratio_db < -10.0, ratio_db
-    monkeypatch.delenv("MUSIC_HORNS")
+    monkeypatch.setenv("MUSIC_HORNS", "0")  # horns are on by default since BE2 batch 2: "off" is explicit
     without, _ = _render(pp.resolve_performance_plan(style="Jazz swing", ensemble="Jazz quartet"))
     n = min(len(with_horn), len(without))
     assert not np.allclose(with_horn[:n], without[:n])

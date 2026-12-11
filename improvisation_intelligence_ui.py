@@ -2143,6 +2143,7 @@ def _tab_entry_modes(
                     persist_state="session",
                     on_change=on_generation_form_change,
                 )
+                _render_style_jam_horn_section(st, session_state, _sjf)
 
         with _style_jam_card:
             st.markdown(jam_art.step_html(2, "Describe it (optional) and generate"), unsafe_allow_html=True)
@@ -2522,6 +2523,35 @@ def _fill_mission_focus_slot(
         slot.caption(f"{head} — {guide}" if guide else head)
     except Exception:
         pass
+
+
+def _render_style_jam_horn_section(st: Any, session_state: dict, form_keys: dict) -> None:
+    """Style Jam's Horn section (the next jam's, like the rest of the form): Off, or On for the Jazz quintet's
+    recorded trumpet and tenor sax over the style's band. Shown only for a style that takes horns, while both horns
+    can play on this server (backing_catalog_horns)."""
+    key = form_keys.get("horns")
+    if not key:
+        return
+    try:
+        import backing_catalog_horns as _ch
+        from jam_generation_form import on_generation_form_change
+    except ImportError:
+        return
+    style = str(session_state.get(form_keys.get("style", "")) or "")
+    if style not in _ch.STYLE_JAM_HORN_STYLES or not _ch.horns_playable():
+        return
+    if session_state.get(key) not in _ch.STYLE_JAM_HORN_CHOICES:
+        session_state[key] = _ch.STYLE_JAM_HORN_DEFAULT  # BE2 batch 2: On unless the musician turns it off
+    st.selectbox(
+        "Horn section",
+        list(_ch.STYLE_JAM_HORN_CHOICES),
+        key=key,
+        persist_state="session",
+        format_func=lambda v: f"On: {_ch.HORN_SECTION_LABEL.lower()}" if v == "On" else "Off",
+        on_change=on_generation_form_change,
+        help="Adds a recorded trumpet and tenor sax to the band. They play short backgrounds, riffs and answers "
+        "and rest between phrases. Used by the next Generate.",
+    )
 
 
 def _render_creative_practice_focus_caption(st: Any, session_state: dict) -> None:
