@@ -6269,6 +6269,30 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }}, {{ once: true }});
       }} catch (e) {{}}
     }}
+    // Silence a Key Cycling element that is not the take the musician hears: no autoplay, paused, muted. Never the
+    // active buffer, and never the element a Next / Previous still in flight is starting (it unmutes it itself).
+    function kcQuietPrepared(el, why) {{
+      try {{
+        if (!el || el === activeAudio()) return false;
+        try {{
+          if (el === parentWin.__kcNavOwnerEl && typeof parentWin.__kcNavPending === 'function'
+              && parentWin.__kcNavPending()) return false;
+        }} catch (eOw) {{}}
+        const wasAudible = !el.paused && !el.ended && !el.muted && Number(el.volume || 0) > 0.01;
+        el.autoplay = false;
+        if (el.hasAttribute('autoplay')) el.removeAttribute('autoplay');
+        if (!el.paused) {{ try {{ el.pause(); }} catch (eP) {{}} }}
+        el.muted = true;
+        if (wasAudible) {{
+          try {{
+            parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
+            parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'stray_take_silenced', why: String(why || ''), id: el.id,
+              key: String(el.getAttribute('data-kc-sounding') || ''), at: Number(el.currentTime || 0) }});
+          }} catch (eD) {{}}
+        }}
+        return wasAudible;
+      }} catch (e) {{ return false; }}
+    }}
     function armIdleFromUrl(el, url, sounding, role) {{
       if (!el || !url) return;
       // A take another key owns is never labelled as this key (Ab's take once
@@ -6280,6 +6304,11 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
       // load()/src change on a previously-ended buffer can re-fire `ended`.
       // Preload must never count as a pass completion.
       try {{ el.__kcIgnoreEndedUntil = kcNow() + 4000; }} catch (e0) {{}}
+      // A take that is being prepared never sounds. An element that once played keeps the autoplay and unmute it
+      // was given then (play retry, kick, handoff); after the id swap it lives on as kc-prep-* / kc-park-*, and the
+      // load() below made the browser start it by itself: the next key from 0:00 at full volume over the sounding
+      // one, 9-15 s after a press, no play() call (cloud traces 2026-12-10, both trees, 19 of 19 overlaps).
+      kcQuietPrepared(el, 'arm');
       if (el.getAttribute('src') !== url && el.src !== url) {{
         el.src = url;
         try {{ el.load(); }} catch (e) {{}}
@@ -9429,6 +9458,8 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           idle.removeAttribute('id');
           el.id = idleId;
           idle.id = prepId;
+          // The old idle buffer becomes a preparation slot: it keeps no autoplay / unmute from its buffer days.
+          kcQuietPrepared(idle, 'swap');
         }}
       }}
       // Do NOT pause the audible buffer until the target is actually playing —
@@ -9950,6 +9981,17 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
                 try {{ el.muted = true; el.volume = 0; }} catch (eM) {{}}
               }}
             }});
+            // The same for preparation / parked takes: one of them sounding while the active take sounds is two
+            // backing takes at once (the stray next key, cloud 2026-12-10). The active take is the one heard; a
+            // Next / Previous still starting its own element is left to finish (kcQuietPrepared skips it).
+            try {{
+              const actAudible = !!(act && !act.paused && !act.ended && !act.muted && Number(act.volume || 0) > 0.01);
+              if (actAudible) {{
+                parentDoc.querySelectorAll('audio[id^="kc-prep-"], audio[id^="kc-park-"]').forEach((p) => {{
+                  if (p && !p.paused && !p.muted && Number(p.volume || 0) > 0.01) kcQuietPrepared(p, 'tick');
+                }});
+              }}
+            }} catch (ePrep) {{}}
           }}
           // Lead-sheet iframe must not double the audible mix while cycling owns audio.
           // Muted preload elements are left alone; only unmuted playing audio is stopped.
