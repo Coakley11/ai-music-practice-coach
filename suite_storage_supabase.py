@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
+from collections import deque
 from activity_time import normalize_timestamp_iso, utc_now_iso
 from datetime import datetime, timezone
 from typing import Any
@@ -33,6 +35,27 @@ _TABLE_SETTINGS = "suite_user_settings"
 _SAVED_ITEM_CONFLICT_COLS = "user_id,app,item_type,item_key"
 _FULL_SESSION_KEY = "full_session"
 _READ_CACHE_KEY = "_suite_supabase_get_cache"
+#: Highest workspace revision this row has ever held. Every write keeps it, so a row that once carried a
+#: workspace can never look brand-new again (no adoption, no restart from revision 1).
+HIGH_WATER_KEY = "workspace_revision_high_water"
+_WRITER_SESSION_KEY = "writer_session"
+#: Keys only a workspace (CAS) write may set; a page/activity save never carries them.
+_WORKSPACE_ONLY_KEYS = frozenset({_FULL_SESSION_KEY, "workspace_revision", HIGH_WATER_KEY, _WRITER_SESSION_KEY})
+_ACTIVITY_SAVE_ATTEMPTS = 3
+_log = logging.getLogger(__name__)
+#: Recent refused or skipped state writes (process-wide, newest last) for diagnostics and tests.
+STATE_WRITE_REFUSALS: deque[dict[str, Any]] = deque(maxlen=100)
+
+
+class StateRowReadError(RuntimeError):
+    """The stored state row could not be read, so nothing may be written on top of it."""
+
+
+def _record_state_write_refusal(app_key: str, reason: str, **detail: Any) -> dict[str, Any]:
+    entry = {"app": app_key, "reason": reason, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **detail}
+    STATE_WRITE_REFUSALS.append(entry)
+    _log.warning("suite state write refused: app=%s reason=%s detail=%s", app_key, reason, detail)
+    return entry
 
 
 def _read_cache_bucket() -> dict[tuple[str, str, tuple[tuple[str, str], ...]], tuple[int, Any]]:
@@ -168,32 +191,79 @@ def load_current_states_summary() -> dict[str, dict[str, Any]]:
     return out
 
 
-def _merge_state_metrics(scoped_app_key: str, incoming: dict[str, Any] | None) -> dict[str, Any]:
-    """Shallow-merge metrics; preserve ``full_session`` when incoming omits it."""
-    new_metrics = dict(incoming or {})
+_UNREAD = object()
+
+
+def _read_state_row_strict(scoped_app_key: str) -> dict[str, Any] | None:
+    """Fresh read of the stored state row: ``{"metrics", "updated_at"}``, or ``None`` when no row exists.
+
+    Never served from the per-session read cache (a cached copy can predate another device's save) and never
+    fails open: any error, an unexpected response shape or an ambiguous match raises ``StateRowReadError``.
+    """
+    params: dict[str, str] = {
+        "select": "metrics,updated_at",
+        "app": f"eq.{scoped_app_key}",
+        "limit": "2",
+    }
+    uid = _cloud_user_id()
+    if uid:
+        params["user_id"] = f"eq.{uid}"
+    cache_key = _cache_key("GET", _TABLE_STATE, params)
+    _read_cache_bucket().pop(cache_key, None)
     try:
-        params: dict[str, str] = {
-            "select": "metrics",
-            "app": f"eq.{scoped_app_key}",
-        }
-        uid = _cloud_user_id()
-        if uid:
-            params["user_id"] = f"eq.{uid}"
         rows = _request("GET", _TABLE_STATE, params=params, prefer="return=representation")
-        prior: dict[str, Any] = {}
-        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
-            raw = rows[0].get("metrics")
-            if isinstance(raw, dict):
-                prior = raw
-        if not prior:
-            return new_metrics
-        merged = dict(prior)
-        merged.update(new_metrics)
-        if _FULL_SESSION_KEY not in new_metrics and _FULL_SESSION_KEY in prior:
-            merged[_FULL_SESSION_KEY] = prior[_FULL_SESSION_KEY]
-        return _keep_saved_karaoke_setlist(scoped_app_key, merged, prior)
-    except Exception:
+    except Exception as exc:  # network, HTTP error, auth, timeout
+        raise StateRowReadError(f"state row read failed: {type(exc).__name__}: {exc}") from exc
+    finally:
+        _read_cache_bucket().pop(cache_key, None)
+    if not isinstance(rows, list):
+        raise StateRowReadError(f"state row read returned {type(rows).__name__}, not a list")
+    if not rows:
+        return None
+    if len(rows) > 1:
+        raise StateRowReadError("state row read matched more than one row")
+    row = rows[0]
+    if not isinstance(row, dict):
+        raise StateRowReadError("state row read returned a non-object row")
+    raw = row.get("metrics")
+    if raw is not None and not isinstance(raw, dict):
+        raise StateRowReadError("stored metrics is not an object")
+    return {"metrics": dict(raw or {}), "updated_at": row.get("updated_at")}
+
+
+def _revision_high_water(metrics: dict[str, Any] | None) -> int:
+    """Highest revision the row has carried: the stored marker or the current revision, whichever is larger."""
+    m = metrics if isinstance(metrics, dict) else {}
+    try:
+        marker = int(m.get(HIGH_WATER_KEY) or 0)
+    except (TypeError, ValueError):
+        marker = 0
+    return max(marker, metrics_workspace_revision(m))
+
+
+def _merge_state_metrics(
+    scoped_app_key: str,
+    incoming: dict[str, Any] | None,
+    *,
+    prior: Any = _UNREAD,
+) -> dict[str, Any]:
+    """Shallow-merge metrics onto the stored row; preserve ``full_session`` when incoming omits it.
+
+    Fails closed: when the stored row cannot be read this raises ``StateRowReadError`` instead of returning
+    the incoming metrics alone (which, written with merge-duplicates, replaced the whole stored workspace).
+    """
+    new_metrics = dict(incoming or {})
+    if prior is _UNREAD:
+        row = _read_state_row_strict(scoped_app_key)
+        prior = (row or {}).get("metrics") or {}
+    prior = prior if isinstance(prior, dict) else {}
+    if not prior:
         return new_metrics
+    merged = dict(prior)
+    merged.update(new_metrics)
+    if _FULL_SESSION_KEY not in new_metrics and _FULL_SESSION_KEY in prior:
+        merged[_FULL_SESSION_KEY] = prior[_FULL_SESSION_KEY]
+    return _keep_saved_karaoke_setlist(scoped_app_key, merged, prior)
 
 
 def _now_iso() -> str:
@@ -520,7 +590,12 @@ def append_event(
     return ""
 
 
-def _load_state_row_metrics(scoped_app_key: str) -> dict[str, Any]:
+def _load_state_row_metrics(scoped_app_key: str, *, strict: bool = False) -> dict[str, Any]:
+    """Stored metrics, ``{}`` when no row. ``strict=True`` (every write path) raises ``StateRowReadError`` on a
+    failed read instead of returning ``{}``, which would look like an empty row."""
+    if strict:
+        row = _read_state_row_strict(scoped_app_key)
+        return dict((row or {}).get("metrics") or {})
     params: dict[str, str] = {
         "select": "metrics",
         "app": f"eq.{scoped_app_key}",
@@ -644,8 +719,11 @@ def _metrics_for_conditional_write(
     incoming: dict[str, Any] | None,
     *,
     candidate_workspace_revision: int,
+    prior: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    prior = _load_state_row_metrics(scoped_app_key)
+    if prior is None:
+        prior = _load_state_row_metrics(scoped_app_key, strict=True)
+    prior = dict(prior or {})
     merged = dict(prior)
     incoming_metrics = dict(incoming or {})
     if _FULL_SESSION_KEY in incoming_metrics:
@@ -660,13 +738,17 @@ def _metrics_for_conditional_write(
         merged = sync_metrics_revision_surfaces(merged, int(candidate_workspace_revision))
     except ImportError:
         merged["workspace_revision"] = int(candidate_workspace_revision)
+    high_water = max(_revision_high_water(prior), int(candidate_workspace_revision))
+    if high_water > 0:
+        merged[HIGH_WATER_KEY] = high_water
     return merged
 
 
 def metrics_is_metadata_only(metrics: dict[str, Any] | None) -> bool:
-    """True for a state row that never carried a workspace: no saved workspace blob and no revision."""
+    """True for a state row that never carried a workspace: no saved workspace blob, no revision, and no record
+    of ever having held one (a row whose workspace was wiped keeps its high-water mark and is NOT adoptable)."""
     m = metrics if isinstance(metrics, dict) else {}
-    return bool(m) and _FULL_SESSION_KEY not in m and metrics_workspace_revision(m) <= 0
+    return bool(m) and _FULL_SESSION_KEY not in m and _revision_high_water(m) <= 0
 
 
 def save_current_state_conditional_cas(
@@ -684,6 +766,7 @@ def save_current_state_conditional_cas(
     Succeeds only when stored metrics.workspace_revision equals expected_workspace_revision,
     or when inserting the first row (expected == 0 and no row exists).
     Never falls back to merge-duplicates upsert.
+    Raises ``StateRowReadError`` (nothing written) when the stored row cannot be read.
     """
     logical_app = normalize_app_key(app)
     app_key = _scoped_storage_app(app)
@@ -706,13 +789,43 @@ def save_current_state_conditional_cas(
     expected = int(expected_workspace_revision or 0)
     candidate = int(candidate_workspace_revision or 0)
     uid = _cloud_user_id()
-    stored_before = _load_state_row_metrics(app_key)
+    try:
+        # Fresh read for the diagnostics, the revision checks and the first-save branch below.
+        stored_before = _load_state_row_metrics(app_key, strict=True)
+    except StateRowReadError as exc:
+        _record_state_write_refusal(app_key, "prior_read_failed", path="cas", error=str(exc)[:200],
+                                    expected=expected, candidate=candidate)
+        raise  # a connection problem, reported as one: calling it a conflict would blame another device
     rev_diag = cas_patch_revision_diagnostics(stored_before)
-    merged_metrics = _metrics_for_conditional_write(
-        app_key,
-        metrics,
-        candidate_workspace_revision=candidate,
-    )
+    high_water = _revision_high_water(stored_before)
+    if expected > 0 and stored_before and candidate < max(high_water, expected):
+        # Revisions only move forward: a write numbered below what the row holds (or once held) is stale.
+        _record_state_write_refusal(app_key, "candidate_below_stored_revision", path="cas", expected=expected,
+                                    candidate=candidate, stored_high_water=high_water)
+        return {
+            "accepted": False,
+            "rows_affected": 0,
+            "write_mode": "conflict",
+            "conditional_write_attempted": False,
+            "unconditional_upsert_attempted": False,
+            "reason": "candidate_below_stored_revision",
+            "expected_workspace_revision": expected,
+            "candidate_workspace_revision": candidate,
+            "stored_workspace_revision": metrics_workspace_revision(stored_before),
+            "stored_high_water_revision": high_water,
+            **rev_diag,
+        }
+    try:
+        # Merge onto a second fresh read, as close to the PATCH as possible (the PATCH itself is revision-guarded).
+        merged_metrics = _metrics_for_conditional_write(
+            app_key,
+            metrics,
+            candidate_workspace_revision=candidate,
+        )
+    except StateRowReadError as exc:
+        _record_state_write_refusal(app_key, "prior_read_failed", path="cas_merge", error=str(exc)[:200],
+                                    expected=expected, candidate=candidate)
+        raise  # a connection problem, reported as one: calling it a conflict would blame another device
     patch_body: dict[str, Any] = {
         "page": page or "",
         "summary": summary or "",
@@ -729,7 +842,7 @@ def save_current_state_conditional_cas(
     }
 
     if expected <= 0:
-        existing = _load_state_row_metrics(app_key)
+        existing = stored_before
         if existing and metrics_is_metadata_only(existing):
             # A lightweight page/state save (login, navigation) created this row before any
             # workspace was ever saved. It holds no workspace, so the FIRST workspace save may
@@ -867,7 +980,18 @@ def save_current_state(
     page: str = "",
     summary: str = "",
     metrics: dict[str, Any] | None = None,
-) -> None:
+) -> dict[str, Any]:
+    """Page / activity save (song picks, key changes, navigation, account sync).
+
+    It can never replace newer saved work:
+    * it writes only after a fresh, successful read of the stored row (a failed read skips the save);
+    * the stored workspace, its revision, its high-water mark and its writer token are carried over exactly as
+      read - a page save never sets, lowers or removes them;
+    * the write is conditional on the row being unchanged since that read (same revision, same ``updated_at``);
+      if another device saved in between, it re-reads and merges again, up to ``_ACTIVITY_SAVE_ATTEMPTS`` times;
+    * a Music workspace (``full_session``) is never written here: that needs the compare-and-swap path.
+    Skipped or refused writes are logged (``STATE_WRITE_REFUSALS``) and reported in the returned dict.
+    """
     logical_app = normalize_app_key(app)
     app_key = _scoped_storage_app(app)
     try:
@@ -877,23 +1001,98 @@ def save_current_state(
     except ImportError:
         pass
     if logical_app not in ACTIVE_APP_KEYS:
-        return
-    body: dict[str, Any] = {
-        "app": app_key,
-        "page": page or "",
-        "summary": summary or "",
-        "metrics": _merge_state_metrics(app_key, metrics),
-        "updated_at": _now_iso(),
-    }
+        return {"accepted": False, "write_mode": "skipped", "reason": "inactive_app"}
+    incoming = dict(metrics or {})
+    carries_workspace = _FULL_SESSION_KEY in incoming
+    if carries_workspace and logical_app == "music":
+        _record_state_write_refusal(app_key, "workspace_save_requires_cas", path="state")
+        return {"accepted": False, "write_mode": "refused", "reason": "workspace_save_requires_cas"}
+    if not carries_workspace:
+        for key in _WORKSPACE_ONLY_KEYS:
+            incoming.pop(key, None)
     uid = _cloud_user_id()
-    if uid:
-        body["user_id"] = uid
-    _request(
-        "POST",
-        _TABLE_STATE,
-        json_body=body,
-        prefer="resolution=merge-duplicates,return=minimal",
-    )
+    reason = ""
+    for attempt in range(1, _ACTIVITY_SAVE_ATTEMPTS + 1):
+        try:
+            row = _read_state_row_strict(app_key)
+        except StateRowReadError as exc:
+            _record_state_write_refusal(app_key, "prior_read_failed", path="state", error=str(exc)[:200])
+            return {"accepted": False, "write_mode": "refused", "reason": "prior_read_failed", "attempts": attempt}
+        now = _now_iso()
+        if row is None:
+            body: dict[str, Any] = {
+                "app": app_key,
+                "page": page or "",
+                "summary": summary or "",
+                "metrics": incoming,
+                "updated_at": now,
+            }
+            if uid:
+                body["user_id"] = uid
+            rows = _request(
+                "POST",
+                _TABLE_STATE,
+                json_body=body,
+                prefer="resolution=ignore-duplicates,return=representation",
+            )
+            if isinstance(rows, list) and rows:
+                return {"accepted": True, "write_mode": "insert", "reason": "insert_ok", "attempts": attempt}
+            reason = "row_created_during_save"  # another session created it first: merge onto theirs
+            continue
+        prior = row["metrics"]
+        if carries_workspace:
+            # Apps without a compare-and-swap path: a workspace numbered below what the row holds is stale.
+            incoming_rev = metrics_workspace_revision(incoming)
+            stored_hw = _revision_high_water(prior)
+            if stored_hw > 0 and incoming_rev < stored_hw:
+                _record_state_write_refusal(app_key, "stale_workspace_revision", path="state",
+                                            incoming_revision=incoming_rev, stored_high_water=stored_hw)
+                return {"accepted": False, "write_mode": "refused", "reason": "stale_workspace_revision",
+                        "attempts": attempt}
+        merged = _merge_state_metrics(app_key, incoming, prior=prior)
+        if not carries_workspace:
+            for key in _WORKSPACE_ONLY_KEYS:
+                if key in prior:
+                    merged[key] = prior[key]
+                else:
+                    merged.pop(key, None)
+        high_water = max(_revision_high_water(prior), _revision_high_water(merged))
+        if high_water > 0:
+            merged[HIGH_WATER_KEY] = high_water
+        params: dict[str, str] = {"app": f"eq.{app_key}", **_unchanged_since_params(prior, row.get("updated_at"))}
+        if uid:
+            params["user_id"] = f"eq.{uid}"
+        rows = _request(
+            "PATCH",
+            _TABLE_STATE,
+            params=params,
+            json_body={"page": page or "", "summary": summary or "", "metrics": merged, "updated_at": now},
+            prefer="return=representation",
+        )
+        if isinstance(rows, list) and rows:
+            return {"accepted": True, "write_mode": "conditional_patch", "reason": "patch_ok", "attempts": attempt}
+        reason = "row_changed_during_save"
+    _record_state_write_refusal(app_key, "conflict_retries_exhausted", path="state", last=reason,
+                                attempts=_ACTIVITY_SAVE_ATTEMPTS)
+    return {"accepted": False, "write_mode": "refused", "reason": "conflict_retries_exhausted",
+            "attempts": _ACTIVITY_SAVE_ATTEMPTS}
+
+
+def _unchanged_since_params(prior: dict[str, Any], updated_at: Any) -> dict[str, str]:
+    """PATCH filter matching the row only while it is exactly as read: same workspace revision (or still no
+    workspace) and the same ``updated_at``."""
+    params: dict[str, str] = {}
+    rev = metrics_workspace_revision(prior)
+    if rev > 0:
+        try:
+            filter_params, _field = build_cas_patch_filter_params(prior, rev)
+        except ImportError:
+            filter_params = {"metrics->>workspace_revision": f"eq.{rev}"}
+        params.update(filter_params)
+    elif _FULL_SESSION_KEY not in prior:
+        params[f"metrics->{_FULL_SESSION_KEY}"] = "is.null"
+    params["updated_at"] = f"eq.{updated_at}" if updated_at else "is.null"
+    return params
 
 
 def upsert_resume_item(
