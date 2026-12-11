@@ -11944,7 +11944,7 @@ def render_global_studio_bar(
                 100,
                 5,
                 key=bpm_key,
-                help="Backing track BPM (20–180)",
+                help=f"Backing track BPM ({BACKING_BPM_MIN}–{BACKING_BPM_MAX})",
             )
         elif backing_ready:
             st.markdown(

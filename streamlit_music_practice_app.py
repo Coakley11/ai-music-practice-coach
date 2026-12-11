@@ -16471,7 +16471,7 @@ def _render_backing_step2_playback_action(
             step=1,
             key=slider_key,
             label_visibility="collapsed",
-            help="Your tempo is kept until you change songs (20–180 BPM).",
+            help=f"Your tempo is kept until you change songs ({BACKING_BPM_MIN}–{BACKING_BPM_MAX} BPM).",
             on_change=_on_bpm_slider_change,
             # A re-mounted slider (Key Cycling on, a layout change) adopts the saved tempo instead of its
             # default 20, without forcing a slider that is already live in the browser (2026-12-03).
