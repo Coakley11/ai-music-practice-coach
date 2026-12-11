@@ -83,9 +83,50 @@ def _catalog_row(title: str) -> Mapping[str, Any]:
     return {}
 
 
+def _catalog_song(label: str) -> Mapping[str, Any]:
+    """The catalog song a "Title — Artist" label names (title AND artist), from any genre it is indexed under."""
+    try:
+        from song_catalog.catalog import load_song_catalog
+
+        for songs in load_song_catalog()[1].values():
+            row = songs.get(label)
+            if row:
+                return row
+    except Exception:
+        pass
+    return {}
+
+
 def catalog_genre(pick_key: str = "", *, title: str = "", record: Mapping[str, Any] | None = None) -> str:
-    """The catalog's genre for a catalog song: its pick key names it ("Rock\\x1fLet It Be — The Beatles")."""
+    """The catalog's genre for a catalog song: the SONG decides, not the genre it was reached through.
+
+    A song indexed under several genres (Smooth Operator: Soul, also found under Pop) shows the same card from
+    every entry point -- the Songs card's rule (``song_artwork.song_visual_genre``: Jewish, then Holiday, then the
+    primary genre). The song is the caller's catalog record (it carries ``extensions``), else the catalog song named by
+    the record's title AND artist, else by the pick key's "Title — Artist" label (never by title alone: three titles
+    are two different songs). Without such a song (a Custom / Composition pick, a title-only key) the pick
+    key's genre part decides, then the title's catalog row, as before."""
     pk = str(pick_key or "").strip()
+    if song_source(pk) == "catalog":
+        rec = record or {}
+        # A catalog record (it carries `extensions`) IS the song. A thinner row (a Backing record: title, artist and
+        # possibly a stale genre) only names it, so the catalog's own song is looked up by title AND artist.
+        song: Mapping[str, Any] = rec if (rec.get("extensions") and rec.get("title")) else {}
+        if not song and rec.get("title") and rec.get("artist"):
+            song = _catalog_song(f"{str(rec['title']).strip()} — {str(rec['artist']).strip()}")
+        if not song:
+            label = (pk.split("\x1f", 1)[1] if "\x1f" in pk else pk).strip()
+            if " — " in label:
+                song = _catalog_song(label)
+        if song:
+            try:
+                from song_artwork import song_visual_genre
+
+                visual = _clean(song_visual_genre(dict(song)))
+            except Exception:
+                visual = ""
+            if visual:
+                return visual
     if "\x1f" in pk:
         genre = _clean(pk.split("\x1f", 1)[0])
         if genre:
