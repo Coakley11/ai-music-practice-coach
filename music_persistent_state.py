@@ -3047,6 +3047,14 @@ def build_music_disk_state(st: Any) -> dict[str, Any]:
             )
     except Exception:
         pass
+    # Audio is stored once in private Storage and referenced here, only after it verified (music_audio_refs); anything
+    # that could not be stored safely stays embedded. Must run on the final session slice, before it is saved.
+    try:
+        from music_audio_refs import persist_audio_refs
+
+        persist_audio_refs(extra, ss)
+    except ImportError:
+        pass
     state: dict[str, Any] = {"core": core, "session": extra}
     for key in _WORKSPACE_KEYS:
         if key in ss:
@@ -4381,6 +4389,15 @@ def apply_music_disk_state(
             ss.get("last_analysis_result")
         ):
             restore_analysis_session(ss, st=st)
+    except Exception:
+        pass
+
+    # Put back any stored-audio reference an older app version blanked, and keep the ones that could not be fetched
+    # now, so the next save does not write "no audio" over them (music_audio_refs).
+    try:
+        from music_audio_refs import heal_audio_from_index
+
+        heal_audio_from_index(ss)
     except Exception:
         pass
 

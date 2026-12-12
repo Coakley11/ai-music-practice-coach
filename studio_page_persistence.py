@@ -581,8 +581,22 @@ def _encode_snapshot_value(val: Any) -> Any:
 
 
 def _decode_snapshot_value(val: Any) -> Any:
-    """Reverse ``_encode_snapshot_value``; tolerate legacy ``default=str`` bytes."""
+    """Reverse ``_encode_snapshot_value``; tolerate legacy ``default=str`` bytes.
+
+    A stored-audio reference (``music_audio_refs``) becomes its verified bytes, or ``None`` when they cannot be fetched
+    right now. The reference itself is never handed to the page as if it were audio; an unresolved one is remembered and
+    written back by the next save, so "not available now" is never saved as "no audio".
+    """
     if isinstance(val, dict):
+        if len(val) == 1 and "__suite_audio_ref__" in val:
+            try:
+                from music_audio_refs import is_ref, resolve_audio
+
+                if is_ref(val):
+                    data, _err = resolve_audio(val)
+                    return data
+            except ImportError:
+                return None
         if set(val.keys()) == {_B64_MARKER}:
             raw = val.get(_B64_MARKER)
             if isinstance(raw, str):

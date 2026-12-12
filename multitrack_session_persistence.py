@@ -405,9 +405,9 @@ def encode_mt_tracks_for_persist(mt: dict[str, Any] | None) -> tuple[dict[str, A
         diag["tracks_before"] += 1
         data = bytes(raw)
         if len(data) > MAX_MT_TRACK_BYTES:
-            out[str(slot)] = None
-            diag["skipped_due_to_size"].append({"slot": str(slot), "bytes": len(data)})
-            continue
+            # Formerly replaced by None here: a long take silently vanished from the saved workspace. It is now kept
+            # and stored by reference (music_audio_refs.persist_audio_refs); if that fails it stays embedded.
+            diag["over_inline_size"] = diag.get("over_inline_size", []) + [{"slot": str(slot), "bytes": len(data)}]
         out[str(slot)] = _encode_snapshot_value(data)
         diag["tracks_persisted"] += 1
     diag["audio_persisted"] = diag["tracks_persisted"] > 0
@@ -431,9 +431,10 @@ def encode_mixed_track_for_persist(data: Any) -> tuple[Any, dict[str, Any]]:
     if not _track_has_audio(data):
         return None, {"mixed_persisted": False, "mixed_skipped_bytes": 0}
     raw = bytes(data)
-    if len(raw) > MAX_MT_MIXED_BYTES:
-        return None, {"mixed_persisted": False, "mixed_skipped_bytes": len(raw)}
-    return _encode_snapshot_value(raw), {"mixed_persisted": True, "mixed_skipped_bytes": 0}
+    # Formerly a mix over MAX_MT_MIXED_BYTES was replaced by None (silently lost). It is now kept and stored by
+    # reference (music_audio_refs.persist_audio_refs); if that fails it stays embedded.
+    return _encode_snapshot_value(raw), {"mixed_persisted": True, "mixed_skipped_bytes": 0,
+                                         "over_inline_size": len(raw) > MAX_MT_MIXED_BYTES}
 
 
 def decode_mixed_track_from_persist(value: Any) -> bytes | None:

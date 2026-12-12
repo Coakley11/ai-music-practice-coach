@@ -1,0 +1,332 @@
+"""Workspace audio stored once and referenced (music_audio_refs, 2026-12-12).
+
+An in-memory fake of the private Storage bucket stands in for Supabase (no network). Checked: a reference is written only
+after exact size + SHA-256 verification; every failure keeps the embedded audio; references resolve only inside the own
+account and workspace; caches are bounded; unresolved references and references blanked by an older app version survive
+the next save; a deliberate layer removal is not undone; long Multitrack layers are no longer dropped; an audio-only
+change changes the save fingerprint.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import music_audio_refs as refs
+
+UID = "a0000000-0000-4000-8000-000000000002"
+OTHER_UID = "c0000000-0000-4000-8000-000000000003"
+
+
+def wav(n: int, seed: int = 1) -> bytes:
+    body = hashlib.sha256(str(seed).encode()).digest() * (n // 32 + 1)
+    return b"RIFF" + (n).to_bytes(4, "little") + b"WAVEfmt " + body[: max(0, n - 16)]
+
+
+def b64w(data: bytes) -> dict:
+    return {"__suite_b64__": base64.b64encode(data).decode("ascii")}
+
+
+class FakeBucket:
+    def __init__(self, store: "FakeStorage") -> None:
+        self.s = store
+
+    def upload(self, key, data, file_options=None):
+        self.s.calls.append(("upload", key))
+        if self.s.fail_upload:
+            raise RuntimeError("upload refused")
+        self.s.objects[key] = bytes(data)[: len(data) - self.s.truncate_upload] if self.s.truncate_upload else bytes(data)
+
+    def download(self, key):
+        self.s.calls.append(("download", key))
+        if self.s.fail_download:
+            raise RuntimeError("network down")
+        data = self.s.objects[key]
+        return (data[:-1] + bytes([data[-1] ^ 1])) if self.s.corrupt_download else data
+
+    def list(self, folder, opts=None):
+        self.s.calls.append(("list", folder))
+        if self.s.fail_list:
+            raise RuntimeError("list failed")
+        name = (opts or {}).get("search", "")
+        out = []
+        for key, data in self.s.objects.items():
+            f, _, n = key.rpartition("/")
+            if f == folder and name in n:
+                out.append({"name": n, "metadata": {"size": len(data)}})
+        return out
+
+    def remove(self, *_a, **_k):  # pragma: no cover - must never be called
+        raise AssertionError("audio references never delete")
+
+
+class FakeStorage:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.calls: list[tuple[str, str]] = []
+        self.fail_upload = self.fail_download = self.fail_list = self.corrupt_download = False
+        self.truncate_upload = 0
+
+    @property
+    def storage(self):
+        return self
+
+    def from_(self, _bucket):
+        return FakeBucket(self)
+
+
+class RefsCase(unittest.TestCase):
+    mode = "write"
+
+    def setUp(self) -> None:
+        refs._reset_for_tests()
+        self.addCleanup(refs._reset_for_tests)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.fake = FakeStorage()
+        self.uid, self.ws = UID, "ariel"
+        for p in (
+            mock.patch.dict(os.environ, {refs.MODE_ENV: self.mode}),
+            mock.patch("media_storage._cloud_storage_enabled", return_value=True),
+            mock.patch("media_storage._service_storage_client", side_effect=lambda: self.fake),
+            mock.patch("media_storage._media_bucket", return_value="music-media"),
+            mock.patch("media_storage._resolve_user_id", side_effect=lambda: self.uid),
+            mock.patch("suite_workspace.get_active_workspace_id", side_effect=lambda *a, **k: self.ws),
+            mock.patch("suite_workspace.DATA_DIR", Path(self.tmp.name)),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def new_server(self) -> None:
+        """A rebooted app server: no process caches and an empty disk."""
+        import shutil
+
+        refs._reset_for_tests()
+        shutil.rmtree(Path(self.tmp.name) / "audio_ref_cache", ignore_errors=True)
+
+
+class TestStoreAndResolve(RefsCase):
+    def test_round_trip_with_exact_size_and_sha256(self) -> None:
+        audio = wav(50_000)
+        ref, err = refs.store_audio(audio)
+        self.assertEqual(err, "")
+        meta = refs.ref_meta(ref)
+        self.assertEqual(meta["sha256"], hashlib.sha256(audio).hexdigest())
+        self.assertEqual(meta["bytes"], len(audio))
+        self.assertTrue(meta["storage_ref"].startswith(f"supabase://music-media/{UID}/ariel/audio/"))
+        self.assertIn(("download", meta["storage_ref"].split("music-media/", 1)[1]), self.fake.calls)  # verified back
+        self.new_server()
+        data, err = refs.resolve_audio(ref)
+        self.assertEqual((data, err), (audio, ""))
+
+    def test_identical_audio_is_stored_once(self) -> None:
+        audio = wav(40_000)
+        refs.store_audio(audio)
+        refs.store_audio(audio)
+        self.assertEqual(sum(1 for c in self.fake.calls if c[0] == "upload"), 1)
+        self.assertEqual(len(self.fake.objects), 1)
+
+    def test_every_failure_returns_no_reference(self) -> None:
+        cases = {"fail_upload": "upload refused", "truncate_upload": "size_mismatch", "corrupt_download": "integrity",
+                 "fail_list": "size_mismatch"}
+        for attr, why in cases.items():
+            with self.subTest(attr=attr):
+                refs._reset_for_tests()
+                self.fake = FakeStorage()
+                setattr(self.fake, attr, 7 if attr == "truncate_upload" else True)
+                ref, err = refs.store_audio(wav(30_000, seed=len(attr)))
+                self.assertIsNone(ref)
+                self.assertIn(why, err)
+
+    def test_unresolved_account_or_no_storage_keeps_audio_embedded(self) -> None:
+        self.uid = "local:ariel"  # account lookup failed (outage): nothing is written to a shared key
+        self.assertEqual(refs.store_audio(wav(1000))[1], "account_not_resolved")
+        self.uid = UID
+        with mock.patch("media_storage._cloud_storage_enabled", return_value=False):
+            self.assertEqual(refs.store_audio(wav(1000))[1], "storage_unavailable")
+
+    def test_too_large_for_storage_is_reported_not_truncated(self) -> None:
+        with mock.patch("media_storage.MAX_RECORDING_BYTES", 10_000):
+            ref, err = refs.store_audio(wav(20_000))
+        self.assertIsNone(ref)
+        self.assertEqual(err, "too_large_for_storage")
+        self.assertEqual(self.fake.objects, {})
+
+    def test_references_of_another_account_or_workspace_are_refused(self) -> None:
+        ref, _ = refs.store_audio(wav(10_000))
+        self.ws = "guest"
+        self.assertEqual(refs.resolve_audio(ref), (None, "not_this_account_or_workspace"))
+        self.ws, self.uid = "ariel", OTHER_UID
+        self.assertEqual(refs.resolve_audio(ref), (None, "not_this_account_or_workspace"))
+        forged = refs.make_ref(sha256="0" * 64, size=1, mime="audio/wav",
+                               storage_ref=f"supabase://music-media/{OTHER_UID}/ariel/audio/../../{UID}/x.wav")
+        self.assertIsNone(refs.resolve_audio(forged)[0])
+
+    def test_a_failed_or_corrupt_download_is_unresolved_never_empty(self) -> None:
+        ref, _ = refs.store_audio(wav(10_000))
+        self.new_server()
+        self.fake.fail_download = True
+        data, err = refs.resolve_audio(ref)
+        self.assertIsNone(data)
+        self.assertIn("download_failed", err)
+        self.assertIn(refs.ref_sha(ref), refs.unresolved_shas())
+        self.fake.fail_download, self.fake.corrupt_download = False, True
+        self.assertEqual(refs.resolve_audio(ref), (None, "integrity_mismatch"))
+        self.fake.corrupt_download = False
+        self.assertIsNotNone(refs.resolve_audio(ref)[0])
+        self.assertNotIn(refs.ref_sha(ref), refs.unresolved_shas())
+
+    def test_caches_are_bounded_and_a_damaged_disk_copy_is_never_served(self) -> None:
+        with mock.patch.object(refs, "MEMORY_CACHE_MAX_BYTES", 100_000), \
+                mock.patch.object(refs, "DISK_CACHE_MAX_BYTES", 200_000):
+            made = [refs.store_audio(wav(40_000, seed=i))[0] for i in range(8)]
+            self.assertLessEqual(refs.stats()["memory_cache_bytes"], 100_000)
+            disk = Path(self.tmp.name) / "audio_ref_cache"
+            self.assertLessEqual(sum(p.stat().st_size for p in disk.iterdir()), 200_000)
+        refs._reset_for_tests()
+        last = made[-1]
+        cached = refs._disk_path(refs.ref_meta(last)["storage_ref"].split("music-media/", 1)[1])
+        cached.write_bytes(b"garbage")
+        data, _ = refs.resolve_audio(last)
+        self.assertEqual(hashlib.sha256(data).hexdigest(), refs.ref_sha(last))  # fetched again, not the bad file
+
+
+class TestWorkspaceBoundary(RefsCase):
+    def session_slice(self) -> dict:
+        return {
+            "mt_tracks": {"Guitar": b64w(wav(30_000, 1)), "Bass": None},
+            "last_analysis_audio": b64w(wav(25_000, 2)),
+            "_studio_page_snapshots": {
+                "backing": {"_last_backing_wav": b64w(wav(60_000, 3)), "bpm": 120},
+                "multitrack": {"multitrack_backing_music_wav": b64w(wav(45_000, 4)), "mt_name_Guitar": "Gtr"},
+            },
+        }
+
+    def test_write_mode_replaces_every_verified_embed_and_writes_the_index(self) -> None:
+        extra = self.session_slice()
+        ss = {"_studio_page_snapshots": {k: dict(v) for k, v in extra["_studio_page_snapshots"].items()}}
+        ss["_studio_page_snapshots"]["backing"]["_last_backing_wav"] = extra["_studio_page_snapshots"]["backing"]["_last_backing_wav"]
+        diag = refs.persist_audio_refs(extra, ss)
+        self.assertEqual(diag["converted"], 4)
+        self.assertTrue(refs.is_ref(extra["mt_tracks"]["Guitar"]))
+        self.assertIsNone(extra["mt_tracks"]["Bass"])
+        self.assertTrue(refs.is_ref(extra["_studio_page_snapshots"]["backing"]["_last_backing_wav"]))
+        self.assertEqual(extra["_studio_page_snapshots"]["backing"]["bpm"], 120)
+        self.assertEqual(len(extra["_studio_page_snapshots"][refs.INDEX_PAGE]["entries"]), 4)
+        self.assertTrue(refs.is_ref(ss["_studio_page_snapshots"]["backing"]["_last_backing_wav"]))  # live store too
+        self.assertLess(len(repr(extra)), 6_000)
+
+    def test_any_failure_keeps_the_embedded_audio(self) -> None:
+        self.fake.fail_upload = True
+        extra = self.session_slice()
+        before = repr(extra["_studio_page_snapshots"]["backing"])
+        diag = refs.persist_audio_refs(extra, {})
+        self.assertEqual(diag["converted"], 0)
+        self.assertEqual(diag["kept_embedded"], 4)
+        self.assertEqual(repr(extra["_studio_page_snapshots"]["backing"]), before)
+        self.assertTrue(refs.is_embedded(extra["mt_tracks"]["Guitar"]))
+
+    def test_an_unresolved_reference_survives_the_next_save(self) -> None:
+        extra = self.session_slice()
+        ss: dict = {}
+        refs.persist_audio_refs(extra, ss)
+        ref = extra["mt_tracks"]["Guitar"]
+        # A new session after a reboot: the row is applied, the download fails, the page holds no audio for Guitar.
+        self.new_server()
+        self.fake.fail_download = True
+        from multitrack_session_persistence import decode_mt_tracks_from_persist
+
+        ss2 = {"_studio_page_snapshots": {refs.INDEX_PAGE: extra["_studio_page_snapshots"][refs.INDEX_PAGE]},
+               "mt_tracks": decode_mt_tracks_from_persist(extra["mt_tracks"])}
+        self.assertIsNone(ss2["mt_tracks"]["Guitar"])
+        refs.heal_audio_from_index(ss2)
+        next_save = {"mt_tracks": {"Guitar": None, "Bass": None}}
+        diag = refs.persist_audio_refs(next_save, ss2)
+        self.assertEqual(next_save["mt_tracks"]["Guitar"], ref)
+        self.assertGreaterEqual(diag["re_emitted"], 1)
+
+    def test_a_deliberate_layer_removal_is_not_undone(self) -> None:
+        extra = self.session_slice()
+        ss: dict = {"_studio_page_snapshots": {}}
+        refs.persist_audio_refs(extra, ss)
+        self.new_server()
+        self.fake.fail_download = True
+        ss["mt_tracks"] = {"Guitar": None, "Bass": None}
+        refs.heal_audio_from_index(ss)
+        from multitrack_take_removal import clear_slot_from_caches
+
+        clear_slot_from_caches(ss, "Guitar")
+        next_save = {"mt_tracks": {"Guitar": None, "Bass": None}}
+        refs.persist_audio_refs(next_save, ss)
+        self.assertIsNone(next_save["mt_tracks"]["Guitar"])
+
+    def test_references_blanked_by_an_older_version_are_healed(self) -> None:
+        extra = self.session_slice()
+        refs.persist_audio_refs(extra, {})
+        guitar = extra["mt_tracks"]["Guitar"]
+        # What an older app version saves: it read the reference as "no audio" and wrote None, but kept the index page.
+        old = {"mt_tracks": {"Guitar": None, "Bass": None},
+               "_studio_page_snapshots": {
+                   "backing": {"_last_backing_wav": None, "bpm": 120},
+                   refs.INDEX_PAGE: extra["_studio_page_snapshots"][refs.INDEX_PAGE]}}
+        from multitrack_session_persistence import decode_mt_tracks_from_persist
+
+        ss = {"_studio_page_snapshots": old["_studio_page_snapshots"], "mt_tracks": decode_mt_tracks_from_persist(old["mt_tracks"])}
+        diag = refs.heal_audio_from_index(ss)
+        self.assertEqual(ss["mt_tracks"]["Guitar"], refs.resolve_audio(guitar)[0])  # the take is back, as audio
+        self.assertTrue(refs.is_ref(ss["_studio_page_snapshots"]["backing"]["_last_backing_wav"]))
+        self.assertGreaterEqual(diag["healed_live"] + diag["healed_inline"], 3)
+
+    def test_read_mode_keeps_embeds_but_stores_what_the_old_code_dropped(self) -> None:
+        with mock.patch.dict(os.environ, {refs.MODE_ENV: "read"}):
+            extra = self.session_slice()
+            long_take = wav(refs.LEGACY_DROPPED_LAYER_BYTES + 10, 9)
+            extra["mt_tracks"]["Bass"] = b64w(long_take)
+            diag = refs.persist_audio_refs(extra, {})
+            self.assertTrue(refs.is_embedded(extra["mt_tracks"]["Guitar"]))  # unchanged in read mode
+            self.assertTrue(refs.is_ref(extra["mt_tracks"]["Bass"]))  # formerly silently dropped
+            self.assertEqual(diag["converted"], 1)
+            self.fake.fail_upload = True
+            refs._reset_for_tests()
+            extra2 = {"mt_tracks": {"Bass": b64w(wav(refs.LEGACY_DROPPED_LAYER_BYTES + 20, 10))}}
+            refs.persist_audio_refs(extra2, {})
+            self.assertTrue(refs.is_embedded(extra2["mt_tracks"]["Bass"]))  # kept, never None
+
+
+class TestLegacyAndFingerprint(RefsCase):
+    def test_long_layers_and_mixes_are_no_longer_dropped(self) -> None:
+        from multitrack_session_persistence import encode_mixed_track_for_persist, encode_mt_tracks_for_persist
+
+        big = wav(3_000_000)
+        enc, diag = encode_mt_tracks_for_persist({"Guitar": big})
+        self.assertTrue(refs.is_embedded(enc["Guitar"]))
+        self.assertTrue(diag["audio_persisted"])
+        mix, _ = encode_mixed_track_for_persist(wav(3_000_000, 2))
+        self.assertTrue(refs.is_embedded(mix))
+
+    def test_snapshot_decoder_resolves_references_and_still_reads_old_embeds(self) -> None:
+        from studio_page_persistence import _decode_snapshot_value
+
+        audio = wav(12_000)
+        ref, _ = refs.store_audio(audio)
+        self.assertEqual(_decode_snapshot_value({"x": ref, "y": b64w(audio)}), {"x": audio, "y": audio})
+
+    def test_an_audio_only_change_changes_the_fingerprint_and_representation_does_not(self) -> None:
+        from music_workspace_canonical_fingerprint import workspace_canonical_content_fingerprint as fp
+
+        a, b = wav(20_000, 1), wav(20_000, 2)
+        s1 = {"core": {"instrument": "Piano"}, "session": {"mt_tracks": {"Guitar": b64w(a)}}}
+        s2 = {"core": {"instrument": "Piano"}, "session": {"mt_tracks": {"Guitar": b64w(b)}}}
+        self.assertNotEqual(fp(s1), fp(s2))
+        ref, _ = refs.store_audio(a)
+        s3 = {"core": {"instrument": "Piano"}, "session": {"mt_tracks": {"Guitar": ref}}}
+        self.assertEqual(fp(s1), fp(s3))  # converting to a reference is not a content change
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -84,6 +84,12 @@ def clear_slot_from_caches(session_state: MutableMapping[str, Any], slot: str) -
         if isinstance(snap_tracks, dict) and name in snap_tracks:
             snap_tracks[name] = None
             touched["page_snapshot"] = True
+    try:  # a deliberate removal: the layer's stored-audio reference must not be kept or re-healed either
+        from music_audio_refs import forget_layer_refs
+
+        forget_layer_refs(session_state, name)
+    except ImportError:
+        pass
     return touched
 
 

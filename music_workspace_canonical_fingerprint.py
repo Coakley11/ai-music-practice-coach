@@ -252,6 +252,18 @@ def canonical_workspace_state_for_fingerprint(state: dict[str, Any] | None) -> d
     # Catalog Favorites are durable user content in the same session slice.
     if isinstance(session, dict) and isinstance(session.get("catalog_favorite_pick_keys"), list):
         base["catalog_favorites"] = sorted(str(k) for k in session["catalog_favorite_pick_keys"])
+    # Recordings (Multitrack layers and mix, the analysed recording, a Multitrack project's backing) by SHA-256 only.
+    # Without them a change to audio alone fingerprinted as "unchanged": the save was planned as a duplicate, written
+    # to the server's disk only and reported as saved.
+    if isinstance(session, dict):
+        try:
+            from music_audio_refs import recordings_digest
+
+            recordings = recordings_digest(session)
+            if recordings:
+                base["recordings"] = recordings
+        except ImportError:
+            pass
     _normalize_canonical_tree(state, base)
     return base
 
