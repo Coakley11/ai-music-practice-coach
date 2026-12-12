@@ -458,5 +458,117 @@ class TestReverseMigration(RefsCase):
                 self.assertEqual(refs.refs_mode(), want, raw)
 
 
+
+class TestStageBPrerequisites(RefsCase):
+    """Owner's Stage B conditions (2026-12-12): reversal keeps newer work and survives partial failure; identity per
+    account everywhere; temporarily unavailable audio is named as such, never shown as an empty recording."""
+
+    def migrated(self):
+        extra = {
+            "mt_tracks": {"Guitar": b64w(wav(30_000, 1))},
+            "_studio_page_snapshots": {"backing": {"_last_backing_wav": b64w(wav(60_000, 3))},
+                                       "multitrack": {"multitrack_backing_music_wav": b64w(wav(45_000, 4))}},
+        }
+        refs.persist_audio_refs(extra, {})
+        return extra
+
+    def test_reversal_keeps_newer_work(self) -> None:
+        extra = self.migrated()
+        self.new_server()
+        # newer work made AFTER the migration, in the session being saved: a new layer, a new analysis, a new setting
+        extra["mt_tracks"]["Keys"] = b64w(wav(33_000, 7))
+        extra["last_analysis_audio"] = b64w(wav(21_000, 8))
+        extra["_studio_page_snapshots"]["backing"]["bpm"] = 133
+        with mock.patch.dict(os.environ, {refs.MODE_ENV: "embed"}):
+            diag = refs.persist_audio_refs(extra, {})
+        self.assertEqual(refs.embedded_bytes(extra["mt_tracks"]["Keys"]), wav(33_000, 7))
+        self.assertEqual(refs.embedded_bytes(extra["last_analysis_audio"]), wav(21_000, 8))
+        self.assertEqual(extra["_studio_page_snapshots"]["backing"]["bpm"], 133)
+        self.assertEqual(refs.embedded_bytes(extra["mt_tracks"]["Guitar"]), wav(30_000, 1))
+        self.assertEqual(refs.embedded_bytes(extra["_studio_page_snapshots"]["backing"]["_last_backing_wav"]), wav(60_000, 3))
+        self.assertEqual(diag["refs"], 0)
+
+    def test_partial_failure_keeps_every_reference_it_could_not_reverse(self) -> None:
+        extra = self.migrated()
+        self.new_server()
+        render_key = refs.ref_meta(extra["_studio_page_snapshots"]["backing"]["_last_backing_wav"])["storage_ref"].split("music-media/")[1]
+        real_download = FakeBucket.download
+
+        def flaky(bucket, key):
+            if key == render_key:
+                raise RuntimeError("network down for this one object")
+            return real_download(bucket, key)
+
+        with mock.patch.object(FakeBucket, "download", flaky), mock.patch.dict(os.environ, {refs.MODE_ENV: "embed"}):
+            diag = refs.persist_audio_refs(extra, {})
+        self.assertEqual(diag["re_embedded"], 2)
+        self.assertTrue(refs.is_ref(extra["_studio_page_snapshots"]["backing"]["_last_backing_wav"]))  # kept, not lost
+        self.assertEqual(list(extra["_studio_page_snapshots"][refs.INDEX_PAGE]["entries"]),
+                         [refs._pkey((refs._SNAPSHOTS, "backing", "_last_backing_wav"))])  # the rollback gate sees it
+        # the next save, once the object downloads again, finishes the reversal
+        refs._reset_for_tests()
+        with mock.patch.dict(os.environ, {refs.MODE_ENV: "embed"}):
+            diag = refs.persist_audio_refs(extra, {})
+        self.assertEqual(diag["refs"], 0)
+        self.assertEqual(refs.embedded_bytes(extra["_studio_page_snapshots"]["backing"]["_last_backing_wav"]), wav(60_000, 3))
+
+    def test_one_accounts_failed_download_never_delays_another_account(self) -> None:
+        data = wav(30_000, 1)
+        ref_a, _ = refs.store_audio(data)
+        self.uid = OTHER_UID
+        ref_b, _ = refs.store_audio(data)  # the same audio, stored separately under the other account
+        self.assertNotEqual(refs.ref_meta(ref_a)["storage_ref"], refs.ref_meta(ref_b)["storage_ref"])
+        self.new_server()
+        self.assertEqual(refs.resolve_audio(ref_a), (None, "not_this_account_or_workspace"))  # B cannot read A's object
+        self.assertEqual(refs.unresolved_shas(), frozenset())  # a refusal is not "temporarily unavailable"
+        self.uid = UID
+        self.fake.fail_download = True
+        self.assertIsNone(refs.resolve_audio(ref_a)[0])  # A's download fails ...
+        self.assertEqual(refs.unresolved_shas(), frozenset({refs.ref_sha(ref_a)}))
+        self.uid = OTHER_UID
+        self.fake.fail_download = False
+        self.assertEqual(refs.unresolved_shas(), frozenset())  # ... which B never sees,
+        self.assertEqual(refs.resolve_audio(ref_b)[0], data)  # and B's identical audio is not held back by A's back-off
+        self.uid = UID
+        refs._UNRESOLVED.clear()
+        self.assertEqual(refs.resolve_audio(ref_a)[0], data)
+
+    def test_signed_out_or_unresolved_account_never_uploads_or_downloads(self) -> None:
+        ref, _ = refs.store_audio(wav(30_000, 1))
+        self.new_server()
+        for uid in ("", "local:default", "local:unresolved_account"):
+            self.uid = uid
+            calls = len(self.fake.calls)
+            self.assertEqual(refs.store_audio(wav(31_000, 2)), (None, "account_not_resolved"))
+            data, err = refs.resolve_audio(ref)
+            self.assertIsNone(data)
+            self.assertEqual(err, "not_this_account_or_workspace")
+            self.assertEqual(len(self.fake.calls), calls, "no Storage request without an authenticated account")
+
+    def test_unavailable_audio_is_named_and_empty_audio_is_not(self) -> None:
+        extra = self.migrated()
+        ss = {refs._SNAPSHOTS: {refs.INDEX_PAGE: dict(extra["_studio_page_snapshots"][refs.INDEX_PAGE])}}
+        self.assertEqual(refs.unavailable_audio(ss), [])  # all fine: nothing to say
+        self.new_server()
+        self.fake.fail_download = True
+        refs.heal_audio_from_index(ss)  # a restarted server cannot download the Guitar layer
+        for page in ("backing", "multitrack"):
+            for _p, v in list(refs.iter_workspace_audio({refs._SNAPSHOTS: {page: extra["_studio_page_snapshots"][page]}})):
+                refs.resolve_audio(v)  # the page opens and its snapshot audio cannot be fetched
+        labels = refs.unavailable_audio(ss)
+        self.assertIn("Multitrack layer \u201cGuitar\u201d", labels)
+        self.assertIn("the last Backing take", labels)
+        self.assertIn("the Multitrack backing", labels)
+        msg = refs.unavailable_audio_message(labels)
+        self.assertIn("temporary", msg)
+        self.assertIn("not an empty recording", msg)
+        self.fake.fail_download = False
+        refs._UNRESOLVED.clear()
+        for _p, v in list(refs.iter_workspace_audio(extra)):
+            refs.resolve_audio(v)
+        self.assertEqual(refs.unavailable_audio(ss), [])  # back: the notice goes away
+        self.assertEqual(refs.unavailable_audio({}), [])  # a workspace with no references never shows it
+
+
 if __name__ == "__main__":
     unittest.main()

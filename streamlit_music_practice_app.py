@@ -21186,6 +21186,13 @@ try:
 except ImportError:
     pass
 
+try:  # saved audio that cannot be downloaded right now is named as temporarily unavailable, never shown as empty
+    from music_audio_refs import render_unavailable_audio_notice
+
+    render_unavailable_audio_notice(st)
+except Exception:
+    pass
+
 if _monetization_surface_rendered:
     pass
 

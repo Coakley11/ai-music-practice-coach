@@ -56,7 +56,7 @@ _LOCK = threading.RLock()
 _MEM: "OrderedDict[str, bytes]" = OrderedDict()  # object key -> audio
 _MEM_BYTES = 0
 _VERIFIED: dict[str, float] = {}  # object key -> when it passed size + SHA-256 verification in this process
-_UNRESOLVED: dict[str, dict[str, Any]] = {}  # sha256 -> {"at": time, "error": str}
+_UNRESOLVED: dict[str, dict[str, Any]] = {}  # "<uid>/<ws>/audio/" + sha256 -> {"at": time, "error": str}: per account
 _STATS: dict[str, int] = {
     "stored": 0, "store_failed": 0, "verified_existing": 0, "uploaded_bytes": 0, "verify_download_bytes": 0,
     "resolved_memory": 0, "resolved_disk": 0, "resolved_download": 0, "download_bytes": 0, "resolve_failed": 0,
@@ -127,9 +127,16 @@ def stats() -> dict[str, Any]:
                 "unresolved": sorted(_UNRESOLVED)}
 
 
+def _ukey(sha: str) -> str:
+    """Failed-download state is kept per account and workspace, so one account can never delay another's audio."""
+    return _own_prefix() + str(sha or "")
+
+
 def unresolved_shas() -> frozenset[str]:
+    """SHA-256 of this account's audio whose last download failed (temporarily unavailable, not empty)."""
+    prefix = _own_prefix()
     with _LOCK:
-        return frozenset(_UNRESOLVED)
+        return frozenset(k[len(prefix):] for k in _UNRESOLVED if prefix and k.startswith(prefix))
 
 
 def _reset_for_tests() -> None:
@@ -364,7 +371,7 @@ def store_audio(data: Any, *, mime: str = "") -> tuple[dict[str, Any] | None, st
     with _LOCK:
         _VERIFIED[key] = time.time()
         _STATS["stored"] += 1
-        _UNRESOLVED.pop(sha, None)
+        _UNRESOLVED.pop(_ukey(sha), None)
     _mem_put(key, raw)
     _disk_put(key, raw)
     return make_ref(sha256=sha, size=len(raw), mime=mime, storage_ref=storage_ref), ""
@@ -385,22 +392,22 @@ def resolve_audio(value: Any) -> tuple[bytes | None, str]:
     if not _key_is_own(key):
         with _LOCK:
             _STATS["refused_foreign"] += 1
-        return None, _fail(sha, "not_this_account_or_workspace")
+        return None, "not_this_account_or_workspace"  # refused, not "temporarily unavailable": no back-off, no notice
     data = _mem_get(key)
     if data is not None and hashlib.sha256(data).hexdigest() == sha:
         with _LOCK:
             _STATS["resolved_memory"] += 1
-            _UNRESOLVED.pop(sha, None)
+            _UNRESOLVED.pop(_ukey(sha), None)
         return data, ""
     data = _disk_get(key, sha)
     if data is not None:
         _mem_put(key, data)
         with _LOCK:
             _STATS["resolved_disk"] += 1
-            _UNRESOLVED.pop(sha, None)
+            _UNRESOLVED.pop(_ukey(sha), None)
         return data, ""
     with _LOCK:
-        last = _UNRESOLVED.get(sha)
+        last = _UNRESOLVED.get(_ukey(sha))
     if last and time.time() - float(last.get("at") or 0) < RESOLVE_RETRY_SECONDS:
         return None, str(last.get("error") or "recently_failed")  # still unresolved; no new request yet
     client, _bucket = _client_and_bucket()
@@ -415,7 +422,7 @@ def resolve_audio(value: Any) -> tuple[bytes | None, str]:
     with _LOCK:
         _STATS["resolved_download"] += 1
         _STATS["download_bytes"] += len(data)
-        _UNRESOLVED.pop(sha, None)
+        _UNRESOLVED.pop(_ukey(sha), None)
         _VERIFIED[key] = time.time()  # just downloaded from Storage and its SHA-256 matched: no second download to verify
     try:
         from media_storage import record_cloud_download
@@ -431,7 +438,7 @@ def resolve_audio(value: Any) -> tuple[bytes | None, str]:
 def _fail(sha: str, reason: str) -> str:
     with _LOCK:
         _STATS["resolve_failed"] += 1
-        _UNRESOLVED[sha] = {"at": time.time(), "error": reason}
+        _UNRESOLVED[_ukey(sha)] = {"at": time.time(), "error": reason}
     return reason
 
 
@@ -666,6 +673,54 @@ def heal_audio_from_index(session_state: Any) -> dict[str, Any]:
     session_state[KEEP_KEY] = keep
     session_state["_audio_refs_heal_diag"] = diag
     return diag
+
+
+def _label(path: tuple[str, ...]) -> str:
+    if path[:1] == ("mt_tracks",) and len(path) > 1:
+        return f"Multitrack layer \u201c{path[1]}\u201d"
+    if path[:4] == (_SNAPSHOTS, "multitrack", "mt_tracks") and len(path) > 4:
+        return f"Multitrack layer \u201c{path[4]}\u201d"
+    last = path[-1] if path else ""
+    return {"mixed_track_wav": "Multitrack mix", "last_analysis_audio": "the recording under analysis",
+            "_last_backing_wav": "the last Backing take", "multitrack_backing_music_wav": "the Multitrack backing"
+            }.get(last, "saved audio")
+
+
+def unavailable_audio(session_state: Any) -> list[str]:
+    """Saved audio this workspace refers to whose download failed: TEMPORARILY UNAVAILABLE (stored, not deleted), as
+    opposed to a recording that is genuinely empty (no reference at all) or deliberately removed (reference forgotten)."""
+    unresolved = unresolved_shas()
+    if not unresolved or not hasattr(session_state, "get"):
+        return []
+    refs_now: dict[str, Any] = {}
+    store = session_state.get(_SNAPSHOTS)
+    if isinstance(store, dict) and isinstance(store.get(INDEX_PAGE), dict):
+        refs_now.update(store[INDEX_PAGE].get("entries") or {})
+    refs_now.update(session_state.get(KEEP_KEY) or {})
+    labels: list[str] = []
+    for pkey, ref in refs_now.items():
+        path = _path(pkey)
+        if path and is_ref(ref) and ref_sha(ref) in unresolved:
+            label = _label(path)
+            if label not in labels:
+                labels.append(label)
+    return labels
+
+
+def unavailable_audio_message(labels: list[str]) -> str:
+    if not labels:
+        return ""
+    what = ", ".join(labels)
+    return ("Some saved audio can't be loaded right now: " + what + ". It is safely stored and has not been deleted; "
+            "this is a temporary connection problem, not an empty recording. Your other work is unaffected. "
+            "Reload the page in a minute to try again.")
+
+
+def render_unavailable_audio_notice(st: Any) -> None:
+    """One plain notice at the top of every page while any saved audio is temporarily unavailable."""
+    msg = unavailable_audio_message(unavailable_audio(st.session_state))
+    if msg:
+        st.warning(msg, icon="\u26a0\ufe0f")
 
 
 def forget_layer_refs(session_state: Any, slot: str) -> None:
