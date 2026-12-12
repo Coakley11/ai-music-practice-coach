@@ -1617,6 +1617,41 @@ def signup_with_email(session_state: dict[str, Any], *, email: str, password: st
         return False, str(exc)
 
 
+#: Shown when sign-in fails because the sign-in service could not be reached or failed on its side (not a wrong
+#: email or password). It names no server, status code or internal detail.
+AUTH_SERVICE_UNAVAILABLE_MESSAGE = (
+    "The sign-in service can't be reached right now, so your email and password could not be checked. "
+    "This is a temporary problem on our side, not a sign that your details are wrong. Please try again in a minute.\n\n"
+    "Signing in again does not change anything already saved to your account. Changes that had not finished saving "
+    "before the problem started may not have been kept."
+)
+
+
+def _auth_service_unavailable(exc: BaseException) -> bool:
+    """True when sign-in failed because the service could not be reached or failed on its side.
+
+    Covers the auth library's retryable errors (gateway and Cloudflare 5xx such as 521), connection failures and
+    timeouts (raised by httpx unwrapped), and other 5xx replies. Rejected credentials (400/422) and rate limits (429)
+    are not included: they keep their own messages.
+    """
+    try:
+        from supabase_auth.errors import AuthRetryableError
+
+        if isinstance(exc, AuthRetryableError):
+            return True
+    except ImportError:
+        pass
+    try:
+        import httpx
+
+        if isinstance(exc, httpx.TransportError):
+            return True
+    except ImportError:
+        pass
+    status = getattr(exc, "status", None)
+    return isinstance(status, int) and status >= 500
+
+
 def login_with_email(session_state: dict[str, Any], *, email: str, password: str) -> tuple[bool, str]:
     try:
         auth = _auth_api(session_state)
@@ -1642,6 +1677,8 @@ def login_with_email(session_state: dict[str, Any], *, email: str, password: str
         session_state[AUTH_NOTICE_KEY] = "Signed in."
         return True, "Signed in."
     except Exception as exc:
+        if _auth_service_unavailable(exc):
+            return False, AUTH_SERVICE_UNAVAILABLE_MESSAGE
         return False, str(exc)
 
 
