@@ -19,7 +19,9 @@ Rules (owner requirements 2026-12-12):
 * ``MUSIC_AUDIO_REFS`` (env, or ``[music] audio_refs`` in secrets): ``read`` (default) resolves references but keeps
   writing embedded audio, except audio that the old code would have DROPPED (a Multitrack layer over 2 MiB or a mix over
   2.5 MiB), which is now stored by reference instead of being lost. ``write`` replaces every verified embed with a
-  reference. Deploying with ``read`` first gives a rollback floor that understands references.
+  reference. Deploying with ``read`` first gives a rollback floor that understands references. ``embed`` reverses the
+  migration in place: every reference that resolves is written back as embedded audio (except audio the old code would
+  drop, which stays a reference), so no backup has to be restored and no newer work is lost. Storage objects are kept.
 """
 
 from __future__ import annotations
@@ -64,7 +66,7 @@ _STATS: dict[str, int] = {
 
 # --------------------------------------------------------------------------------------------------------- basics
 def refs_mode() -> str:
-    """``write`` or ``read`` (default)."""
+    """``write``, ``embed`` or ``read`` (default)."""
     val = str(os.environ.get(MODE_ENV, "") or "").strip().lower()
     if not val:
         try:
@@ -75,7 +77,7 @@ def refs_mode() -> str:
                 val = str(block.get("audio_refs") or "").strip().lower()
         except Exception:
             val = ""
-    return "write" if val == "write" else "read"
+    return val if val in ("write", "embed") else "read"
 
 
 def refs_write_enabled() -> bool:
@@ -551,12 +553,22 @@ def persist_audio_refs(session_extra: dict[str, Any], session_state: Any) -> dic
     references (see module rules), keeps references that could not be resolved or were healed, and writes the index.
     Never removes audio that is not safely stored; returns a small diagnostic."""
     diag: dict[str, Any] = {"mode": refs_mode(), "converted": 0, "kept_embedded": 0, "kept_reasons": {}, "re_emitted": 0,
-                            "refs": 0}
+                            "re_embedded": 0, "refs": 0}
     write = refs_write_enabled()
+    embed = diag["mode"] == "embed"
     entries: dict[str, dict[str, Any]] = {}
     store_live = session_state.get(_SNAPSHOTS) if hasattr(session_state, "get") else None
     for path, val in list(iter_workspace_audio(session_extra)):
         if is_ref(val):
+            if embed and not _legacy_would_drop(path, int(ref_meta(val).get("bytes") or 0)):
+                data, _err = resolve_audio(val)
+                if data is not None:  # reverse the migration here; a reference that does not resolve stays
+                    enc = {B64_KEY: base64.b64encode(data).decode("ascii")}
+                    _set(session_extra, path, enc)
+                    if path[0] == _SNAPSHOTS and isinstance(store_live, dict) and is_ref(_get({_SNAPSHOTS: store_live}, path)):
+                        _set({_SNAPSHOTS: store_live}, path, dict(enc))
+                    diag["re_embedded"] += 1
+                    continue
             entries[_pkey(path)] = val
             continue
         raw = embedded_bytes(val)

@@ -406,5 +406,57 @@ class TestDeletingNeverRemovesReferencedAudio(RefsCase):
         self.assertNotIn(own, self.fake.objects)
 
 
+
+class TestReverseMigration(RefsCase):
+    """``embed`` mode: undo the migration in place, keeping every newer change and never losing audio."""
+
+    def migrated(self):
+        extra = {
+            "mt_tracks": {"Guitar": b64w(wav(30_000, 1)), "Bass": b64w(wav(refs.LEGACY_DROPPED_LAYER_BYTES + 10, 5))},
+            "last_analysis_audio": b64w(wav(25_000, 2)),
+            "_studio_page_snapshots": {
+                "backing": {"_last_backing_wav": b64w(wav(60_000, 3)), "bpm": 120},
+                "multitrack": {"multitrack_backing_music_wav": b64w(wav(45_000, 4))},
+            },
+        }
+        originals = {"Guitar": wav(30_000, 1), "analysis": wav(25_000, 2), "render": wav(60_000, 3), "mtb": wav(45_000, 4)}
+        refs.persist_audio_refs(extra, {})
+        self.assertEqual(len(extra["_studio_page_snapshots"][refs.INDEX_PAGE]["entries"]), 5)
+        return extra, originals
+
+    def test_embed_mode_writes_the_audio_back_and_keeps_long_layers_referenced(self) -> None:
+        extra, orig = self.migrated()
+        objects_before = dict(self.fake.objects)
+        self.new_server()
+        live = {"_studio_page_snapshots": {k: dict(v) for k, v in extra["_studio_page_snapshots"].items()}}
+        with mock.patch.dict(os.environ, {refs.MODE_ENV: "embed"}):
+            diag = refs.persist_audio_refs(extra, live)
+        self.assertEqual(diag["re_embedded"], 4)
+        snaps = extra["_studio_page_snapshots"]
+        self.assertEqual(refs.embedded_bytes(snaps["backing"]["_last_backing_wav"]), orig["render"])
+        self.assertEqual(refs.embedded_bytes(snaps["multitrack"]["multitrack_backing_music_wav"]), orig["mtb"])
+        self.assertEqual(refs.embedded_bytes(extra["last_analysis_audio"]), orig["analysis"])
+        self.assertEqual(refs.embedded_bytes(extra["mt_tracks"]["Guitar"]), orig["Guitar"])
+        self.assertTrue(refs.is_ref(extra["mt_tracks"]["Bass"]))  # the old code would drop it: it stays a reference
+        self.assertEqual(list(snaps[refs.INDEX_PAGE]["entries"]), [refs._pkey(("mt_tracks", "Bass"))])
+        self.assertTrue(refs.is_embedded(live["_studio_page_snapshots"]["backing"]["_last_backing_wav"]))  # live store too
+        self.assertEqual(self.fake.objects, objects_before)  # Storage untouched
+
+    def test_embed_mode_keeps_a_reference_it_cannot_download(self) -> None:
+        extra, _orig = self.migrated()
+        self.new_server()
+        self.fake.fail_download = True
+        with mock.patch.dict(os.environ, {refs.MODE_ENV: "embed"}):
+            diag = refs.persist_audio_refs(extra, {})
+        self.assertEqual(diag["re_embedded"], 0)
+        self.assertEqual(diag["refs"], 5)
+        self.assertTrue(refs.is_ref(extra["_studio_page_snapshots"]["backing"]["_last_backing_wav"]))
+
+    def test_mode_values(self) -> None:
+        for raw, want in (("write", "write"), ("EMBED", "embed"), ("read", "read"), ("", "read"), ("bogus", "read")):
+            with mock.patch.dict(os.environ, {refs.MODE_ENV: raw}):
+                self.assertEqual(refs.refs_mode(), want, raw)
+
+
 if __name__ == "__main__":
     unittest.main()
