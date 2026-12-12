@@ -160,7 +160,7 @@ def cloud_workspace_pref(session_state: Any) -> dict[str, Any]:
 
         status = cloud_storage_status()
         if not status.get("durable"):
-            if not (status.get("state") == "identity_unavailable" and _account_lookup_error()):
+            if not (status.get("state") == "identity_unavailable" and _account_lookup_error(session_state)):
                 # Not configured, or not signed in: there is nothing to read (unchanged behaviour). Only an account
                 # lookup that FAILED (the database did not answer) is an outage, handled below like a failed read.
                 result = {"ok": False, "value": None, "identity": identity}
@@ -195,7 +195,23 @@ def cloud_workspace_pref(session_state: Any) -> dict[str, Any]:
     return result  # type: ignore[return-value]
 
 
-def _account_lookup_error() -> str:
+def _account_lookup_error(session_state: Any) -> str:
+    """Why this session's account could not be looked up ("" when it was not looked up at all).
+
+    The failure record in suite_user is shared by the whole server process and is only cleared by a later
+    successful lookup. With sign-in enabled, a visitor who is not signed in is never looked up, so a failure left
+    over from a signed-in session must not count for them: they need the sign-in screen, not the outage screen
+    (otherwise nobody could sign in again after the database recovers).
+    """
+    try:
+        from suite_auth import is_auth_enabled, is_authenticated
+
+        if is_auth_enabled() and not is_authenticated(session_state):
+            return ""
+    except ImportError:
+        pass
+    except Exception:
+        return ""
     try:
         from suite_user import last_account_error
 

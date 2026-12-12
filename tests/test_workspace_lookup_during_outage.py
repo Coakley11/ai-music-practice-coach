@@ -304,5 +304,48 @@ class TestMusicOutageScreen(OutageCase):
         self.assertEqual(st.shown, [])
 
 
+import custom_song_library as _csl  # noqa: E402
+import suite_user as _su  # noqa: E402
+
+_REAL_STORAGE_STATUS = _csl.cloud_storage_status  # OutageCase stubs it to "durable"; these tests need the real one
+
+
+class TestSignInEnabled(OutageCase):
+    """Hosted Dev runs with sign-in enabled. The account-lookup failure record is shared by the whole server."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        import time as _time
+
+        self.real_now = _time.time
+        for patcher in (
+            mock.patch("suite_auth.is_auth_enabled", return_value=True),
+            mock.patch("custom_song_library.cloud_enabled", return_value=True),
+            mock.patch("custom_song_library.cloud_storage_status", _REAL_STORAGE_STATUS),
+            mock.patch("suite_user.get_cloud_config", return_value=object()),
+            mock.patch.dict(_su._ACCOUNT_UID_FAILURE, {"at": 0.0, "error": ""}),
+            mock.patch.dict(_su._ACCOUNT_UID_CACHE, {}, clear=True),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _lookup_failed_just_now(self) -> None:
+        _su._ACCOUNT_UID_FAILURE.update({"at": self.real_now(), "error": "RuntimeError: Supabase GET failed (521)"})
+
+    def test_signed_out_visitor_after_recovery_gets_the_sign_in_screen_not_the_outage_screen(self) -> None:
+        self._lookup_failed_just_now()  # left over from a signed-in session during the outage
+        self.boot_here()
+        self.assertFalse(sw.workspace_identification_unavailable(self.session))
+
+    def test_signed_in_session_whose_account_lookup_failed_gets_the_outage_screen(self) -> None:
+        self.session.update(base._auth("ariel@example.com", "ariel"))
+        self.who = "ariel"
+        self._lookup_failed_just_now()  # inside the 20 s back-off: suite_user reports the failure, no new lookup
+        self.boot_here()
+        self.assertTrue(sw.workspace_identification_unavailable(self.session))
+        self.assertNotIn(sw.SESSION_KEY, self.session)
+        self.assertEqual(self.cloud.writes, [])
+
+
 if __name__ == "__main__":
     unittest.main()
