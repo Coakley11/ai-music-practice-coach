@@ -176,10 +176,34 @@ class TestStoreAndResolve(RefsCase):
         self.assertIn("download_failed", err)
         self.assertIn(refs.ref_sha(ref), refs.unresolved_shas())
         self.fake.fail_download, self.fake.corrupt_download = False, True
+        refs._UNRESOLVED.clear()  # past the retry back-off
         self.assertEqual(refs.resolve_audio(ref), (None, "integrity_mismatch"))
         self.fake.corrupt_download = False
+        refs._UNRESOLVED.clear()
         self.assertIsNotNone(refs.resolve_audio(ref)[0])
         self.assertNotIn(refs.ref_sha(ref), refs.unresolved_shas())
+
+    def test_after_a_restart_each_object_is_downloaded_once_not_again_to_verify(self) -> None:
+        audio = wav(30_000, 7)
+        ref, _ = refs.store_audio(audio)
+        self.new_server()
+        self.fake.calls.clear()
+        self.assertEqual(refs.resolve_audio(ref)[0], audio)
+        again, err = refs.store_audio(audio)  # the page re-captured the audio: converting it again needs no download
+        self.assertEqual((again, err), (ref, ""))
+        self.assertEqual([c[0] for c in self.fake.calls], ["download"])
+
+    def test_failed_downloads_back_off_instead_of_retrying_every_rerun(self) -> None:
+        ref, _ = refs.store_audio(wav(20_000, 8))
+        self.new_server()
+        self.fake.fail_download = True
+        self.fake.calls.clear()
+        for _ in range(10):
+            self.assertIsNone(refs.resolve_audio(ref)[0])
+        self.assertEqual(sum(1 for c in self.fake.calls if c[0] == "download"), 1)
+        self.fake.fail_download = False
+        with mock.patch("music_audio_refs.time.time", return_value=refs.time.time() + refs.RESOLVE_RETRY_SECONDS + 1):
+            self.assertIsNotNone(refs.resolve_audio(ref)[0])
 
     def test_caches_are_bounded_and_a_damaged_disk_copy_is_never_served(self) -> None:
         with mock.patch.object(refs, "MEMORY_CACHE_MAX_BYTES", 100_000), \

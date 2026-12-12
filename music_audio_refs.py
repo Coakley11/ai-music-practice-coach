@@ -43,6 +43,9 @@ MODE_ENV = "MUSIC_AUDIO_REFS"
 MEMORY_CACHE_MAX_BYTES = 48 * 1024 * 1024
 DISK_CACHE_MAX_BYTES = 256 * 1024 * 1024
 
+#: After a failed download, the same audio is not fetched again for this long (no retry storm while Storage is down).
+RESOLVE_RETRY_SECONDS = 20.0
+
 #: Sizes above which the previous code silently dropped the audio from the saved workspace.
 LEGACY_DROPPED_LAYER_BYTES = 2_097_152
 LEGACY_DROPPED_MIX_BYTES = 2_621_440
@@ -394,6 +397,10 @@ def resolve_audio(value: Any) -> tuple[bytes | None, str]:
             _STATS["resolved_disk"] += 1
             _UNRESOLVED.pop(sha, None)
         return data, ""
+    with _LOCK:
+        last = _UNRESOLVED.get(sha)
+    if last and time.time() - float(last.get("at") or 0) < RESOLVE_RETRY_SECONDS:
+        return None, str(last.get("error") or "recently_failed")  # still unresolved; no new request yet
     client, _bucket = _client_and_bucket()
     if client is None:
         return None, _fail(sha, "storage_unavailable")
@@ -407,6 +414,7 @@ def resolve_audio(value: Any) -> tuple[bytes | None, str]:
         _STATS["resolved_download"] += 1
         _STATS["download_bytes"] += len(data)
         _UNRESOLVED.pop(sha, None)
+        _VERIFIED[key] = time.time()  # just downloaded from Storage and its SHA-256 matched: no second download to verify
     try:
         from media_storage import record_cloud_download
 
