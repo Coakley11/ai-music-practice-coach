@@ -914,7 +914,7 @@ def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str,
 
 
 def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0,
-                 instrumentation: Any = None, song_title: Any = "", genre: Any = ""):
+                 instrumentation: Any = None, song_title: Any = "", genre: Any = "", song_artist: Any = ""):
     """``(plan, arrangement)`` for ``backing_audio._horn_background``, or None (no horns: render as before).
     ``instrumentation``: the take's plan from :func:`take_instrumentation` (made once, early in the render, and played
     by the whole band); None plans it here, with the same inputs (identical result)."""
@@ -928,7 +928,7 @@ def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: in
         import backing_song_arranger as _sa
 
         arrangement = _sa.build(chord_list, cycle_len, style=str(style), seed=seed, title=song_title, genre=genre,
-                                space=space, player=player, available=available_winds())
+                                space=space, player=player, available=available_winds(), artist=song_artist)
     else:
         arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
                                         trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space,

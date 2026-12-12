@@ -72,8 +72,11 @@ def test_a_wind_player_keeps_at_least_70_percent_of_the_horn_activity(style, ins
 
 
 def test_a_wind_players_room_is_a_touch_not_another_5_to_10_db():
+    assert {s for s in ch.HORN_STYLES if ch.policy(s) is None} == {"Jewish ballad", "Klezmer groove", "Jewish groove"}
     for style in ch.HORN_STYLES:
         pol = ch.policy(style)
+        if pol is None:  # the Jewish grooves have no planner policy: the song arranger plays them (backing_song_arranger)
+            continue
         roomy = ch.space_policy(pol, ch.SPACE_HORN)
         assert pol.extra_lu - roomy.extra_lu <= 0.5 + 1e-9
         assert pol.velocity - roomy.velocity <= 0.01 + 1e-9
@@ -133,7 +136,8 @@ def test_latin_pop_and_rock_figures_are_straight_and_have_their_own_vocabulary()
 
 def test_six_eight_and_other_meters_still_get_no_horns():
     assert not ch.eligible("Pop groove", "6/8", playable=True)  # e.g. Gravity: horns are not forced in
-    assert not ch.eligible("Jewish groove", "4/4", playable=True)
+    assert not ch.eligible("Jewish hora", "4/4", playable=True) and not ch.eligible("Reggae", "4/4", playable=True)
+    assert ch.eligible("Jewish groove", "4/4", playable=True)  # 2026-12-12: Jewish songs get their winds (clarinet ...)
 
 
 def test_the_rebalance_is_part_of_every_takes_identity():

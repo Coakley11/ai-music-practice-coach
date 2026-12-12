@@ -46,6 +46,8 @@ def test_the_room_is_part_of_the_take(monkeypatch):
 def test_a_horn_player_gets_more_rests_shorter_runs_and_a_lower_level():
     for style in ch.HORN_STYLES:
         pol = ch.policy(style)
+        if pol is None:  # the Jewish grooves have no planner policy: the song arranger plays them (backing_song_arranger)
+            continue
         roomy = ch.space_policy(pol, ch.SPACE_HORN)
         # 2026-12-12 rebalance (owner: not excessively suppressed, not another 5-10 dB): the style's own runs, a few
         # more rests, 0.5 LU lower, busy figures over the tune rarer (not gone).

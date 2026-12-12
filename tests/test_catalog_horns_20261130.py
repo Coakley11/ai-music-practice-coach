@@ -60,7 +60,7 @@ def test_horn_grooves_in_4_4_are_offered_when_the_horns_can_play(style):
     assert not ch.eligible(style, "4/4", playable=False)
 
 
-@pytest.mark.parametrize("style", ["Jewish groove", "Klezmer groove", "Auto", ""])
+@pytest.mark.parametrize("style", ["Jewish hora", "Reggae", "Auto", ""])  # Jewish groove / Klezmer: song arranger
 def test_other_grooves_are_not_offered(style):
     assert not ch.eligible(style, "4/4", playable=True)
 
@@ -192,7 +192,7 @@ def test_render_setup_needs_horns_a_horn_groove_and_playable_packs(monkeypatch):
     assert ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing") is None
     monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: True)
     assert ch.render_setup((), cl, n, style="Jazz swing") is None
-    assert ch.render_setup(("trumpet", "tenor"), cl, n, style="Jewish groove") is None
+    assert ch.render_setup(("trumpet", "tenor"), cl, n, style="Reggae") is None
     plan, arr = ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing")
     assert plan.plays("horns") and not plan.plays("keys") and plan.horns == ("trumpet", "tenor")
     assert plan.intensity == "Medium"
@@ -699,6 +699,8 @@ def test_the_trombone_plays_a_third_part_only_where_it_belongs():
 
 
 def test_the_trombone_needs_its_pack(monkeypatch):
+    # The phrase planner of the recoverable checkpoint (SONG_ARRANGER off); the song arranger seats its band itself.
+    monkeypatch.setattr(ch, "SONG_ARRANGER", False)
     cl, n = _events(JAZZ_AABA)
     monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: tuple(names) != (ch.TROMBONE,))
     _plan, arr = ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing")
