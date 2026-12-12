@@ -52,8 +52,10 @@ def test_the_solo_leaves_room(instrument):
         plan = ip.plan_song(JAZZ_FORM, style="Jazz swing", song_id=f"t{k}", instrument=instrument, available=ALL)
         for s in plan.sections:
             if s.role == ip.SOLO:
-                assert len(s.winds) <= 1 and s.wind_part in (ip.REST, ip.PAD, ip.RESPONSE)
-                assert s.level_db <= -3.0
+                # 2026-12-12 rebalance (owner): backgrounds by at most two horns (pads, answers, a riff now and then),
+                # never a line or a section over the soloist; the horn plan decides which phrases play.
+                assert len(s.winds) <= 2 and s.wind_part in (ip.REST, ip.PAD, ip.RESPONSE, ip.RIFF)
+                assert s.level_db <= -1.5
 
 
 def test_a_tenor_player_gets_room_but_nothing_is_excluded():
@@ -65,9 +67,9 @@ def test_a_tenor_player_gets_room_but_nothing_is_excluded():
     assert any(ip.TENOR in p.band_winds for p in tenor)  # the tenor can still be in the band
     for p in tenor:
         for s in p.sections:
-            assert s.level_db <= 0.5 - 2.0 + 1e-9  # lower than for a pianist (2026-12-07 rebalance: -2 dB)
-            if s.role in (ip.VERSE, ip.PRE, ip.NEUTRAL) and s.winds:
-                assert s.wind_part in (ip.FILL, ip.PAD, ip.RESPONSE)  # answers in the gaps, no line over the tune
+            assert s.level_db <= 0.5 - 0.5 + 1e-9  # a touch lower than for a pianist (2026-12-12 rebalance: -0.5 dB)
+            if s.role in (ip.VERSE, ip.PRE) and len(s.winds) == 1:
+                assert s.wind_part in (ip.FILL, ip.PAD, ip.RESPONSE)  # one wind: answers in the gaps, no countermelody
 
 
 def test_only_instruments_this_server_has():
@@ -80,7 +82,8 @@ def test_only_instruments_this_server_has():
 
 def test_guitar_textures_follow_the_style_and_section():
     rock = ip.plan_song(POP_FORM, style="Rock groove", song_id="r", available=ALL)
-    assert rock.band_guitar == ip.ELECTRIC and not rock.band_winds
+    assert rock.band_guitar == ip.ELECTRIC  # 2026-12-12: Rock has an accent horn section in the choruses / ending only
+    assert all(s.role in (ip.CHORUS, ip.OUTRO) or not s.winds or s.role == ip.SOLO for s in rock.sections)
     assert {s.guitar_texture for s in rock.sections if s.role == ip.CHORUS} == {ip.CHUG}
     bossa = ip.plan_song(JAZZ_FORM, style="Bossa nova", song_id="b", available=ALL)
     assert bossa.band_guitar == ip.NYLON
@@ -121,9 +124,10 @@ def test_lettered_sections_of_a_horn_idiom_are_harmonised_sometimes():
         harmonised += sum(s.wind_part == ip.HARMONISED for s in plan.sections)
         assert not plan.sections[0].wind_part == ip.HARMONISED  # the first A is never the section
     assert harmonised >= 10
-    # Not over a wind player's tune, and not in a Ballad / Bossa (no horn-section idiom).
+    # Not in a Ballad / Bossa (no horn-section idiom). A wind player now keeps them (2026-12-12 rebalance, owner: "a
+    # saxophone player should still be able to practice with a full horn section").
     for k in range(20):
-        for inst, style in (("Alto Saxophone", "Jazz swing"), ("wind", "Jazz swing"), ("", "Bossa nova"), ("", "Ballad")):
+        for inst, style in (("", "Bossa nova"), ("", "Ballad")):
             plan = ip.plan_song(AABA, style=style, song_id=f"std-{k}", instrument=inst, available=ALL)
             assert not any(s.wind_part == ip.HARMONISED for s in plan.sections if s.role == ip.NEUTRAL)
 
@@ -151,27 +155,32 @@ def test_repeat_index_counts_each_roles_occurrences():
 
 
 def test_a_wind_players_room_is_balanced_not_silence():
-    """2026-12-07 rebalance: a tenor player keeps most of the band's wind sections (room from level / placement)."""
-    assert ip.musician_room("Tenor Saxophone") == {"rest_bias": 0.12, "level_db": -2.0}
+    """2026-12-12 rebalance (owner: at least 70-85 % of the normal activity): a tenor player keeps nearly all of the
+    band's wind sections (room from a lighter hand, not from removed sections)."""
+    assert ip.musician_room("Tenor Saxophone") == {"rest_bias": 0.04, "level_db": -0.5}
     for form, style in ((POP_FORM, "Funk groove"), (JAZZ_FORM, "Jazz swing")):
         plain = [ip.plan_song(form, style=style, song_id=f"b{k}", available=ALL) for k in range(30)]
         tenor = [ip.plan_song(form, style=style, song_id=f"b{k}", instrument="Tenor Saxophone", available=ALL)
                  for k in range(30)]
         playing = lambda plans: sum(bool(s.winds) for p in plans for s in p.sections)  # noqa: E731
-        assert playing(tenor) >= 0.7 * playing(plain), (style, playing(tenor), playing(plain))
+        assert playing(tenor) >= 0.85 * playing(plain), (style, playing(tenor), playing(plain))
         assert playing(tenor) <= playing(plain)
 
 
-def test_lettered_sections_answer_a_wind_player_instead_of_resting():
+def test_a_wind_player_keeps_the_harmonised_lettered_sections_and_hears_their_own_family():
+    """2026-12-12 rebalance (owner): a wind player practises with the full section, and selecting a practice
+    instrument never removes that instrument from the band."""
     form = ["A1", "A2", "B", "A3"]
+    harm = {"": 0, "Tenor Saxophone": 0}
+    sax_in_band = 0
     for k in range(20):
-        plan = ip.plan_song(form, style="Jazz swing", song_id=f"l{k}", instrument="Tenor Saxophone", available=ALL)
-        for s in plan.sections:
-            assert s.wind_part != ip.HARMONISED  # no section over the tune
-        last = plan.sections[-1]
-        assert len(last.winds) == 1 and last.wind_part in (ip.RESPONSE, ip.PAD)
-        assert ip._FAMILY_OF.get(last.winds[0]) != "sax" or all(
-            ip._FAMILY_OF.get(w) == "sax" for w in plan.band_winds)
+        for inst in harm:
+            plan = ip.plan_song(form, style="Jazz swing", song_id=f"l{k}", instrument=inst, available=ALL)
+            harm[inst] += sum(s.wind_part == ip.HARMONISED for s in plan.sections)
+            if inst:
+                sax_in_band += any(ip._FAMILY_OF.get(w) == "sax" for w in plan.band_winds)
+    assert harm["Tenor Saxophone"] >= 0.85 * harm[""] > 0
+    assert sax_in_band >= 10
 
 
 def test_the_same_input_always_plans_the_same():
