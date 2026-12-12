@@ -779,10 +779,23 @@ def download_recording_cloud(storage_ref: str, *, st: Any | None = None) -> tupl
         return None, str(exc)
 
 
+def is_shared_workspace_audio(object_key: str) -> bool:
+    """A content-addressed workspace audio object (``<uid>/<ws>/audio/<sha256>.<ext>``, see ``music_audio_refs``).
+    Any number of layers, mixes, page snapshots and devices may refer to one such object, so no deletion of a single
+    saved item may remove it."""
+    parts = str(object_key or "").strip().lstrip("/").split("/")
+    if len(parts) != 4 or parts[2] != "audio":
+        return False
+    stem = parts[3].split(".", 1)[0]
+    return len(stem) == 64 and all(c in "0123456789abcdef" for c in stem)
+
+
 def delete_recording_cloud(storage_ref: str) -> str:
     bucket, object_key = parse_storage_ref(storage_ref)
     if not bucket or not object_key:
         return ""
+    if is_shared_workspace_audio(object_key):
+        return ""  # shared by reference: an unused object does no harm, a missing one cannot be brought back
     client = _service_storage_client()
     if client is None:
         return "cloud_client_unavailable"

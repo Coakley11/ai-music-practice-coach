@@ -352,5 +352,59 @@ class TestLegacyAndFingerprint(RefsCase):
         self.assertEqual(fp(s1), fp(s3))  # converting to a reference is not a content change
 
 
+
+class TestDeletingNeverRemovesReferencedAudio(RefsCase):
+    """Deleting one saved item (recording, Tone take, mix export, Multitrack project or layer) must never remove a
+    content-addressed workspace audio object: other layers, mixes, snapshots or devices may still refer to it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.removed: list = []
+        p = mock.patch.object(FakeBucket, "remove", side_effect=lambda keys: (self.removed.extend(keys),
+                                                                                [self.fake.objects.pop(k, None) for k in keys]))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_the_key_shape(self) -> None:
+        from media_storage import is_shared_workspace_audio as shared
+
+        sha = "ab" * 32
+        self.assertTrue(shared(f"{UID}/ariel/audio/{sha}.wav"))
+        self.assertTrue(shared(f"/{UID}/ariel/audio/{sha}"))
+        for key in (f"{UID}/ariel/recordings/{sha}.wav", f"{UID}/ariel/audio/notasha.wav", f"{UID}/audio/{sha}.wav",
+                    f"{UID}/ariel/audio/x/{sha}.wav", f"{UID}/ariel/audio/{sha[:-1]}g.wav", ""):
+            self.assertFalse(shared(key), key)
+
+    def test_no_kind_of_deletion_removes_a_referenced_object(self) -> None:
+        import media_storage as ms
+
+        ref, err = refs.store_audio(wav(40_000, 9))
+        self.assertIsNotNone(ref, err)
+        sref = refs.ref_meta(ref)["storage_ref"]
+        key = sref.split("supabase://music-media/", 1)[1]
+        ms.delete_recording_cloud(sref)
+        ms.delete_track_files({"storage_ref": sref}, session_workspace="ariel")
+        ms.delete_recording_files({"recording_id": "r1", "storage_ref": sref, "workspace_id": "ariel"})
+        ms.delete_mix_export_files({"export_id": "e1", "storage_ref": sref, "workspace_id": "ariel"})
+        ms.delete_tone_take_files({"tone_take_id": "t1", "storage_ref": sref, "workspace_id": "ariel"})
+        ms.delete_multitrack_session_files({"multitrack_id": "m1", "workspace_id": "ariel",
+                                            "tracks": [{"slot": "Guitar", "storage_ref": sref}],
+                                            "mix_storage_ref": sref, "backing_storage_ref": sref,
+                                            "backing_versions": {"v1": {"storage_ref": sref}}})
+        self.assertIn(key, self.fake.objects)
+        self.assertEqual(self.removed, [])
+        data, err = refs.resolve_audio(ref)
+        self.assertEqual(data, wav(40_000, 9), err)
+
+    def test_an_items_own_file_is_still_deleted(self) -> None:
+        import media_storage as ms
+
+        own = f"{UID}/ariel/recordings/r2.wav"
+        self.fake.objects[own] = wav(1_000, 3)
+        ms.delete_recording_cloud(f"supabase://music-media/{own}")
+        self.assertEqual(self.removed, [own])
+        self.assertNotIn(own, self.fake.objects)
+
+
 if __name__ == "__main__":
     unittest.main()
