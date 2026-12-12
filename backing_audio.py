@@ -3834,7 +3834,10 @@ HORNS_BALANCE = 0.42
 TWO_HORNS_BALANCE = 0.42
 # The trumpet over the tenor: the lead a little forward of the lower horn (K-weighted, measured on the
 # quintet's pads and figures; see tests/test_jazz_quintet.py).
-TWO_HORN_TRIM = {"trumpet": 1.0, "tenor": 0.9, "trombone": 0.9}
+TWO_HORN_TRIM = {"trumpet": 1.0, "tenor": 0.9, "trombone": 0.9,
+                 # 2026-12-12: the BE2 batch 2 winds, each line set by its sounding RMS: the bright, high ones sit a
+                 # little back (they read louder than their RMS), the baritone a touch under the section it supports.
+                 "alto": 0.92, "soprano": 0.85, "baritone": 0.9, "clarinet": 0.88, "flute": 0.8}
 
 
 def _bus_sum_rms(a: np.ndarray, b: np.ndarray | None, chunk: int = 1 << 18) -> float:
@@ -3914,7 +3917,7 @@ def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rh
     _extra_lu = float(getattr(arrangement, "extra_lu", 0.0) or 0.0) if _catalog else 0.0
     bus = _horn_presence_envelope(bus, sr, bar, arrangement, _env_phrases, n, band_parts=band_parts,
                                   style=style, intensity=str(plan.intensity or "Medium"),
-                                  **({"extra_lu": _extra_lu} if _extra_lu else {}))
+                                  **({"extra_lu": _extra_lu} if _extra_lu else {}), **({"song": True} if _catalog else {}))
     LAST_MIX_STATS_PENDING["horn_textures"] = list(arr.phrases)
     if _catalog:
         LAST_MIX_STATS_PENDING["catalog_horns"] = True
@@ -3948,6 +3951,19 @@ HORN_TARGET_LU = {
 HORN_STYLE_OFFSET_LU = {"Ballad": -3.0, "Bossa nova": -1.5, "Latin jazz": -0.5}
 HORN_INTENSITY_OFFSET_LU = {"Light": -1.0, "Medium": 0.0, "Heavy": 1.0}
 HORN_CEILING_LU = -5.0  # no phrase, in any style or intensity, closer than this to the rest of the band
+# A SONG's Horn section (backing_catalog_horns; 2026-12-12, owner: "far too quiet ... clearly audible and musically
+# recognizable within the ensemble ... not simply a uniform gain increase"). Measured on 79865cff: every playing
+# phrase reached its target, and the targets (-10 to -16 LU under the band) read as background noise. A song's horns
+# are a section of the band, not a jam's backing behind a soloist: their own table, still ordered by role (a head's
+# lead line forward, answers next, beds behind), still under a ceiling. The Style Jam / Generator quintet keeps
+# HORN_TARGET_LU.
+HORN_TARGET_LU_SONG = {
+    ("head", "lead"): -3.5, ("head", "answer"): -5.5, ("head", "bed"): -6.5,
+    ("solo", "lead"): -6.0, ("solo", "answer"): -7.5, ("solo", "bed"): -9.0,
+    ("other", "lead"): -4.0, ("other", "answer"): -6.0, ("other", "bed"): -7.5,
+}
+HORN_CEILING_LU_SONG = -2.5
+HORN_GAIN_RANGE_DB_SONG = (-18.0, 14.0)  # the higher targets need more lift for a thin single-wind line
 HORN_GAIN_RANGE_DB = (-18.0, 9.0)  # how far one phrase may be moved from the section's balanced level
 _LEAD_TEXTURES = frozenset({"soli", "riff", "call", "hits", "feature"})
 _BED_TEXTURES = frozenset({"pad", "staggered", "solo_pad"})
@@ -3955,7 +3971,7 @@ _HORN_ENVELOPE_RAMP_SEC = 0.03
 
 
 def horn_phrase_target_lu(role: str, texture: str, *, style: str = "", intensity: str = "Medium",
-                          extra_lu: float = 0.0) -> float | None:
+                          extra_lu: float = 0.0, song: bool = False) -> float | None:
     """The phrase's target loudness against the rest of the band (LU), or None for a rest. ``extra_lu`` (a song's
     Horn section only, backing_catalog_horns): a further style offset, still under the ceiling."""
     tex = str(texture or "")
@@ -3975,11 +3991,12 @@ def horn_phrase_target_lu(role: str, texture: str, *, style: str = "", intensity
         kind = "lead"
     else:
         kind = "answer"
-    base = HORN_TARGET_LU.get((where, kind), HORN_TARGET_LU[(where, "bed")])  # a new texture never fails a render
+    table = HORN_TARGET_LU_SONG if song else HORN_TARGET_LU
+    base = table.get((where, kind), table[(where, "bed")])  # a new texture never fails a render
     t = base + HORN_STYLE_OFFSET_LU.get(str(style), 0.0) + HORN_INTENSITY_OFFSET_LU.get(str(intensity), 0.0)
     if extra_lu:
         t += float(extra_lu)
-    return min(HORN_CEILING_LU, t)
+    return min(HORN_CEILING_LU_SONG if song else HORN_CEILING_LU, t)
 
 
 def _band_segment(parts, a, e):
@@ -4011,7 +4028,7 @@ def _band_segment_rms(parts, a, e, sr):
 
 
 def _horn_presence_envelope(bus, sr, bar_sec, arrangement, phrases, n, band_parts=None, *, style="", intensity="Medium",
-                            extra_lu=0.0):
+                            extra_lu=0.0, song=False):
     """``bus`` with each phrase set to its role's target loudness against the rest of the band (smooth at the joins).
 
     ``phrases`` are ``(first_bar, texture)`` (``first_bar`` may be fractional: a song's Horn section phrase that starts
@@ -4026,7 +4043,7 @@ def _horn_presence_envelope(bus, sr, bar_sec, arrangement, phrases, n, band_part
         return bus
     roles = {int(b.index): str(b.role or "") for b in getattr(arrangement, "bars", ()) or ()}
     last_bar = max(max(roles) + 1 if roles else 0, int(np.ceil(n / sr / bar_sec)))
-    lo_db, hi_db = HORN_GAIN_RANGE_DB
+    lo_db, hi_db = HORN_GAIN_RANGE_DB_SONG if song else HORN_GAIN_RANGE_DB
     spans = []  # (a, e, gain)
     for k, (first, texture) in enumerate(phrases):
         end_bar = phrases[k + 1][0] if k + 1 < len(phrases) else last_bar
@@ -4037,7 +4054,7 @@ def _horn_presence_envelope(bus, sr, bar_sec, arrangement, phrases, n, band_part
         # A song's Horn section may start a phrase a beat or two early (its pickup): the role is the phrase's own bar's.
         _role_bar = int(first) if first == int(first) else int(first) + 1
         target = horn_phrase_target_lu(roles.get(_role_bar, ""), str(texture), style=style, intensity=intensity,
-                                       **({"extra_lu": extra_lu} if extra_lu else {}))
+                                       **({"extra_lu": extra_lu} if extra_lu else {}), **({"song": True} if song else {}))
         if target is not None:
             band = _band_segment(band_parts, a, e)
             l_h = float(_bl.integrated_lufs(bus[a:e], sr))

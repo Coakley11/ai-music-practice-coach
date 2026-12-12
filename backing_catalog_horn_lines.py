@@ -85,6 +85,10 @@ def harmony_range_of(name: str) -> tuple[int, int, int]:
         return TROMBONE_RANGE
     return HARMONY_RANGE.get(name) or WIND_HARMONY_RANGE.get(name) or HARMONY_RANGE["tenor"]
 SOFT_STYLES = ("Bossa nova", "Ballad")  # a relaxed groove: the trumpet in its warm middle
+# Straight-eighth grooves (2026-12-12: Latin jazz / Samba / Pop / Rock joined Funk): their figures are never swung.
+STRAIGHT_STYLES = ("Funk groove", "Latin jazz", "Samba", "Pop groove", "Rock groove")
+LATIN_STYLES = ("Latin jazz", "Samba")
+POP_STYLES = ("Pop groove", "Rock groove")
 
 _SEAT_SEC = {"trumpet": -0.004, "tenor": 0.006, "trombone": 0.008}
 _JITTER_SEC = 0.006
@@ -163,6 +167,32 @@ FUNK_STABS: tuple[Cell, ...] = (  # sixteenths
 FUNK_RIFFS: tuple[Cell, ...] = (
     ((0, .25), (0.25, .25), (0.75, .5), (1.5, .25), (2, .5), (2.75, .25), (3, .5)),
     ((0.5, .25), (0.75, .25), (1, .5), (2, .25), (2.25, .25), (2.5, .5)),
+)
+# Latin jazz / Samba (2026-12-12): syncopated section figures on the clave's pushes, straight eighths.
+LATIN_RIFFS: tuple[Cell, ...] = (
+    ((0, .5), (1, .5), (1.5, 1), (2.5, .5), (3, .5)),
+    ((0.5, .5), (1.5, .5), (2, .5), (2.5, 1)),
+    ((0, .5), (0.5, .5), (1.5, .5), (2.5, .5), (3.5, .5)),
+)
+LATIN_STABS: tuple[Cell, ...] = (  # the 3-2 son clave's three hits, and a tresillo push
+    ((0, .5), (1.5, .5), (3, .5)),
+    ((0, .5), (0.75, .25), (1.5, .5), (2.5, .5)),
+    ((1, .5), (2, .5), (3.5, .5)),
+)
+# Pop / Rock (2026-12-12): melodic hooks (two bars, straight, singable) and short ensemble accents.
+POP_HOOKS: tuple[Cell, ...] = (
+    ((0, 1), (1, .5), (1.5, .5), (2, 1), (3, 1), (4, 1.5), (6, 2)),
+    ((0.5, .5), (1, 1), (2, .5), (2.5, 1.5), (4, 1), (5, 1), (6, 2)),
+    ((0, .5), (0.5, .5), (1, 1), (2, 2), (4, .5), (4.5, .5), (5, 3)),
+)
+POP_RIFFS: tuple[Cell, ...] = (
+    ((0, .5), (0.5, .5), (1, 1), (2.5, .5), (3, .5)),
+    ((0, 1), (1.5, .5), (2, 1)),
+)
+POP_HITS: tuple[Cell, ...] = (
+    ((0, .5), (1.5, .5), (2, 1)),
+    ((0, .5), (2, .5), (2.5, .5)),
+    ((0.5, .5), (1, .5), (3, 1)),
 )
 PICKUPS: tuple[Cell, ...] = (((-1, .5), (-0.5, .5)), ((-1.5, .5), (-1, .5), (-0.5, .5)))
 
@@ -573,7 +603,7 @@ class _Pen:
             if prev is None or beat > 1e-6:
                 return None
             return prev.start_sec + prev.beats * prev.beat_sec
-        sw = self.swing if self.style != "Funk groove" else 0.5
+        sw = self.swing if self.style not in STRAIGHT_STYLES else 0.5
         whole = math.floor(beat + 1e-9)
         frac = beat - whole
         pos = whole + sw if abs(frac - 0.5) < 1e-6 else beat
@@ -710,6 +740,10 @@ def _lines_for(style: str):
         return BOSSA_LINES, BOSSA_ANSWERS, BOSSA_ANSWERS, 4.0
     if style == "Ballad":
         return BOSSA_LINES, BOSSA_ANSWERS, BALLAD_FILLS, 4.0
+    if style in LATIN_STYLES:
+        return BOSSA_LINES, BOSSA_ANSWERS, BOSSA_ANSWERS, 4.0
+    if style in POP_STYLES:
+        return POP_HOOKS, BOSSA_ANSWERS, BOSSA_ANSWERS, 4.0
     return SWING_LINES, SWING_ANSWERS, SWING_FILLS, 6.0
 
 
@@ -772,7 +806,8 @@ def _write_phrase(pen: _Pen, spec: PhraseSpec) -> None:
         pen.section(("tenor",), TRADE[1], at=fill_bar, contour="down", span=3.0,
                     start=pen.last_of("trumpet", 70) - 8)
     elif name == "call_response":
-        cells = BLUES_RIFFS if style == "Blues groove" else SWING_CALLS
+        cells = (BLUES_RIFFS if style == "Blues groove" else LATIN_RIFFS if style in LATIN_STYLES
+                 else POP_RIFFS if style in POP_STYLES else SWING_CALLS)
         call = _pick(rng, cells)
         c = _contour(rng, ("up", "arch", "down"))
         first = pen.section(("trumpet",), call, contour=c, span=4.0)
@@ -783,7 +818,8 @@ def _write_phrase(pen: _Pen, spec: PhraseSpec) -> None:
         if n >= 4:
             pen.section(names, CLOSE, at=12.0, contour="down", span=2.0, swell_last=-3.0)
     elif name == "riff":
-        cells = {"Blues groove": BLUES_RIFFS, "Funk groove": FUNK_RIFFS}.get(style, SWING_RIFFS)
+        cells = {"Blues groove": BLUES_RIFFS, "Funk groove": FUNK_RIFFS, "Latin jazz": LATIN_RIFFS, "Samba": LATIN_RIFFS,
+                 "Pop groove": POP_RIFFS, "Rock groove": POP_RIFFS}.get(style, SWING_RIFFS)
         riff = _pick(rng, cells)
         art = None
         pitches = pen.section(names, riff, contour=_contour(rng, ("up", "arch")), span=3.0, art=art)
@@ -802,10 +838,11 @@ def _write_phrase(pen: _Pen, spec: PhraseSpec) -> None:
                                                  *pen.lead_range(names[0])[:2], (moved[-1] or 70) + 2, "up"),
                         swell_last=-3.0)
     elif name == "stabs":
-        cells = FUNK_STABS if style == "Funk groove" else BLUES_STABS
+        cells = (FUNK_STABS if style == "Funk groove" else LATIN_STABS if style in LATIN_STYLES
+                 else POP_HITS if style in POP_STYLES else BLUES_STABS)
         cell = _pick(rng, cells)
         pitches = pen.section(names, cell, contour=_contour(rng, ("up", "arch", "valley")), span=3.0, all_strong=True,
-                              art="staccato", accent=0.05, allow_root=style == "Funk groove")
+                              art="staccato", accent=0.05, allow_root=style in ("Funk groove", "Rock groove"))
         for b in range(1, n):
             at = 4.0 * b
             if b == n - 1:
@@ -932,11 +969,12 @@ def _wind_fill(pen: _Pen, spec: PhraseSpec) -> None:
     into a guide tone; when the next phrase rests the fill lands on the next chord's guide tone on its first beat."""
     seat, n, rng, style = spec.figure.lead, spec.n_bars, pen.rng, pen.style
     lo, hi, centre = pen.lead_range(seat)
-    two = n >= 4 and style not in SOFT_STYLES and style != "Funk groove" and rng.random() < 0.35
+    two = n >= 4 and style not in SOFT_STYLES and style not in STRAIGHT_STYLES and rng.random() < 0.35
     if two:
         cell, at = _pick(rng, WIND_FILLS_TWO_BARS), 4.0 * (n - 2)
     else:
-        cells = SOFT_WIND_FILLS if style in SOFT_STYLES else FUNK_WIND_FILLS if style == "Funk groove" else WIND_FILLS
+        cells = (SOFT_WIND_FILLS if style in SOFT_STYLES or style in POP_STYLES
+                 else FUNK_WIND_FILLS if style == "Funk groove" or style in LATIN_STYLES else WIND_FILLS)
         cell, at = _pick(rng, cells), 4.0 * (n - 1)
     land = pen.land_next and (pen.first + n) in pen.bars and bool(pen.bars[pen.first + n].chords)
     if land:

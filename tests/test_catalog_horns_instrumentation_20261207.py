@@ -107,7 +107,11 @@ def test_a_phrase_plays_only_when_both_plans_agree_and_the_rest_guarantees_hold(
                 sp = by_block[(ph.loop, ph.block)]
                 if t != "rest":
                     assert t0 != "rest" and sp.winds and sp.wind_part != ip.REST
-                    assert set(w) == set(sp.winds[:3])
+                    if ph.group == ch.SOLO:
+                        # 2026-12-12: behind a soloist a busy figure is one wind's answer (the section's first).
+                        assert set(w) <= set(sp.winds[:3]) and w
+                    else:
+                        assert set(w) == set(sp.winds[:3])
             textures = [t for _b, t in arr.phrases]
             assert ch.longest_run(textures) <= pol.max_run
             assert ch.rest_share(phrases, textures) >= ch.rest_share(phrases, [t for _b, t in legacy.phrases]) - 1e-9
@@ -170,16 +174,19 @@ def test_solo_sections_stay_sparse():
             for ph, spec in solo:
                 if spec.texture == "rest":
                     continue
-                assert len(spec.winds) == 1 and spec.figure.name in ("wind_pad", "wind_response")
+                # 2026-12-12 rebalance (owner: backgrounds behind a solo, room for the improviser): at most two winds,
+                # backgrounds only -- never a melodic line, an ensemble passage or a feature over the soloist.
+                assert 1 <= len(spec.winds) <= 2
+                assert spec.figure.name not in ("line", "solo_line", "line_answer", "ensemble", "ending")
             written = arr.write(_bars(cl), swing=0.6, seed=seed)
             for k, (ph, spec) in enumerate(solo):
                 if spec.texture == "rest":
                     continue
-                # Never two phrases running under the soloist, and only a pad or a short answer in one.
+                # Never two phrases running under the soloist, and a light background in one (two parts at most).
                 if k > 0 and solo[k - 1][0].first_bar + len(solo[k - 1][0].bars) == ph.first_bar:
                     assert solo[k - 1][1].texture == "rest"
                 a, e = ph.first_bar * 4 * BEAT - 0.05, (ph.first_bar + len(ph.bars)) * 4 * BEAT - 0.05
-                assert len([x for ns in written.notes.values() for x in ns if a <= x.start_sec < e]) <= 8
+                assert len([x for ns in written.notes.values() for x in ns if a <= x.start_sec < e]) <= 16
 
 
 def test_a_tenor_player_gets_room_and_every_wind_stays_possible():
