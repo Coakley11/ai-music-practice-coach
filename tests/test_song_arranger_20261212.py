@@ -106,4 +106,98 @@ def test_sections_develop_motifs_that_come_back():
 def test_the_arrangement_ends_and_is_part_of_the_take():
     arr = _arr(AABA, "Jazz swing", title="Donna Lee")
     assert getattr(arr.figures[-1][1], "name", "") == "ending"
-    assert "+songarr2" in ch.take_tag(("trumpet", "tenor"))
+    assert "+songarr3" in ch.take_tag(("trumpet", "tenor"))
+
+
+def test_a_four_wind_section_has_its_fourth_part():
+    """Owner 2026-12-12: remove the three-instrument limit (Superstition's baritone). The baritone doubles the
+    section's lowest written part an octave down, inside its own range, in every section figure."""
+    import backing_horn_arranger as A
+    import backing_catalog_horn_lines as hl
+
+    cl, n = _events(FUNK)
+    arr = sa.build(cl, n, style="Funk groove", seed=3, title="Superstition", available=ALL)
+    bars = [A.ArrBar(index=i, start_sec=i * 2.0, beat_sec=0.5, chords=((e["chord"], 0.0, 4.0),),
+                     bar_in_section=e["bar_in_section"], section_bars=e["section_bars"]) for i, e in enumerate(cl)]
+    w = arr.write(bars, swing=0.5, seed=3)
+    assert set(w.notes) >= {"trumpet", "tenor", "trombone", "baritone"}
+    bari = w.notes["baritone"]
+    assert len(bari) >= 20
+    lo, hi, _c = hl.WIND_HARMONY_RANGE["baritone"]
+    assert all(lo <= x.midi <= hi for x in bari)
+    assert min(x.midi for x in bari) < min(x.midi for x in w.notes["trombone"])
+
+
+def test_catalog_review_genres_and_rock():
+    """Catalog review 2026-12-12: no horns forced into country / classical / folk or most rock songs; reggae and soul
+    get their idiomatic bands; curated rock songs keep the winds they have a place for."""
+    assert sa.lineup("Pop groove", title="Take Me Home, Country Roads", genre="Country", available=ALL) == ()
+    assert sa.lineup("Pop groove", title="Ode to Joy", genre="Classical", available=ALL) == ()
+    assert sa.lineup("Rock groove", title="Hotel California", genre="Rock", available=ALL) == ()
+    assert sa.lineup("Rock groove", title="Rockin' Around the Christmas Tree", genre="Rock", available=ALL) == ("tenor",)
+    assert sa.lineup("Pop groove", title="One Love / People Get Ready", genre="Reggae", available=ALL) == (
+        "trumpet", "tenor", "trombone")
+    pops = [sa.lineup("Pop groove", title=f"pop {k}", genre="Pop", available=ALL) for k in range(60)]
+    assert sum(len(b) == 1 for b in pops) >= 30  # mostly one colour instrument
+
+
+def _shift(chord, k):
+    roots = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
+    idx = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "F": 5, "F#": 6, "Gb": 6, "G": 7, "G#": 8,
+           "Ab": 8, "A": 9, "A#": 10, "Bb": 10, "B": 11}
+    r = chord[:2] if len(chord) > 1 and chord[1] in "#b" else chord[:1]
+    return roots[(idx[r] + k) % 12] + chord[len(r):]
+
+
+def _write(secs, style, title, *, beat=0.5, k=0, instrument="", loops=1):
+    import backing_horn_arranger as A
+
+    cl, n = _events([(nm, bars, [_shift(c, k) for c in (ch_ if isinstance(ch_, (list, tuple)) else [ch_])])
+                     for nm, bars, ch_ in secs], loops)
+    arr = sa.build(cl, n, style=style, seed=3, title=title, space=ch.musician_space(instrument),
+                   player=ch.musician_player(instrument), available=ALL)
+    bars = [A.ArrBar(index=i, start_sec=i * 4 * beat, beat_sec=beat, chords=((e["chord"], 0.0, 4.0),),
+                     bar_in_section=e["bar_in_section"], section_bars=e["section_bars"]) for i, e in enumerate(cl)]
+    return arr, arr.write(bars, swing=0.5, seed=3)
+
+
+def test_a_tempo_change_keeps_the_arrangement_and_moves_the_notes_with_the_beat():
+    a1, w1 = _write(AABA, "Jazz swing", "Donna Lee", beat=0.5)
+    a2, w2 = _write(AABA, "Jazz swing", "Donna Lee", beat=0.25)
+    assert [getattr(f, "name", f) for _b, f in a1.figures] == [getattr(f, "name", f) for _b, f in a2.figures]
+    for nm in w1.notes:
+        assert abs(len(w1.notes[nm]) - len(w2.notes[nm])) <= 0.05 * len(w1.notes[nm])  # breaths can merge a note at speed
+        assert max(x.start_sec for x in w2.notes[nm]) < max(x.start_sec for x in w1.notes[nm])
+
+
+def test_a_key_change_keeps_the_arrangement_and_the_notes_follow_the_chords():
+    a1, w1 = _write(AABA, "Bossa nova", "Wave", k=0)
+    a2, w2 = _write(AABA, "Bossa nova", "Wave", k=5)
+    assert [getattr(f, "name", f) for _b, f in a1.figures] == [getattr(f, "name", f) for _b, f in a2.figures]
+    import backing_catalog_horn_lines as hl
+    lo, hi, _c = hl.COUNTER_RANGE["flute"]
+    assert [x.midi for x in w1.notes["flute"]] != [x.midi for x in w2.notes["flute"]]
+    assert all(55 <= x.midi <= 92 for x in w2.notes["flute"])  # still inside the flute's playing range
+
+
+def test_a_groove_change_gets_that_grooves_band_and_parts():
+    assert sa.lineup("Bossa nova", title="Wave", available=ALL) == ("flute",)
+    funk = sa.lineup("Funk groove", title="Wave", available=ALL)
+    assert len(funk) >= 2 and "flute" not in funk  # a funk section, not the curated bossa flute
+    arr = _arr(AABA, "Funk groove", title="Wave")
+    assert {getattr(f, "name", "") for _b, f in arr.figures} & {"riff", "stabs"}
+
+
+def test_a_single_playback_section_is_arranged_on_its_own():
+    solo_only = [("Solo", 32, ["Dm7", "G7"])]
+    arr = _arr(solo_only, "Jazz swing", title="Tenor Madness")
+    names = [getattr(f, "name", "") for _b, f in arr.figures]
+    assert any(n != "rest" for n in names) and any(n == "rest" for n in names)  # backgrounds with room
+    bridge = _arr([("B", 8, ["Cmaj7", "A7"])], "Bossa nova", title="Wave")
+    assert any(getattr(f, "name", "") != "rest" for _b, f in bridge.figures)
+
+
+def test_every_practice_instrument_keeps_the_same_band():
+    bands = {inst: tuple(sorted({w for _b, ws in _arr(AABA, "Jazz swing", title="Donna Lee", instrument=inst).winds for w in ws}))
+             for inst in ("", "Piano", "Tenor Saxophone", "Alto Saxophone", "Trumpet", "Flute", "Violin")}
+    assert len(set(bands.values())) == 1, bands  # the musician's instrument never removes a player from the band

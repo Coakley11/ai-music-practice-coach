@@ -29,7 +29,7 @@ import random
 import zlib
 from typing import Any, Sequence
 
-ARRANGER_VERSION = 2  # 2: breathing, per-song Jewish bands, instrument character (owner 2026-12-12)
+ARRANGER_VERSION = 3  # 2: breathing, per-song Jewish bands, instrument character; 3: a fourth part (owner 2026-12-12)
 
 # Curated songs (title, lower case) -> their band, top part first. Owner examples 2026-12-12.
 SONG_LINEUPS: dict[str, tuple[str, ...]] = {
@@ -50,6 +50,27 @@ SONG_LINEUPS: dict[str, tuple[str, ...]] = {
     "am yisrael chai": ("trumpet", "tenor", "trombone"),
     "siman tov u'mazal tov": ("trumpet", "alto", "trombone"),
     "hava nagila": ("clarinet", "trumpet", "trombone"),
+    # Rock: winds only where the song has a place for them (catalog review 2026-12-12).
+    "rockin' around the christmas tree": ("tenor",),
+    "scenes from an italian restaurant": ("clarinet", "tenor"),
+    "twist and shout": ("trumpet", "tenor", "trombone"),
+}
+
+# The groove family each curated band was chosen for (a song moved to another groove gets that groove's band).
+SONG_LINEUP_FAMILY: dict[str, str] = {
+    "wave": "bossa", "tenor madness": "jazz", "blue monk": "blues", "superstition": "funk", "donna lee": "jazz",
+    "shalom aleichem": "jewish", "adon olam": "jewish", "oseh shalom": "jewish", "yerushalayim shel zahav": "jewish",
+    "hinei ma tov": "klezmer", "hevenu shalom aleichem": "jewish", "am yisrael chai": "klezmer",
+    "siman tov u'mazal tov": "klezmer", "hava nagila": "klezmer", "rockin' around the christmas tree": "rock",
+    "scenes from an italian restaurant": "rock", "twist and shout": "rock",
+}
+
+# Catalog review (2026-12-12): genres whose songs get no winds unless curated above (a country song, a classical theme
+# or a folk song is not a horn song), and genres with an idiomatic band of their own.
+NO_WIND_GENRES = frozenset({"country", "classical", "folk"})
+GENRE_LINEUPS: dict[str, tuple[str, ...]] = {
+    "reggae": ("trumpet", "tenor", "trombone"),  # the Wailers-style horn section
+    "soul": ("trumpet", "tenor"),
 }
 
 # Groove family -> weighted band choices (a song's identity picks one; every choice is a plausible arranger's choice).
@@ -63,8 +84,11 @@ FAMILY_LINEUPS: dict[str, tuple[tuple[tuple[str, ...], float], ...]] = {
     "funk": ((("trumpet", "tenor", "trombone", "baritone"), 2.0), (("trumpet", "alto", "tenor"), 1.5),
              (("trumpet", "tenor"), 1.0)),
     "latin": ((("trumpet", "trombone"), 2.0), (("flute", "tenor"), 1.5), (("trumpet", "tenor", "trombone"), 1.0)),
-    "pop": ((("alto", "trumpet"), 1.5), (("tenor",), 1.0), (("trumpet", "tenor", "trombone"), 1.0)),
-    "rock": ((("trumpet", "tenor", "trombone"), 2.0), (("trumpet", "tenor"), 1.0)),
+    # Pop: one colour instrument most of the time, a pair or a section now and then (catalog review 2026-12-12).
+    "pop": ((("tenor",), 2.0), (("alto",), 2.0), (("flute",), 1.0), (("alto", "trumpet"), 1.0),
+            (("trumpet", "tenor", "trombone"), 0.5)),
+    # Rock: no winds unless the song is curated (SONG_LINEUPS) -- a horn section is foreign to most rock songs.
+    "rock": ((), ),
     "jewish": ((("clarinet",), 2.0), (("flute",), 1.5), (("tenor",), 1.5), (("clarinet", "flute"), 1.0),
                (("flute", "tenor"), 0.8)),
     "klezmer": ((("clarinet", "trumpet"), 2.0), (("clarinet",), 1.5), (("trumpet", "tenor", "trombone"), 1.2),
@@ -93,8 +117,18 @@ def lineup(style: Any, *, title: Any = "", genre: Any = "", seed: int = 0, avail
     instrument the server cannot play is replaced by its nearest stand-in (or dropped)."""
     avail = set(available or ())
     want = SONG_LINEUPS.get(str(title or "").strip().lower())
+    fam_now = family(style, genre)
+    if want is not None and SONG_LINEUP_FAMILY.get(str(title or "").strip().lower(), fam_now) != fam_now:
+        want = None  # the musician moved the song to another groove: that groove's band, not the curated one
+    g = str(genre or "").strip().lower()
+    if want is None and g in NO_WIND_GENRES:
+        return ()
+    if want is None and g in GENRE_LINEUPS:
+        want = GENRE_LINEUPS[g]
     if want is None:
         choices = FAMILY_LINEUPS.get(family(style, genre)) or FAMILY_LINEUPS["jazz"]
+        if choices == ((),):
+            return ()
         rng = random.Random(zlib.crc32(f"lineup:{ARRANGER_VERSION}:{str(title or '').lower()}:{style}:{seed}".encode()))
         total = sum(w for _c, w in choices)
         r, acc = rng.random() * total, 0.0
@@ -299,7 +333,9 @@ def build(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int =
             parts = min(3, nw)
             fig = Figure(f, lead="trumpet", parts=max(1, parts), pickup=f in ("line", "ensemble") and k > 0 and figs[k - 1] == "rest",
                          fill=f == "line" and nw >= 2)
-            winds = tuple(band[:3]) if f != "stabs" or nw < 4 else tuple(band[:3])
+            # The whole band plays a section figure: three written parts, a fourth wind doubling the bottom an octave
+            # down (backing_catalog_horn_lines._fourth_part).
+            winds = tuple(band)
         dyn = _GROUP_DYN.get(ph.group, 0.0) + min(0.04, 0.02 * (variant_of[k]))
         specs.append(PhraseSpec(first=ph.first_bar, n_bars=len(ph.bars), texture=tex, figure=fig, dynamic=dyn,
                                 winds=winds, motif=motif_of[k], variant=variant_of[k]))
