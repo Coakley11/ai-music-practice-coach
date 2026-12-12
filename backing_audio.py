@@ -3754,7 +3754,8 @@ def synthesize_chords_to_numpy(
 
         _cat = _ch.render_setup(horns, chord_list, cycle_len, style=str(style), seed=int(_kit_song_seed or 0) or zlib.crc32(
             repr((song_title, song_artist, style, [e.get("chord") for e in chord_list[:cycle_len]])).encode("utf-8", "replace")),
-            instrumentation=take_instrumentation)  # the take's one plan (made before the band rendered)
+            instrumentation=take_instrumentation,  # the take's one plan (made before the band rendered)
+            song_title=song_title)  # the song arranger picks a curated song's band by its title
         if _cat is not None:
             _horn_plan, _horn_arr = _cat
     horns_bus = _horn_background(_horn_plan, chord_list, bar, pulse, pulses_per_bar, sr, len(audio), _rhythm_rms,
