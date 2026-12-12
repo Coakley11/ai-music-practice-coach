@@ -569,6 +569,25 @@ class TestStageBPrerequisites(RefsCase):
         self.assertEqual(refs.unavailable_audio(ss), [])  # back: the notice goes away
         self.assertEqual(refs.unavailable_audio({}), [])  # a workspace with no references never shows it
 
+    def test_a_layer_refilled_from_its_project_take_is_not_called_unavailable(self) -> None:
+        # Hosted 12-12: a saved Multitrack project's long layers exist twice, as the project's own takes and as stored
+        # references. If the reference cannot be downloaded but the project restore refills the slot, the layer plays:
+        # the notice must not name it, while audio that really is missing is still named.
+        extra = self.migrated()
+        ss = {refs._SNAPSHOTS: {refs.INDEX_PAGE: dict(extra["_studio_page_snapshots"][refs.INDEX_PAGE])}}
+        self.new_server()
+        self.fake.fail_download = True
+        refs.heal_audio_from_index(ss)
+        for _p, v in list(refs.iter_workspace_audio({refs._SNAPSHOTS: {"backing": extra["_studio_page_snapshots"]["backing"]}})):
+            refs.resolve_audio(v)
+        self.assertIn("Multitrack layer \u201cGuitar\u201d", refs.unavailable_audio(ss))
+        ss["mt_tracks"] = {"Guitar": wav(30_000, 1)}  # the project restore put the take back from its own copy
+        labels = refs.unavailable_audio(ss)
+        self.assertNotIn("Multitrack layer \u201cGuitar\u201d", labels)
+        self.assertIn("the last Backing take", labels)  # still genuinely unavailable: still named
+        ss["mt_tracks"] = {"Guitar": None}  # an empty slot is not audio
+        self.assertIn("Multitrack layer \u201cGuitar\u201d", refs.unavailable_audio(ss))
+
 
 if __name__ == "__main__":
     unittest.main()

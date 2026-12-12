@@ -686,6 +686,16 @@ def _label(path: tuple[str, ...]) -> str:
             }.get(last, "saved audio")
 
 
+def _live_has_audio(session_state: Any, path: tuple[str, ...]) -> bool:
+    """True when the session already holds audio at ``path`` (works for Streamlit's session state, not only dicts)."""
+    try:
+        top = session_state.get(path[0])
+    except Exception:
+        return False
+    val = _get(top, path[1:]) if len(path) > 1 else top
+    return isinstance(val, (bytes, bytearray)) and len(val) > 0
+
+
 def unavailable_audio(session_state: Any) -> list[str]:
     """Saved audio this workspace refers to whose download failed: TEMPORARILY UNAVAILABLE (stored, not deleted), as
     opposed to a recording that is genuinely empty (no reference at all) or deliberately removed (reference forgotten)."""
@@ -701,6 +711,8 @@ def unavailable_audio(session_state: Any) -> list[str]:
     for pkey, ref in refs_now.items():
         path = _path(pkey)
         if path and is_ref(ref) and ref_sha(ref) in unresolved:
+            if path[0] != _SNAPSHOTS and _live_has_audio(session_state, path):
+                continue  # already playing from another saved copy (e.g. the project's own take): nothing is missing
             label = _label(path)
             if label not in labels:
                 labels.append(label)
