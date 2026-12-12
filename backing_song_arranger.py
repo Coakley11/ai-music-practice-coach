@@ -116,11 +116,30 @@ def family(style: Any, genre: Any = "") -> str:
 
 
 def lineup(style: Any, *, title: Any = "", genre: Any = "", seed: int = 0, available: Sequence[str] = (),
-           catalog_genre: Any = "") -> tuple[str, ...]:
+           catalog_genre: Any = "", required: Sequence[str] = ()) -> tuple[str, ...]:
     """The song's band, top part first: a curated song's own, else a weighted choice for its groove family; each
     instrument the server cannot play is replaced by its nearest stand-in (or dropped). ``catalog_genre`` counts for
     the genre rules only (NO_WIND_GENRES, GENRE_LINEUPS), never for the groove family: a pop ballad keeps the
-    ballad palette."""
+    ballad palette. ``required``: winds the musician asked for (Backing instruments "Always"): seated whatever the
+    song's band would be, up to four winds (backing_instruments)."""
+    band = _lineup(style, title=title, genre=genre, seed=seed, available=available, catalog_genre=catalog_genre)
+    req = [w for w in (required or ()) if w in set(available or ())]
+    if not req:
+        return band
+    out = list(band)
+    for w in req:
+        if w not in out:
+            out.append(w)
+    while len(out) > 4:  # the writer seats four parts: the chosen band gives way to the requested winds
+        drop = next((w for w in reversed(out) if w not in req), None)
+        if drop is None:
+            break
+        out.remove(drop)
+    return tuple(out)
+
+
+def _lineup(style: Any, *, title: Any = "", genre: Any = "", seed: int = 0, available: Sequence[str] = (),
+            catalog_genre: Any = "") -> tuple[str, ...]:
     avail = set(available or ())
     want = SONG_LINEUPS.get(str(title or "").strip().lower())
     fam_now = family(style, genre)
@@ -305,13 +324,14 @@ _GROUP_DYN = {"intro": -0.04, "melody": -0.02, "pre": 0.0, "chorus": 0.03, "brid
 
 
 def build(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0, title: Any = "", genre: Any = "",
-          space: str = "", player: str = "", available: Sequence[str] = (), artist: Any = ""):
+          space: str = "", player: str = "", available: Sequence[str] = (), artist: Any = "",
+          required: Sequence[str] = ()):
     """The song's arrangement (a ``backing_catalog_horns.CatalogHornArrangement``), or None (no band to play)."""
     import backing_catalog_horns as ch
     from backing_catalog_horn_lines import Figure, PhraseSpec
 
     band = lineup(style, title=title, genre=genre, seed=seed, available=available,
-                  catalog_genre="" if genre else catalog_genre(style, title, artist))
+                  catalog_genre="" if genre else catalog_genre(style, title, artist), required=required)
     if not band or not chord_list:
         return None
     fam = family(style, genre)

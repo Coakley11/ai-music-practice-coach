@@ -4731,9 +4731,25 @@ def _render_chord_tone_hints_sync() -> None:
     render_switch_channel(hints_enabled(st.session_state))
 
 
+def _backing_instruments_spec() -> str:
+    """The active song's Backing instruments for a take (backing_instruments.spec; "" = every instrument on Auto)."""
+    try:
+        import backing_instruments as _bi
+
+        return _bi.spec(st.session_state)
+    except Exception:
+        return ""
+
+
 def _backing_strings_on() -> bool:
-    """Strings are on unless the musician switched them off (explicit choice wins)."""
-    return bool(st.session_state.get(BACKING_STRINGS_KEY, BACKING_STRINGS_DEFAULT))
+    """Strings play unless the musician switched them Off for this song in Backing instruments (owner 2026-12-12: the
+    Strings row of the per-song block; Auto = the default, on)."""
+    try:
+        import backing_instruments as _bi
+
+        return _bi.strings_on(_backing_instruments_spec(), BACKING_STRINGS_DEFAULT)
+    except Exception:
+        return bool(BACKING_STRINGS_DEFAULT)
 
 
 def _on_backing_strings_change() -> None:
@@ -4763,13 +4779,16 @@ def _on_backing_strings_change() -> None:
         pass
 
 
-def _backing_arrangement_tag(strings: bool | None = None, performance=None, horns=()) -> str:
+def _backing_arrangement_tag(strings: bool | None = None, performance=None, horns=(), instruments: str | None = None) -> str:
     """The renderer identity of a take. A generated jam's performance plan is part of it, so a
     different mood / intensity / difficulty / band is a different take, never a replayed one. A song's
     Horn section (``horns``, backing_catalog_horns) is too; without it the tag is exactly as before."""
     if strings is None:
         strings = _backing_strings_on()
+    if instruments is None:
+        instruments = _backing_instruments_spec()
     from backing_audio import drum_renderer_tag
+    from backing_instruments import tag as _instruments_tag
     from backing_bass_voice import bass_renderer_tag
     from backing_loudness import loudness_renderer_tag
     from backing_pianist import piano_renderer_tag
@@ -4782,7 +4801,9 @@ def _backing_arrangement_tag(strings: bool | None = None, performance=None, horn
         _horns_tag = _catalog_horns_tag(tuple(horns))
     return (_BACKING_RENDERER_TAG + drum_renderer_tag() + piano_renderer_tag() + bass_renderer_tag() + guitar_renderer_tag()
             + loudness_renderer_tag() + ("+strings" if strings else "")
-            + (performance.tag() if performance is not None else "") + _horns_tag)
+            + (performance.tag() if performance is not None else "") + _horns_tag
+            # The musician's Backing instruments: "" while every instrument is on Auto (the take keeps its identity).
+            + _instruments_tag(instruments))
 
 
 def _backing_horn_section_widget_key(sync_id: Any) -> str:
@@ -4839,6 +4860,92 @@ def _render_backing_horn_section_toggle(*, sync_id: str, style: str, meter: str,
     )
 
 
+_BACKING_INSTRUMENTS_NONCE_KEY = "_backing_instruments_widget_nonce"
+
+
+def _backing_instruments_widget_key(instrument: str) -> str:
+    import backing_instruments as _bi
+
+    rec = _bi._state(st.session_state)
+    return f"bk_inst_{int(rec.get('epoch', 0) or 0)}_{int(st.session_state.get(_BACKING_INSTRUMENTS_NONCE_KEY, 0) or 0)}_{instrument}"
+
+
+def _backing_instruments_changed(reason: str = "backing_instruments") -> None:
+    """A different band needs a new take (as a Strings or Feel change does); a live key cycle keeps playing and the
+    change sounds from its next prepared key (owner 2026-12-12)."""
+    from backing_card_commands import apply_pending_card_pause
+
+    apply_pending_card_pause(st.session_state)
+    note_playback_settings_changed(st.session_state, reason=reason)
+    try:
+        from backing_key_cycle import is_cycle_active
+
+        if is_cycle_active(st.session_state):
+            return
+    except Exception:
+        pass
+    try:
+        from songs.key_state import BACKING_NEEDS_REGEN, invalidate_backing_cache
+
+        invalidate_backing_cache(st)
+        st.session_state[BACKING_NEEDS_REGEN] = True
+    except Exception:
+        pass
+
+
+def _on_backing_instrument_change(instrument: str, widget_key: str) -> None:
+    import backing_instruments as _bi
+
+    picked = st.session_state.get(widget_key)
+    value = next((k for k, lab in _bi.LABELS.items() if lab == picked), _bi.AUTO)
+    if picked is None:  # a second click on the chosen setting clears it: that is Auto
+        st.session_state[widget_key] = _bi.LABELS[_bi.AUTO]
+    if _bi.set_choice(st.session_state, instrument, value):
+        _backing_instruments_changed()
+
+
+def _on_backing_instruments_restore() -> None:
+    import backing_instruments as _bi
+
+    st.session_state[_BACKING_INSTRUMENTS_NONCE_KEY] = int(st.session_state.get(_BACKING_INSTRUMENTS_NONCE_KEY, 0) or 0) + 1
+    if _bi.restore_defaults(st.session_state):
+        _backing_instruments_changed(reason="backing_instruments_restore")
+
+
+def _render_backing_instruments_block(*, song_title: str = "", style: str = "") -> None:
+    """Backing instruments (owner 2026-12-11 / 2026-12-12): Auto / Off / Always per instrument for this song, with a
+    "playing" mark for what the last take of this song in this groove played (the arranger's automatic choice). The
+    one place the band is chosen: Multitrack's backings follow it too."""
+    import backing_instruments as _bi
+
+    _bi.follow_active_song(st.session_state)
+    spec_now = _bi.spec(st.session_state)
+    played = _bi.playing(song_title, style, spec_now) if (song_title or style) else None
+    st.markdown("**Backing instruments**")
+    st.caption("Auto: the arranger decides. Off: never plays in this song. Always: always in the band where the "
+               "groove can use it. Kept until you choose another song.")
+    for group, group_label in _bi.GROUPS:
+        members = [i for i in _bi.INSTRUMENTS if i.group == group]
+        st.markdown(f"<small><strong>{html.escape(group_label)}</strong></small>", unsafe_allow_html=True)
+        cols = st.columns(2, gap="small")
+        for n, inst in enumerate(members):
+            label = inst.label + (" · playing" if played is not None and inst.id in played else "")
+            note = inst.note or (_bi.WIND_NOTE if inst.group == "winds" else "")
+            wk = _backing_instruments_widget_key(inst.id)
+            with cols[n % 2]:
+                st.segmented_control(
+                    label,
+                    [_bi.LABELS[x] for x in _bi.SETTINGS],
+                    default=_bi.LABELS[_bi.choice(st.session_state, inst.id)],
+                    key=wk,
+                    on_change=_on_backing_instrument_change,
+                    args=(inst.id, wk),
+                    help=(f"Plays in {note}." if note else None),
+                )
+    st.button("Restore instrument defaults", key="bk_inst_restore", on_click=_on_backing_instruments_restore,
+              disabled=_bi.is_default(st.session_state))
+
+
 def _backing_catalog_horns_for_take(*, card_kind: str, style: str, meter: str, sync_id: Any, genre: str = "") -> tuple[str, ...]:
     """The horns this take plays (backing_catalog_horns): a Catalog, Custom or Composition song (BE2 batch 2,
     2026-12-07: every song source) with its Horn section on (the default), an eligible groove and meter, and both
@@ -4854,6 +4961,10 @@ def _backing_catalog_horns_for_take(*, card_kind: str, style: str, meter: str, s
 
         if not _ch.choice_on(st.session_state, sync_id):
             return ()
+        import backing_instruments as _bi
+
+        if _bi.all_winds_off(_backing_instruments_spec()):
+            return ()  # every wind switched Off in Backing instruments
         # The musician's wind family rides along as well (player=): the song's instrumentation plan keeps that family
         # off the colour lines over the tune, and it is part of the take's identity (BE2 batch 2).
         return _ch.horns_for_take(
@@ -4891,6 +5002,7 @@ def _cached_backing_wav(
     strings: bool = False,
     performance=None,
     horns=(),
+    instruments: str = "",
 ) -> tuple[bytes, bool]:
     cached = _BACKING_WAV_CACHE.get(signature)
     if cached is not None:
@@ -4910,6 +5022,7 @@ def _cached_backing_wav(
         strings=strings,
         performance=performance,
         **({"horns": tuple(horns)} if horns else {}),
+        **({"instruments": str(instruments)} if instruments else {}),
     )
     _BACKING_WAV_CACHE[signature] = wav
     _evict_oldest(_BACKING_WAV_CACHE)
@@ -5145,6 +5258,7 @@ def _cached_backing_wav_nonblocking(
     install_when_done: bool = False,
     performance=None,
     horns=(),
+    instruments: str = "",
 ) -> tuple[bytes | None, str]:
     """Prefetch-only variant of ``_cached_backing_wav``: never blocks.
 
@@ -5189,6 +5303,7 @@ def _cached_backing_wav_nonblocking(
             strings=strings,
             performance=performance,
             **({"horns": tuple(horns)} if horns else {}),
+            **({"instruments": str(instruments)} if instruments else {}),
         )
         fut._backing_take_request = take_request
         _BACKING_WAV_FUTURES[signature] = fut
@@ -10071,7 +10186,11 @@ def multitrack_monitor_backing_bytes(
     style,
     level,
     time_signature: str = "4/4",
+    band: dict | None = None,
 ):
+    """``band``: the Backing page's band for this song (owner 2026-12-12: Multitrack creates the same backing as
+    Backing, with the musician's Backing instruments) -- song_title, song_artist, strings, horns, instruments.
+    None renders exactly as before."""
     events = chord_events_for_selected_sections(sections, selected_section_names)
     if not events:
         return None, events
@@ -10081,6 +10200,7 @@ def multitrack_monitor_backing_bytes(
         style=style,
         level=level,
         time_signature=time_signature,
+        **(band or {}),
     )
     if loops > 1:
         # A plain tile would repeat the one second of decay headroom that
@@ -10364,6 +10484,22 @@ def _render_multitrack_session_setup_panel(
             ) or sections
         except Exception:
             _backing_sections = sections
+        # The Backing page's band for this song, with the musician's current Backing instruments (owner
+        # 2026-12-12: Backing is the one place they are chosen; Multitrack inherits them when it makes a backing).
+        _mt_band: dict = {}
+        try:
+            _mt_song = song_data or {}
+            _mt_band = {
+                "song_title": str(_mt_song.get("title") or song_title or ""),
+                "song_artist": str(_mt_song.get("artist") or ""),
+                "strings": _backing_strings_on(),
+                "horns": _backing_catalog_horns_for_take(card_kind="song", style=str(mt_resolved_groove or ""),
+                                                         meter=str(mt_time_sig or "4/4"), sync_id="",
+                                                         genre=str(_mt_song.get("genre") or "")),
+                "instruments": _backing_instruments_spec(),
+            }
+        except Exception:
+            _mt_band = {}
         monitor_wav, _ = multitrack_monitor_backing_bytes(
             _backing_sections,
             mt_selected_sections,
@@ -10372,6 +10508,7 @@ def _render_multitrack_session_setup_panel(
             style=mt_resolved_groove,
             level=practice_level,
             time_signature=mt_time_sig,
+            band=_mt_band,
         )
         st.session_state.mt_backing_scope = mt_scope_label
         st.session_state.mt_backing_duration = mt_backing_duration
@@ -16683,18 +16820,9 @@ def _render_backing_step2_playback_action(
             )
             if not st.session_state.get(BACKING_PRESERVE_EXACT_KEY, False):
                 st.session_state[BACKING_HUMANIZE_LEVEL_KEY] = "Strong"
-            if BACKING_STRINGS_WIDGET_KEY not in st.session_state:
-                st.session_state[BACKING_STRINGS_WIDGET_KEY] = _backing_strings_on()
-            st.toggle(
-                "Strings",
-                key=BACKING_STRINGS_WIDGET_KEY,
-                on_change=_on_backing_strings_change,
-                help="Adds a soft string section under the piano. Arrangement only: "
-                "song, key and tempo stay the same.",
-            )
-            _render_backing_horn_section_toggle(sync_id=str(song_id or ""), style=str(horn_section_style or ""),
-                                                meter=str(applied_meter or default_meter or "4/4"),
-                                                genre=str((song_data or {}).get("genre") or ""))
+            # Backing instruments (owner 2026-12-12): one per-song block replaces the Strings and Horn section switches.
+            _render_backing_instruments_block(song_title=str((song_data or {}).get("title") or ""),
+                                              style=str(horn_section_style or st.session_state.get("backing_groove_style") or ""))
             try:  # the recorded instruments' licences and required credits (BE2 batch 2): one collapsed block
                 from instrument_credits import render_instrument_credits as _inst_credits
 
@@ -26096,6 +26224,7 @@ elif _studio_page == "backing":
                             take_request=_take_request,
                             performance=_backing_performance,
                             **({"horns": _backing_catalog_horns} if _backing_catalog_horns else {}),
+                            instruments=_backing_instruments_spec(),
                         )
                         if _wav_status in ("started", "pending") and _prior_wav_present:
                             # Only go async when there is already audio loaded: the
@@ -26800,6 +26929,8 @@ elif _studio_page == "backing":
                     "humanize_song": _humanize_song_data,
                     "strings": _backing_strings_on(),
                     "horns": tuple(_backing_catalog_horns or ()),
+                    # Backing instruments as the cycle was prepared: a change sounds from the next prepared cycle.
+                    "instruments": _backing_instruments_spec(),
                     "gen": arm_key_cycle_prefetch(st.session_state),
                     "take_request": capture_take_request(st.session_state, prefetch=True),
                 }
@@ -26941,7 +27072,7 @@ elif _studio_page == "backing":
                                 and _ck[9] == snap.get("preserve")
                                 and _ck[10] == snap.get("profile_sig")
                                 and _ck[-2] == _pf_digest
-                                and _ck[-1] == _backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance"), tuple(snap.get("horns") or ()))
+                                and _ck[-1] == _backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance"), tuple(snap.get("horns") or ()), str(snap.get("instruments") or ""))
                             ):
                                 _have = True
                                 _hit_sig = _ck
@@ -27269,7 +27400,7 @@ elif _studio_page == "backing":
                         int(len(_ch or ())),
                         int(_pf_short),
                         _backing_chord_digest(_secs, tgt, snap["section_names"]),
-                        _backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance"), tuple(snap.get("horns") or ())),
+                        _backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance"), tuple(snap.get("horns") or ()), str(snap.get("instruments") or "")),
                     )
                     def _kc_push_next_buffer() -> None:
                         try:
@@ -27387,6 +27518,7 @@ elif _studio_page == "backing":
                         install_when_done=True,
                         performance=snap.get("performance"),
                         **({"horns": tuple(snap.get("horns"))} if snap.get("horns") else {}),
+                        instruments=str(snap.get("instruments") or ""),
                     )
                     if _wav_status in ("started", "pending"):
                         return
