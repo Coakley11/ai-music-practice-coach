@@ -73,7 +73,10 @@ TROMBONE_STYLES: tuple[str, ...] = ("Jazz swing", "Blues groove", "Funk groove",
 # The grooves a horn section belongs in. Pop / Rock / Jewish grooves are not offered: a horn section there is a
 # different arrangement (and would compete with the guitar / the tune). Soul and R&B charts play the Funk groove.
 HORN_STYLES: tuple[str, ...] = ("Jazz swing", "Blues groove", "Funk groove", "Ballad", "Bossa nova", "Latin jazz", "Samba",
-                                 "Pop groove", "Rock groove")
+                                 "Pop groove", "Rock groove", "Jewish ballad", "Klezmer groove", "Jewish groove")
+# The song arranger (backing_song_arranger, owner 2026-12-12): a band chosen for the song and sections arranged as a
+# whole. False keeps the phrase planner of version 4 (the recoverable checkpoint 21374c91).
+SONG_ARRANGER = True
 HORN_METERS: tuple[str, ...] = ("4/4",)
 # A Pop / Rock song on the Ballad groove (a pop ballad) is not a horn-section song; a jazz ballad is. A Pop song the
 # musician moves to Jazz swing / Blues / Funk is offered: that groove is the musician's choice.
@@ -426,8 +429,13 @@ def take_tag(horns: Sequence[str]) -> str:
     # vib1: a wind on this server sings its long pad / countermelody notes with a recorded vibrato (the flute's
     # susvib, backing_horns.choose_vibrato). '' while no pack has vibrato: no take changes.
     vb = "+vib1" if vibrato_winds() else ""
+    sa = ""
+    if SONG_ARRANGER:
+        import backing_song_arranger as _sa
+
+        sa = f"+songarr{_sa.ARRANGER_VERSION}"
     return (f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(names[0], names[1]) + band_tag(split_player(horns))
-            + sp + vb)
+            + sp + vb + sa)
 
 
 def vibrato_winds() -> frozenset[str]:
@@ -906,7 +914,7 @@ def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str,
 
 
 def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0,
-                 instrumentation: Any = None):
+                 instrumentation: Any = None, song_title: Any = "", genre: Any = ""):
     """``(plan, arrangement)`` for ``backing_audio._horn_background``, or None (no horns: render as before).
     ``instrumentation``: the take's plan from :func:`take_instrumentation` (made once, early in the render, and played
     by the whole band); None plans it here, with the same inputs (identical result)."""
@@ -916,9 +924,15 @@ def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: in
         return None
     # Who plays each section: the song's instrumentation plan over every wind this server can play (BE2 batch 2).
     # Only the winds it chooses are rendered, so only their packs are opened (backing_horns._pack, per instrument).
-    arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
-                                    trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space,
-                                    player=player, available=available_winds(), instrumentation=instrumentation)
+    if SONG_ARRANGER:
+        import backing_song_arranger as _sa
+
+        arrangement = _sa.build(chord_list, cycle_len, style=str(style), seed=seed, title=song_title, genre=genre,
+                                space=space, player=player, available=available_winds())
+    else:
+        arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
+                                        trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space,
+                                        player=player, available=available_winds(), instrumentation=instrumentation)
     if arrangement is None:
         return None
     return CatalogHornPlan(horns=horns), arrangement

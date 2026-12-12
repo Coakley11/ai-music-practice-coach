@@ -84,9 +84,10 @@ def harmony_range_of(name: str) -> tuple[int, int, int]:
     if name == TROMBONE:
         return TROMBONE_RANGE
     return HARMONY_RANGE.get(name) or WIND_HARMONY_RANGE.get(name) or HARMONY_RANGE["tenor"]
-SOFT_STYLES = ("Bossa nova", "Ballad")  # a relaxed groove: the trumpet in its warm middle
+SOFT_STYLES = ("Bossa nova", "Ballad", "Jewish ballad")  # a relaxed groove: the trumpet in its warm middle
 # Straight-eighth grooves (2026-12-12: Latin jazz / Samba / Pop / Rock joined Funk): their figures are never swung.
-STRAIGHT_STYLES = ("Funk groove", "Latin jazz", "Samba", "Pop groove", "Rock groove")
+STRAIGHT_STYLES = ("Funk groove", "Latin jazz", "Samba", "Pop groove", "Rock groove", "Jewish groove", "Klezmer groove",
+                   "Jewish ballad", "Jewish hora")
 LATIN_STYLES = ("Latin jazz", "Samba")
 POP_STYLES = ("Pop groove", "Rock groove")
 
@@ -555,6 +556,10 @@ class PhraseSpec:
     # The winds this phrase's section plays (backing_instrumentation_plan), highest register first: they sit in the
     # top / second / third seats. () = the take's own horns (the trumpet + tenor section, as before).
     winds: tuple[str, ...] = ()
+    # The song arranger (backing_song_arranger, 2026-12-12): a motif id makes the phrase's rhythm cells and contour
+    # repeat wherever the same motif comes back (on new chords: the same idea, re-voiced); variant 1 develops it.
+    motif: int = -1
+    variant: int = 0
 
 
 @dataclass
@@ -738,7 +743,7 @@ _TURN = {"up": "down", "down": "up", "arch": "valley", "valley": "arch"}
 def _lines_for(style: str):
     if style == "Bossa nova":
         return BOSSA_LINES, BOSSA_ANSWERS, BOSSA_ANSWERS, 4.0
-    if style == "Ballad":
+    if style in ("Ballad", "Jewish ballad"):
         return BOSSA_LINES, BOSSA_ANSWERS, BALLAD_FILLS, 4.0
     if style in LATIN_STYLES:
         return BOSSA_LINES, BOSSA_ANSWERS, BOSSA_ANSWERS, 4.0
@@ -1128,6 +1133,39 @@ def _sing(pen: _Pen, spec: PhraseSpec, before: dict, beat_sec: float, seed: int)
                                           seed=f"{int(seed)}:{spec.first}:{nm}")
 
 
+# Each instrument's own way of playing (owner 2026-12-12: "A flute part should not simply be a trumpet part played with
+# flute samples"): (legato: how much of the gap to the next note a note fills inside a phrase -- 1.0 fully connected,
+# lower a cleaner separation; velocity offset). Flute, clarinet and trombone sing connected lines and sit lighter; the
+# trumpet and the baritone articulate short notes crisply with a little more attack. Registers are per instrument
+# already (WIND_LEAD_RANGE / COUNTER_RANGE); the breaths come after (backing_horns.breathe).
+CHARACTER: dict[str, tuple[float, float]] = {
+    "flute": (0.98, -0.06), "clarinet": (0.96, -0.03), "soprano": (0.94, -0.03), "alto": (0.9, 0.0),
+    "tenor": (0.92, 0.0), "trumpet": (0.82, 0.03), "trombone": (0.96, -0.02), "baritone": (0.8, 0.02),
+}
+
+
+def _character(name: str, notes: Sequence, beat: float) -> list:
+    from dataclasses import replace as _rep
+
+    legato, dv = CHARACTER.get(name, (0.9, 0.0))
+    out = []
+    by_voice: dict[int, list] = {}
+    for x in notes:
+        by_voice.setdefault(int(getattr(x, "voice", 0)), []).append(x)
+    for ns in by_voice.values():
+        ns = sorted(ns, key=lambda x: x.start_sec)
+        for i, x in enumerate(ns):
+            dur = float(x.dur_sec)
+            nxt = ns[i + 1].start_sec if i + 1 < len(ns) else None
+            gap = (nxt - (x.start_sec + dur)) if nxt is not None else None
+            if gap is not None and 0.0 < gap <= 0.75 * beat and legato >= 0.9:
+                dur = (nxt - x.start_sec) * legato  # a sung line: connected inside the phrase
+            elif legato < 0.9 and dur < 0.75 * beat:
+                dur *= legato  # a crisp short note
+            out.append(_rep(x, dur_sec=max(0.05, dur), velocity=float(min(1.0, max(0.05, x.velocity + dv)))))
+    return sorted(out, key=lambda x: x.start_sec)
+
+
 def write(bars: Sequence, specs: Sequence[PhraseSpec], *, style: str, swing: float = 0.5, seed: int = 0,
           horns: Sequence[str] = ("trumpet", "tenor"), trombone: bool = False) -> Written:
     """Each horn's notes for the song's phrases (``specs``, in order). ``bars`` are the take's
@@ -1165,7 +1203,12 @@ def write(bars: Sequence, specs: Sequence[PhraseSpec], *, style: str, swing: flo
             start = max(envelope[-1][0] + 0.25, spec.first + LAND_BARS)  # the landing note keeps the fill's level
         if spec.texture != "rest" and spec.figure.name != "rest" and spec.first in by_index:
             before = {nm: len(v) for nm, v in pen.notes.items()}
+            take_rng = pen.rng
+            if spec.motif >= 0:
+                # The same motif comes back with the same cells and contour; its development (variant) differs.
+                pen.rng = random.Random(zlib.crc32(f"motif:{style}:{int(seed)}:{spec.motif}:{spec.figure.name}:{spec.variant}".encode()))
             _write_phrase(pen, spec)
+            pen.rng = take_rng
             _sing(pen, spec, before, by_index[spec.first].beat_sec, seed)
             t0 = by_index[spec.first].start_sec
             early = [x.start_sec for nm, v in pen.notes.items() for x in v[before.get(nm, 0):] if x.start_sec < t0 - 0.05]
@@ -1175,7 +1218,8 @@ def write(bars: Sequence, specs: Sequence[PhraseSpec], *, style: str, swing: flo
                 start = max(envelope[-1][0] + 0.25, spec.first - (t0 - min(early)) / bar_sec - 0.03)
         envelope.append((start, spec.texture))
         counts.append((spec.first, pen.count))
-    notes = {nm: bh.breathe(v) for nm, v in pen.notes.items()}
+    beat = next(iter(by_index.values())).beat_sec if by_index else 0.5
+    notes = {nm: bh.breathe(_character(nm, v, beat)) for nm, v in pen.notes.items()}
     return Written(
         notes=notes,
         phrases=tuple((s.first, s.texture) for s in specs),
