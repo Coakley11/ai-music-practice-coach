@@ -141,6 +141,28 @@ def test_catalog_review_genres_and_rock():
     assert sum(len(b) == 1 for b in pops) >= 30  # mostly one colour instrument
 
 
+
+def test_the_app_path_applies_the_catalog_genre_rules_in_the_songs_own_groove_only():
+    """backing_audio passes only the title and artist: the arranger reads a built-in catalog song's genre itself. The
+    genre rules count while the song plays in its own groove family, and never change the groove family's palette."""
+    cl, n = _events(AABA)
+    # A country ballad and a Beatles ballad in their own Ballad groove: no winds.
+    assert sa.catalog_genre("Ballad", "Love Story", "Taylor Swift") == "Country"
+    assert sa.build(cl, n, style="Ballad", seed=3, title="Love Story", artist="Taylor Swift", available=ALL) is None
+    assert sa.build(cl, n, style="Ballad", seed=3, title="Yesterday", artist="The Beatles", available=ALL) is None
+    # The musician takes Yesterday to Jazz swing: the jazz band plays.
+    assert sa.catalog_genre("Jazz swing", "Yesterday", "The Beatles") == ""
+    assert sa.build(cl, n, style="Jazz swing", seed=3, title="Yesterday", artist="The Beatles", available=ALL)
+    # A pop ballad keeps the ballad palette (one soft colour), exactly as before the lookup.
+    assert sa.catalog_genre("Ballad", "Perfect", "Ed Sheeran") == "Pop"
+    for t, a in (("Perfect", "Ed Sheeran"), ("Sir Duke", "Stevie Wonder"), ("Wave", "Antonio Carlos Jobim")):
+        style = {"Perfect": "Ballad", "Sir Duke": "Funk groove", "Wave": "Bossa nova"}[t]
+        assert sa.lineup(style, title=t, seed=3, available=ALL,
+                         catalog_genre=sa.catalog_genre(style, t, a)) == sa.lineup(style, title=t, seed=3, available=ALL)
+    # A song the catalog does not know (Custom, Style Jam) is unaffected.
+    assert sa.catalog_genre("Ballad", "My own tune", "") == ""
+
+
 def _shift(chord, k):
     roots = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"]
     idx = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4, "F": 5, "F#": 6, "Gb": 6, "G": 7, "G#": 8,

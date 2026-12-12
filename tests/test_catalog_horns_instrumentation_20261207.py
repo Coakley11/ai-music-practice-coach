@@ -232,6 +232,9 @@ def test_without_the_server_list_the_section_is_trumpet_and_tenor_as_before():
 
 
 def test_render_setup_plans_over_the_winds_this_server_has(monkeypatch):
+    # The phrase planner of the recoverable checkpoint (SONG_ARRANGER off); the song arranger's own availability and
+    # stand-ins are tested in test_song_arranger_20261212.
+    monkeypatch.setattr(ch, "SONG_ARRANGER", False)
     secs, loops = SONGS["Funk groove"]
     cl, n = _events(secs, loops)
     monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: True)

@@ -25,6 +25,7 @@ backgrounds -- not from removing the band.
 """
 from __future__ import annotations
 
+import functools
 import random
 import zlib
 from typing import Any, Sequence
@@ -65,12 +66,14 @@ SONG_LINEUP_FAMILY: dict[str, str] = {
     "scenes from an italian restaurant": "rock", "twist and shout": "rock",
 }
 
-# Catalog review (2026-12-12): genres whose songs get no winds unless curated above (a country song, a classical theme
-# or a folk song is not a horn song), and genres with an idiomatic band of their own.
-NO_WIND_GENRES = frozenset({"country", "classical", "folk"})
+# Catalog review (2026-12-12): genres whose songs get no winds unless curated above (a country song, a classical theme,
+# a folk song or a rock song -- its ballads included: Yesterday, Imagine, Eleanor Rigby -- is not a horn song), and
+# genres with an idiomatic band of their own. In the app the genre comes from the built-in catalog (catalog_genre) and
+# counts only while the song plays in its own groove family: a musician who takes a country song to Jazz swing gets
+# the jazz band. A soul song keeps its groove family's band (Sir Duke's section, Smooth Operator's tenor).
+NO_WIND_GENRES = frozenset({"country", "classical", "folk", "rock"})
 GENRE_LINEUPS: dict[str, tuple[str, ...]] = {
     "reggae": ("trumpet", "tenor", "trombone"),  # the Wailers-style horn section
-    "soul": ("trumpet", "tenor"),
 }
 
 # Groove family -> weighted band choices (a song's identity picks one; every choice is a plausible arranger's choice).
@@ -112,15 +115,18 @@ def family(style: Any, genre: Any = "") -> str:
     return ip.groove_family(style, genre)
 
 
-def lineup(style: Any, *, title: Any = "", genre: Any = "", seed: int = 0, available: Sequence[str] = ()) -> tuple[str, ...]:
+def lineup(style: Any, *, title: Any = "", genre: Any = "", seed: int = 0, available: Sequence[str] = (),
+           catalog_genre: Any = "") -> tuple[str, ...]:
     """The song's band, top part first: a curated song's own, else a weighted choice for its groove family; each
-    instrument the server cannot play is replaced by its nearest stand-in (or dropped)."""
+    instrument the server cannot play is replaced by its nearest stand-in (or dropped). ``catalog_genre`` counts for
+    the genre rules only (NO_WIND_GENRES, GENRE_LINEUPS), never for the groove family: a pop ballad keeps the
+    ballad palette."""
     avail = set(available or ())
     want = SONG_LINEUPS.get(str(title or "").strip().lower())
     fam_now = family(style, genre)
     if want is not None and SONG_LINEUP_FAMILY.get(str(title or "").strip().lower(), fam_now) != fam_now:
         want = None  # the musician moved the song to another groove: that groove's band, not the curated one
-    g = str(genre or "").strip().lower()
+    g = str(genre or catalog_genre or "").strip().lower()
     if want is None and g in NO_WIND_GENRES:
         return ()
     if want is None and g in GENRE_LINEUPS:
@@ -144,6 +150,46 @@ def lineup(style: Any, *, title: Any = "", genre: Any = "", seed: int = 0, avail
         if pick and pick not in out:
             out.append(pick)
     return tuple(out)
+
+
+@functools.lru_cache(maxsize=1)
+def _catalog_index() -> dict[Any, tuple[str, str]]:
+    """Built-in catalog songs -> (genre, home groove): keyed by (title, artist) and by title when the title is unique.
+    The built-in records only (no user data); curated rows win over bulk ones, as in the catalog."""
+    try:
+        from backing_audio import infer_groove_style
+        from song_catalog.bulk_songs import bulk_song_records
+        from song_catalog.catalog import _normalize_genre_name
+        from song_catalog.curated_songs import curated_song_records
+    except Exception:
+        return {}
+    by_pair: dict[Any, tuple[str, str]] = {}
+    for rows in (bulk_song_records(), curated_song_records()):
+        for r in rows:
+            t, a = str(r.get("title") or "").strip().lower(), str(r.get("artist") or "").strip().lower()
+            if t:
+                by_pair[(t, a)] = (_normalize_genre_name(str(r.get("genre") or "")), str(infer_groove_style(r) or ""))
+    titles: dict[str, set] = {}
+    for (t, _a), v in by_pair.items():
+        titles.setdefault(t, set()).add(v)
+    out: dict[Any, tuple[str, str]] = dict(by_pair)
+    out.update({t: next(iter(vs)) for t, vs in titles.items() if len(vs) == 1})
+    return out
+
+
+def catalog_genre(style: Any, title: Any, artist: Any = "") -> str:
+    """A built-in catalog song's genre, while it plays in its own groove family (else "")."""
+    t, a = str(title or "").strip().lower(), str(artist or "").strip().lower()
+    if not t:
+        return ""
+    try:
+        idx = _catalog_index()
+    except Exception:
+        return ""
+    hit = idx.get((t, a)) or idx.get(t)
+    if not hit or family(style) != family(hit[1]):
+        return ""
+    return hit[0]
 
 
 # --- Section parts ---------------------------------------------------------------------------------------------------
@@ -259,12 +305,13 @@ _GROUP_DYN = {"intro": -0.04, "melody": -0.02, "pre": 0.0, "chorus": 0.03, "brid
 
 
 def build(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0, title: Any = "", genre: Any = "",
-          space: str = "", player: str = "", available: Sequence[str] = ()):
+          space: str = "", player: str = "", available: Sequence[str] = (), artist: Any = ""):
     """The song's arrangement (a ``backing_catalog_horns.CatalogHornArrangement``), or None (no band to play)."""
     import backing_catalog_horns as ch
     from backing_catalog_horn_lines import Figure, PhraseSpec
 
-    band = lineup(style, title=title, genre=genre, seed=seed, available=available)
+    band = lineup(style, title=title, genre=genre, seed=seed, available=available,
+                  catalog_genre="" if genre else catalog_genre(style, title, artist))
     if not band or not chord_list:
         return None
     fam = family(style, genre)
