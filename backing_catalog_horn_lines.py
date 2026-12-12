@@ -40,7 +40,7 @@ from __future__ import annotations
 import math
 import random
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Callable, Sequence
 
@@ -1144,6 +1144,32 @@ CHARACTER: dict[str, tuple[float, float]] = {
 }
 
 
+def _fourth_part(pen: "_Pen", spec: PhraseSpec, before: dict) -> None:
+    """A fourth wind in a section (owner 2026-12-12: "Remove the three-instrument limitation where a larger horn
+    section is musically appropriate", e.g. Superstition's baritone): it doubles the section's lowest written part an
+    octave down, inside its own range -- the low punch a baritone gives a funk / soul section. Only for section
+    figures (two or more parts); a one-wind phrase is never doubled."""
+    ws = by_register(spec.winds) if spec.winds else ()
+    if len(ws) < 4 or spec.figure.parts < 2:
+        return
+    fourth = ws[3]
+    seated = [pen.seats.get(seat, seat) for seat in SEATS if seat in pen.seats]
+    written = [nm for nm in reversed(seated) if len(pen.notes.get(nm, ())) > before.get(nm, 0)]
+    if not written:
+        return
+    src = written[0]  # the lowest seat that played in this phrase
+    lo, hi, _c = WIND_HARMONY_RANGE.get(fourth, (38, 56, 47))
+    out = pen.notes.setdefault(fourth, [])
+    for x in pen.notes[src][before.get(src, 0):]:
+        m = int(x.midi) - 12
+        while m > hi:
+            m -= 12
+        while m < lo:
+            m += 12
+        out.append(replace(x, midi=m, velocity=max(0.05, float(x.velocity) - 0.03)))
+    pen.last[fourth] = out[-1].midi if out else pen.last.get(fourth, lo)
+
+
 def _character(name: str, notes: Sequence, beat: float) -> list:
     from dataclasses import replace as _rep
 
@@ -1209,6 +1235,7 @@ def write(bars: Sequence, specs: Sequence[PhraseSpec], *, style: str, swing: flo
                 pen.rng = random.Random(zlib.crc32(f"motif:{style}:{int(seed)}:{spec.motif}:{spec.figure.name}:{spec.variant}".encode()))
             _write_phrase(pen, spec)
             pen.rng = take_rng
+            _fourth_part(pen, spec, before)
             _sing(pen, spec, before, by_index[spec.first].beat_sec, seed)
             t0 = by_index[spec.first].start_sec
             early = [x.start_sec for nm, v in pen.notes.items() for x in v[before.get(nm, 0):] if x.start_sec < t0 - 0.05]
