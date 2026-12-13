@@ -1047,6 +1047,8 @@ def clear_key_cycle_prepared_audio(
 
 
 _BAND_TAG_RE = re.compile(r"\+band\d+-[0-9a-f]{8}$")
+# Raised each time the band changes while the cycle plays (discard_prepared_neighbors); sent to the player as "bandGen".
+KC_BAND_GEN_KEY = "_kc_band_gen"
 
 
 def prepared_band_is_current(session: dict[str, Any], signature: Any) -> bool:
@@ -1076,9 +1078,10 @@ def discard_prepared_neighbors(session: dict[str, Any]) -> int:
     """The band changed while the cycle plays (Backing instruments, owner 2026-12-13): the take sounding now finishes
     as it is, and every other prepared key -- arranged for the old band -- is dropped so the prefetch prepares it
     again. A prepared take's request identity names the key and the cycle, not the band, so it would otherwise still
-    count as current and the next handoff would play the old arrangement. The dropped takes leave the live list the
-    player is sent, and the page forgets a neighbour that is no longer listed (noteCmdNeighbors). Returns how many
-    were dropped."""
+    count as current and the next handoff would play the old arrangement. The band generation sent to the player
+    (KC_BAND_GEN_KEY, cmd "bandGen") goes up, and the page forgets the neighbours it holds when it sees a higher one
+    (noteCmdNeighbors). Returns how many were dropped."""
+    session[KC_BAND_GEN_KEY] = int(session.get(KC_BAND_GEN_KEY) or 0) + 1
     bag = session.get(BACKING_KEY_CYCLE_PREPARED_KEY)
     if not isinstance(bag, dict) or not bag:
         return 0
@@ -6428,9 +6431,44 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         parkKey(state.playingUrl, parentWin.__kcLastSounding);
       }} catch (eN) {{}}
     }}
+    // Backing instruments changed while cycling (owner 2026-12-13): the server drops every take prepared for the old
+    // band (discard_prepared_neighbors) and raises bandGen. The page forgets its own old-band takes too -- neighbour
+    // URLs, parked and prepared elements, the idle buffer -- so the end of this pass waits for the new take (late-take
+    // wait) instead of playing the old arrangement, and Previous / Next cannot pick an old-band take by its key. Only
+    // a new bandGen drops anything: a command that simply has no next yet (sent before the next key is ready) says
+    // nothing about the band. Counted per cycle, so a new cycle (or a restarted server) starts afresh.
+    function forgetOldBandNeighbors(gen) {{
+      try {{
+        parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
+        parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'band_changed_neighbors_dropped', gen: gen,
+          next: String(state.nextSounding || ''), following: String(state.followingSounding || ''),
+          ahead: String(state.aheadSounding || ''), prev: String(state.prevSounding || '') }});
+      }} catch (eDg) {{}}
+      [['nextUrl', 'nextSounding'], ['followingUrl', 'followingSounding'], ['aheadUrl', 'aheadSounding'],
+       ['prevUrl', 'prevSounding']].forEach((p) => {{ state[p[0]] = ''; state[p[1]] = ''; }});
+      state._kcWarmStarted = false;
+      try {{
+        const act = activeAudio();
+        parentDoc.querySelectorAll('audio[id^="kc-park-"], audio[id^="kc-prep-"], audio[id^="kc-buf-"]').forEach((el) => {{
+          if (!el || el === act) return;
+          if (!el.paused && !el.muted) return;  // audible: not a waiting take
+          retireKcElement(el, el.id.indexOf('kc-buf-') !== 0);
+        }});
+      }} catch (eRt) {{}}
+    }}
     function noteCmdNeighbors(cmd) {{
       try {{
         if (!cmd) return;
+        if (cmd.bandGen !== undefined && cmd.bandGen !== null) {{
+          const bandCycle = String(cmd.cycleId || '');
+          const bandGen = Number(cmd.bandGen || 0);
+          const bandSeen = parentWin.__kcBandSeen;
+          if (bandSeen && bandSeen.cycle === bandCycle) {{
+            if (bandGen < bandSeen.gen) return;  // sent before the band changed: its neighbours are old-band takes
+            if (bandGen > bandSeen.gen) forgetOldBandNeighbors(bandGen);
+          }}
+          parentWin.__kcBandSeen = {{ cycle: bandCycle, gen: Math.max(bandGen, bandSeen && bandSeen.cycle === bandCycle ? bandSeen.gen : 0) }};
+        }}
         parentWin.__kcUrlToKey = parentWin.__kcUrlToKey || {{}};
         parentWin.__kcChartByKey = parentWin.__kcChartByKey || {{}};
         // The current key's own take too (its chart is not mapped: the sheet
@@ -6557,29 +6595,6 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }}
         if (Array.isArray(cmd.liveUrls)) {{
           parentWin.__kcLiveUrls = cmd.liveUrls.map((u) => String(u || '')).filter(Boolean);
-          // A neighbour the server no longer lists was prepared for a band that changed (Backing instruments while
-          // cycling, owner 2026-12-13): forget it, so the end of this pass waits for the new take (late-take wait)
-          // instead of playing the old arrangement. Compared by file name: a take's name is the digest of its
-          // arrangement signature (publish_cycle_wav_static_url), so a band change is a new name, while the same take
-          // listed under another folder is not dropped. An empty list says nothing (as in retireUnlistedParked).
-          const liveNames = parentWin.__kcLiveUrls.map((u) => String(u).split('?')[0].split('/').pop());
-          if (liveNames.length) {{
-            [['nextUrl', 'nextSounding'], ['followingUrl', 'followingSounding'], ['aheadUrl', 'aheadSounding'],
-             ['prevUrl', 'prevSounding']].forEach((p) => {{
-              const name = state[p[0]] ? String(state[p[0]]).split('?')[0].split('/').pop() : '';
-              if (name && liveNames.indexOf(name) === -1) {{
-                try {{
-                  parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
-                  parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'neighbor_not_live_dropped', role: p[0],
-                    key: String(state[p[1]] || ''), url: String(state[p[0]]).slice(-40), liveN: liveNames.length,
-                    live: liveNames.slice(0, 8).join(','), cmdSounding: String(cmd.sounding || ''),
-                    cmdNext: String(cmd.nextSounding || '') }});
-                }} catch (eDl) {{}}
-                state[p[0]] = '';
-                state[p[1]] = '';
-              }}
-            }});
-          }}
           retireUnlistedParked();
         }}
         ensureNeighborDecode();
@@ -14836,6 +14851,8 @@ def render_backing_key_cycle_persistent_player(
                 if u
             )
         ),
+        # Raised when the band changes while cycling: the page then forgets its old-band takes (noteCmdNeighbors).
+        "bandGen": int(session.get(KC_BAND_GEN_KEY) or 0),
         "currentUrl": cur,
         "nextUrl": nxt,
         "followingUrl": following_url,

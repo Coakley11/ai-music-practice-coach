@@ -51,7 +51,7 @@ class DiscardPreparedNeighborsTests(unittest.TestCase):
     def test_nothing_prepared_changes_nothing(self) -> None:
         session = {kc.BACKING_KEY_CYCLE_PREFETCH_TARGET_KEY: "Eb"}
         self.assertEqual(kc.discard_prepared_neighbors(session), 0)
-        self.assertEqual(session, {kc.BACKING_KEY_CYCLE_PREFETCH_TARGET_KEY: "Eb"})
+        self.assertEqual(session, {kc.BACKING_KEY_CYCLE_PREFETCH_TARGET_KEY: "Eb", kc.KC_BAND_GEN_KEY: 1})
         only_sounding = {kc.BACKING_KEY_CYCLE_PREPARED_KEY: _bag(D="/u/d.wav"), "_kc_current_static_url": "/u/d.wav",
                          kc.BACKING_KEY_CYCLE_PREFETCH_TARGET_KEY: "Eb"}
         self.assertEqual(kc.discard_prepared_neighbors(only_sounding), 0)
@@ -154,20 +154,47 @@ class StaleControlCallbackContractTests(unittest.TestCase):
         self.assertIn("_BACKING_INSTRUMENTS_NONCE_KEY", _APP[_APP.index("def _backing_instruments_widget_key("):][:600])
 
 
-class PageForgetsUnlistedNeighborContractTests(unittest.TestCase):
-    def test_a_neighbor_the_server_no_longer_lists_is_forgotten(self) -> None:
+class PageForgetsOldBandNeighborsContractTests(unittest.TestCase):
+    """The page forgets its neighbours only when the band generation goes up (a real instrument change while
+    cycling). A command that simply has no next yet -- sent before the next key is ready -- must not make the page
+    drop a take it already holds: that broke the seamless no-change handoff (browser run 2026-12-13, Eb dropped)."""
+
+    def test_the_server_raises_the_band_generation_on_every_change(self) -> None:
+        from backing_key_cycle import KC_BAND_GEN_KEY, discard_prepared_neighbors
+
+        s: dict = {}
+        discard_prepared_neighbors(s)  # nothing prepared: the page may still hold old-band takes
+        self.assertEqual(s[KC_BAND_GEN_KEY], 1)
+        s[kc.BACKING_KEY_CYCLE_PREPARED_KEY] = _bag(D="d.wav", Eb="eb.wav")
+        s["_kc_current_static_url"] = "d.wav"
+        discard_prepared_neighbors(s)
+        self.assertEqual(s[KC_BAND_GEN_KEY], 2)
+
+    def test_the_player_command_carries_the_band_generation(self) -> None:
+        self.assertIn('"bandGen": int(session.get(KC_BAND_GEN_KEY) or 0),', _KC)
+
+    def test_only_a_higher_generation_drops_neighbours(self) -> None:
         note = _js_function(_KC, "noteCmdNeighbors")
-        live = note[note.index("if (Array.isArray(cmd.liveUrls)) {{\n          parentWin.__kcLiveUrls"):]
-        live = live[: live.index("retireUnlistedParked();")]
+        head = note[: note.index("parentWin.__kcUrlToKey = parentWin.__kcUrlToKey")]
+        self.assertIn("if (cmd.bandGen !== undefined && cmd.bandGen !== null) {{", head)
+        self.assertIn("if (bandSeen && bandSeen.cycle === bandCycle) {{", head)
+        self.assertIn("if (bandGen < bandSeen.gen) return;", head)
+        self.assertIn("if (bandGen > bandSeen.gen) forgetOldBandNeighbors(bandGen);", head)
+        # The list of takes the server keeps is not a band signal any more.
+        self.assertNotIn("liveNames", note)
+        self.assertNotIn("neighbor_not_live_dropped", _KC)
+
+    def test_forgetting_clears_every_neighbour_and_each_waiting_take(self) -> None:
+        fn = _js_function(_KC, "forgetOldBandNeighbors")
         for url, key in (("nextUrl", "nextSounding"), ("followingUrl", "followingSounding"),
                          ("aheadUrl", "aheadSounding"), ("prevUrl", "prevSounding")):
-            self.assertIn(f"['{url}', '{key}']", live)
-        # Compared by file name (the arrangement digest), never when the list is empty.
-        self.assertIn("split('/').pop()", live)
-        self.assertIn("if (liveNames.length) {{", live)
-        self.assertIn("liveNames.indexOf(name) === -1", live)
-        self.assertIn("state[p[0]] = '';", live)
-        self.assertIn("state[p[1]] = '';", live)
+            self.assertIn(f"['{url}', '{key}']", fn)
+        self.assertIn("state[p[0]] = ''; state[p[1]] = '';", fn)
+        self.assertIn("state._kcWarmStarted = false;", fn)
+        self.assertIn('audio[id^="kc-park-"], audio[id^="kc-prep-"], audio[id^="kc-buf-"]', fn)
+        self.assertIn("if (!el || el === act) return;", fn)  # never the take sounding now
+        self.assertIn("if (!el.paused && !el.muted) return;", fn)
+        self.assertIn("band_changed_neighbors_dropped", fn)
 
     def test_with_no_next_take_the_pass_end_waits_for_the_new_one(self) -> None:
         # The existing late-take wait: an idle take that is not live is refused, and the page asks for the next take.
@@ -180,9 +207,10 @@ if __name__ == "__main__":
 
 
 class TakeNameIdentityTests(unittest.TestCase):
-    """The page compares prepared takes by file name (owner 2026-12-13: that must never accept an outdated
-    arrangement). The name is the digest of the signature the take was published for, and the signature ends with
-    the band tag, so different instrument selections can never share a name."""
+    """The page matches prepared takes by the end of their address -- the file name (warm arming compares the last
+    24 characters) -- and that must never accept an outdated arrangement (owner 2026-12-13). The name is the digest
+    of the signature the take was published for, and the signature ends with the band tag, so different instrument
+    selections can never share a name."""
 
     def test_every_distinct_selection_has_its_own_band_tag(self) -> None:
         import itertools
@@ -204,7 +232,7 @@ class TakeNameIdentityTests(unittest.TestCase):
             t = bi.tag(s)
             self.assertEqual(by_tag.setdefault(t, s), s, f"{s!r} and {by_tag[t]!r} share band tag {t!r}")
         self.assertEqual(len(by_tag), len(set(specs)))
-        self.assertGreater(len(by_tag), 800)
+        self.assertGreater(len(by_tag), 700)  # 757 distinct selections of the 906 built (some coincide)
 
     def test_signatures_that_differ_only_in_band_publish_under_different_names(self) -> None:
         import os
