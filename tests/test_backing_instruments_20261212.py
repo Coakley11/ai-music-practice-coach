@@ -236,3 +236,47 @@ def test_the_choices_are_saved_with_music_and_cleared_by_reset_to_default():
     body = mps[mps.index("def apply_music_session_defaults"):]
     body = body[:body.index("\ndef ")]
     assert f'"{bi.STATE_KEY}"' in body
+
+
+# --- Guitars (owner 2026-12-12): one acoustic-style seat; the electric beside it; no silent ignoring ---------------
+
+
+def test_a_second_acoustic_style_guitar_on_always_takes_the_seat_and_says_so():
+    s = {}
+    assert bi.set_choice(s, "acoustic_nylon", bi.ALWAYS)
+    assert bi.displaced_by_last_change(s) == ""
+    assert bi.set_choice(s, "archtop_guitar", bi.ALWAYS)
+    assert bi.choice(s, "archtop_guitar") == bi.ALWAYS and bi.choice(s, "acoustic_nylon") == bi.AUTO
+    note = bi.displaced_by_last_change(s)
+    assert "Jazz guitar" in note and "Nylon" in note and "Auto" in note
+    assert bi.displaced_by_last_change(s) == ""  # shown once
+    # The electric guitar is not part of the acoustic seat: it stays on Always beside one.
+    assert bi.set_choice(s, "electric_guitar", bi.ALWAYS)
+    assert bi.choice(s, "archtop_guitar") == bi.ALWAYS and bi.displaced_by_last_change(s) == ""
+
+
+def test_an_always_guitar_the_groove_cannot_use_is_named_not_ignored():
+    assert bi.guitar_notes("", "Bossa nova") == []
+    assert bi.guitar_notes("always:acoustic_nylon", "Bossa nova") == []  # Bossa's own guitar
+    msgs = bi.guitar_notes("always:acoustic_nylon|always:electric_guitar", "Rock groove")
+    assert len(msgs) == 1 and "Nylon" in msgs[0] and "Rock groove" in msgs[0]
+    msgs = bi.guitar_notes("always:electric_guitar", "Bossa nova")
+    assert len(msgs) == 1 and "Electric" in msgs[0] and "Rock groove only" in msgs[0]
+
+
+def test_the_acoustic_beside_the_electric_plays_a_complementary_part():
+    import backing_acoustic_guitar as ag
+
+    assert ag.beside_electric("chug", "chug") == "strum"  # open strummed chords under palm mutes
+    assert ag.beside_electric("chug", "riff") == "strum"
+    assert ag.beside_electric("strum", "strum") == "fingerpick"  # never two strummed guitars
+    assert ag.beside_electric("clean_arpeggio", "arena") == "fingerpick"
+    assert ag.beside_electric("rest", "chug") == "rest"
+
+
+def test_an_off_electric_keeps_its_seat_so_no_other_guitar_replaces_it():
+    src = _squash((ROOT / "backing_audio.py").read_text(encoding="utf-8"))
+    assert _squash('_electric_seat = bool(style == "Rock groove"') in src
+    assert _squash('if _electric_seat and _bi.plays(instruments, "electric_guitar")') in src
+    assert _squash('(("electric_guitar",) if _electric_seat else ())') in src
+    assert _squash("_ag_tex = _ag.beside_electric(") in src

@@ -2385,14 +2385,16 @@ def synthesize_chords_to_numpy(
         drum_bus = np.zeros(len(audio), dtype=np.float32)
     import backing_instruments as _bi
 
+    # The electric guitar's seat in the band (the Rock groove's part); Off leaves its part out but keeps the seat, so
+    # the band's plan does not hand it to another guitar (owner 2026-12-12: no stand-in).
+    _electric_seat = bool(style == "Rock groove" and _rg.enabled() and (plan is None or plan.plays("guitar")))
     guitar_part = (
         _rg.start_part(
             len(audio), sr,
             [str(e.get("chord") or "") for e in chord_list if not is_no_chord_token(str(e.get("chord") or ""))],
             chord_notes_for_guitar, bpm, str(song_groove_seed(song_title, song_artist) if song_title else 0),
         )
-        if style == "Rock groove" and _rg.enabled() and (plan is None or plan.plays("guitar"))
-        and _bi.plays(instruments, "electric_guitar")
+        if _electric_seat and _bi.plays(instruments, "electric_guitar")
         else None
     )
     pianist = (
@@ -2512,7 +2514,7 @@ def synthesize_chords_to_numpy(
             take_instrumentation = _ch.take_instrumentation(
                 horns if _horn_stage else (), chord_list, cycle_len, style=str(style), seed=_inst_seed,
                 # + the recorded acoustic / archtop guitars whose packs are here (none: the plan is made as before).
-                extra_available=_bi.guitars_available(instruments, (("electric_guitar",) if guitar_part is not None else ())
+                extra_available=_bi.guitars_available(instruments, (("electric_guitar",) if _electric_seat else ())
                                                       + (_ag.available_instruments() if _sec_on else ())),
             )
         except Exception:
@@ -2735,8 +2737,13 @@ def synthesize_chords_to_numpy(
                     _ag_nc = _sub_primary_chord(next_chord) if _sub_is_subdivided_bar(next_chord) else next_chord
                     _ag_nc = _sub_hit_underlying_chord(_ag_nc) if _sub_is_hit_token(_ag_nc) else _ag_nc
                     _ag_next = (str(_ag_nc), tuple(chord_notes_for_guitar(_ag_nc)))
+                _ag_tex = _sbar.guitar_texture
+                if guitar_part is not None:
+                    # Beside the electric guitar (a guitar on Always in the Rock groove): a complementary part.
+                    _ag_tex = _ag.beside_electric(_ag_tex, (_arr_bar.guitar_part if _arr_bar is not None and _arr_bar.guitar_part
+                                                            else (_sbar.guitar_part or guitar_part.plan.part)))
                 _ag.add_bar(
-                    acoustic_part, texture=_sbar.guitar_texture, role=_sbar.role, repeat_index=_sbar.repeat_index,
+                    acoustic_part, texture=_ag_tex, role=_sbar.role, repeat_index=_sbar.repeat_index,
                     segments=_ag_segs, next_chord=_ag_next, bar_start=bar_start, pulse=pulse,
                     beats_per_bar=pulses_per_bar, bar_index=idx, intensity=intensity, is_hit=bar_is_hit,
                     swing=0.5 + swing_amt, section_level=_sbar.guitar_level,

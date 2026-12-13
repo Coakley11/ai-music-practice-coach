@@ -68,6 +68,11 @@ INSTRUMENTS: tuple[Instrument, ...] = (
 BY_ID = {i.id: i for i in INSTRUMENTS}
 WINDS = tuple(i.id for i in INSTRUMENTS if i.group == "winds")
 GUITARS = tuple(i.id for i in INSTRUMENTS if i.group == "guitars")
+#: The band's one acoustic-style guitar seat (owner 2026-12-12): one of these plays at a time; the electric guitar may
+#: play beside it (backing_acoustic_guitar.beside_electric gives the two complementary parts).
+ACOUSTIC_STYLE = ("acoustic_steel", "acoustic_nylon", "archtop_guitar")
+#: A short-lived notice for the Backing instruments block (not saved): which Always guitar gave way to which.
+NOTE_KEY = "_backing_instruments_note"
 WIND_NOTE = "horn grooves in 4/4"
 
 
@@ -125,8 +130,56 @@ def set_choice(session: MutableMapping[str, Any], instrument: str, value: str) -
         cur[instrument] = value
     if before == value:
         return False
+    displaced = []
+    if value == ALWAYS and instrument in ACOUSTIC_STYLE:
+        # One acoustic-style guitar seat: a second one on Always takes it, and the first goes back to Auto -- said
+        # out loud (NOTE_KEY), never silently ignored (owner 2026-12-12).
+        for other in ACOUSTIC_STYLE:
+            if other != instrument and cur.get(other) == ALWAYS:
+                cur.pop(other, None)
+                displaced.append(other)
     session[STATE_KEY] = {"epoch": rec["epoch"], "choices": cur}
+    if displaced:
+        try:
+            session[NOTE_KEY] = (
+                f"{BY_ID[instrument].label} now takes the acoustic guitar seat, so "
+                + " and ".join(BY_ID[d].label for d in displaced)
+                + " went back to Auto. One of steel-string, nylon-string or jazz guitar plays at a time.")
+        except Exception:
+            pass
     return True
+
+
+def displaced_by_last_change(session: MutableMapping[str, Any]) -> str:
+    """The notice from the last change (and clears it): which acoustic-style guitar gave way, or ""."""
+    try:
+        return str(session.pop(NOTE_KEY, "") or "")
+    except Exception:
+        return ""
+
+
+def guitar_notes(text: Any, style: Any, genre: Any = "") -> list[str]:
+    """Why a guitar set to Always does not play in this groove (owner 2026-12-12: make it clear, never ignore a
+    selection silently). Empty when every Always guitar can play."""
+    _off, on = parse(text)
+    out: list[str] = []
+    try:
+        import backing_instrumentation_plan as _ip
+
+        fam = _ip.groove_family(style, genre)
+        pal = _ip.PALETTES.get(fam)
+    except Exception:
+        return out
+    groove = str(style or "this groove")
+    for g in GUITARS:
+        if g not in on:
+            continue
+        if g == "electric_guitar":
+            if str(style or "") != "Rock groove":
+                out.append(f"{BY_ID[g].label} has a part in the Rock groove only, so it does not play in {groove}.")
+        elif pal is not None and g not in pal.guitars:
+            out.append(f"{BY_ID[g].label} is not part of the {groove} band, so it does not play here.")
+    return out
 
 
 def restore_defaults(session: MutableMapping[str, Any]) -> bool:

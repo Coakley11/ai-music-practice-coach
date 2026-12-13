@@ -4901,6 +4901,9 @@ def _on_backing_instrument_change(instrument: str, widget_key: str) -> None:
     if picked is None:  # a second click on the chosen setting clears it: that is Auto
         st.session_state[widget_key] = _bi.LABELS[_bi.AUTO]
     if _bi.set_choice(st.session_state, instrument, value):
+        if st.session_state.get(_bi.NOTE_KEY):
+            # Another acoustic-style guitar went back to Auto: draw the controls again from the choices.
+            st.session_state[_BACKING_INSTRUMENTS_NONCE_KEY] = int(st.session_state.get(_BACKING_INSTRUMENTS_NONCE_KEY, 0) or 0) + 1
         _backing_instruments_changed()
 
 
@@ -4942,6 +4945,15 @@ def _render_backing_instruments_block(*, song_title: str = "", style: str = "") 
                     args=(inst.id, wk),
                     help=(f"Plays in {note}." if note else None),
                 )
+        if group == "guitars":
+            # One acoustic-style guitar seat; the electric beside it (owner 2026-12-12). Say what a choice did.
+            st.caption("One of steel-string, nylon-string or jazz guitar plays at a time; the electric guitar can "
+                       "play beside it with its own part.")
+            _gnote = _bi.displaced_by_last_change(st.session_state)
+            if _gnote:
+                st.info(_gnote)
+            for _gmsg in _bi.guitar_notes(spec_now, style):
+                st.warning(_gmsg)
     st.button("Restore instrument defaults", key="bk_inst_restore", on_click=_on_backing_instruments_restore,
               disabled=_bi.is_default(st.session_state))
 
