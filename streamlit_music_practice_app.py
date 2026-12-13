@@ -4878,9 +4878,12 @@ def _backing_instruments_changed(reason: str = "backing_instruments") -> None:
     apply_pending_card_pause(st.session_state)
     note_playback_settings_changed(st.session_state, reason=reason)
     try:
-        from backing_key_cycle import is_cycle_active
+        from backing_key_cycle import discard_prepared_neighbors, is_cycle_active
 
         if is_cycle_active(st.session_state):
+            # The key sounding now finishes as it is; the keys prepared for the old band are prepared again, so every
+            # later cycle plays the new one (owner 2026-12-13: an Off instrument stays Off from the next cycle on).
+            discard_prepared_neighbors(st.session_state)
             return
     except Exception:
         pass

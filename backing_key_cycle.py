@@ -1045,6 +1045,31 @@ def clear_key_cycle_prepared_audio(
             pass
 
 
+def discard_prepared_neighbors(session: dict[str, Any]) -> int:
+    """The band changed while the cycle plays (Backing instruments, owner 2026-12-13): the take sounding now finishes
+    as it is, and every other prepared key -- arranged for the old band -- is dropped so the prefetch prepares it
+    again. A prepared take's request identity names the key and the cycle, not the band, so it would otherwise still
+    count as current and the next handoff would play the old arrangement. The dropped takes leave the live list the
+    player is sent, and the page forgets a neighbour that is no longer listed (noteCmdNeighbors). Returns how many
+    were dropped."""
+    bag = session.get(BACKING_KEY_CYCLE_PREPARED_KEY)
+    if not isinstance(bag, dict) or not bag:
+        return 0
+    sounding = {
+        str(session.get(k) or "").strip()
+        for k in ("_kc_current_static_url", "_kc_playing_static_url")
+    } - {""}
+    keep = {
+        k: e for k, e in bag.items()
+        if isinstance(e, dict) and str(e.get("static_url") or "").strip() in sounding
+    }
+    dropped = len(bag) - len(keep)
+    if dropped:
+        session[BACKING_KEY_CYCLE_PREPARED_KEY] = keep
+        session.pop(BACKING_KEY_CYCLE_PREFETCH_TARGET_KEY, None)
+    return dropped
+
+
 def _bump_cycle_identity(session: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     """New cycle_id / pass_id so late handoffs and stale gens cannot restore old state."""
     data = dict(data)
@@ -6500,6 +6525,21 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }}
         if (Array.isArray(cmd.liveUrls)) {{
           parentWin.__kcLiveUrls = cmd.liveUrls.map((u) => String(u || '')).filter(Boolean);
+          // A neighbour the server no longer lists was prepared for a band that changed (Backing instruments while
+          // cycling, owner 2026-12-13): forget it, so the end of this pass waits for the new take (late-take wait)
+          // instead of playing the old arrangement.
+          [['nextUrl', 'nextSounding'], ['followingUrl', 'followingSounding'], ['aheadUrl', 'aheadSounding'],
+           ['prevUrl', 'prevSounding']].forEach((p) => {{
+            if (state[p[0]] && !kcUrlIsLive(state[p[0]])) {{
+              try {{
+                parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
+                parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'neighbor_not_live_dropped', role: p[0],
+                  key: String(state[p[1]] || ''), url: String(state[p[0]]).slice(-40) }});
+              }} catch (eDl) {{}}
+              state[p[0]] = '';
+              state[p[1]] = '';
+            }}
+          }});
           retireUnlistedParked();
         }}
         ensureNeighborDecode();
