@@ -667,7 +667,10 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     concert_chords_preview = list(section_resolve.get("chords") or [])
     bars_requested = bool(idea.bars)
     if not idea.bars:
-        n_ch = len([c for c in concert_chords_preview if str(c).strip()])
+        # Count BARS, not chords: a split bar ("Dm7b5|G7b9") is one bar (owner 2026-12-13: Blue Bossa's 8-bar B section became a
+        # "9-bar improvisation" whose ninth bar repeated the first chord).
+        n_ch = len(_section_bar_slots(chart, chart_sections, str(section_resolve.get("section") or active_section or ""),
+                                      [c for c in concert_chords_preview if str(c).strip()]))
         idea = replace(idea, bars=4 if n_ch <= 1 else min(16, n_ch))
     if requested_section or ami_passage is not None:
         idea = replace(idea, section=str(section_resolve.get("section") or ""), song_relative=True)

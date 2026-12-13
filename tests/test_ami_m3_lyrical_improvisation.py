@@ -159,3 +159,13 @@ def test_a_beginner_line_uses_quarters_and_halves_and_no_chromatic_notes():
     assert durs <= {"quarter", "half", "whole"}
     for e in _notes(ex):
         assert e.get("tone_role") != "approach"
+
+
+def test_a_section_with_a_split_bar_keeps_its_own_bar_count():
+    """Blue Bossa's B section is 8 bars; its last bar holds two chords. The chord list has 9 names - that is not 9 bars."""
+    _, r, ex = _run("Give me a lyrical improvisation over the B section", sections=BLUE_BOSSA, key="Cm", instrument="Alto Saxophone",
+                    sub="Alto saxophone (Eb)", title="Blue Bossa")
+    assert int(ex["bars"]) == 8 and "8-bar" in r.direct_answer
+    assert max(int(e["bar_index"]) for e in _events(ex)) == 7
+    last = [e for e in _events(ex) if int(e["bar_index"]) == 7]
+    assert {e["chord"] for e in last} == {"Dm7b5", "G7b9"}
