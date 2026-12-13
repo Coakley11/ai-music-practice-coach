@@ -13,17 +13,11 @@ PAGE_CLOUD_DURABILITY_DEPLOY_MARKER = "PAGE_CLOUD_DURABILITY_DEPLOY: 52290f7-v1"
 
 
 def _dev_enabled(st: Any) -> bool:
+    """Admin-only developer mode; ``?dev=1`` alone never enables the probe."""
     try:
-        ss = st.session_state
-    except Exception:
-        return False
-    if ss.get("developer_mode"):
-        return True
-    try:
-        raw = st.query_params.get("dev")
-        if isinstance(raw, list):
-            raw = raw[0] if raw else ""
-        return str(raw or "").strip().lower() in {"1", "true", "yes", "on"}
+        from suite_workspace import is_developer_mode_enabled
+
+        return bool(is_developer_mode_enabled(st=st))
     except Exception:
         return False
 

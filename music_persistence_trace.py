@@ -185,21 +185,17 @@ NAV_HISTORY_TRACE_LABELS: tuple[str, ...] = (
 
 
 def init_developer_mode_from_query(st: Any) -> None:
-
+    """Admin-only: ``?dev=1`` turns developer mode on for authorized admins only."""
     try:
+        from suite_workspace import sync_developer_mode_session_flags
 
-        raw = st.query_params.get("dev")
-
-        if isinstance(raw, list):
-
-            raw = raw[0] if raw else ""
-
-        if str(raw or "").strip().lower() in {"1", "true", "yes", "on"}:
-            st.session_state["developer_mode"] = True
-
+        sync_developer_mode_session_flags(st)
     except Exception:
-
-        pass
+        # Fail closed: never set the flag when the admin check is unavailable.
+        try:
+            st.session_state.pop("developer_mode", None)
+        except Exception:
+            pass
 
 
 
@@ -216,7 +212,7 @@ def music_developer_mode(st: Any) -> bool:
 
             return is_developer_mode_enabled(st=st)
         except ImportError:
-            return bool(st.session_state.get("developer_mode"))
+            return False
 
 
 

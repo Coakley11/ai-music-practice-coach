@@ -419,8 +419,24 @@ def _developer_query_enabled(st: Any | None = None) -> bool:
     return val.lower() in ("1", "true", "yes", "on")
 
 
-def is_developer_mode_enabled(*, st: Any | None = None) -> bool:
-    """True when ?dev=1 or a developer-mode session toggle is on (any workspace)."""
+# Legacy session keys some trace modules read directly. They are not part of the
+# request check above, but a non-admin session must never carry them either.
+_DEVELOPER_SESSION_EXTRA_KEYS: tuple[str, ...] = (
+    "dev_mode",
+    "_dev_mode",
+    "_music_dev_mode",
+    # Paid AI enrichment is a developer control; never left on for a non-admin.
+    "_ami_claude_dev_mode",
+    "_ami_claude_dev_enabled",
+)
+
+
+def is_developer_mode_requested(*, st: Any | None = None) -> bool:
+    """True when ``?dev=1`` or a developer-mode session flag asks for developer mode.
+
+    A request is NOT an authorization: use :func:`is_developer_mode_enabled`
+    (admin-only) to decide whether developer tools may render or run.
+    """
     if _developer_query_enabled(st):
         return True
     try:
@@ -435,6 +451,17 @@ def is_developer_mode_enabled(*, st: Any | None = None) -> bool:
     return False
 
 
+def is_developer_mode_enabled(*, st: Any | None = None) -> bool:
+    """True only for an authorized admin session that asked for developer mode.
+
+    The cheap request check runs first, so ordinary sessions never pay for the
+    admin lookup. Fail-safe: any error in the admin check means "not enabled".
+    """
+    if not is_developer_mode_requested(st=st):
+        return False
+    return is_admin_session(st=st)
+
+
 def can_show_developer_tools(*, st: Any | None = None) -> bool:
     """
     Admin accounts only, with explicit developer mode enabled.
@@ -442,9 +469,40 @@ def can_show_developer_tools(*, st: Any | None = None) -> bool:
     Fail-safe: non-admins never see developer / diagnostics / deploy tools,
     even if ``?dev=1`` or a session toggle is set.
     """
-    if not is_admin_session(st=st):
-        return False
     return is_developer_mode_enabled(st=st)
+
+
+def sync_developer_mode_session_flags(st: Any) -> bool:
+    """Keep the session developer flags admin-only; return whether developer mode is on.
+
+    Admin + ``?dev=1``: sets ``developer_mode`` (legacy readers check it directly).
+    Anyone else: removes every developer flag from the session, so stale or
+    injected flags cannot switch on panels or trace writers that read the
+    session directly. Ordinary sessions with no flag and no query param return
+    without an admin lookup.
+    """
+    try:
+        ss = st.session_state
+    except Exception:
+        return False
+    flag_keys = DEVELOPER_SESSION_FLAG_KEYS + _DEVELOPER_SESSION_EXTRA_KEYS
+    try:
+        query_on = _developer_query_enabled(st)
+        flags_on = any(ss.get(key) for key in flag_keys)
+    except Exception:
+        return False
+    if not query_on and not flags_on:
+        return False
+    if is_admin_session(st=st):
+        if query_on:
+            ss["developer_mode"] = True
+        return True
+    for key in flag_keys:
+        try:
+            ss.pop(key, None)
+        except Exception:
+            pass
+    return False
 
 
 def _qp_get(st: Any, name: str) -> str:

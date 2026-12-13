@@ -73,15 +73,13 @@ def prepare_global_active_song(session: dict[str, Any]) -> dict[str, Any]:
 
 
 def record_active_song_trace(session: dict[str, Any], step: str) -> None:
-    if not session.get("_suite_dev_mode"):
-        try:
-            import streamlit as st
+    try:
+        from suite_workspace import is_developer_mode_enabled
 
-            qp = st.query_params
-            if str(qp.get("dev") or qp.get("developer") or "").strip().lower() not in ("1", "true", "yes"):
-                return
-        except Exception:
+        if not is_developer_mode_enabled():
             return
+    except Exception:
+        return
     entry = {
         "step": step,
         "pick_key": get_active_pick_key(session),

@@ -164,9 +164,11 @@ def complete_script_run_lifecycle(session: dict[str, Any], *, st: Any | None = N
 
 def render_run_lifecycle_dev_caption(st_module: Any, session: dict[str, Any]) -> None:
     try:
-        dev = bool(st_module.query_params.get("dev"))
+        from suite_workspace import is_developer_mode_enabled
+
+        dev = bool(is_developer_mode_enabled(st=st_module))
     except Exception:
-        dev = bool(session.get("developer_mode"))
+        dev = False
     if not dev:
         return
     lc = _lifecycle(session)

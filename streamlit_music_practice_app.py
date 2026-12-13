@@ -205,6 +205,12 @@ try:
             "run_seq": st.session_state.get("_script_run_seq"),
         }
     apply_suite_auth_gate(st)
+    try:  # sign-in is now resolved: re-check that developer flags stay admin-only
+        from suite_workspace import sync_developer_mode_session_flags
+
+        sync_developer_mode_session_flags(st)
+    except Exception:
+        st.session_state.pop("developer_mode", None)
     try:
         exit_run_phase(st.session_state, "authentication")
     except ImportError:
@@ -270,7 +276,7 @@ def _developer_mode_enabled() -> bool:
 
             return is_developer_mode_enabled(st=st)
         except ImportError:
-            return bool(st.session_state.get("developer_mode", False))
+            return False
 
 
 def _render_workflow_architecture_dev_panel() -> None:
