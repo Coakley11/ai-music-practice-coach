@@ -514,6 +514,19 @@ def _transpose_composition_preserving_degrees(
     )
 
 
+def _section_bar_slots(chart: Any, chart_sections: Any, section: str, chord_stream_list: list[Any]) -> list[str]:
+    """The section's bar slots as charted when they are exactly the given chord list with split bars kept; else the list itself."""
+    from chord_subdivisions import chord_stream
+
+    flat = [str(c) for c in chord_stream_list]
+    for src in ((chart or {}).get("chart_sections_raw"), chart_sections):
+        raw = (src or {}).get(section) if isinstance(src, dict) else None
+        slots = [str(c) for c in (raw or []) if str(c).strip()]
+        if slots and len(slots) != len(flat) and chord_stream(slots) == flat:
+            return slots
+    return list(chord_stream_list)
+
+
 def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     from music_coach_ami.instrument_realization import (
         notation_instrument_name,
@@ -795,6 +808,10 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     ).strip()
     concert_chords_raw = list(section_resolve.get("chords") or [])
     section_label = str(section_resolve.get("section") or active_section or "").strip()
+    # The section's BAR slots as charted ("Am7|D7" is one bar with two chords). The coach's chord list names a split bar's chords one
+    # after another, so using it as one chord per bar dropped the second chord and shifted every later bar (owner 2026-12-13: the I'll
+    # Remember April bridge ended on Am7 for the whole last bar while the band plays D7 on beat 3).
+    bar_slots = _section_bar_slots(chart, chart_sections, section_label, concert_chords_raw)
     obj = str(idea.object_type or "lick").strip() or "lick"
     song_title = str(req.context.active_song_title or "").strip()
     song_style = str(idea.style or req.entities.style_genre or "").strip()
@@ -906,7 +923,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     elif obj == "lick" and concert_chords_raw:
         composition = generate_lick_through_section(
             idea,
-            concert_chords_raw,
+            bar_slots,
             notation_instrument=notation_inst,
             reference_key=concert_key,
             piano_role=piano_role if ("piano" in inst_low or inst_low == "keyboard") else "",
@@ -918,7 +935,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     elif piano_section:
         composition = generate_piano_section_improvisation(
             idea,
-            concert_chords_raw,
+            bar_slots,
             reference_key=concert_key,
             piano_role=piano_role,
             question=q_text,
@@ -938,7 +955,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
             song_obj = obj if obj in {"lick", "phrase", "riff", "improvisation", "melody", "solo", "accompaniment"} else "phrase"
             composition = generate_idea_over_chords(
                 idea,
-                concert_chords_raw,
+                bar_slots,
                 notation_instrument=notation_inst,
                 reference_key=concert_key,
                 object_type=song_obj,
@@ -954,6 +971,10 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         label = f"{idea.bars}-bar {obj}{ton_bit}{key_bit}".strip()
 
     timeline_concert = expand_harmony_timeline(concert_chords_raw, int(composition.bars or idea.bars or 4))
+    if bar_slots != list(concert_chords_raw):
+        from music_coach_ami.melodic_motion import _active_chord_at_beat as _first_chord
+
+        timeline_concert = [_first_chord(t, 0.0) for t in expand_harmony_timeline(bar_slots, int(composition.bars or idea.bars or 4))]
     written_ctx = build_written_music_context(
         instrument=instrument,
         practice_concert_key=concert_key if not idea.explicit_key else (
