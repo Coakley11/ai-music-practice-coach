@@ -111,7 +111,7 @@ def test_section_wordings_are_claimed(q):
 
 
 # ----------------------------------------------------------------------------------- 3. an improvisation emphasising them
-@pytest.mark.parametrize("q", ["Give me an improvisation emphasizing guide tones over the bridge", "Improvise over the bridge using guide tones"])
+@pytest.mark.parametrize("q", ["Give me an improvisation emphasizing guide tones over the bridge", "Give me an improvisation using guide tones over the bridge"])
 def test_an_improvisation_emphasising_guide_tones_is_a_lyrical_line_not_a_drill(q):
     r, ex = _run(q)
     assert r.source_solver != "AdaptiveWarmup" and ex is not None

@@ -214,8 +214,9 @@ def _spell(pc: int, vocab: _Vocab, *, toward: str = "", below: bool = True) -> s
 
 class LyricalLine:
     def __init__(self, timeline: Sequence[str], *, reference_key: str, level: str, low: int, high: int, seed: int = 0,
-                 meter: str = "4/4", style: str = "lyrical"):
+                 meter: str = "4/4", style: str = "lyrical", guide_tones: bool = False):
         self.style = style if style in STYLES else "lyrical"
+        self.guide_tones = bool(guide_tones)   # "an improvisation emphasising guide tones": thirds and sevenths on every anchor
         self.cfg = STYLES[self.style]
         self.timeline = [str(t) for t in timeline]
         self.ref = reference_key
@@ -303,6 +304,8 @@ class LyricalLine:
                 if move == 0:
                     score += 4.0
             if chord_changed and pc in (v.third, v.seventh):
+                score -= 3.0 if self.guide_tones else 1.5
+            elif self.guide_tones and pc in (v.third, v.seventh):
                 score -= 1.5
             if phrase_end and pc == v.third:
                 score -= 1.0
@@ -496,7 +499,7 @@ class LyricalLine:
 
 
 def generate_lyrical_line(timeline: Sequence[str], *, reference_key: str, level: str, low: int, high: int, seed: int = 0,
-                          meter: str = "4/4", style: str = "lyrical") -> list[dict[str, Any]]:
+                          meter: str = "4/4", style: str = "lyrical", guide_tones: bool = False) -> list[dict[str, Any]]:
     """Several candidate lines (different motif and phrase choices) are built and the one that best fits the STYLE is kept - see
     ``line_quality.style_score`` (a lyrical line aims at mostly steps, an angular one at mostly skips; neither just minimises)."""
     from music_coach_ami.line_quality import style_score
@@ -504,7 +507,7 @@ def generate_lyrical_line(timeline: Sequence[str], *, reference_key: str, level:
     best = None
     for k in range(4):
         line = LyricalLine(timeline, reference_key=reference_key, level=level, low=low, high=high, seed=seed + k * 7,
-                           meter=meter, style=style).generate()
+                           meter=meter, style=style, guide_tones=guide_tones).generate()
         score = style_score(line, STYLES.get(style, STYLES["lyrical"])["steps"])
         if best is None or score > best[0]:
             best = (score, line)

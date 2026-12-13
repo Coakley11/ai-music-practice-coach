@@ -1011,8 +1011,10 @@ def generate_idea_over_chords(
         # The musician's words pick the style; otherwise a ballad is lyrical and anything else swings (owner 2026-12-13, 2nd brief).
         default_style = "lyrical" if ("ballad" in str(song_style).lower() or obj == "melody") else "swing"
         line_style = style_for(f"{question} {idea.style} {idea.rhythmic_character}", default=default_style)
+        # "an improvisation emphasising guide tones" (owner 2026-12-13): still a lyrical line, its anchors on thirds and sevenths
+        guide = bool(re.search(r"\bguide[\s-]*tones?\b|\bthirds?\s+and\s+sevenths?\b", str(question or ""), re.I))
         line = generate_lyrical_line(timeline, reference_key=ref, level=lvl, low=c_low, high=c_high, seed=seed, meter=meter,
-                                     style=line_style)
+                                     style=line_style, guide_tones=guide)
         apply_phrase_articulation(line, family=family, level=lvl, object_type=obj)
         events = _events_from_motion_line(line, role=obj, articulation=idea.articulation)
         return MusicalIdeaComposition(

@@ -1057,5 +1057,5 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
         pass
     diag = {**base, "generated_exercise_id": child.id, "generated_exercise": child.to_dict(), "last_exercise_stored": True,
             "version_index": h["cursor"] + 1, "version_count": h["versions"], "can_undo": h["can_undo"], "can_redo": h["can_redo"]}
-    return _response(f"{lead} — built from the improvisation over {section}.", steps, next_action="Undo, redo, or ask for another change.",
+    return _response(f"{lead} — built from the {_clean(parent.provenance.get('object_type')) or 'improvisation'} over {section}.", steps, next_action="Undo, redo, or ask for another change.",
                      abc=abc, sections=[abc], diag=diag)

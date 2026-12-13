@@ -135,7 +135,49 @@ def generate(bar_slots: Sequence[str], *, pattern: str, reference_key: str, leve
                                "bar_index": bar, "beat": float(start + off), "chord": chord, "tone_role": "chord_tone"})
             prev = seq[-1]
             direction = -1 if prev > (low + high) / 2 else 1
+    if pattern == "guide_tones" and events:
+        _voice_lead_guide_tones(events, reference_key, low, high)
     return events
+
+
+def _voice_lead_guide_tones(events: list[dict[str, Any]], reference_key: str, low: int, high: int) -> None:
+    """Re-choose the guide-tone line as a whole (owner 2026-12-13: "connect them using smooth voice leading"): every note stays its
+    chord's third or seventh, both are played under a chord that has both, a common tone may be HELD across a chord change, and the
+    sum of the moves is the smallest the range allows - so a seventh resolves down a half step to the next chord's third instead of
+    the line jumping to restart each chord on its third. Rhythm and chords are unchanged. In place."""
+    from music_coach_ami.musical_line_placement import octave_for_midi
+
+    inf = float("inf")
+    centre = (low + high) / 2.0
+    names = [{_pc(n): n for d, n in _degree_names(e["chord"], reference_key).items() if d in ("3", "7")} for e in events]
+    cands = [[m for m in range(low, high + 1) if m % 12 in nm] or [int(e["midi"])] for e, nm in zip(events, names)]
+    best: list[dict[int, tuple[float, int | None]]] = [{m: (0.04 * abs(m - centre), None) for m in cands[0]}]
+    for k in range(1, len(events)):
+        same = events[k]["chord"] == events[k - 1]["chord"]
+        single = len(names[k]) < 2
+        layer: dict[int, tuple[float, int | None]] = {}
+        for m in cands[k]:
+            bc, bp = inf, None
+            for p, (pc_cost, _) in best[k - 1].items():
+                d = abs(m - p)
+                if same and not single and m % 12 == p % 12:
+                    continue                                   # under one chord: third AND seventh, not one of them twice
+                c = 0.3 if d == 0 else (d if d <= 2 else 1.2 * d + (10.0 if d > 7 else 0.0))
+                if pc_cost + c < bc:
+                    bc, bp = pc_cost + c, p
+            if bp is not None:
+                layer[m] = (bc + 0.04 * abs(m - centre), bp)
+        if not layer:                                          # no legal continuation (should not happen): keep the greedy line
+            return
+        best.append(layer)
+    m = min(best[-1], key=lambda x: best[-1][x][0])
+    chosen = [0] * len(events)
+    for k in range(len(events) - 1, -1, -1):
+        chosen[k] = m
+        m = best[k][m][1] if best[k][m][1] is not None else m
+    for e, nm, mid in zip(events, names, chosen):
+        name = nm.get(mid % 12) or e["spelled"]
+        e.update({"spelled": name, "octave": octave_for_midi(name, mid), "midi": mid, "pitch_class": mid % 12})
 
 
 def _stack(pcs: list[int], start: int, count: int, direction: int) -> list[int]:
