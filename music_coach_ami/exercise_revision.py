@@ -444,7 +444,7 @@ def _band_tempo(rev: Revision, session_ref: Any) -> CoachResponse | None:
 
 
 def _align_to_backing(session_ref: Any) -> None:
-    """On Backing, a tempo command means the exercise Backing shows (owner 2026-12-13), not a newer request not being practised."""
+    """On Backing, a tempo command means the exercise Backing shows (owner 2026-12-13), not a newer request not being practiced."""
     try:
         from ami_backing_exercise import align_revision_target
 
