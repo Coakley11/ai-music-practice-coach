@@ -387,10 +387,17 @@ def _transpose_composition_preserving_degrees(
         if high - low < 12:
             high = min(int(rng[1]), low + 12)
     def _place_all(low: int, high: int) -> list[MusicalEvent]:
+        # The concert line's own intervals are kept: every note moves by the same transposition, and only whole segments (between
+        # rests or phrase boundaries) are moved by octaves to fit the written window. The previous placement put every note at the
+        # nearest pitch AT OR ABOVE the one before, so each falling step became a leap of almost an octave (owner 2026-12-13: a
+        # descending bridge line read A4 Ab4 F4 E5 D4 C5 B3; 47 of 99 intervals were a fifth or more).
+        from music_coach_ami.musical_line_placement import place_line_by_intervals
+
+        placed = place_line_by_intervals(composition.events, steps=steps, low=low, high=high)
         prefer = (low + high) // 2
         prev_midi: int | None = None
         new_events: list[MusicalEvent] = []
-        for ev in composition.events:
+        for _ev_i, ev in enumerate(composition.events):
             written_chord = ""
             if ev.chord:
                 # Spelled by the instrument's interval (letters + semitones), not by the written key signature - see
@@ -433,14 +440,24 @@ def _transpose_composition_preserving_degrees(
                     match = next((t for t in tones if pitch_class_from_spelled_note(t) % 12 == pc), None)
                     if match:
                         spelled = match
-            spelled2, octv, midi = _place_spelled_note(
-                spelled,
-                prefer_midi=prefer,
-                low=low,
-                high=high,
-                direction="ascending",
-                previous_midi=prev_midi,
-            )
+            _target = placed.get(_ev_i)
+            if _target is not None:
+                from music_coach_ami.musical_line_placement import octave_for_midi
+
+                from music_coach_ami.musical_idea_engine import _midi as _eng_midi
+
+                spelled2 = spelled
+                octv = octave_for_midi(spelled, _target)
+                midi = _eng_midi(spelled, octv)
+            else:
+                spelled2, octv, midi = _place_spelled_note(
+                    spelled,
+                    prefer_midi=prefer,
+                    low=low,
+                    high=high,
+                    direction="ascending",
+                    previous_midi=prev_midi,
+                )
             new_events.append(
                 MusicalEvent(
                     spelled=spelled2,
