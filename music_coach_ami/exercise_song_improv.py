@@ -994,7 +994,13 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
                 from music_coach_ami.chord_tone_exercise import PATTERNS as _CTE_PATTERNS
 
                 degs = tuple(parent.provenance.get("exercise_degrees") or _CTE_PATTERNS.get(cte_pattern, (("3", "7"),))[0])
-                concert, summary, extra = _mr.op_exercise_smoother(parent, degs)
+                try:
+                    concert, summary, extra = _mr.op_exercise_smoother(parent, degs)
+                except Refused:
+                    if tuple(sorted(degs)) != ("3", "7"):
+                        raise
+                    # already as smooth as two guide tones per chord allow: the classic one-guide-tone-per-chord line
+                    concert, summary, extra = _mr.op_one_tone_per_chord(parent, degs)
             elif want.get("op") == "smoother":
                 concert, summary, extra = _mr.op_smoother(parent)
             elif want.get("op") == "chord_start":
@@ -1028,7 +1034,7 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
         reason = str(exc) if isinstance(exc, Refused) else "the result could not be verified"
         more = ([f"For a longer line over more of the song, ask for a new one - for example “Create a sixteen-bar improvisation over the "
                  f"{section}”."] if op == "extend" else [])
-        return _response(f"I can't make that change to this improvisation: {reason}. It is unchanged.",
+        return _response(f"I can't make that change to this {_clean(parent.provenance.get('object_type')) or 'improvisation'}: {reason}. It is unchanged.",
                          more + [f"What I can change on it now: {SUPPORTED_TEXT}."], next_action="Try another change, or undo / redo.",
                          diag={**base, "exercise_revision_failed": True, "exercise_revision_failure_reason": f"{type(exc).__name__}: {exc}"})
     cs.push_version(session_ref, child.to_dict(), tempo_bpm=tempo, abc=abc, sections=[abc], label=question, action=None, context=ver.get("context"))

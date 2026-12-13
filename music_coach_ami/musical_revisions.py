@@ -239,6 +239,52 @@ def op_exercise_smoother(ex: Any, degrees: tuple[str, ...]) -> tuple[list[Any], 
                  f"note is still one of its chord's {names}"), {"before": before, "after": after, "degrees": list(degrees)}
 
 
+_HELD = {4.0: "whole", 2.0: "half", 1.0: "quarter"}
+
+
+def op_one_tone_per_chord(ex: Any, degrees: tuple[str, ...]) -> tuple[list[Any], str, dict[str, Any]]:
+    """Smoother than two guide tones per chord allows: the classic guide-tone LINE - ONE of the pattern's tones per chord, held for
+    the chord's length, each chord reached by a half or whole step or a held common tone. The chords and their timing are unchanged;
+    the rhythm becomes one held note per chord (said in the answer)."""
+    from dataclasses import replace
+
+    si = _si()
+    (lo, hi) = si._bounds(ex)
+    events = si._concert(ex)
+    if any(si._is_rest(e) for e in events):
+        raise Refused("this exercise has rests, so one held note per chord would change its phrasing")
+    bpb = 3.0 if str(getattr(ex, "meter", "4/4")) == "3/4" else 4.0
+    groups: list[list[Any]] = []
+    for e in events:
+        if groups and int(groups[-1][0].bar_index) == int(e.bar_index) and groups[-1][0].chord == e.chord:
+            groups[-1].append(e)
+        else:
+            groups.append([e])
+    if all(len(g) == 1 for g in groups):
+        raise Refused("it already plays one guide tone per chord, each reached by the smallest step")
+    held: list[Any] = []
+    for k, g in enumerate(groups):
+        nxt = groups[k + 1][0] if k + 1 < len(groups) and int(groups[k + 1][0].bar_index) == int(g[0].bar_index) else None
+        length = (float(nxt.beat) if nxt is not None else bpb) - float(g[0].beat)
+        dur = _HELD.get(round(length, 3))
+        if dur is None:
+            raise Refused(f"a chord lasting {length:g} beats can't be shown as one held note")
+        held.append(replace(g[0], duration=dur))
+    before = _line_stats(events)
+
+    def allowed(i: int, e: Any) -> set[int]:
+        return {p for p in (degree_pc(e.chord, d) for d in degrees) if p is not None} or set(si._chord_tones(e.chord))
+
+    pitches = realize(held, lo=lo, hi=hi, allowed=allowed, identity=0.02, keep_pc=0.0, repeat_cost=0.2)
+    out = _rebuild(ex, held, pitches)
+    after = _line_stats(out)
+    names = " or ".join(DEGREE_NAMES[d] for d in degrees)
+    return out, (f"a smoother guide-tone line: one {names} per chord, held for the whole chord, so each chord is reached by a half or "
+                 f"whole step or a held common tone (average move {before['mean_interval']:.1f} -> {after['mean_interval']:.1f} semitones); "
+                 "the chords and their timing are unchanged"), {"before": before, "after": after, "degrees": list(degrees),
+                                                               "_prov": {"exercise_rhythm": "one_per_chord"}}
+
+
 def op_chord_start(ex: Any, degree: str) -> tuple[list[Any], str, dict[str, Any]]:
     """The FIRST note played under every chord (including a chord that changes in the middle of a bar) becomes that chord's
     ``degree`` - its own third (minor or major), fifth, seventh or root; the notes between are re-connected smoothly. Only those

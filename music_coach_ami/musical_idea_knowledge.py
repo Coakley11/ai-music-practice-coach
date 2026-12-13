@@ -769,8 +769,11 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         from music_coach_ami.chord_tone_exercise import detect as _cte0
         from music_coach_ami.exercise_scope import exercise_scope_guard as _guard0
 
-        if _cte0(q_text) is not None and _guard0(q_text, exercise_intent, chart, section_resolve, session_ref) is not None:
-            exercise_intent = None   # AMI M3: a whole section - the chord-tone exercise generator covers it (short spans stay here)
+        # AMI M3: a whole section - the chord-tone exercise generator covers it, and "an improvisation emphasising guide tones over the
+        # bridge" is the improvisation generator's lyrical line (owner 2026-12-13); short spans stay here
+        if (_cte0(q_text) is not None or re.search(r"\bimprovis\w*\b|\bsolo\b", q_text or "", re.I)) \
+                and _guard0(q_text, exercise_intent, chart, section_resolve, session_ref) is not None:
+            exercise_intent = None
     if exercise_intent is not None and exercise_intent.engine_route == "mission_bridge":
         from music_coach_ami.exercise_bridge import compose_exercise_payload
         from music_coach_ami.exercise_context import resolve_active_context

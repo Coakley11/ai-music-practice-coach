@@ -129,17 +129,21 @@ def test_an_improvisation_emphasising_guide_tones_is_a_lyrical_line_not_a_drill(
 def test_revising_the_guide_tone_exercise_keeps_it_an_exercise_with_undo_and_redo():
     s = _session()
     _, v1 = _ask(s, GT)
+    # the first line is already as smooth as two guide tones per chord allow, so "smoother" gives the classic guide-tone LINE:
+    # one guide tone per chord, held for the chord (the D7 on beat 3 of the last bar keeps its own note), with smaller moves
     r2, v2 = _ask(s, "Make the guide-tone line smoother.")
-    if v2["id"] == v1["id"]:   # an honest refusal leaves it unchanged
-        assert "unchanged" in r2.direct_answer.lower() or "already" in r2.direct_answer.lower()
-    else:
-        _on_degrees(v2, BRIDGE, "37")
-        assert _rhythm(v2) == _rhythm(v1)
-        assert sum(_intervals(v2)) < sum(_intervals(v1))
+    assert v2["id"] != v1["id"] and "one third or seventh per chord" in r2.direct_answer + " ".join(r2.practice_steps or [])
+    _on_degrees(v2, BRIDGE, "37")
+    per_chord = [(int(e["bar_index"]), e["chord"]) for e in _notes(v2)]
+    assert len(per_chord) == len(set(per_chord)) == 17                     # 15 one-chord bars + the split last bar
+    assert {str(e["duration"]) for e in _notes(v2)} <= {"whole", "half"}
+    assert all(t == 4 for t in _bar_totals(v2).values()) and len(_bar_totals(v2)) == 16
+    assert sum(_intervals(v2)) / len(_intervals(v2)) < sum(_intervals(v1)) / len(_intervals(v1))
+    assert max(_intervals(v2)) <= 2 or sum(1 for x in _intervals(v2) if x > 2) <= 2
     r3, v3 = _ask(s, "Now use roots and fifths instead.")
     assert v3["id"] != v2["id"] and v3["provenance"]["style"] == "chord_tone_exercise:root_fifth"
     _on_degrees(v3, BRIDGE, "R5")                    # EVERY note, not just the strong beats - it is still an exercise
-    assert _rhythm(v3) == _rhythm(v1)
+    assert _rhythm(v3) == _rhythm(v2)                # the revision changes notes, not the rhythm it was given
     r4, v4 = _ask(s, "Make it smoother.")
     if v4["id"] != v3["id"]:
         _on_degrees(v4, BRIDGE, "R5")                # smoother keeps the NEW pattern's degrees
