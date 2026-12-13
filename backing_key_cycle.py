@@ -1085,6 +1085,9 @@ def discard_prepared_neighbors(session: dict[str, Any]) -> int:
     bag = session.get(BACKING_KEY_CYCLE_PREPARED_KEY)
     if not isinstance(bag, dict) or not bag:
         return 0
+    # Kept: the take(s) named sounding. Right after a step onto an unprepared key _kc_current_static_url can still
+    # name the PREVIOUS key's take (a Key Cycling server lag, owned by Key Cycling), so that old-band entry may survive
+    # one change; harmless for playback, since the page keeps only the take actually sounding (forgetOldBandNeighbors).
     sounding = {
         str(session.get(k) or "").strip()
         for k in ("_kc_current_static_url", "_kc_playing_static_url")
@@ -6475,6 +6478,14 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         const kept = {{}};
         Object.keys(map).forEach((u) => {{ if (actUrl && (u === actUrl || actUrl.indexOf(u) !== -1 || u.indexOf(actUrl) !== -1)) kept[u] = map[u]; }});
         parentWin.__kcUrlToKey = kept;
+        // A Previous / Next still waiting (cold_nav) may already hold a take adopted before the change; Resume
+        // would play that old-band take. Only its address goes: key, navSeq and why stay, so the keep-old-key wait
+        // goes on and Resume waits for the new take (KC review 12-13).
+        const pendB = kcPendingTake();
+        if (pendB && pendB.url && !(actUrl && (pendB.url === actUrl || actUrl.indexOf(pendB.url) !== -1
+            || pendB.url.indexOf(actUrl) !== -1))) {{
+          pendB.url = '';
+        }}
         parentDoc.querySelectorAll('audio[id^="kc-park-"], audio[id^="kc-prep-"]').forEach((el) => {{
           if (!el || el === act) return;
           if (!el.paused && !el.muted) return;  // audible: not a waiting take

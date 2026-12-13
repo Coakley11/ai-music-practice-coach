@@ -203,6 +203,14 @@ class PageForgetsOldBandNeighborsContractTests(unittest.TestCase):
         self.assertIn("retireKcElement(el, true);", fn)
         self.assertIn("band_changed_neighbors_dropped", fn)
 
+    def test_a_waiting_previous_next_forgets_an_old_band_take_but_keeps_waiting(self) -> None:
+        fn = _js_function(_KC, "forgetOldBandNeighbors")
+        self.assertIn("const pendB = kcPendingTake();", fn)
+        self.assertIn("pendB.url = '';", fn)
+        # key / navSeq / why are not touched: the keep-old-key wait must go on.
+        self.assertNotIn("pendB.key", fn)
+        self.assertNotIn("kcClearPendingTake", fn)
+
     def test_the_idle_playback_buffer_is_relabelled_never_reloaded(self) -> None:
         # kcfix5: reloading a finished idle buffer fired 'ended' -> the page left F# mid-take for G.
         fn = _js_function(_KC, "forgetOldBandNeighbors")
