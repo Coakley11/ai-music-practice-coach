@@ -443,14 +443,32 @@ def _band_tempo(rev: Revision, session_ref: Any) -> CoachResponse | None:
                      diag=base)
 
 
+def _align_to_backing(session_ref: Any) -> None:
+    """On Backing, a tempo command means the exercise Backing shows (owner 2026-12-13), not a newer request not being practised."""
+    try:
+        from ami_backing_exercise import align_revision_target
+
+        session = cs._mutable(session_ref)
+        if session is not None:
+            align_revision_target(session)
+    except Exception:
+        pass
+
+
 def band_tempo_command(question: str, session_ref: Any) -> CoachResponse | None:
     """Pipeline entry (ahead of the other handlers): a band-tempo command on Backing, answered by Backing's helper - or None."""
+    from music_coach_ami import backing_tempo_request as btr
+
+    if btr.parse(question) is None:
+        return None
+    _align_to_backing(session_ref)
     if cs.current_version(session_ref) is None:
         return None
     return _band_tempo(Revision(KIND_TEMPO, raw=str(question or "")), session_ref)
 
 
 def _apply_tempo(rev: Revision, session_ref: Any) -> CoachResponse:
+    _align_to_backing(session_ref)
     band = _band_tempo(rev, session_ref)
     if band is not None:
         return band

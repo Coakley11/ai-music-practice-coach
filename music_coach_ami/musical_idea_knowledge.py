@@ -665,7 +665,8 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     # exact passage so Practice with Backing loops just those bars.
     if (ami_passage is None and isinstance(chart_sections, dict) and chart_sections and re.search(r"\blicks?\b", q_text or "", re.I)
             and not re.search(r"\b(?:\d{1,2}|two|three|four|five|six|seven|eight|twelve|sixteen)[\s-]*bars?\b|\bwhole\b|\bentire\b|"
-                              r"\bthrough(?:out)?\s+the\b|\bsolo\b|\bimprovis|\bnext\b|\bchords?\b|\bbars?\b|\bthis\b", q_text or "", re.I)):
+                              r"\bthrough(?:out)?\s+the\b|\bsolo\b|\bimprovis|\bnext\b|\bchords?\b|\bbars?\b|\bthis\b|\btarget\w*|"
+                              r"\bover\s+(?:an?\s+)?[A-G][#b]?(?:m(?:aj)?|dim|aug|sus|\d)", q_text or "", re.I)):
         _sec = str(section_resolve.get("section") or "")
         _raw_src = chart.get("chart_sections_raw") if isinstance(chart.get("chart_sections_raw"), dict) and chart.get("chart_sections_raw") else chart_sections
         _slots = [str(t) for t in ((_raw_src or {}).get(_sec) or []) if str(t).strip()]

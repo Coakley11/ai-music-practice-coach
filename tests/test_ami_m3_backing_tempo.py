@@ -19,7 +19,7 @@ from music_coach_ami import conversation_state as cs
 from music_coach_ami.claude_client import AnthropicTransport
 from music_coach_ami.pipeline import run_coach_submit
 
-IRA = {"Bridge": ["Cm7", "F7", "Bbmaj7", "Bbmaj7", "Cm7", "F7", "Bbmaj7", "Bbmaj7", "Am7", "D7", "Gmaj7", "Gmaj7", "F#m7", "B7", "Emaj7",
+IRA = {"A": ["Gmaj7"] * 4 + ["Gm7"] * 4 + ["Am7", "D7", "Bm7b5", "E7b9", "Am7", "D7", "Gmaj7", "Gmaj7"], "Bridge": ["Cm7", "F7", "Bbmaj7", "Bbmaj7", "Cm7", "F7", "Bbmaj7", "Bbmaj7", "Am7", "D7", "Gmaj7", "Gmaj7", "F#m7", "B7", "Emaj7",
                   "Am7|D7"]}
 TITLE = "I'll Remember April"
 CTX = {"instrument": "Tenor Saxophone", "level": "Intermediate", "bpm": 160, "display_key": "G",
@@ -142,3 +142,15 @@ def test_without_backings_helper_the_answer_says_to_use_backings_bpm_control(mon
     s = _start()
     r = _ask(s, "Slow it down.")
     assert r.direct_answer.startswith("**Slower:") and any("Backing's BPM control" in x for x in r.practice_steps)
+
+
+def test_on_backing_a_tempo_command_means_the_exercise_shown_not_a_newer_request(monkeypatch):
+    """Cloud browser run 12-13: after a new request for the A section, "Slow it down" on Backing re-marked the A-section exercise
+    while Backing kept showing the bridge one."""
+    monkeypatch.setattr(btr, "backing_helper", lambda: None)
+    s = _start()
+    shown = s[abe.ACTIVE_KEY]["exercise"]["id"]
+    run_coach_submit("Give me an improvisation over the A section", s, ami_ctx=json.loads(json.dumps(CTX)))
+    assert cs.current_version(s)["exercise"]["id"] != shown
+    _ask(s, "Slow it down.")
+    assert cs.current_version(s)["exercise"]["id"] == shown and cs.current_version(s)["tempo_bpm"] < 160

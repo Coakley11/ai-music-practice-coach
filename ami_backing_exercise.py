@@ -548,9 +548,10 @@ def follow_current_version(session: MutableMapping[str, Any], active: Mapping[st
 
 
 def align_revision_target(session: MutableMapping[str, Any]) -> bool:
-    """A revision asked FROM Backing ("make those notes simpler") means the exercise shown on Backing. If AMI's current version is a
-    different version of that same exercise (the player undid on the Practice page, say), point AMI at the shown one first. Nothing
-    in the history is dropped. Returns True when it re-pointed."""
+    """A revision asked FROM Backing ("make those notes simpler", "slow it down") means the exercise shown on Backing (owner
+    2026-12-13: "resolve 'this exercise' to the active AMI exercise currently displayed on Backing"). If AMI's current version is a
+    different one - another version of it, or a newer separate request the player has not chosen to practise - AMI is pointed at the
+    shown one first. Nothing in the history is dropped. Returns True when it re-pointed."""
     try:
         from music_coach_context import resolve_coach_source_page
 
@@ -564,7 +565,7 @@ def align_revision_target(session: MutableMapping[str, Any]) -> bool:
     shown_id = _clean(((active or {}).get("exercise") or {}).get("id")) if isinstance(active, dict) else ""
     cur = cs.current_version(session)
     cur_id = _clean(((cur or {}).get("exercise") or {}).get("id"))
-    if not shown_id or not cur_id or shown_id == cur_id or not cs.same_lineage(session, shown_id, cur_id):
+    if not shown_id or not cur_id or shown_id == cur_id:
         return False
     return cs.point_at(session, shown_id) is not None
 

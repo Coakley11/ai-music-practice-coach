@@ -14,7 +14,7 @@ from typing import Any, Sequence
 
 _VERBS = re.compile(r"\b(?:give|write|show|make|create|build|generate|play)\b", re.I)
 _EXERCISE = re.compile(r"\b(?:exercises?|drills?|etudes?|études?)\b", re.I)
-_NOT_MINE = re.compile(r"\bwarm[\s-]*ups?\b|\bwarmups?\b|\broutine\b|\bminutes?\b|\blick\b|\bimprovis\w*\b|\bsolo\b|\bmelody\b|"
+_NOT_MINE = re.compile(r"\bcomposition\b|\bmy\s+(?:song|tune|melody)\b|\bwarm[\s-]*ups?\b|\bwarmups?\b|\broutine\b|\bminutes?\b|\blick\b|\bimprovis\w*\b|\bsolo\b|\bmelody\b|"
                        r"\bscale\s+pattern\b|\buploaded\b|\brecording\b|\bmission\b|\binterval\b|\blong\s+tones?\b|\btongu\w*\b|"
                        r"\bfinger\w*\b|\bbreath\w*\b|\boverton\w*\b|\bvibrato\b|\bbend\w*\b", re.I)
 _WHERE = re.compile(r"\bover\s+(?:the\s+)?(?:\w+\s+){0,2}(?:section|bridge|head|verse|chorus|changes|chords|part\s+\w|[a-d]\d?\b)|"
@@ -92,6 +92,10 @@ def generate(bar_slots: Sequence[str], *, pattern: str, reference_key: str, leve
     from music_coach_ami.musical_line_placement import octave_for_midi
 
     bpb = 4.0 if str(meter or "4/4") == "4/4" else 3.0
+    low, high = int(low), int(high)
+    if high - low < 12:                       # a window too small (or inverted) for a chord's pattern: centre an octave and a half
+        mid = (low + high) // 2 if high >= low else 64
+        low, high = mid - 9, mid + 9
     degrees = PATTERNS[pattern][0]
     events: list[dict[str, Any]] = []
     prev: int | None = None
@@ -115,7 +119,11 @@ def generate(bar_slots: Sequence[str], *, pattern: str, reference_key: str, leve
             slots = _rhythm(level, pattern, length)
             seq = _pattern_pitches([_pc(names[d]) for d in use], len(slots), pattern, prev, direction, low, high)
             for (off, dur), m in zip(slots, seq):
-                name = next(names[d] for d in use if _pc(names[d]) == m % 12)
+                name = next((names[d] for d in use if _pc(names[d]) == m % 12), None)
+                if name is None:
+                    from music_theory import spell_note_in_key
+
+                    name = str(spell_note_in_key(m % 12, chord) or "C")
                 events.append({"spelled": name, "octave": octave_for_midi(name, m), "midi": m, "pitch_class": m % 12, "duration": dur,
                                "bar_index": bar, "beat": float(start + off), "chord": chord, "tone_role": "chord_tone"})
             prev = seq[-1]
