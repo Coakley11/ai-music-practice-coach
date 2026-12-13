@@ -175,3 +175,50 @@ def step(session_ref: Any, delta: int) -> dict[str, Any] | None:
     ver = st["versions"][target]
     _sync_last_exercise(session, ver)
     return ver
+
+
+# ---------------------------------------------------------------- lineage (AMI M3: live edits on Backing)
+
+
+def _versions_by_id(session_ref: Any) -> dict[str, dict[str, Any]]:
+    session = _mutable(session_ref)
+    st = _state(session) if session is not None else None
+    if not st:
+        return {}
+    return {str((v.get("exercise") or {}).get("id") or ""): v["exercise"] for v in st["versions"] if (v.get("exercise") or {}).get("id")}
+
+
+def _lineage_root(by_id: dict[str, dict[str, Any]], exercise_id: str) -> str:
+    cur, seen = str(exercise_id or ""), set()
+    while cur in by_id and cur not in seen:
+        seen.add(cur)
+        parent = str(by_id[cur].get("parent_id") or "")
+        if not parent or parent not in by_id:
+            return cur
+        cur = parent
+    return cur
+
+
+def same_lineage(session_ref: Any, a_id: str, b_id: str) -> bool:
+    """True when both exercises are versions in this owner's history descending from the same fresh request (revisions, undo and
+    redo of one exercise). A new, separate request starts a new lineage."""
+    by_id = _versions_by_id(session_ref)
+    a, b = str(a_id or ""), str(b_id or "")
+    if not a or not b or a not in by_id or b not in by_id:
+        return False
+    return _lineage_root(by_id, a) == _lineage_root(by_id, b)
+
+
+def point_at(session_ref: Any, exercise_id: str) -> dict[str, Any] | None:
+    """Make the version with this exercise id current (like undo / redo to it; nothing is dropped). None when it is not in history."""
+    session = _mutable(session_ref)
+    st = _state(session) if session is not None else None
+    want = str(exercise_id or "")
+    if not st or not want:
+        return None
+    for i, ver in enumerate(st["versions"]):
+        if str((ver.get("exercise") or {}).get("id") or "") == want:
+            st["cursor"] = i
+            _sync_last_exercise(session, ver)
+            return ver
+    return None

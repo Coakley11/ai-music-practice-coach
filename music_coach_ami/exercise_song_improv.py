@@ -920,10 +920,17 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
     from music_coach_ami import conversation_state as cs
     from music_coach_ami.exercise_revision import _response
 
+    op, unsupported = parse(question)
+    if (op or unsupported) and isinstance(session_ref, Mapping):
+        try:   # asked on Backing: "this exercise" is the one shown there (AMI M3, owner 2026-12-13)
+            from ami_backing_exercise import align_revision_target
+
+            align_revision_target(session_ref)
+        except Exception:
+            pass
     ver = cs.current_version(session_ref)
     if ver is None or not is_song_improv(ver.get("exercise")):
         return None
-    op, unsupported = parse(question)
     move = grow = None
     key_note = ""
     if unsupported == "make this line longer" or not op and not unsupported:
@@ -1025,6 +1032,14 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
              f"Version {h['cursor'] + 1} of {h['versions']} — say “undo” to go back exactly."]
     if key_note:
         steps.insert(1, key_note + ".")
+    try:   # AMI M3: asked on Backing while the exercise is shown there - it updates in place
+        from ami_backing_exercise import ACTIVE_KEY as _ACTIVE
+        from music_coach_context import resolve_coach_source_page as _page
+
+        if _page(session_ref) == "backing" and isinstance(session_ref.get(_ACTIVE), dict):
+            steps.insert(1, "Backing shows this version now - same song, section, loop, key and tempo; the backing is not restarted.")
+    except Exception:
+        pass
     diag = {**base, "generated_exercise_id": child.id, "generated_exercise": child.to_dict(), "last_exercise_stored": True,
             "version_index": h["cursor"] + 1, "version_count": h["versions"], "can_undo": h["can_undo"], "can_redo": h["can_redo"]}
     return _response(f"{lead} — built from the improvisation over {section}.", steps, next_action="Undo, redo, or ask for another change.",
