@@ -145,3 +145,14 @@ def test_the_swap_writes_only_amis_own_record_even_during_key_cycling(monkeypatc
     snapshot = copy.deepcopy({k: v for k, v in s.items() if k != abe.ACTIVE_KEY})
     assert abe.follow_current_version(s, active) is not None
     assert {k: v for k, v in s.items() if k != abe.ACTIVE_KEY} == snapshot
+
+
+def test_slower_on_backing_changes_the_marking_and_points_to_backings_bpm_control_without_writing_it():
+    s = _session()
+    _ask(s, "Give me an advanced bebop improvisation over the bridge of I'll Remember April")
+    _on_backing(s)
+    before = _backing_owned(s)
+    r = _ask(s, "Slow it down.")
+    assert r.direct_answer.startswith("**Slower:"), r.direct_answer[:120]
+    assert any("Backing's BPM control" in step for step in r.practice_steps)
+    assert _backing_owned(s) == before

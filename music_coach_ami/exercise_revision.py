@@ -429,6 +429,13 @@ def _apply_tempo(rev: Revision, session_ref: Any) -> CoachResponse:
     # tempo stored in the Open-in-Missions action is not shown to reach playback. The action is kept in step but never advertised.
     steps = [f"Play it at {new} BPM until it is clean, then bring it back up in small steps.",
              f"Say “undo that” to return to {cur} BPM."]
+    try:   # AMI M3: on Backing the band keeps Backing's own tempo - AMI does not change it (owner approval pending, 2026-12-13)
+        from music_coach_context import resolve_coach_source_page
+
+        if resolve_coach_source_page(session_ref) == "backing":
+            steps.insert(0, f"The backing band keeps Backing's tempo: set Backing's BPM control to {new} to play along at this speed.")
+    except Exception:
+        pass
     diag = {**base, "tempo_to": new, "generated_exercise_id": ex.get("id"), "generated_exercise": ex,
             "missions_tempo_updated": missions_updated, "notation_tempo": new}
     if action:
