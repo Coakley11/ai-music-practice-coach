@@ -70,6 +70,60 @@ class DiscardPreparedNeighborsTests(unittest.TestCase):
         self.assertNotIn("/u/e.wav", live)
 
 
+def _sig(band_tag: str) -> tuple:
+    return ("Wave", "Eb", "Intermediate", "Bossa nova", 120, "4/4", 2, (), 0, False, "", "x", "digest",
+            "renderer+strings+songarr3" + band_tag)
+
+
+class StaleBandNeverReentersTests(unittest.TestCase):
+    """An outdated render that finishes after an instrument change cannot re-enter the prepared keys."""
+
+    def _session(self, choices: dict) -> dict:
+        return {"_backing_instruments": {"epoch": 0, "choices": dict(choices)}}
+
+    def test_a_take_for_the_old_band_is_refused_after_a_change(self) -> None:
+        import backing_instruments as bi
+
+        session = self._session({"flute": "off"})
+        new_tag = bi.tag(bi.spec(session))
+        self.assertTrue(new_tag.startswith("+band"))
+        self.assertFalse(kc.prepared_band_is_current(session, _sig("")))        # rendered before the change
+        self.assertTrue(kc.prepared_band_is_current(session, _sig(new_tag)))
+        kc.store_prepared_cycle_audio(session, sounding_key="Eb", signature=_sig(""), static_url="/u/old-eb.wav")
+        self.assertNotIn("Eb", session.get(kc.BACKING_KEY_CYCLE_PREPARED_KEY) or {})
+        self.assertEqual(session.get("_kc_stale_band_refused"), 1)
+        kc.store_prepared_cycle_audio(session, sounding_key="Eb", signature=_sig(new_tag), static_url="/u/new-eb.wav")
+        self.assertEqual(session[kc.BACKING_KEY_CYCLE_PREPARED_KEY]["Eb"]["static_url"], "/u/new-eb.wav")
+
+    def test_after_restore_defaults_a_take_for_the_changed_band_is_refused(self) -> None:
+        import backing_instruments as bi
+
+        changed = bi.tag(bi.spec(self._session({"flute": "off"})))
+        session = self._session({})                                              # Restore Defaults: all Auto
+        self.assertFalse(kc.prepared_band_is_current(session, _sig(changed)))
+        self.assertTrue(kc.prepared_band_is_current(session, _sig("")))
+
+    def test_the_final_of_several_changes_is_the_only_band_accepted(self) -> None:
+        import backing_instruments as bi
+
+        first = bi.tag(bi.spec(self._session({"flute": "off"})))
+        final_session = self._session({"flute": "off", "trumpet": "always"})
+        final = bi.tag(bi.spec(final_session))
+        self.assertNotEqual(first, final)
+        self.assertFalse(kc.prepared_band_is_current(final_session, _sig(first)))
+        self.assertTrue(kc.prepared_band_is_current(final_session, _sig(final)))
+
+    def test_no_change_keeps_every_take_acceptable(self) -> None:
+        session = self._session({})
+        self.assertTrue(kc.prepared_band_is_current(session, _sig("")))
+        kc.store_prepared_cycle_audio(session, sounding_key="E", signature=_sig(""), static_url="/u/e.wav")
+        self.assertIn("E", session[kc.BACKING_KEY_CYCLE_PREPARED_KEY])
+        self.assertNotIn("_kc_stale_band_refused", session)
+        # Unknown signature shapes are left to the other checks.
+        self.assertTrue(kc.prepared_band_is_current(session, None))
+        self.assertTrue(kc.prepared_band_is_current(session, ()))
+
+
 class AppHookContractTests(unittest.TestCase):
     def test_an_instrument_change_while_cycling_drops_the_old_bands_prepared_keys(self) -> None:
         body = _APP[_APP.index("def _backing_instruments_changed("):]

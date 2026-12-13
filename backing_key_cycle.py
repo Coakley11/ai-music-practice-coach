@@ -10,6 +10,7 @@ plus the temporary-cycle-session correction:
 
 from __future__ import annotations
 
+import re
 import time
 from copy import deepcopy
 from typing import Any
@@ -1043,6 +1044,25 @@ def clear_key_cycle_prepared_audio(
             session.pop(LAST_PASS_ID_KEY, None)
         except Exception:
             pass
+
+
+_BAND_TAG_RE = re.compile(r"\+band\d+-[0-9a-f]{8}$")
+
+
+def prepared_band_is_current(session: dict[str, Any], signature: Any) -> bool:
+    """Whether a take's signature was rendered for the musician's current Backing instruments. The arrangement tag
+    (the signature's last part) ends with backing_instruments.tag: "" for the default band, else "+band<v>-<crc>".
+    An unknown signature shape is left to the other checks."""
+    if not isinstance(signature, tuple) or not signature:
+        return True
+    try:
+        import backing_instruments as _bi
+
+        want = _bi.tag(_bi.spec(session))
+    except Exception:
+        return True
+    m = _BAND_TAG_RE.search(str(signature[-1] or ""))
+    return (m.group(0) if m else "") == want
 
 
 def discard_prepared_neighbors(session: dict[str, Any]) -> int:
@@ -2740,6 +2760,11 @@ def store_prepared_cycle_audio(
 
         if not take_install_allowed(session, take_request):
             return
+    if not prepared_band_is_current(session, signature):
+        # A take rendered for the band before an instrument change (it was in flight when the musician changed it)
+        # never re-enters the prepared keys (owner 2026-12-13).
+        session["_kc_stale_band_refused"] = int(session.get("_kc_stale_band_refused") or 0) + 1
+        return
     key = str(sounding_key or "").strip()
     if not key:
         return
