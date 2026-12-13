@@ -900,6 +900,35 @@ def chord_vocabulary_quality(chord: str) -> str:
         return ""
 
 
+def generate_chord_tone_exercise(
+    idea: MusicalIdeaRequest,
+    bar_slots: Sequence[str],
+    *,
+    notation_instrument: str,
+    reference_key: str,
+    pattern: str,
+) -> MusicalIdeaComposition:
+    """AMI M3: a systematic chord-tone EXERCISE (arpeggios / roots and fifths / guide tones) over the section's real bars."""
+    from music_coach_ami.chord_tone_exercise import generate as _cte_generate
+
+    profile = notation_profile_for_instrument(notation_instrument)
+    low, high, _prefer = generation_window(profile, instrument=notation_instrument, register=idea.register, object_type="pattern",
+                                           difficulty=idea.difficulty or idea.level)
+    c_low, c_high = lyrical_concert_window(notation_instrument, low, high)
+    bars = int(idea.bars or len(bar_slots) or 4)
+    timeline = expand_harmony_timeline(bar_slots, bars)
+    meter = idea.meter or "4/4"
+    line = _cte_generate(timeline, pattern=pattern, reference_key=_clean(reference_key) or "C", level=_level(idea), low=c_low,
+                         high=c_high, meter=meter)
+    events = _events_from_motion_line(line, role="exercise", articulation=idea.articulation)
+    return MusicalIdeaComposition(
+        events=tuple(events), reference_key=_clean(reference_key) or "C", meter=meter, bars=bars, object_type="exercise",
+        style=f"chord_tone_exercise:{pattern}", notation_profile=apply_register_override(profile, idea.register),
+        strategy=f"chord_tone_exercise:{pattern}", tonic=_clean(reference_key) or "C", tonality="", scale_spelling=(),
+        motif_meta={"melody_source": "none", "exercise_pattern": pattern, "output_bars": bars},
+    )
+
+
 _DENSE_STYLE = ("bebop", "be-bop", "sixteenth", "16th", "fast", "run", "burn", "shred")
 
 
@@ -937,6 +966,7 @@ def generate_idea_over_chords(
     object_type: str = "phrase",
     song_title: str = "",
     song_style: str = "",
+    question: str = "",
 ) -> MusicalIdeaComposition:
     """Song-relative lick/phrase/riff over a resolved harmonic timeline."""
     obj = _clean(object_type) or _clean(idea.object_type) or "phrase"
@@ -975,15 +1005,22 @@ def generate_idea_over_chords(
         # the chord changes, mostly stepwise motion. Built in the instrument's concert window so the written part needs no folding.
         from music_coach_ami.lyrical_line import generate_lyrical_line
 
+        from music_coach_ami.lyrical_line import style_for
+
         c_low, c_high = lyrical_concert_window(notation_instrument, low, high)
-        line = generate_lyrical_line(timeline, reference_key=ref, level=lvl, low=c_low, high=c_high, seed=seed, meter=meter)
+        # The musician's words pick the style; otherwise a ballad is lyrical and anything else swings (owner 2026-12-13, 2nd brief).
+        default_style = "lyrical" if ("ballad" in str(song_style).lower() or obj == "melody") else "swing"
+        line_style = style_for(f"{question} {idea.style} {idea.rhythmic_character}", default=default_style)
+        line = generate_lyrical_line(timeline, reference_key=ref, level=lvl, low=c_low, high=c_high, seed=seed, meter=meter,
+                                     style=line_style)
         apply_phrase_articulation(line, family=family, level=lvl, object_type=obj)
         events = _events_from_motion_line(line, role=obj, articulation=idea.articulation)
         return MusicalIdeaComposition(
             events=tuple(events), reference_key=ref, meter=meter, bars=bars, object_type=obj, style=idea.style or f"song_{obj}",
-            notation_profile=apply_register_override(profile, idea.register), strategy=f"{obj}_over_chords:{lvl}:phrase_plan:lyrical",
+            notation_profile=apply_register_override(profile, idea.register),
+            strategy=f"{obj}_over_chords:{lvl}:phrase_plan:{line_style}",
             tonic=ref, tonality="", scale_spelling=(),
-            motif_meta={"melody_source": "none", "line_style": "lyrical",
+            motif_meta={"melody_source": "none", "line_style": line_style,
                         "phrase_plan": {k: plan.get(k) for k in ("phrase_len", "cadence_bars", "melody_source", "harmonic_digest")},
                         "song_title": song_title or "", "output_bars": bars},
         )

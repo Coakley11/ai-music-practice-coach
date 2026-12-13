@@ -58,6 +58,43 @@ _RHYTHMS: dict[str, dict[str, list[list[Slot]]]] = {
     },
 }
 
+# Swing / angular / scalar bars (4/4, every bar sums to four beats; syncopation by off-beat quarters, no ties).
+_EXTRA: dict[str, dict[str, list[list[Slot]]]] = {
+    "swing": {
+        "statement": [[(0.0, "rest_eighth"), (0.5, "eighth"), (1.0, "eighth"), (1.5, "quarter"), (2.5, "eighth"), (3.0, "quarter")],
+                      [(0.0, "eighth"), (0.5, "eighth"), (1.0, "eighth"), (1.5, "eighth"), (2.0, "quarter"), (3.0, "rest_quarter")],
+                      [(0.0, "rest_quarter"), (1.0, "eighth"), (1.5, "eighth"), (2.0, "eighth"), (2.5, "quarter"), (3.5, "eighth")]],
+        "develop": [[(0.0, "eighth"), (0.5, "eighth"), (1.0, "eighth"), (1.5, "eighth"), (2.0, "eighth"), (2.5, "eighth"),
+                     (3.0, "eighth"), (3.5, "eighth")],
+                    [(0.0, "quarter"), (1.0, "eighth"), (1.5, "quarter"), (2.5, "eighth"), (3.0, "eighth"), (3.5, "eighth")]],
+        "cadence": [[(0.0, "eighth"), (0.5, "quarter"), (1.5, "eighth"), (2.0, "quarter"), (3.0, "rest_quarter")],
+                    [(0.0, "eighth"), (0.5, "eighth"), (1.0, "eighth"), (1.5, "eighth"), (2.0, "half")]],
+    },
+    "angular": {
+        "statement": [[(0.0, "quarter"), (1.0, "eighth"), (1.5, "quarter"), (2.5, "eighth"), (3.0, "rest_quarter")],
+                      [(0.0, "rest_eighth"), (0.5, "quarter"), (1.5, "eighth"), (2.0, "quarter"), (3.0, "quarter")]],
+        "develop": [[(0.0, "eighth"), (0.5, "eighth"), (1.0, "quarter"), (2.0, "eighth"), (2.5, "eighth"), (3.0, "quarter")],
+                    [(0.0, "quarter"), (1.0, "quarter"), (2.0, "eighth"), (2.5, "quarter"), (3.5, "eighth")]],
+        "cadence": [[(0.0, "eighth"), (0.5, "quarter"), (1.5, "eighth"), (2.0, "half")],
+                    [(0.0, "quarter"), (1.0, "eighth"), (1.5, "eighth"), (2.0, "quarter"), (3.0, "rest_quarter")]],
+    },
+    "scalar": {
+        "statement": [[(0.0, "rest_eighth"), (0.5, "eighth"), (1.0, "eighth"), (1.5, "eighth"), (2.0, "eighth"), (2.5, "eighth"),
+                       (3.0, "eighth"), (3.5, "eighth")]],
+        "develop": [[(0.0, "eighth"), (0.5, "eighth"), (1.0, "eighth"), (1.5, "eighth"), (2.0, "eighth"), (2.5, "eighth"),
+                     (3.0, "eighth"), (3.5, "eighth")]],
+        "cadence": [[(0.0, "eighth"), (0.5, "eighth"), (1.0, "eighth"), (1.5, "eighth"), (2.0, "quarter"), (3.0, "rest_quarter")]],
+    },
+}
+
+
+def _style_rhythms(style: str, level: str) -> dict[str, list[list[Slot]]]:
+    """The bar rhythms for a style; beginners keep their simple bars in every style."""
+    if level == "beginner" or style not in _EXTRA:
+        return _RHYTHMS[level]
+    return _EXTRA[style]
+
+
 _DUR = {"whole": 4.0, "half": 2.0, "quarter": 1.0, "eighth": 0.5, "sixteenth": 0.25, "triplet_eighth": 1.0 / 3.0}
 
 
@@ -76,15 +113,42 @@ def _pc(name: str) -> int:
     return int(pitch_class_from_spelled_note(name)) % 12
 
 
-def phrase_roles(bars: int) -> list[tuple[int, str]]:
-    """(phrase index, role) per bar: four-bar phrases, a shorter phrase for a remainder."""
+# Owner 2026-12-13 (2nd brief): do not force every line into steps - each style has its own interval habits. Costs are for a
+# move of 1-2, 3-4, 5-7 and 8-9 semitones between notes that are not chord arrivals; "steps" is the share of steps the style aims at.
+STYLES: dict[str, dict[str, Any]] = {
+    "lyrical": {"move": (0.0, 0.35, 1.8, 4.5), "arrival": (0.0, 0.5, 2.0, 5.0), "leap_every": 2, "steps": (0.5, 0.72), "reach": 5},
+    "swing": {"move": (0.25, 0.0, 0.9, 3.0), "arrival": (0.0, 0.3, 1.4, 4.0), "leap_every": 1, "steps": (0.4, 0.65), "reach": 7},
+    "angular": {"move": (1.4, 0.4, 0.0, 0.6), "arrival": (0.8, 0.2, 0.0, 1.0), "leap_every": 1, "steps": (0.15, 0.4), "reach": 10},
+    "scalar": {"move": (0.0, 3.0, 8.0, 12.0), "arrival": (0.0, 1.5, 6.0, 12.0), "leap_every": 0, "steps": (0.85, 1.0), "reach": 2},
+}
+STYLE_WORDS = (("scalar", ("scalar", "scale-wise", "scalewise", "stepwise", "scale run")),
+               ("angular", ("angular", "wide interval", "wide-interval", "intervallic", "leapy", "modern", "fourths")),
+               ("lyrical", ("lyrical", "ballad", "singable", "melodic", "song-like", "vocal")))
+
+# Phrase plans (four bars). The statement's motif returns as a sequence ("answer") in different places, so phrases differ.
+_PLANS = (["statement", "answer", "develop", "cadence"], ["statement", "develop", "answer", "cadence"],
+          ["statement", "answer", "answer", "cadence"])
+# Arch per phrase: where the peak falls (fraction of the phrase), or a falling-then-rising shape.
+_SHAPES = ((0.6, False), (0.35, False), (0.8, False), (0.5, True))
+
+
+def style_for(words: str, default: str = "swing") -> str:
+    low = str(words or "").lower()
+    for name, keys in STYLE_WORDS:
+        if any(k in low for k in keys):
+            return name
+    return default
+
+
+def phrase_roles(bars: int, seed: int = 0) -> list[tuple[int, str]]:
+    """(phrase index, role) per bar: four-bar phrases (their plan varies with the phrase), a shorter phrase for a remainder."""
     roles: list[tuple[int, str]] = []
     b = 0
     p = 0
     while b < bars:
         left = bars - b
         if left >= 4:
-            plan = ["statement", "answer", "develop", "cadence"]
+            plan = list(_PLANS[(seed + p * (1 + seed % 2)) % len(_PLANS)]) if p % 4 != 0 else list(_PLANS[0])
         elif left == 3:
             plan = ["statement", "answer", "cadence"]
         elif left == 2:
@@ -126,10 +190,12 @@ def _chord_at(token: str, beat: float, bpb: float) -> str:
     return _active_chord_at_beat(str(token), beat, beats_per_bar=bpb)
 
 
-def _arc(t: float) -> float:
-    """0 at the phrase start, 1 at the peak (about 60 % through), back to about 0.15 at the end."""
+def _arc(t: float, peak: float = 0.6, invert: bool = False) -> float:
+    """0 at the phrase start, 1 at the peak, back to about 0.15 at the end; ``invert`` starts high, dips and rises again."""
     t = min(1.0, max(0.0, t))
-    return math.sin(math.pi * 0.5 * t / 0.6) if t <= 0.6 else 0.15 + 0.85 * math.cos(math.pi * 0.5 * (t - 0.6) / 0.4)
+    peak = min(0.9, max(0.2, peak))
+    v = math.sin(math.pi * 0.5 * t / peak) if t <= peak else 0.15 + 0.85 * math.cos(math.pi * 0.5 * (t - peak) / (1 - peak))
+    return 1.0 - 0.8 * v if invert else v
 
 
 def _spell(pc: int, vocab: _Vocab, *, toward: str = "", below: bool = True) -> str:
@@ -148,7 +214,9 @@ def _spell(pc: int, vocab: _Vocab, *, toward: str = "", below: bool = True) -> s
 
 class LyricalLine:
     def __init__(self, timeline: Sequence[str], *, reference_key: str, level: str, low: int, high: int, seed: int = 0,
-                 meter: str = "4/4"):
+                 meter: str = "4/4", style: str = "lyrical"):
+        self.style = style if style in STYLES else "lyrical"
+        self.cfg = STYLES[self.style]
         self.timeline = [str(t) for t in timeline]
         self.ref = reference_key
         self.lvl = _level(level)
@@ -164,8 +232,8 @@ class LyricalLine:
 
     # ---- rhythm -------------------------------------------------------------------------------------------------------------
     def rhythm(self) -> list[dict[str, Any]]:
-        lib = _RHYTHMS[self.lvl]
-        roles = phrase_roles(len(self.timeline))
+        lib = _style_rhythms(self.style, self.lvl)
+        roles = phrase_roles(len(self.timeline), self.seed)
         motif_choice: dict[int, int] = {}
         slots: list[dict[str, Any]] = []
         statement_of: dict[int, list[Slot]] = {}
@@ -206,7 +274,10 @@ class LyricalLine:
     def _desired(self, slot: dict[str, Any], phrase_base: dict[int, int]) -> float:
         span = self.high - self.low
         lift = {"beginner": 0.45, "intermediate": 0.62, "advanced": 0.7}[self.lvl] * span
-        return phrase_base[slot["phrase"]] + lift * _arc(slot.get("t", 0.0))
+        peak, invert = _SHAPES[(self.seed + slot["phrase"] * 3) % len(_SHAPES)] if slot["phrase"] else _SHAPES[0]
+        if self.style == "scalar":
+            peak, invert = (0.95, False) if (slot["phrase"] + self.seed) % 2 == 0 else (0.5, True)
+        return phrase_base[slot["phrase"]] + lift * _arc(slot.get("t", 0.0), peak, invert)
 
     def _anchor(self, slot: dict[str, Any], prev: int | None, gap: int, desired: float, *, phrase_end: bool,
                 chord_changed: bool) -> int:
@@ -225,7 +296,8 @@ class LyricalLine:
                 move = abs(m - prev)
                 reach = 2 * (gap + 1) + 1
                 if gap == 0:
-                    score += 0 if move <= 2 else 1.5 if move <= 4 else 4 if move <= 7 else 9
+                    a12, a34, a57, a89 = self.cfg["arrival"]
+                    score += a12 if move <= 2 else a34 if move <= 4 else a57 if move <= 7 else a89 if move <= 9 else 12
                 elif move > reach:
                     score += 3 + (move - reach)
                 if move == 0:
@@ -258,7 +330,8 @@ class LyricalLine:
                     out.append(m)
                     pp, p = p, m
                     continue
-            cands = [m for m in range(max(self.low, p - 4), min(self.high, p + 4) + 1) if m != p]
+            reach = int(self.cfg["reach"])
+            cands = [m for m in range(max(self.low, p - reach), min(self.high, p + reach) + 1) if m != p]
             pool = [m for m in cands if m % 12 in v.scale_pcs]
             short_offbeat = _beats(s["dur"]) <= 0.5 and float(s["beat"]) % 1.0 != 0.0
             if remaining == 1 and self.lvl != "beginner" and short_offbeat:
@@ -269,7 +342,14 @@ class LyricalLine:
             best = None
             for m in pool:
                 step = abs(m - p)
-                score = 0.0 if step <= 2 else 1.6 if step <= 4 else 4.0
+                c12, c34, c57, c89 = self.cfg["move"]
+                score = c12 if step <= 2 else c34 if step <= 4 else c57 if step <= 7 else c89
+                if float(s["beat"]) in (0.0, 2.0) and m % 12 not in v.tone_pcs:
+                    score += 1.5                                       # beats 1 and 3 belong to the chord, even inside a run
+                if self.style == "angular" and m % 12 not in v.tone_pcs and step > 2:
+                    score += 0.8                                       # wide intervals between chord tones, not random notes
+                if self.style == "scalar" and (target - p) * (m - p) < 0 and abs(target - p) > 0:
+                    score += 2.5                                       # a run keeps its direction
                 dist = abs(target - m)
                 if dist > 2 * remaining + 1:
                     score += 3.0 + (dist - 2 * remaining)
@@ -370,9 +450,10 @@ class LyricalLine:
             else:
                 target = last if last is not None else int(self.low + span * 0.4)
             prev_note = slots[notes[k - 1]] if k else None
-            leap_first = (self.lvl != "beginner" and prev_note is not None and slots[run[0]]["role"] == "develop"
+            every = int(self.cfg["leap_every"])
+            leap_first = (self.lvl != "beginner" and every > 0 and prev_note is not None and slots[run[0]]["role"] == "develop"
                           and prev_note["bar"] == slots[run[0]]["bar"] and prev_note["beat"] == 0.0
-                          and (slots[run[0]]["phrase"] + self.seed) % 2 == 0)
+                          and (slots[run[0]]["phrase"] + self.seed) % every == 0)
             filled = self._fill(last if last is not None else target, target, [slots[j] for j in run],
                                 [self._desired(slots[j], phrase_base) for j in run], last2, leap_first=leap_first)
             for j, m in zip(run, filled):
@@ -415,15 +496,16 @@ class LyricalLine:
 
 
 def generate_lyrical_line(timeline: Sequence[str], *, reference_key: str, level: str, low: int, high: int, seed: int = 0,
-                          meter: str = "4/4") -> list[dict[str, Any]]:
-    """Several candidate lines (different motif choices) are built and the most singable one is kept - see ``line_quality``."""
-    from music_coach_ami.line_quality import lyrical_score
+                          meter: str = "4/4", style: str = "lyrical") -> list[dict[str, Any]]:
+    """Several candidate lines (different motif and phrase choices) are built and the one that best fits the STYLE is kept - see
+    ``line_quality.style_score`` (a lyrical line aims at mostly steps, an angular one at mostly skips; neither just minimises)."""
+    from music_coach_ami.line_quality import style_score
 
     best = None
     for k in range(4):
         line = LyricalLine(timeline, reference_key=reference_key, level=level, low=low, high=high, seed=seed + k * 7,
-                           meter=meter).generate()
-        score = lyrical_score(line)
+                           meter=meter, style=style).generate()
+        score = style_score(line, STYLES.get(style, STYLES["lyrical"])["steps"])
         if best is None or score > best[0]:
             best = (score, line)
     assert best is not None

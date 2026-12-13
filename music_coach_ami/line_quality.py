@@ -127,3 +127,28 @@ def lyrical_acceptance(events: Iterable[Any]) -> list[str]:
     if m["range"] < 7:
         problems.append("the line hardly moves")
     return problems
+
+
+def style_score(events: Iterable[Any], steps: tuple[float, float] = (0.55, 0.85)) -> float:
+    """How well a line fits a style (owner 2026-12-13, 2nd brief: expressive phrasing, not the smallest intervals). The share of steps
+    should sit INSIDE the style's band - above it is as wrong as below it - and a line that mixes steps, thirds, fourths and the odd
+    larger interval scores better than one that only ever does one thing (except a scalar run, which is meant to)."""
+    m = metrics(events)
+    if not m["notes"]:
+        return -99.0
+    lo, hi = steps
+    sr = m["step_ratio"]
+    score = -5.0 * max(0.0, lo - sr, sr - hi)
+    evs = list(events)
+    mids = [x for x in (_midi(e) for e in evs) if x is not None]
+    absiv = [abs(b - a) for a, b in zip(mids, mids[1:])]
+    if lo < 0.8 and absiv:
+        classes = [sum(1 for x in absiv if a <= x <= b) / len(absiv) for a, b in ((1, 2), (3, 4), (5, 7), (8, 11))]
+        score += 0.4 * sum(1 for c in classes if c >= 0.05)
+    score += 2.0 * m["strong_beat_chord_tone_ratio"] + 1.5 * m["chord_change_guide_tone_ratio"]
+    score += 0.5 if m["rests"] else -1.0
+    score -= 2.0 * m["octave_leaps"] + 3.0 * m["repeated_ratio"] + 2.5 * m["trill_ratio"]
+    score -= (0.5 if lo >= 0.45 else 0.15) * m["unfilled_leaps"]
+    score -= 2.0 if m["range"] < 7 else 0.0
+    score -= 0.3 * max(0, m["longest_one_way_run"] - (14 if lo >= 0.8 else 7))
+    return round(score, 4)
