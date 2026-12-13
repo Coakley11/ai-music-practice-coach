@@ -1215,7 +1215,18 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     lick_meta = dict(getattr(composition, "motif_meta", None) or {})
     motif_bars = int(lick_meta.get("motif_bars") or 0)
     core_word = "motif" if re.search(r"\bmotif", q_text, re.I) else "lick"
-    if obj == "lick" and motif_bars and idea.song_relative and section_display:
+    # A short lick (2-4 bars, owner 2026-12-13) is ONE phrase: say its real length and where it sits, not the core motif's length.
+    lick_bars = int(composition.bars or idea.bars or 0)
+    short_lick = obj == "lick" and 0 < lick_bars <= 4
+    short_where = (f"{section_display}, bars {ami_passage.first_bar}–{ami_passage.last_bar}"
+                   if short_lick and ami_passage is not None and ami_passage.last_bar - ami_passage.first_bar + 1 == lick_bars else section_display)
+    if short_lick and idea.song_relative and section_display:
+        direct = f"**{lick_bars}-bar {core_word} over {short_where}**"
+        if motif_bars and motif_bars < lick_bars:
+            direct += (f"\n\nIt opens with a {motif_bars}-bar idea, then develops it and resolves in bar {lick_bars}.")
+        if written_note:
+            direct = f"{direct}\n\n{written_note}"
+    elif obj == "lick" and motif_bars and idea.song_relative and section_display:
         core_label = f"{motif_bars} bar{'s' if motif_bars != 1 else ''}"
         direct = (
             f"**Core {core_word} — {core_label}**\n\n"
@@ -1271,9 +1282,12 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
             else:
                 kind = "adapted motif"
             move_lines.append(f"{span}: {kind}")
+        head = (f"**{lick_bars}-bar {core_word} over {short_where}** — learn it as one phrase, beginning to resolution."
+                if short_lick else
+                f"**Core {core_word} — {motif_bars} bar{'s' if motif_bars != 1 else ''}** — learn this compact idea first.")
         steps = [
-            f"**Core {core_word} — {motif_bars} bar{'s' if motif_bars != 1 else ''}** — learn this compact idea first.",
-            f"**How it moves through {section_display}**",
+            head,
+            f"**How it moves through {short_where if short_lick else section_display}**",
             *move_lines,
             f"Use a comfortable register on **{display_inst}**.",
             "**How to play it**",

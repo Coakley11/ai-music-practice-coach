@@ -174,9 +174,12 @@ def test_a_warm_up_is_still_a_warm_up_and_an_exercise_is_not():
     assert "warmup" in r.direct_answer.lower()
     r2, ex = _run("Give me an arpeggio exercise over the bridge")
     assert "warmup" not in r2.direct_answer.lower() and ex["provenance"]["object_type"] == "exercise"
-    # a guide-tone exercise over a song stays the song warm-up engine's verified guide-tone exercise (owner brief, Slice 2a)
-    r3, _ = _run("Give me a guide-tone exercise over the bridge")
-    assert r3.source_solver == "AdaptiveWarmup" and r3.notation_abc
+    # owner 2026-12-13 (guide-tone decision): a guide-tone EXERCISE over a section is notation over its chords, not the 10-minute warm-up;
+    # asking for a warm-up still gets the warm-up engine (tests/test_ami_m3_guide_tones.py has the detail)
+    r3, ex3 = _run("Give me a guide-tone exercise over the bridge")
+    assert r3.source_solver != "AdaptiveWarmup" and r3.notation_abc and ex3["provenance"]["object_type"] == "exercise"
+    r4, _ = _run("Give me a 10-minute guide-tone warm-up over the bridge")
+    assert r4.source_solver == "AdaptiveWarmup"
 
 
 # --------------------------------------------------------------------------------------------------------------------- licks

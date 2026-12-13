@@ -203,6 +203,42 @@ def op_smoother(ex: Any) -> tuple[list[Any], str, dict[str, Any]]:
     return out, summary, {"before": before, "after": after}
 
 
+def exercise_pattern(ex: Any) -> str:
+    """The chord-tone EXERCISE pattern of ``ex`` ("guide_tones", "root_fifth", "arpeggio", ...), or "" for any other line."""
+    prov = getattr(ex, "provenance", None) or {}
+    style = str(prov.get("style") or getattr(ex, "style", "") or "")
+    return style.split(":", 1)[1] if style.startswith("chord_tone_exercise:") else ""
+
+
+def op_exercise_smoother(ex: Any, degrees: tuple[str, ...]) -> tuple[list[Any], str, dict[str, Any]]:
+    """A chord-tone EXERCISE made smoother stays that exercise: every note keeps one of the pattern's degrees (a guide-tone line stays
+    thirds and sevenths); only WHICH of them and which octave are re-chosen so each chord is reached by the smallest move - a seventh
+    resolving down a half step to the next chord's third, a common tone held across the change. Rhythm unchanged."""
+    si = _si()
+    (lo, hi) = si._bounds(ex)
+    events = si._concert(ex)
+    before = _line_stats(events)
+    idx = sounding(events)
+    prev_of = {b: a for a, b in zip(idx, idx[1:])}
+
+    def allowed(i: int, e: Any) -> set[int]:
+        return {p for p in (degree_pc(e.chord, d) for d in degrees) if p is not None} or set(si._chord_tones(e.chord))
+
+    def rep_cost(i: int) -> float:
+        # the same note twice under ONE chord skips the exercise's other degree; held across a chord change it is good voice leading
+        p = prev_of.get(i)
+        return 3.0 if p is not None and events[p].chord == events[i].chord else 0.2
+
+    pitches = realize(events, lo=lo, hi=hi, allowed=allowed, identity=0.03, keep_pc=0.0, repeat_cost=rep_cost)
+    out = _rebuild(ex, events, pitches)
+    after = _line_stats(out)
+    if _same_pitches(events, out) or after["mean_interval"] >= before["mean_interval"] - 0.05:
+        raise Refused("it already moves as smoothly as these chord tones allow - each chord is reached by the smallest move")
+    names = " and ".join(DEGREE_NAMES[d] + "s" for d in degrees)
+    return out, (f"smoother voice leading: average move {before['mean_interval']:.1f} -> {after['mean_interval']:.1f} semitones; every "
+                 f"note is still one of its chord's {names}"), {"before": before, "after": after, "degrees": list(degrees)}
+
+
 def op_chord_start(ex: Any, degree: str) -> tuple[list[Any], str, dict[str, Any]]:
     """The FIRST note played under every chord (including a chord that changes in the middle of a bar) becomes that chord's
     ``degree`` - its own third (minor or major), fifth, seventh or root; the notes between are re-connected smoothly. Only those

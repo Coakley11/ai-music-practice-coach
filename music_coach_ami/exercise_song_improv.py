@@ -987,12 +987,27 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
 
             want = _mr.parse(question) or {}
             op = "m3_" + str(want.get("op"))
-            if want.get("op") == "smoother":
+            # A chord-tone EXERCISE (guide tones, roots and fifths, arpeggios) is systematic: "smoother" keeps its pattern's degrees on
+            # every note, and "use roots and fifths instead" re-patterns every note - neither turns it into a free line.
+            cte_pattern = _mr.exercise_pattern(parent)
+            if want.get("op") == "smoother" and cte_pattern:
+                from music_coach_ami.chord_tone_exercise import PATTERNS as _CTE_PATTERNS
+
+                degs = tuple(parent.provenance.get("exercise_degrees") or _CTE_PATTERNS.get(cte_pattern, (("3", "7"),))[0])
+                concert, summary, extra = _mr.op_exercise_smoother(parent, degs)
+            elif want.get("op") == "smoother":
                 concert, summary, extra = _mr.op_smoother(parent)
             elif want.get("op") == "chord_start":
                 concert, summary, extra = _mr.op_chord_start(parent, want["degree"])
             elif want.get("op") == "chord_tones":
-                concert, summary, extra = _mr.op_chord_tones(parent, want.get("degrees"), every_note=bool(want.get("every_note")))
+                concert, summary, extra = _mr.op_chord_tones(parent, want.get("degrees"),
+                                                             every_note=bool(want.get("every_note")) or bool(cte_pattern))
+                if cte_pattern:   # the new version IS that exercise now, so a later "smoother" keeps ITS degrees
+                    degs = tuple(want.get("degrees") or ("R", "3", "5", "7"))
+                    new_pat = {("R", "5"): "root_fifth", ("5", "R"): "root_fifth", ("3", "7"): "guide_tones", ("7", "3"): "guide_tones",
+                               ("R",): "roots", ("3",): "thirds", ("R", "3", "5", "7"): "arpeggio"}.get(degs, cte_pattern)
+                    extra = {**extra, "_prov": {**dict(extra.get("_prov") or {}), "style": f"chord_tone_exercise:{new_pat}",
+                                                "exercise_degrees": list(degs)}}
             elif want.get("op") == "scalar":
                 concert, summary, extra = _mr.op_scalar(parent, want.get("direction") or "")
             elif want.get("op") == "outside":

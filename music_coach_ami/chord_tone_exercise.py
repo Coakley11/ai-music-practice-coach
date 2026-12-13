@@ -20,6 +20,10 @@ _NOT_MINE = re.compile(r"\bcomposition\b|\bmy\s+(?:song|tune|melody)\b|\bwarm[\s
 _WHERE = re.compile(r"\bover\s+(?:the\s+)?(?:\w+\s+){0,2}(?:section|bridge|head|verse|chorus|changes|chords|part\s+\w|[a-d]\d?\b)|"
                     r"\bover\s+(?:the\s+)?(?:bridge|verse|chorus|head|intro|outro|a\s+section|b\s+section)\b|"
                     r"\b(?:each|every)\s+chord\b|\bthrough\s+the\s+changes\b", re.I)
+# a named song section (not "chords"): what a guide-tone exercise must point at to be claimed here
+_SECTION = re.compile(r"\bover\s+(?:the\s+)?(?:\w+\s+){0,2}(?:section|bridge|head|verse|chorus|part\s+\w|[a-d]\d?)\b|"
+                      r"\b(?:the|this)\s+(?:bridge|chorus|verse|head)\b", re.I)
+_SPAN = re.compile(r"\bnext\b|\bthese\b|\b(?:two|three|four|\d)\s+chords?\b|\bover\s+(?:an?\s+)?[A-G][#b]?(?:m(?:aj)?|dim|aug|sus|\d)", re.I)
 PATTERNS = {
     "root_fifth": (("R", "5"), "roots and fifths"),
     "guide_tones": (("3", "7"), "thirds and sevenths (guide tones)"),
@@ -38,9 +42,12 @@ def detect(question: str) -> dict[str, Any] | None:
     if re.search(r"\broots?\b.*\bfifths?\b|\bfifths?\b.*\broots?\b|\b1\s*(?:and|&|-)\s*5\b", low):
         pattern = "root_fifth"
     elif re.search(r"\bguide[\s-]*tones?\b|\bthirds?\b|\b3rds?\b|\bsevenths?\b|\b7ths?\b", low):
-        # Guide-tone exercises over a song are the song warm-up engine's (owner brief, Slice 2a: verified against the chart, with
-        # its own revisions) - not claimed here.
-        return None
+        # Owner 2026-12-13 (guide-tone decision): a guide-tone EXERCISE over a song SECTION is real notation over that section's
+        # chords, not the 10-minute warm-up. A warm-up / routine / minutes wording stays the warm-up engine's (_NOT_MINE above),
+        # and a span ("the next two chords", "these chords", "over Dm7 to G7") stays the span guide-tone engine's.
+        if not _SECTION.search(q) or _SPAN.search(q):
+            return None
+        pattern = "guide_tones"
     elif re.search(r"\barpeggi\w*\b|\bchord[\s-]*tones?\b", low):
         pattern = "arpeggio"
     elif re.search(r"\b(?:just|only)\s+(?:the\s+)?roots?\b", low):

@@ -577,8 +577,12 @@ class LickMotifArchitectureTests(unittest.TestCase):
         self.assertIsNotNone(resp)
         assert resp is not None
         md = resp.composed_markdown()
-        self.assertIn("Core lick", md)
+        # owner 2026-12-13: a lick is a short 2-4 bar phrase, and its title and explanation say its REAL bar count
+        bars = int((resp.diagnostics.get("generated_exercise") or {}).get("bars") or 0)
+        self.assertIn(bars, (2, 3, 4))
+        self.assertIn(f"{bars}-bar lick over Part A", md)
         self.assertIn("How it moves through Part A", md)
+        self.assertNotIn("Core lick", md)
         self.assertNotIn("motif_interval_shape", md)
         self.assertNotIn("rhythmic_fingerprint", md)
         self.assertNotIn("harmonic_adaptation", md)
