@@ -784,9 +784,10 @@ _UNSUPPORTED = [
     ("move it to another register", re.compile(r"\bhigher\b|\blower\b|\boctave\b", re.I)),
     ("make this line longer", re.compile(r"\b(?:extend|lengthen|stretch)\b|\blonger\b|\b(?:to|into)\s+(?:an?\s+)?(?:\d{1,2}|two|three|four|"
                                          r"five|six|seven|eight|nine|ten|twelve|sixteen)[\s-]*bars?\b", re.I)),
-    ("make it ascend", re.compile(r"\bascend(?:ing)?\b", re.I)),
 ]
-SUPPORTED_TEXT = ("make it harder (busier rhythm) or easier (fewer, longer notes), use more sixteenth notes, add chromatic approach notes, "
+SUPPORTED_TEXT = ("make it smoother (better voice leading), start every chord on its third / fifth / seventh / root, use thirds and "
+                  "sevenths (or only chord tones), make it more scalar or ascend / descend through the chords, add some outside tension, "
+                  "make it harder (busier rhythm) or easier (fewer, longer, simpler notes), use more sixteenth notes, add chromatic approach notes, "
                   "start each phrase on the third, keep the rhythm and change the notes (another variation), make it descending, "
                   "transpose it to another key (the chords move with it), extend it into more bars of its section, explain why the notes "
                   "fit, undo, redo")
@@ -806,6 +807,10 @@ def parse(question: str) -> tuple[str, str]:
         return "", ""
     if re.search(r"\b(?:slower|faster|tempo|bpm)\b", q, re.I):
         return "", ""
+    from music_coach_ami import musical_revisions as _mr
+
+    if _mr.parse(q) is not None and not re.search(r"\bphrases?\b", q, re.I):
+        return "m3", ""
     for op, rx in _ASK_OP:
         if rx.search(q):
             return op, ""
@@ -970,6 +975,29 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
                 summary = summary + "; " + inst_note[0].lower() + inst_note[1:]
             if key_note:
                 extra = {**extra, "_prov": {**dict(extra.get("_prov") or {}), "key_request": move.get("frame")}}
+        elif op == "m3":
+            from music_coach_ami import musical_revisions as _mr
+
+            want = _mr.parse(question) or {}
+            op = "m3_" + str(want.get("op"))
+            if want.get("op") == "smoother":
+                concert, summary, extra = _mr.op_smoother(parent)
+            elif want.get("op") == "chord_start":
+                concert, summary, extra = _mr.op_chord_start(parent, want["degree"])
+            elif want.get("op") == "chord_tones":
+                concert, summary, extra = _mr.op_chord_tones(parent, want.get("degrees"), every_note=bool(want.get("every_note")))
+            elif want.get("op") == "scalar":
+                concert, summary, extra = _mr.op_scalar(parent, want.get("direction") or "")
+            elif want.get("op") == "outside":
+                concert, summary, extra = _mr.op_outside(parent)
+            else:
+                raise Refused("I could not tell which change you meant")
+        elif op == "easier":
+            from music_coach_ami import musical_revisions as _mr
+
+            concert, summary, extra = op_easier(parent)
+            concert = _mr.op_simplify_pitches(parent, list(concert))
+            summary += "; strong beats are on chord tones, chromatic notes are gone and the line was reconnected by step"
         else:
             concert, summary, extra = OPS["sixteenths" if op == "harder" else op](parent)
         child = _derive(parent, concert, op, summary, extra)
@@ -986,7 +1014,10 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
     lead = {"harder": "**A harder version** — busier rhythm", "sixteenths": "**More sixteenth notes**",
             "start_third": "**Each phrase now starts on the third**", "new_notes": "**Same rhythm, new notes**",
             "descending": "**Descending version**", "easier": "**An easier version** — fewer, longer notes",
-            "chromatic": "**With chromatic approach notes**", "transpose": "**Transposed**", "extend": "**Longer phrase**"}[op]
+            "chromatic": "**With chromatic approach notes**", "transpose": "**Transposed**", "extend": "**Longer phrase**",
+            "m3_smoother": "**Smoother**", "m3_chord_start": "**Every chord starts on the note you asked for**",
+            "m3_chord_tones": "**Chord-tone version**", "m3_scalar": "**Scalar version**",
+            "m3_outside": "**With outside tension that resolves**"}[op]
     steps = [f"Changed: {summary}.", f"Kept: the section ({section}), " + ("the chord progression (moved with the line), " if op == "transpose"
                                                                           else "the chords, ") + "the bar lines" +
              ("" if op in ("sixteenths", "harder", "easier") else ", every note's rhythm") + "."
