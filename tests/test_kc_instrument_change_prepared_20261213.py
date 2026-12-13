@@ -138,6 +138,22 @@ class AppHookContractTests(unittest.TestCase):
         self.assertIn('_backing_instruments_changed(reason="backing_instruments_restore")', _APP)
 
 
+class StaleControlCallbackContractTests(unittest.TestCase):
+    def test_a_control_drawn_before_restore_cannot_bring_old_choices_back(self) -> None:
+        # Trace kcfix-kc (12-13): Restore cleared the choices at 1753 s; 7 s later three controls drawn before it
+        # reported their old values and re-applied flute Off / trumpet / clarinet while the page showed Auto.
+        body = _APP[_APP.index("def _on_backing_instrument_change("):]
+        body = body[: body.index("\ndef ", 10)]
+        guard = body.index("if widget_key != _backing_instruments_widget_key(instrument):")
+        self.assertLess(guard, body.index("_bi.set_choice("))
+        self.assertIn("return", body[guard: body.index("picked = st.session_state.get(widget_key)")])
+        # Restore gives every control a new key (the nonce), which is what makes the old ones stale.
+        restore = _APP[_APP.index("def _on_backing_instruments_restore("):]
+        restore = restore[: restore.index("\ndef ", 10)]
+        self.assertIn("_BACKING_INSTRUMENTS_NONCE_KEY", restore)
+        self.assertIn("_BACKING_INSTRUMENTS_NONCE_KEY", _APP[_APP.index("def _backing_instruments_widget_key("):][:600])
+
+
 class PageForgetsUnlistedNeighborContractTests(unittest.TestCase):
     def test_a_neighbor_the_server_no_longer_lists_is_forgotten(self) -> None:
         note = _js_function(_KC, "noteCmdNeighbors")
@@ -146,7 +162,10 @@ class PageForgetsUnlistedNeighborContractTests(unittest.TestCase):
         for url, key in (("nextUrl", "nextSounding"), ("followingUrl", "followingSounding"),
                          ("aheadUrl", "aheadSounding"), ("prevUrl", "prevSounding")):
             self.assertIn(f"['{url}', '{key}']", live)
-        self.assertIn("!kcUrlIsLive(state[p[0]])", live)
+        # Compared by file name (the arrangement digest), never when the list is empty.
+        self.assertIn("split('/').pop()", live)
+        self.assertIn("if (liveNames.length) {{", live)
+        self.assertIn("liveNames.indexOf(name) === -1", live)
         self.assertIn("state[p[0]] = '';", live)
         self.assertIn("state[p[1]] = '';", live)
 

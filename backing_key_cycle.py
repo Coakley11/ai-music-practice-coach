@@ -6552,19 +6552,27 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           parentWin.__kcLiveUrls = cmd.liveUrls.map((u) => String(u || '')).filter(Boolean);
           // A neighbour the server no longer lists was prepared for a band that changed (Backing instruments while
           // cycling, owner 2026-12-13): forget it, so the end of this pass waits for the new take (late-take wait)
-          // instead of playing the old arrangement.
-          [['nextUrl', 'nextSounding'], ['followingUrl', 'followingSounding'], ['aheadUrl', 'aheadSounding'],
-           ['prevUrl', 'prevSounding']].forEach((p) => {{
-            if (state[p[0]] && !kcUrlIsLive(state[p[0]])) {{
-              try {{
-                parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
-                parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'neighbor_not_live_dropped', role: p[0],
-                  key: String(state[p[1]] || ''), url: String(state[p[0]]).slice(-40) }});
-              }} catch (eDl) {{}}
-              state[p[0]] = '';
-              state[p[1]] = '';
-            }}
-          }});
+          // instead of playing the old arrangement. Compared by file name: a take's name is the digest of its
+          // arrangement signature (publish_cycle_wav_static_url), so a band change is a new name, while the same take
+          // listed under another folder is not dropped. An empty list says nothing (as in retireUnlistedParked).
+          const liveNames = parentWin.__kcLiveUrls.map((u) => String(u).split('?')[0].split('/').pop());
+          if (liveNames.length) {{
+            [['nextUrl', 'nextSounding'], ['followingUrl', 'followingSounding'], ['aheadUrl', 'aheadSounding'],
+             ['prevUrl', 'prevSounding']].forEach((p) => {{
+              const name = state[p[0]] ? String(state[p[0]]).split('?')[0].split('/').pop() : '';
+              if (name && liveNames.indexOf(name) === -1) {{
+                try {{
+                  parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
+                  parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'neighbor_not_live_dropped', role: p[0],
+                    key: String(state[p[1]] || ''), url: String(state[p[0]]).slice(-40), liveN: liveNames.length,
+                    live: liveNames.slice(0, 8).join(','), cmdSounding: String(cmd.sounding || ''),
+                    cmdNext: String(cmd.nextSounding || '') }});
+                }} catch (eDl) {{}}
+                state[p[0]] = '';
+                state[p[1]] = '';
+              }}
+            }});
+          }}
           retireUnlistedParked();
         }}
         ensureNeighborDecode();

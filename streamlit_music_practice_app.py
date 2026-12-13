@@ -4899,6 +4899,10 @@ def _backing_instruments_changed(reason: str = "backing_instruments") -> None:
 def _on_backing_instrument_change(instrument: str, widget_key: str) -> None:
     import backing_instruments as _bi
 
+    if widget_key != _backing_instruments_widget_key(instrument):
+        # A control drawn before Restore Defaults (or a guitar-seat redraw) reporting its old value late -- seen while
+        # Key Cycling reruns the page: it must not bring the old choices back (owner 2026-12-13).
+        return
     picked = st.session_state.get(widget_key)
     value = next((k for k, lab in _bi.LABELS.items() if lab == picked), _bi.AUTO)
     if picked is None:  # a second click on the chosen setting clears it: that is Auto
