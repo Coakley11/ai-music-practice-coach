@@ -27108,6 +27108,7 @@ elif _studio_page == "backing":
                             from backing_key_cycle import (
                                 ensure_prepared_cycle_chart,
                                 prepared_cycle_chart_html,
+                                prepared_cycle_signature,
                                 prepared_cycle_static_url,
                                 store_prepared_cycle_audio,
                             )
@@ -27135,9 +27136,13 @@ elif _studio_page == "backing":
                                         for c in (_bl or [])
                                         if str(c or "").strip()
                                     ]
+                                # Reuse the prepared entry only when it IS this cached take: its file name is the
+                                # digest of the signature it was published for, so an entry prepared for another
+                                # band (Backing instruments, 2026-12-13) must not be relabelled with this signature
+                                # -- the cached take is published under its own name below instead.
                                 if prepared_cycle_static_url(
                                     ss, tgt, require_loops=_want_loops
-                                ):
+                                ) and prepared_cycle_signature(ss, str(tgt)) == _hit_sig:
                                     try:
                                         if (
                                             not prepared_cycle_chart_html(ss, str(tgt))

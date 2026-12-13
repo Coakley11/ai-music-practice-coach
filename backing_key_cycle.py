@@ -1065,6 +1065,13 @@ def prepared_band_is_current(session: dict[str, Any], signature: Any) -> bool:
     return (m.group(0) if m else "") == want
 
 
+def prepared_cycle_signature(session: dict[str, Any], sounding_key: str) -> Any:
+    """The signature the prepared take for ``sounding_key`` was published for (None when none is prepared)."""
+    bag = session.get(BACKING_KEY_CYCLE_PREPARED_KEY)
+    entry = bag.get(str(sounding_key or "").strip()) if isinstance(bag, dict) else None
+    return entry.get("signature") if isinstance(entry, dict) else None
+
+
 def discard_prepared_neighbors(session: dict[str, Any]) -> int:
     """The band changed while the cycle plays (Backing instruments, owner 2026-12-13): the take sounding now finishes
     as it is, and every other prepared key -- arranged for the old band -- is dropped so the prefetch prepares it

@@ -177,3 +177,61 @@ class PageForgetsUnlistedNeighborContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TakeNameIdentityTests(unittest.TestCase):
+    """The page compares prepared takes by file name (owner 2026-12-13: that must never accept an outdated
+    arrangement). The name is the digest of the signature the take was published for, and the signature ends with
+    the band tag, so different instrument selections can never share a name."""
+
+    def test_every_distinct_selection_has_its_own_band_tag(self) -> None:
+        import itertools
+
+        import backing_instruments as bi
+
+        ids = sorted(bi.BY_ID)
+        specs = [""]
+        for a in ids:
+            for v in ("off", "always"):
+                specs.append(bi.spec_of({a: v}))
+        for a, b in itertools.combinations(ids, 2):
+            for va, vb in itertools.product(("off", "always"), repeat=2):
+                specs.append(bi.spec_of({a: va, b: vb}))
+        for a, b, c in itertools.combinations(ids, 3):
+            specs.append(bi.spec_of({a: "off", b: "always", c: "always"}))
+        by_tag: dict[str, str] = {}
+        for s in specs:
+            t = bi.tag(s)
+            self.assertEqual(by_tag.setdefault(t, s), s, f"{s!r} and {by_tag[t]!r} share band tag {t!r}")
+        self.assertEqual(len(by_tag), len(set(specs)))
+        self.assertGreater(len(by_tag), 800)
+
+    def test_signatures_that_differ_only_in_band_publish_under_different_names(self) -> None:
+        import os
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        import backing_instruments as bi
+
+        with tempfile.TemporaryDirectory() as d:
+            wav = Path(d) / "take.wav"
+            wav.write_bytes(b"RIFF" + b"\0" * 64)
+            out = Path(d) / "static"
+            out.mkdir()
+            with mock.patch.object(kc, "_kc_static_dir", return_value=out), \
+                    mock.patch.object(kc, "_bound_own_static_dir", return_value=None), \
+                    mock.patch.object(kc, "_collect_inactive_static_dirs", return_value=None):
+                names = {
+                    os.path.basename(kc.publish_cycle_wav_static_url(str(wav), signature=_sig(bi.tag(s))))
+                    for s in ("", "off:flute", "off:flute|always:trumpet", "off:flute|always:clarinet,trumpet")
+                }
+        self.assertEqual(len(names), 4, names)
+
+    def test_a_prepared_entry_is_reused_only_for_its_own_signature(self) -> None:
+        session = {kc.BACKING_KEY_CYCLE_PREPARED_KEY: {"Eb": {"static_url": "/u/eb.wav", "signature": _sig("")}}}
+        self.assertEqual(kc.prepared_cycle_signature(session, "Eb"), _sig(""))
+        self.assertIsNone(kc.prepared_cycle_signature(session, "E"))
+        body = _APP[_APP.index("for tgt, _hit_sig in ready_targets:"):]
+        body = body[: body.index("_hit_tl = _BACKING_TIMELINE_CACHE.get(_hit_sig)")]
+        self.assertIn("prepared_cycle_signature(ss, str(tgt)) == _hit_sig", body)
