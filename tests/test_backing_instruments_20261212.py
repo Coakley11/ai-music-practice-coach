@@ -79,7 +79,9 @@ def test_the_choices_follow_the_song_activation(monkeypatch):
 def test_strings_and_guitars_follow_their_rows():
     assert not bi.strings_on("off:strings", True) and bi.strings_on("always:strings", False)
     guitars = ("electric_guitar", "acoustic_steel", "acoustic_nylon", "archtop_guitar")
-    assert bi.guitars_available("off:acoustic_steel", guitars) == ("electric_guitar", "acoustic_nylon", "archtop_guitar")
+    # Off does not take a guitar out of the band's plan (owner 12-12: no stand-in); its part is left out when rendered.
+    assert bi.guitars_available("off:acoustic_steel", guitars) == guitars
+    assert not bi.plays("off:acoustic_steel", "acoustic_steel")
     # Always: the other guitars step aside so the groove's plan picks this one (where its palette has it).
     assert bi.guitars_available("always:acoustic_nylon", guitars) == ("acoustic_nylon",)
     assert bi.guitars_available("", guitars) == guitars
@@ -89,13 +91,25 @@ def test_strings_and_guitars_follow_their_rows():
 # --- The arranger -------------------------------------------------------------------------------------------------
 
 
-def test_off_winds_leave_the_band_and_a_stand_in_may_take_the_part():
-    assert sa.lineup("Bossa nova", title="Wave", available=ALL) == ("flute",)
-    avail = bi.winds_available("off:flute", ALL)
-    assert sa.lineup("Bossa nova", title="Wave", available=avail) == ("clarinet",)  # flute's nearest stand-in
-    none_left = bi.winds_available("off:" + ",".join(bi.WINDS), ALL)
+def test_off_leaves_the_part_out_and_nothing_takes_its_place(monkeypatch):
+    """Owner 2026-12-12: Off removes that instrument's part; no other wind is added for it, and the rest of the
+    arrangement is exactly the Auto one (Wave's flute Off = no winds; Blue Monk's trumpet Off = its trombone alone)."""
+    monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: True)
+    monkeypatch.setattr(ch, "available_winds", lambda: frozenset(ALL))
+    assert bi.silenced("off:flute|always:tenor") == frozenset({"flute"})
     cl, n = _events(AABA)
-    assert sa.build(cl, n, style="Bossa nova", seed=3, title="Wave", available=none_left) is None
+    assert ch.render_setup(("trumpet", "tenor"), cl, n, style="Bossa nova", song_title="Wave", instruments="off:flute") is None
+    _p, auto = ch.render_setup(("trumpet", "tenor"), cl, n, style="Blues groove", song_title="Blue Monk")
+    assert {w for _b, ws in auto.winds for w in ws} == {"trumpet", "trombone"}
+    _p, off = ch.render_setup(("trumpet", "tenor"), cl, n, style="Blues groove", song_title="Blue Monk",
+                              instruments="off:trumpet")
+    assert {w for _b, ws in off.winds for w in ws} == {"trombone"}  # no stand-in for the trumpet
+    assert off.specs == auto.specs and off.silenced == ("trumpet",)  # the arrangement itself is the Auto one
+    assert [tuple(w for w in ws if w != "trumpet") for _b, ws in auto.winds] == [ws for _b, ws in off.winds]
+    # Flute Off and clarinet Always: the clarinet plays (asked for), the flute does not.
+    _p, swap = ch.render_setup(("trumpet", "tenor"), cl, n, style="Bossa nova", song_title="Wave",
+                               instruments="off:flute|always:clarinet")
+    assert {w for _b, ws in swap.winds for w in ws} == {"clarinet"}
 
 
 def test_always_seats_a_wind_even_where_the_song_has_none_and_keeps_at_most_four():
@@ -153,8 +167,35 @@ def test_off_winds_are_not_in_the_take_and_the_playing_marks_say_so(quiet_env, m
     ba.synthesize_chords_to_numpy(chords, bpm=140, style="Bossa nova", song_title="Wave", horns=("trumpet", "tenor"),
                                   instruments="off:flute")
     off = bi.playing("Wave", "Bossa nova", "off:flute")
-    assert off is not None and "flute" not in off
+    assert off is not None and "flute" not in off and not (off & set(bi.WINDS))  # no stand-in wind either
     assert bi.playing("Wave", "Bossa nova", "") == auto  # each choice keeps its own record
+
+
+def test_off_trumpet_leaves_the_trombone_playing_exactly_its_auto_part(quiet_env, monkeypatch):
+    """The renderer: the notes each remaining wind plays are the Auto notes, note for note."""
+    import backing_audio as ba
+    import backing_horns as bh
+
+    if not {"trumpet", "trombone"} <= set(ch.available_winds()):
+        pytest.skip("the trumpet / trombone recorded packs are not on this machine")
+    monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: True)
+    heard: dict[str, dict[str, list]] = {}
+    real = bh.render_line
+
+    def spy(notes, sr, *a, **k):
+        heard.setdefault(cur[0], {})[k.get("instrument") or "?"] = [(x.start_sec, x.midi) for x in (notes or [])]
+        return real(notes, sr, *a, **k)
+
+    monkeypatch.setattr(bh, "render_line", spy)
+    chords, _n = _events(AABA)
+    cur = ["auto"]
+    ba.synthesize_chords_to_numpy(chords, bpm=140, style="Blues groove", song_title="Blue Monk", horns=("trumpet", "tenor"))
+    cur[0] = "off"
+    ba.synthesize_chords_to_numpy(chords, bpm=140, style="Blues groove", song_title="Blue Monk", horns=("trumpet", "tenor"),
+                                  instruments="off:trumpet")
+    assert set(heard["auto"]) >= {"trumpet", "trombone"}
+    assert "trumpet" not in heard["off"] and set(heard["off"]) <= set(heard["auto"])
+    assert heard["off"]["trombone"] == heard["auto"]["trombone"]
 
 
 # --- The app: identity, Key Cycling, persistence, Multitrack (source checks: the app module is not imported) ------

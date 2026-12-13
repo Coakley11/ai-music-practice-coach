@@ -4922,7 +4922,7 @@ def _render_backing_instruments_block(*, song_title: str = "", style: str = "") 
     spec_now = _bi.spec(st.session_state)
     played = _bi.playing(song_title, style, spec_now) if (song_title or style) else None
     st.markdown("**Backing instruments**")
-    st.caption("Auto: the arranger decides. Off: never plays in this song. Always: always in the band where the "
+    st.caption("Auto: the arranger decides. Off: left out of this song, and nothing replaces it. Always: always in the band where the "
                "groove can use it. Kept until you choose another song.")
     for group, group_label in _bi.GROUPS:
         members = [i for i in _bi.INSTRUMENTS if i.group == group]

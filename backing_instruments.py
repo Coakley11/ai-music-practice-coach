@@ -198,8 +198,15 @@ def strings_on(text: Any, default: bool) -> bool:
 
 
 def winds_available(text: Any, available: Any) -> frozenset[str]:
-    """The winds the arranger may use: this server's winds minus the ones switched Off."""
+    """The winds the arranger may use: this server's winds minus the ones switched Off. (Not used for the song's
+    arrangement since 12-12: Off silences a part, it never hands it to another wind -- see :func:`silenced`.)"""
     return frozenset(available or ()) - parse(text)[0]
+
+
+def silenced(text: Any) -> frozenset[str]:
+    """The instruments switched Off (owner 2026-12-12): the song is arranged exactly as on Auto (plus any Always
+    winds), then these parts are left out. Nothing takes their place; every other part plays what it played."""
+    return parse(text)[0]
 
 
 def winds_required(text: Any, available: Any) -> tuple[str, ...]:
@@ -214,10 +221,11 @@ def all_winds_off(text: Any) -> bool:
 
 
 def guitars_available(text: Any, available: Any) -> tuple[str, ...]:
-    """The guitars the band may use, in their given order. Off removes one. With a guitar on Always, the other guitars
-    step aside so the groove's plan picks it (where the groove's palette has it)."""
-    off, on = parse(text)
-    avail = [g for g in (available or ()) if g not in off]
+    """The guitars the band's plan may choose from, in their given order. Off does NOT remove one here (owner
+    2026-12-12: no stand-in): the plan picks as on Auto and the renderer leaves an Off guitar's part out. With a
+    guitar on Always, the other guitars step aside so the groove's plan picks it (where the groove's palette has it)."""
+    _off, on = parse(text)
+    avail = [g for g in (available or ())]
     wanted = [g for g in avail if g in on and g in GUITARS]
     if wanted:
         return tuple(g for g in avail if g not in GUITARS or g in wanted)

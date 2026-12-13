@@ -3767,15 +3767,14 @@ def synthesize_chords_to_numpy(
         if _cat is not None:
             _horn_plan, _horn_arr = _cat
     elif plan is not None and instruments and getattr(plan, "horns", ()):
-        # A jam's band: its Off winds lay out (the rest of its section plays; none left = no horns).
-        _jam_horns = tuple(h for h in plan.horns if _bi.plays(instruments, h))
-        if _jam_horns != tuple(plan.horns):
-            import dataclasses as _dc
-
-            _horn_plan = _dc.replace(plan, horns=_jam_horns) if _jam_horns else None
+        # A jam's band: its Off winds' parts are left out (owner 2026-12-12: no stand-in; the other horn plays its own
+        # part exactly as written; none left = no horns).
+        if not any(_bi.plays(instruments, h) for h in plan.horns):
+            _horn_plan = None
+    _silenced_winds = _bi.silenced(instruments) if instruments else frozenset()
     horns_bus = _horn_background(_horn_plan, chord_list, bar, pulse, pulses_per_bar, sr, len(audio), _rhythm_rms,
                                  style=style, swing=swing_amt, seed=_kit_song_seed, arrangement=_horn_arr,
-                                 band_parts=(audio, keys_bus, guitar_bus, strings_bus))
+                                 band_parts=(audio, keys_bus, guitar_bus, strings_bus), silenced=_silenced_winds)
     try:  # what this take played, for the Backing instruments block's "playing" marks (backing_instruments)
         _played: set[str] = set()
         if horns_bus is not None:
@@ -3900,7 +3899,7 @@ def _sounding_rms(x: np.ndarray, sr: int, within_db: float = 40.0) -> float:
 
 
 def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rhythm_rms, *, style, swing, seed, arrangement=None,
-                         band_parts=None):
+                         band_parts=None, silenced=frozenset()):
     """The quintet's two horns (``plan.horns``, top first) arranged phrase by phrase (backing_horn_arranger)."""
     import backing_horn_arranger as _arr
     import backing_horns as _bh
@@ -3937,6 +3936,8 @@ def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rh
         _names, _env_phrases = (top, bottom), list(arr.phrases)
     bus = np.zeros(n, dtype=np.float64)
     for name in _names:
+        if name in silenced or name not in arr.notes:
+            continue  # switched Off (backing_instruments): its part is left out, the others play theirs as written
         line = _bh.render_line(arr.notes[name], sr, gain=1.0, seconds=n / sr, seed=f"quintet-{name}", instrument=name)
         if line is None:
             continue
@@ -4117,7 +4118,7 @@ LAST_MIX_STATS_PENDING: dict = {}
 
 
 def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm_rms, *, style="", swing=0.0, seed=0, arrangement=None,
-                     band_parts=None):
+                     band_parts=None, silenced=frozenset()):
     """The horn background for a plan that plays horns (``MUSIC_HORNS``), else None.
 
     One horn (the Jazz quartet's tenor): a guide-tone pad. Two horns (the Jazz quintet's trumpet and
@@ -4134,7 +4135,10 @@ def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm
         return None
     if len(getattr(plan, "horns", ()) or ()) > 1:
         return _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rhythm_rms,
-                                    style=style, swing=swing, seed=seed, arrangement=arrangement, band_parts=band_parts)
+                                    style=style, swing=swing, seed=seed, arrangement=arrangement, band_parts=band_parts,
+                                    silenced=silenced)
+    if any(h in silenced for h in (getattr(plan, "horns", ()) or ())):
+        return None  # the quartet's one horn is switched Off (backing_instruments)
     spans = []
     for idx, event in enumerate(chord_list):
         for s0, e0, ch in _sounding_segments(str(event.get("chord") or ""), pulses_per_bar):

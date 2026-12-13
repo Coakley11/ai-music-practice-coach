@@ -846,6 +846,7 @@ class CatalogHornArrangement:
     trombone: bool = False  # the trombone's third part may play (its pack is present, a Jazz / Blues / Funk song)
     instrumentation: Any = None  # the song's backing_instrumentation_plan.SongPlan (None: the fixed trumpet + tenor)
     winds: tuple = ()  # (first bar, winds) per phrase: who plays it (() = rest / the take's own horns)
+    silenced: tuple = ()  # winds switched Off (backing_instruments): written as on Auto, then left out of the take
 
     def describe(self) -> list[str]:
         figs = dict(self.figures)
@@ -858,8 +859,11 @@ class CatalogHornArrangement:
         """Every horn's notes for the take's ``bars`` (backing_horn_arranger.ArrBar): backing_catalog_horn_lines.write."""
         import backing_catalog_horn_lines as _lines
 
-        return _lines.write(bars, self.specs, style=self.style, swing=swing, seed=seed, horns=tuple(horns)[:2],
-                            trombone=self.trombone)
+        written = _lines.write(bars, self.specs, style=self.style, swing=swing, seed=seed, horns=tuple(horns)[:2],
+                               trombone=self.trombone)
+        if self.silenced:  # an Off wind's part is left out; every other part is exactly as written
+            written.notes = {nm: v for nm, v in written.notes.items() if nm not in self.silenced}
+        return written
 
 
 def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0,
@@ -930,12 +934,21 @@ def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: in
 
         import backing_instruments as _bi
 
-        # The musician's Backing instruments: Off winds leave the band (a stand-in may take the part), Always winds
-        # are seated ("" = every wind on Auto: exactly as before).
-        _avail = _bi.winds_available(instruments, available_winds())
+        # The musician's Backing instruments ("" = every wind on Auto: exactly as before). Always winds are seated;
+        # the song is arranged as on Auto, and Off winds' parts are then left out (owner 2026-12-12: no stand-in,
+        # every other wind keeps its own part).
+        _avail = available_winds()
         arrangement = _sa.build(chord_list, cycle_len, style=str(style), seed=seed, title=song_title, genre=genre,
                                 space=space, player=player, available=_avail, artist=song_artist,
                                 required=_bi.winds_required(instruments, _avail))
+        _off = _bi.silenced(instruments)
+        if arrangement is not None and _off:
+            import dataclasses as _dc
+
+            _kept = tuple((b, tuple(w for w in ws if w not in _off)) for b, ws in arrangement.winds)
+            if not any(ws for _b, ws in _kept):
+                return None  # every wind of this song's band is Off: no winds at all
+            arrangement = _dc.replace(arrangement, winds=_kept, silenced=tuple(sorted(_off)))
     else:
         arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
                                         trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space,
