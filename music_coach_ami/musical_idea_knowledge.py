@@ -1217,7 +1217,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     core_word = "motif" if re.search(r"\bmotif", q_text, re.I) else "lick"
     # A short lick (2-4 bars, owner 2026-12-13) is ONE phrase: say its real length and where it sits, not the core motif's length.
     lick_bars = int(composition.bars or idea.bars or 0)
-    short_lick = obj == "lick" and 0 < lick_bars <= 4
+    short_lick = obj == "lick" and ami_passage is not None and 0 < lick_bars <= 4   # a passage of a longer section, not a whole short one
     short_where = (f"{section_display}, bars {ami_passage.first_bar}–{ami_passage.last_bar}"
                    if short_lick and ami_passage is not None and ami_passage.last_bar - ami_passage.first_bar + 1 == lick_bars else section_display)
     if short_lick and idea.song_relative and section_display:
