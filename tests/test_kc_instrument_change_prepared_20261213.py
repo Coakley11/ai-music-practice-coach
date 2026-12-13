@@ -174,27 +174,47 @@ class PageForgetsOldBandNeighborsContractTests(unittest.TestCase):
         self.assertIn('"bandGen": int(session.get(KC_BAND_GEN_KEY) or 0),', _KC)
 
     def test_only_a_higher_generation_drops_neighbours(self) -> None:
-        note = _js_function(_KC, "noteCmdNeighbors")
-        head = note[: note.index("parentWin.__kcUrlToKey = parentWin.__kcUrlToKey")]
-        self.assertIn("if (cmd.bandGen !== undefined && cmd.bandGen !== null) {{", head)
-        self.assertIn("if (bandSeen && bandSeen.cycle === bandCycle) {{", head)
-        self.assertIn("if (bandGen < bandSeen.gen) return;", head)
-        self.assertIn("if (bandGen > bandSeen.gen) forgetOldBandNeighbors(bandGen);", head)
+        gen = _js_function(_KC, "noteBandGen")
+        self.assertIn("if (!cmd || cmd.bandGen === undefined || cmd.bandGen === null) return true;", gen)
+        # Counted per cycle: a new cycle (Key Cycling restarted, a restarted server) starts afresh, and a late
+        # command of an old cycle cannot disturb the new one's count.
+        self.assertIn("const known = Object.prototype.hasOwnProperty.call(seen, bandCycle);", gen)
+        self.assertIn("if (known && bandGen < seen[bandCycle]) return false;", gen)
+        self.assertIn("if (known && bandGen > seen[bandCycle]) forgetOldBandNeighbors(bandGen);", gen)
         # The list of takes the server keeps is not a band signal any more.
-        self.assertNotIn("liveNames", note)
+        self.assertNotIn("liveNames", _js_function(_KC, "noteCmdNeighbors"))
         self.assertNotIn("neighbor_not_live_dropped", _KC)
 
-    def test_forgetting_clears_every_neighbour_and_each_waiting_take(self) -> None:
+    def test_every_command_is_checked_before_anything_uses_its_takes(self) -> None:
+        # kcfix5: Next played an old-band take because the neighbour path had not seen the new generation yet.
+        apply = _KC[_KC.index("parentWin.__kcApplyCmd = function applyCmd(cmd) {{"):][:400]
+        self.assertIn("try {{ noteBandGen(cmd); }} catch (eBand) {{}}", apply)
+        note = _js_function(_KC, "noteCmdNeighbors")
+        self.assertIn("if (!noteBandGen(cmd)) return;", note[:300])
+
+    def test_forgetting_clears_neighbours_the_address_map_and_waiting_takes(self) -> None:
         fn = _js_function(_KC, "forgetOldBandNeighbors")
         for url, key in (("nextUrl", "nextSounding"), ("followingUrl", "followingSounding"),
                          ("aheadUrl", "aheadSounding"), ("prevUrl", "prevSounding")):
             self.assertIn(f"['{url}', '{key}']", fn)
         self.assertIn("state[p[0]] = ''; state[p[1]] = '';", fn)
-        self.assertIn("state._kcWarmStarted = false;", fn)
-        self.assertIn('audio[id^="kc-park-"], audio[id^="kc-prep-"], audio[id^="kc-buf-"]', fn)
-        self.assertIn("if (!el || el === act) return;", fn)  # never the take sounding now
-        self.assertIn("if (!el.paused && !el.muted) return;", fn)
+        self.assertIn("parentWin.__kcUrlToKey = kept;", fn)
+        self.assertIn('audio[id^="kc-park-"], audio[id^="kc-prep-"]', fn)
+        self.assertIn("retireKcElement(el, true);", fn)
         self.assertIn("band_changed_neighbors_dropped", fn)
+
+    def test_the_idle_playback_buffer_is_relabelled_never_reloaded(self) -> None:
+        # kcfix5: reloading a finished idle buffer fired 'ended' -> the page left F# mid-take for G.
+        fn = _js_function(_KC, "forgetOldBandNeighbors")
+        buf = fn[fn.index('audio[id^="kc-buf-"]'):]
+        self.assertIn("if (!el || el === act || !el.paused) return;", buf)
+        self.assertIn("el.removeAttribute('data-kc-url');", buf)
+        self.assertIn("el.removeAttribute('data-kc-sounding');", buf)
+        self.assertNotIn("retireKcElement", buf)
+        self.assertNotIn(".load()", buf)
+        decode = _js_function(_KC, "ensureNeighborDecode")
+        self.assertIn("if (state._kcReArmIdle && state.nextUrl) {{", decode)
+        self.assertIn("armIdleFromUrl(idleR, state.nextUrl, state.nextSounding, 'next');", decode)
 
     def test_with_no_next_take_the_pass_end_waits_for_the_new_one(self) -> None:
         # The existing late-take wait: an idle take that is not live is refused, and the page asks for the next take.
