@@ -154,3 +154,14 @@ def test_on_backing_a_tempo_command_means_the_exercise_shown_not_a_newer_request
     assert cs.current_version(s)["exercise"]["id"] != shown
     _ask(s, "Slow it down.")
     assert cs.current_version(s)["exercise"]["id"] == shown and cs.current_version(s)["tempo_bpm"] < 160
+
+
+def test_backing_redraws_the_exercise_with_the_new_tempo_marking(monkeypatch):
+    """Cloud browser run 12-13: after "Slow it down", Backing kept drawing the exercise with Q:160 (same exercise id, new marking)."""
+    monkeypatch.setattr(btr, "backing_helper", lambda: None)
+    s = _start()
+    _ask(s, "Slow it down.")
+    active = abe.consume(s, current_song_identity="catalog:ira")
+    shown = abe.follow_current_version(s, active) or active
+    assert int(shown["exercise"]["tempo_bpm"]) == int(cs.current_version(s)["tempo_bpm"]) < 160
+    assert shown["exercise"]["provenance"]["concert_events"] == cs.current_version(s)["exercise"]["provenance"]["concert_events"]

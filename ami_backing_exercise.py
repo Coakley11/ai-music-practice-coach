@@ -529,7 +529,15 @@ def follow_current_version(session: MutableMapping[str, Any], active: Mapping[st
     exd = (ver or {}).get("exercise")
     shown = (active or {}).get("exercise") or {}
     cur_id, shown_id = _clean((exd or {}).get("id")), _clean(shown.get("id"))
-    if not isinstance(exd, dict) or not cur_id or not shown_id or cur_id == shown_id:
+    if not isinstance(exd, dict) or not cur_id or not shown_id:
+        return None
+    if cur_id == shown_id:
+        # Same exercise, new tempo marking (a tempo change keeps the notes): the shown marking must agree with the current version
+        # (cloud browser run 12-13: Backing kept drawing Q:160 after "Slow it down" made it 144).
+        if int(exd.get("tempo_bpm") or 0) and int(exd.get("tempo_bpm") or 0) != int(shown.get("tempo_bpm") or 0):
+            updated = {**dict(active), "exercise": copy.deepcopy(dict(exd))}
+            session[ACTIVE_KEY] = updated
+            return updated
         return None
     if not cs.same_lineage(session, cur_id, shown_id):
         return None
