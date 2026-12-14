@@ -33,3 +33,4 @@ data/ami_claude_usage.jsonl.lock
 # out of the deployment package - nothing at runtime reads it, only
 # scripts/gen_holiday_artwork.py does. See docs/HOLIDAY_ARTWORK_REGENERATION.md.
 static/artwork/source/
+static/bk/

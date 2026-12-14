@@ -27737,8 +27737,14 @@ elif _studio_page == "backing":
                         from pathlib import Path as _WavPath
 
                         if _WavPath(_wav_path).is_file():
+                            # Played from a per-session static URL: st.audio(<path>) loaded the
+                            # whole take into Streamlit's in-memory media storage (one copy per
+                            # session). Falls back to the path when static serving is off.
+                            from backing_static_audio import backing_page_audio_url
+
+                            _page_src = backing_page_audio_url(st.session_state, _wav_path) or _wav_path
                             st.audio(
-                                _wav_path,
+                                _page_src,
                                 format="audio/wav",
                                 autoplay=_page_autoplay,
                             )
