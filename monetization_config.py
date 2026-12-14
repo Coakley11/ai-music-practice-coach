@@ -64,6 +64,7 @@ class BillingConfig:
     supabase_url: str
     supabase_service_role_key: str
     supabase_anon_key: str
+    staging_sessions_enabled: bool = False
     portal_configuration_id: str = ""
     staging_allowed_users: Mapping[str, str] | None = None
 
@@ -77,6 +78,7 @@ class BillingConfig:
         return cls(
             staging_allowed_users=(parse_allowed_users(env[ALLOWLIST_ENV])
                                    if ALLOWLIST_ENV in env else None),
+            staging_sessions_enabled=env.get("MUSIC_BILLING_STAGING_SESSIONS_ENABLED") == "true",
             portal_configuration_id=_clean(env.get("MUSIC_STRIPE_PORTAL_CONFIGURATION_ID")),
             rollout=rollout_mode(env),
             stripe_mode=_clean(env.get(STRIPE_MODE_ENV)).lower() or "test",
@@ -135,6 +137,8 @@ class BillingConfig:
 
     @property
     def checkout_enabled(self) -> bool:
+        if self.staging_allowed_users is not None and not self.staging_sessions_enabled:
+            return False
         if not self.test_mode or not self.webhook_enabled:
             return False
         return self.credentials_match_mode and bool(self.known_price_ids) and all(

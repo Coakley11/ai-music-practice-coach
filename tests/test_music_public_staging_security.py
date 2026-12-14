@@ -71,7 +71,7 @@ def test_bad_or_missing_policy_blocks_both_sides(raw):
 @pytest.fixture
 def backend(monkeypatch):
     users = parse_allowed_users(env()[ALLOWLIST_ENV])
-    config = replace(_config(), supabase_url=ORIGIN, staging_allowed_users=users)
+    config = replace(_config(), supabase_url=ORIGIN, staging_allowed_users=users, staging_sessions_enabled=True)
     store = InMemoryBillingStore()
     store.upsert_customer(CustomerRecord(UID,'cus_1'))
     store.upsert_customer(CustomerRecord(OTHER,'cus_2'))
