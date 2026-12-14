@@ -16,7 +16,7 @@ _VERBS = re.compile(r"\b(?:give|write|show|make|create|build|generate|play)\b", 
 _EXERCISE = re.compile(r"\b(?:exercises?|drills?|etudes?|études?)\b", re.I)
 _NOT_MINE = re.compile(r"\bcomposition\b|\bmy\s+(?:song|tune|melody)\b|\bwarm[\s-]*ups?\b|\bwarmups?\b|\broutine\b|\bminutes?\b|\blick\b|\bimprovis\w*\b|\bsolo\b|\bmelody\b|"
                        r"\bscale\s+pattern\b|\buploaded\b|\brecording\b|\bmission\b|\binterval\b|\blong\s+tones?\b|\btongu\w*\b|"
-                       r"\bfinger\w*\b|\bbreath\w*\b|\boverton\w*\b|\bvibrato\b|\bbend\w*\b", re.I)
+                       r"\bfinger\w*\b|\bbreath\w*\b|\boverton\w*\b|\bvibrato\b|\bbend\w*\b|\barticulat\w*\b|\bstaccato\b|\blegato\b", re.I)
 _WHERE = re.compile(r"\bover\s+(?:the\s+)?(?:\w+\s+){0,2}(?:section|bridge|head|verse|chorus|changes|chords|part\s+\w|[a-d]\d?\b)|"
                     r"\bover\s+(?:the\s+)?(?:bridge|verse|chorus|head|intro|outro|a\s+section|b\s+section)\b|"
                     r"\b(?:each|every)\s+chord\b|\bthrough\s+the\s+changes\b", re.I)

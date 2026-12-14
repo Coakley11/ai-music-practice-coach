@@ -99,7 +99,8 @@ def test_a_warm_up_or_routine_wording_still_gets_the_warm_up_engine(q):
 
 @pytest.mark.parametrize("q", ["Give me a guide-tone exercise over the next two chords.", "Give me a guide-tone exercise over Dm7 to G7",
                                "Give me a guide-tone exercise over E7.", "Create a guide-tone exercise over the next three chords.",
-                               "Give me a guide-tone exercise followed by arpeggios.", "Give me a guide-tone exercise over these chords"])
+                               "Give me a guide-tone exercise followed by arpeggios.", "Give me a guide-tone exercise over these chords",
+                               "Give me a tenor sax articulation exercise using guide tones over the A3 section."])
 def test_span_and_other_wordings_are_not_claimed_as_a_section_exercise(q):
     assert cte.detect(q) is None, q
 
