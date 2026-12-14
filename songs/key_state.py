@@ -655,6 +655,39 @@ def _backing_wav_cache_dir() -> "Path":
     return cache
 
 
+def backing_wav_spill_path(signature: Any) -> "Path":
+    """Disk spill file of the backing WAV rendered for ``signature`` (one per signature)."""
+    import hashlib
+
+    digest = hashlib.sha1(repr(signature).encode("utf-8", errors="replace")).hexdigest()[:20]
+    return _backing_wav_cache_dir() / f"{digest}.wav"
+
+
+def write_backing_wav_file(path: Any, payload: bytes) -> None:
+    """Write ``payload`` to ``path`` through a temporary file and an atomic rename.
+
+    A published page-player file can be a hard link of the spill (backing_static_audio): an
+    in-place rewrite would change the bytes a browser is streaming. The rename gives the spill
+    a new file and leaves a linked copy as it was. Falls back to a direct write when the rename
+    is refused (Windows, destination open elsewhere).
+    """
+    import os
+    import secrets
+    from pathlib import Path
+
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_bytes(payload)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        path.write_bytes(payload)
+
+
 def spill_backing_wav_to_disk(
     session: Any, wav: bytes, signature: Any, *, update_session: bool = True
 ) -> str:
@@ -664,20 +697,25 @@ def spill_backing_wav_to_disk(
     the file. ``_last_backing_wav_path`` names the AUDIBLE/Play WAV, and the Backing
     page treats any change of it as a new explicit Play to adopt — a neighbor's path
     there replaced the sounding key's current WAV and swallowed the next handoff.
-    """
-    import hashlib
-    from pathlib import Path
 
+    An empty payload never overwrites a non-empty spill of the same signature (the WAV for a
+    signature is always the same audio): a cache read that lost a race with an eviction used to
+    hand ``b""`` here and truncate the take a player was streaming.
+    """
     session = _session_from_st_like(session)
-    digest = hashlib.sha1(repr(signature).encode("utf-8", errors="replace")).hexdigest()[:20]
-    path = _backing_wav_cache_dir() / f"{digest}.wav"
+    path = backing_wav_spill_path(signature)
     payload = wav or b""
+    if not payload and path.is_file() and path.stat().st_size > 0:
+        if update_session:
+            session["_last_backing_wav_path"] = str(path)
+            session.pop("_last_backing_wav", None)
+        return str(path)
     if path.is_file() and path.stat().st_size == len(payload):
         if update_session:
             session["_last_backing_wav_path"] = str(path)
             session.pop("_last_backing_wav", None)
         return str(path)
-    path.write_bytes(payload)
+    write_backing_wav_file(path, payload)
     if update_session:
         session["_last_backing_wav_path"] = str(path)
         # Keep session lean: raw WAV can be 50–80MB and blocks the post-Play rerun

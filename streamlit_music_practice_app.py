@@ -4654,7 +4654,30 @@ from backing_wav_runtime_cache import (
     backing_chord_digest as _backing_chord_digest,
     evict_oldest as _evict_oldest,
     install_when_done as _install_wav_when_done,
+    pin_session_takes as _pin_session_backing_takes,
 )
+
+
+def _spill_cached_backing_wav(session: Any, signature: Any, wav: bytes | None = None) -> str:
+    """Spill path of a cached neighbour take without re-reading it when it is already on disk.
+
+    The prefetch used to pass ``_BACKING_WAV_CACHE.get(sig) or b""``: a read that is now a disk
+    load when the byte bound has moved the take out of memory, and an empty payload when an
+    eviction raced it. The spill is the same file either way."""
+    try:
+        from songs.key_state import backing_wav_spill_path
+
+        size = len(wav) if wav else _BACKING_WAV_CACHE.size_of(signature)
+        path = backing_wav_spill_path(signature)
+        if size and path.is_file() and path.stat().st_size == size:
+            return str(path)
+    except Exception:
+        pass
+    payload = wav or _BACKING_WAV_CACHE.get(signature) or b""
+    if not payload:
+        # Never publish an empty take; the prefetch prepares this key again.
+        return ""
+    return spill_backing_wav_to_disk(session, payload, signature, update_session=False)
 
 
 # Last element of every backing WAV signature. Bump when the renderer's sound
@@ -24981,6 +25004,12 @@ elif _studio_page == "backing":
             st.caption(f"Developer · backing status fill: {_backing_status_fill_err}")
     _render_pending_sidebar_practice_key()
     _current_backing_signature = _backing_signature_for_bpm(bpm)
+    # The take this session plays, and the one it builds, leave the memory cache last.
+    _pin_session_backing_takes(
+        _current_backing_signature,
+        st.session_state.get("_last_backing_signature"),
+        st.session_state.get(BACKING_WAV_BUILDING_KEY),
+    )
     # Ordinary backing settings (BPM/loops/feel/scope) must keep cycle position.
     # Invalidate prepared neighbors when the arrangement fingerprint changes —
     # not when only the temporary sounding key advances.
@@ -26118,7 +26147,13 @@ elif _studio_page == "backing":
                         elif _wav_status in ("started", "pending"):
                             _backing_clear_wav_building(st.session_state)
                             _fut = _BACKING_WAV_FUTURES.get(_current_backing_signature)
-                            wav = _fut.result() if _fut is not None else b""
+                            # A finished neighbour job may have installed itself and left
+                            # the futures map between the poll above and this read.
+                            wav = (
+                                _fut.result()
+                                if _fut is not None
+                                else (_BACKING_WAV_CACHE.get(_current_backing_signature) or b"")
+                            )
                             if wav:
                                 _BACKING_WAV_CACHE[_current_backing_signature] = wav
                                 _evict_oldest(_BACKING_WAV_CACHE)
@@ -27032,9 +27067,7 @@ elif _studio_page == "backing":
                                     if tgt not in _await_tl:
                                         _await_tl.append(tgt)
                                     continue
-                                _pf_path = spill_backing_wav_to_disk(
-                                    ss, _BACKING_WAV_CACHE.get(_hit_sig) or b"", _hit_sig, update_session=False
-                                )
+                                _pf_path = _spill_cached_backing_wav(ss, _hit_sig)
                                 store_prepared_cycle_audio(
                                     ss,
                                     take_request=snap.get("take_request"),
@@ -27307,9 +27340,7 @@ elif _studio_page == "backing":
                         # Cache hit — still publish static URL into the prepared bag
                         # so the dual-buffer player can preload without remount.
                         try:
-                            _pf_path = spill_backing_wav_to_disk(
-                                ss, _BACKING_WAV_CACHE.get(_sig) or b"", _sig, update_session=False
-                            )
+                            _pf_path = _spill_cached_backing_wav(ss, _sig)
                             from backing_key_cycle import store_prepared_cycle_audio
 
                             try:
@@ -27419,9 +27450,7 @@ elif _studio_page == "backing":
                         _ok = True
                         _err = ""
                         # Pre-spill so CONTINUE_PLAY does not rewrite 70MB at switch time.
-                        _pf_path = spill_backing_wav_to_disk(
-                            ss, _BACKING_WAV_CACHE.get(_sig) or b"", _sig, update_session=False
-                        )
+                        _pf_path = _spill_cached_backing_wav(ss, _sig, _wav_ready)
                         try:
                             from backing_key_cycle import store_prepared_cycle_audio
 
