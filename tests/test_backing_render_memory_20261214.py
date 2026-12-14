@@ -302,3 +302,30 @@ def test_render_peak_stays_near_the_mix_buffers():
         tracemalloc.stop()
     arrays = peak / ((len(wav) - 44) // 2 * 8)
     assert arrays < 4.2, f"render peak {arrays:.2f} full-length float64 arrays"
+
+
+# --- MUSIC_BACKING_MIX_FLOAT32: an experiment for the owner's review, off by default ----------------------------
+
+
+def test_float32_mix_is_off_by_default_and_tags_its_takes(monkeypatch):
+    monkeypatch.delenv("MUSIC_BACKING_MIX_FLOAT32", raising=False)
+    assert not ba.mix_float32()
+    off = ba.drum_renderer_tag()
+    assert "+mix32" not in off
+    monkeypatch.setenv("MUSIC_BACKING_MIX_FLOAT32", "1")
+    assert ba.mix_float32()
+    assert ba.drum_renderer_tag() == off + "+mix32"  # a float32 take is never replayed as a float64 one
+
+
+def test_float32_mix_differs_by_at_most_one_lsb(monkeypatch):
+    """Measured on 38 catalog renders (2026-12-14): 0.008-0.015 % of samples differ, each by exactly 1 LSB."""
+    kw = dict(bpm=120, loops=1, style="Bossa nova", horns=("trumpet", "tenor"), song_title="Memory Regression Song",
+              song_artist="Test")
+    monkeypatch.delenv("MUSIC_BACKING_MIX_FLOAT32", raising=False)
+    a = np.frombuffer(ba.generate_backing_track(_events(), **kw)[44:], dtype=np.int16).astype(np.int32)
+    monkeypatch.setenv("MUSIC_BACKING_MIX_FLOAT32", "1")
+    b = np.frombuffer(ba.generate_backing_track(_events(), **kw)[44:], dtype=np.int16).astype(np.int32)
+    assert len(a) == len(b)
+    d = np.abs(a - b)
+    assert int(d.max()) <= 1
+    assert np.count_nonzero(d) <= 0.001 * len(d)

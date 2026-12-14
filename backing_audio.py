@@ -2253,6 +2253,19 @@ def _style_patterns(style, profile: dict | None = None, *, time_signature: str =
     })
 
 
+def mix_float32() -> bool:
+    """MUSIC_BACKING_MIX_FLOAT32 (memory experiment, 2026-12-14; OFF unless the server sets it): the mix and the
+    harmony / horn buses are float32 instead of float64 (half their memory). NOT bit-identical to the float64 mix --
+    the 16-bit output differs by about one LSB on many samples (tests/test_backing_render_memory_20261214.py reports
+    how much); it is kept behind this switch for the owner's review, and tags the renderer so its takes never stand
+    in for float64 ones."""
+    return str(os.environ.get("MUSIC_BACKING_MIX_FLOAT32") or "").strip().lower() in {"1", "on", "true", "yes"}
+
+
+def _mix_dtype():
+    return np.float32 if mix_float32() else np.float64
+
+
 def drum_renderer_tag() -> str:
     """Part of a saved backing's identity, so audio from another drum sound is never replayed as this one."""
     tag = "+drums2-" + _drum_kit._samples.pack_token() if _drum_kit.drum_kit_enabled() else ""
@@ -2261,7 +2274,8 @@ def drum_renderer_tag() -> str:
     return (tag + _lp.renderer_tag() + _se.renderer_tag() + _bb.renderer_tag()  # + the Samba ensemble (MUSIC_SAMBA_ENSEMBLE)
             + (f"+arrplan{_ap.PLAN_VERSION}" if _ap.enabled() else "") + _dv.renderer_tag()
             # + the section-by-section accompaniment (MUSIC_SECTION_ARRANGEMENT, BE2 batch 2): "" when off
-            + _sacc.renderer_tag())
+            + _sacc.renderer_tag()
+            + ("+mix32" if mix_float32() else ""))
 
 
 def _with_drum_kit(render):
@@ -2372,7 +2386,7 @@ def synthesize_chords_to_numpy(
     event_cycle = _coerce_chord_events(chords)
     cycle_len = max(1, len(event_cycle))
     chord_list = event_cycle * max(1, int(loops))
-    audio = np.zeros(int(sr * bar * len(chord_list)) + sr)
+    audio = np.zeros(int(sr * bar * len(chord_list)) + sr, dtype=_mix_dtype())
     keys_bus = np.zeros_like(audio)
     # MUSIC_BAND_BALANCE: the recorded kit and the percussionist play into their own bus, placed at the mix.
     drum_bus = np.zeros_like(audio) if _bb.enabled() else None
@@ -3873,10 +3887,13 @@ def synthesize_chords_to_numpy(
 
     if layers is None and _loud.loudness_mode():
         # One loudness for every full-mix take, peaks held under the ceiling (MUSIC_BACKING_LOUDNESS=match).
-        # The master is written into the mix itself (owned): no second full-length array.
-        audio, _loud_stats = _loud.master(audio, sr, owned=True)
+        # The master is written into the mix itself (owned): no second full-length array. A float32 mix
+        # (MUSIC_BACKING_MIX_FLOAT32) is mastered into a new float64 take, so the output is not rounded twice.
+        audio, _loud_stats = _loud.master(audio, sr, owned=audio.dtype == np.float64)
         LAST_MIX_STATS.update({f"master_{k}": float(v) for k, v in _loud_stats.items()})
         return audio, sr
+    if audio.dtype != np.float64:
+        audio = audio.astype(np.float64)
     audio = audio / (np.max(np.abs(audio)) + 1e-9) * 0.86
     return audio, sr
 
@@ -3991,7 +4008,7 @@ def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rh
                            phrase_weights=weights, phrase_dynamics=(dynamics if arrangement is not None else None),
                            swing=swing_at, seed=_seed)
         _names, _env_phrases = (top, bottom), list(arr.phrases)
-    bus = np.zeros(n, dtype=np.float64)
+    bus = np.zeros(n, dtype=_mix_dtype())
     for name in _names:
         line = _bh.render_line(arr.notes[name], sr, gain=1.0, seconds=n / sr, seed=f"quintet-{name}", instrument=name)
         if line is None:
@@ -4208,7 +4225,7 @@ def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm
     line = _bh.render_line(notes, sr, gain=1.0, seconds=n / sr, seed="horns")
     if line is None:
         return None
-    bus = np.zeros(n, dtype=np.float64)
+    bus = np.zeros(n, dtype=_mix_dtype())
     bus[: min(n, len(line))] = line[:n]
     del line
     horns_rms = _rms(bus)

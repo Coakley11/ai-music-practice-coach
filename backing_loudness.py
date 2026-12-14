@@ -366,7 +366,9 @@ def master(audio: np.ndarray, sr: int, *, owned: bool = False) -> tuple[np.ndarr
     is written -- into ``audio`` itself when ``owned`` (the caller's mix, no longer needed), else into one new array.
     Bit-identical to the whole-array master it replaces.
     """
-    x = np.asarray(audio, dtype=np.float64)
+    x = np.asarray(audio)
+    if x.dtype not in (np.float64, np.float32):
+        x = np.asarray(x, dtype=np.float64)
     target, ceiling = target_lufs(), 10 ** (CEILING_DBFS / 20)
     before = integrated_lufs(x, sr)
     if not math.isfinite(before):
@@ -378,7 +380,8 @@ def master(audio: np.ndarray, sr: int, *, owned: bool = False) -> tuple[np.ndarr
     if short > 0.2:
         gain_db += short
         plan = _LimiterPlan(x, 10 ** (gain_db / 20), sr, ceiling)
-    y = x if owned else np.empty_like(x)
+    # Owned: into the caller's (float64) mix; else a new float64 take (a float32 mix is never rounded twice).
+    y = x if owned and x.dtype == np.float64 else np.empty(len(x), dtype=np.float64)
     acc_peak = 0.0
     plan.residual = 0
     for s in range(0, len(x), _CHUNK):
