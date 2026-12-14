@@ -36,6 +36,7 @@ def static_env(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(bsa, "static_serving_enabled", lambda: True)
     monkeypatch.setattr(bsa, "_ensure_sweeper", lambda: None)
     monkeypatch.setattr(bsa, "_TOKEN_OWNERS", {})
+    monkeypatch.setattr(bsa, "_SID_CURRENT", {})
     monkeypatch.setattr(bsa, "_last_collect", 0.0)
     spill = tmp_path / "spill"
     spill.mkdir()
@@ -241,3 +242,18 @@ def test_deferred_download_callable_returns_identical_bytes(tmp_path: Path) -> N
     # Outside a running app Streamlit leaves the URL empty and does not read the callable.
     st_button.marshall_file("c", data, proto, "audio/wav", file_name="t.wav")
     assert proto.url == ""
+
+
+def test_a_cleared_session_state_supersedes_its_old_folder(static_env, monkeypatch) -> None:
+    monkeypatch.setattr(bsa, "_current_session_id", lambda: "sid-1")
+    s: dict = {}
+    old_url = bsa.backing_page_audio_url(s, _take(static_env["spill"], "a.wav", b"RIFF" + b"r" * 100))
+    s.clear()  # e.g. a reset that drops the session's private keys
+    new_url = bsa.backing_page_audio_url(s, _take(static_env["spill"], "a2.wav", b"RIFF" + b"s" * 100))
+    assert old_url.split("/")[4] != new_url.split("/")[4]
+    monkeypatch.setattr(bsa, "_current_session_id", lambda: "")
+    monkeypatch.setattr(bsa, "_session_active", lambda sid: sid == "sid-1")
+    now = time.time()
+    assert bsa.collect_inactive(now=now + 10) == []
+    assert bsa.collect_inactive(now=now + bsa.BK_STATIC_SUPERSEDED_GRACE_SEC + 5) == [old_url.split("/")[4]]
+    assert _url_path(static_env["root"], new_url).is_file()

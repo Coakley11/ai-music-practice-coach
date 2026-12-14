@@ -55,6 +55,9 @@ BK_STATIC_SWEEP_INTERVAL_SEC = 5 * 60.0
 _lock = threading.RLock()
 # token -> Streamlit session id, for this server process only.
 _TOKEN_OWNERS: dict[str, str] = {}
+# Streamlit session id -> the token it publishes under now. A session whose state was cleared
+# gets a new token; its older folders are then superseded, not "owned by a live session".
+_SID_CURRENT: dict[str, str] = {}
 _last_collect = 0.0
 _sweeper_started = False
 # Tests point this at a temporary folder.
@@ -117,6 +120,7 @@ def session_token(session: Any) -> str:
     with _lock:
         if sid:
             _TOKEN_OWNERS[token] = sid
+            _SID_CURRENT[sid] = token
         else:
             _TOKEN_OWNERS.setdefault(token, "")
     return token
@@ -287,13 +291,18 @@ def collect_inactive(*, now: float | None = None) -> list[str]:
         entries.append((mtime, child, size))
     with _lock:
         owners = dict(_TOKEN_OWNERS)
+        current = dict(_SID_CURRENT)
     own_sid = _current_session_id()
     for mtime, child, size in sorted(entries, key=lambda e: e[0]):
         sid = owners.get(child.name)
-        if sid and (sid == own_sid or _session_active(sid)):
-            continue
         idle = now - mtime
-        grace = BK_STATIC_PRESSURE_GRACE_SEC if total > BK_STATIC_BUDGET_BYTES else BK_STATIC_INACTIVE_GRACE_SEC
+        if sid and (sid == own_sid or _session_active(sid)):
+            if current.get(sid, child.name) == child.name:
+                continue
+            # A live session's earlier folder (its state was cleared): superseded.
+            grace = BK_STATIC_SUPERSEDED_GRACE_SEC
+        else:
+            grace = BK_STATIC_PRESSURE_GRACE_SEC if total > BK_STATIC_BUDGET_BYTES else BK_STATIC_INACTIVE_GRACE_SEC
         if idle < grace:
             continue
         shutil.rmtree(child, ignore_errors=True)
