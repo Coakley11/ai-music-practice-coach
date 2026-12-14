@@ -16864,7 +16864,18 @@ def _render_backing_step2_playback_action(
 
         if backing_ready:
             _scope_bit = section_scope_label.replace(" ", "_").replace("/", "_")
-            _dl_wav = load_backing_wav_bytes(st.session_state) or b""
+            # The take is read when the button is pressed (a deferred download), not on every run:
+            # passing the bytes stored a full copy of the take in Streamlit's in-memory media
+            # storage for as long as the session showed the button, and re-read it from disk on
+            # every rerun. Without a file on disk the bytes are passed as before.
+            from functools import partial as _dl_partial
+            from pathlib import Path as _DlPath
+
+            _dl_path = str(st.session_state.get("_last_backing_wav_path") or "").strip()
+            if _dl_path and _DlPath(_dl_path).is_file():
+                _dl_wav = _dl_partial(_DlPath(_dl_path).read_bytes)
+            else:
+                _dl_wav = load_backing_wav_bytes(st.session_state) or b""
             st.download_button(
                 "⬇ Download WAV",
                 _dl_wav,

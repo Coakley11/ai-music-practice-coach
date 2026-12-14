@@ -217,3 +217,27 @@ def test_page_player_hands_st_audio_the_static_url_with_path_fallback() -> None:
 
 def test_static_bk_is_git_ignored() -> None:
     assert "static/bk/" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+
+
+def test_download_wav_reads_the_take_on_press_not_every_run() -> None:
+    """Passing the bytes kept a full copy of the take in media storage while the button showed."""
+    src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+    block = src.split('"⬇ Download WAV",', 1)[0].rsplit("if backing_ready:", 1)[1]
+    assert "_dl_wav = _dl_partial(_DlPath(_dl_path).read_bytes)" in block
+    assert '_dl_wav = load_backing_wav_bytes(st.session_state) or b""' in block  # no file on disk: as before
+
+
+def test_deferred_download_callable_returns_identical_bytes(tmp_path: Path) -> None:
+    from functools import partial
+
+    from streamlit.elements.widgets import button as st_button
+    from streamlit.proto.DownloadButton_pb2 import DownloadButton as DownloadButtonProto
+
+    take = tmp_path / "t.wav"
+    take.write_bytes(b"RIFF" + b"q" * 300)
+    data = partial(Path(take).read_bytes)
+    assert callable(data) and data() == take.read_bytes()
+    proto = DownloadButtonProto()
+    # Outside a running app Streamlit leaves the URL empty and does not read the callable.
+    st_button.marshall_file("c", data, proto, "audio/wav", file_name="t.wav")
+    assert proto.url == ""
