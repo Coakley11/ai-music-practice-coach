@@ -610,9 +610,8 @@ class AcousticPart:
             return np.zeros(self.length, dtype=np.float32)
         if self.instrument != "archtop_guitar":
             return self.bus
-        from backing_guitar_amp import amplify
+        from backing_guitar_amp import amplify_into
 
-        out = np.zeros(self.length, dtype=np.float32)
         tail = int(_TAIL_SEC * self.sr)
         merged: list[list[int]] = []
         for a, b in sorted(self.spans):
@@ -620,11 +619,24 @@ class AcousticPart:
                 merged[-1][1] = max(merged[-1][1], b)
             else:
                 merged.append([a, b])
+        # Memory (2026-12-14): the amp writes each span back into the bus itself (it reads every sample before it
+        # writes there) and the bus becomes the output: the same values as a new zeroed array with each span's
+        # amplified audio added, without that second take-length array or the amp's span-length scratch arrays.
+        out = self.bus
+        self.bus = None
+        kept = 0  # out[kept:] not yet decided: zeroed unless a span below writes it
         for a, b in merged:
             a, b = max(0, a), min(self.length, b + tail)
-            if b > a and self.bus[a:b].any():
-                out[a:b] += amplify(self.bus[a:b], _ARCHTOP_TONE, self.sr)
-        self.bus = None
+            if b <= a:
+                continue
+            if a > kept:
+                out[kept:a] = 0.0
+            if out[a:b].any():
+                amplify_into(out, a, out[a:b], _ARCHTOP_TONE, self.sr, replace=True)
+            else:
+                out[a:b] = 0.0  # a silent span: the old output was 0.0 there too
+            kept = max(kept, b)
+        out[kept:] = 0.0
         return out
 
 

@@ -18,7 +18,7 @@ from functools import lru_cache
 import numpy as np
 
 import backing_eq as eq
-from backing_guitar_amp import TONES, amplify
+from backing_guitar_amp import TONES, amplify, amplify_into  # noqa: F401 (amplify: the module's public amp)
 from backing_sampled_instrument import SampledInstrument
 
 GUITAR_PACK = pathlib.Path(__file__).resolve().parent / "assets" / "instruments" / "electric_guitar"
@@ -442,7 +442,10 @@ class GuitarPart:
             for a, b in merged:
                 a, b = max(0, a), min(self.length, b + tail)
                 if b > a and bus[a:b].any():
-                    out[a:b] += amplify(bus[a:b], tone, self.sr)
+                    # == out[a:b] += amplify(bus[a:b], tone, self.sr), streamed (memory, 2026-12-14)
+                    amplify_into(out, a, bus[a:b], tone, self.sr)
+            self.buses[tone] = None  # this tone is in the output: its bus goes now, not after every tone
+            del bus
         self.buses.clear()
         return out
 

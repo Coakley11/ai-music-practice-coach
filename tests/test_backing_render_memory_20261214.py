@@ -214,6 +214,46 @@ def test_pcm16_by_chunks_equals_the_whole_array_conversion():
     assert np.array_equal(ba._pcm16(x), (x * 32767).astype(np.int16))
 
 
+def _guitar_like(seconds, seed):
+    rng = np.random.default_rng(seed)
+    n = int(SR * seconds)
+    x = np.zeros(n, dtype=np.float32)
+    k = np.arange(16000)
+    for t0 in range(0, max(1, n - 20000), 9000):
+        f = 110 + int(rng.integers(0, 300))
+        m = min(16000, n - t0)
+        x[t0: t0 + m] += (0.3 * np.sin(2 * np.pi * f * k[:m] / SR) * np.exp(-k[:m] / 6000)).astype(np.float32)
+    return x
+
+
+@pytest.mark.parametrize("tone", ["clean", "crunch", "distorted"])
+@pytest.mark.parametrize("seconds", [0.05, 1.3, 9.0, 31.7])
+def test_amplify_into_equals_adding_the_whole_span_amplify(tone, seconds):
+    import backing_guitar_amp as ga
+
+    x = _guitar_like(seconds, 21)
+    base = _guitar_like(seconds + 2.0, 22)  # a bus with other audio already in it
+    want = base.copy()
+    want[SR: SR + len(x)] += ga.amplify(x, tone, SR)
+    got = base.copy()
+    ga.amplify_into(got, SR, x, tone, SR)
+    assert np.array_equal(got, want)
+
+
+@pytest.mark.parametrize("seconds", [0.05, 9.0, 31.7])
+def test_amplify_into_in_place_equals_a_new_zeroed_output(seconds):
+    import backing_guitar_amp as ga
+
+    bus = np.concatenate([np.zeros(1000, np.float32), _guitar_like(seconds, 23), np.zeros(500, np.float32)])
+    want = np.zeros_like(bus)
+    want[1000: len(bus) - 500] += ga.amplify(bus[1000: len(bus) - 500], "clean", SR)
+    got = bus.copy()
+    got[:1000] = 0.0
+    got[len(bus) - 500:] = 0.0
+    ga.amplify_into(got, 1000, got[1000: len(bus) - 500], "clean", SR, replace=True)
+    assert np.array_equal(got, want)
+
+
 # --- whole renders: PCM bytes of the unchanged code ---------------------------------------------------------------
 
 CHORDS = ["Cmaj7", "Am7", "Dm7", "G7", "Em7", "A7", "Dm7 G7", "Cmaj7"]
