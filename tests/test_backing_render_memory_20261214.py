@@ -157,7 +157,11 @@ def test_master_owned_and_not_owned_equal_the_whole_array_master(kind):
     assert np.array_equal(got, want) and got_st == want_st
     assert np.array_equal(x, keep)  # not owned: the caller's mix is untouched
     own, own_st = bl.master(x, SR, owned=True)
-    assert own is x and np.array_equal(own, want) and own_st == want_st
+    assert np.array_equal(own, want) and own_st == want_st
+    x32 = x.astype(np.float32)  # a float32 mix (MUSIC_BACKING_MIX_FLOAT32) is mastered into a float64 take
+    want32, want32_st = _ref_master(x32.astype(np.float64), SR)
+    got32, got32_st = bl.master(x32, SR)
+    assert got32.dtype == np.float64 and np.array_equal(got32, want32) and got32_st == want32_st
 
 
 @pytest.mark.parametrize("scale", [0.5, 8.0])

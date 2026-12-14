@@ -89,29 +89,40 @@ class FilteredBus:
     """``apply(src.astype(np.float64), sr, spec)``, then scaled in place by each :meth:`scale` -- read a slice at a time.
 
     Memory (2026-12-14): a guitar's float32 bus through its slot EQ was a full-length float64 copy held until the final
-    mix. This keeps only the float32 source and the filter's state at every ``checkpoint`` samples; a slice is filtered
-    from the checkpoint before it with that state, so every value is exactly the one the whole-array filter gives (the
-    same IIR run), and each scale is the same multiplication, in the same order.
+    mix. This keeps only the float32 source, the filter's state where the last read ended (readers go through the bus
+    in order) and its state at every ``checkpoint`` samples already passed (for a read elsewhere). A slice is filtered
+    on from such a state, so every value is exactly the one the whole-array filter gives (the same IIR run), and each
+    scale is the same multiplication, in the same order.
     """
 
-    def __init__(self, src: np.ndarray, sr: int, spec: tuple, *, checkpoint: int = 1 << 16):
+    def __init__(self, src: np.ndarray, sr: int, spec: tuple, *, checkpoint: int = 1 << 18):
         self.src = src
         self.n = len(src)
         self.cp = int(checkpoint)
         self.sos = _sos(int(sr), spec) if spec and self.n else None
         self.scales: list[float] = []
-        self.zis: list[np.ndarray] = []
-        if self.sos is not None:
-            zi = np.zeros((self.sos.shape[0], 2))
-            for s in range(0, self.n, self.cp):
-                self.zis.append(zi)
-                _y, zi = signal.sosfilt(self.sos, np.asarray(src[s : s + self.cp], dtype=np.float64), zi=zi)
+        self.zis: dict[int, np.ndarray] = {0: np.zeros((self.sos.shape[0], 2))} if self.sos is not None else {}
+        self._next = -1  # where the last read ended, and the filter's state there
+        self._z = None
 
     def __len__(self) -> int:
         return self.n
 
     def scale(self, gain: float) -> None:
         self.scales.append(gain)
+
+    def _filter(self, start: int, e: int, zi: np.ndarray) -> np.ndarray:
+        """The filtered source over [start, e) from state ``zi`` at ``start``; notes the state at each checkpoint."""
+        out = np.empty(e - start, dtype=np.float64)
+        s = start
+        while s < e:
+            t = min(e, (s // self.cp + 1) * self.cp)
+            out[s - start : t - start], zi = signal.sosfilt(self.sos, np.asarray(self.src[s:t], dtype=np.float64), zi=zi)
+            if t % self.cp == 0 and t // self.cp not in self.zis:
+                self.zis[t // self.cp] = zi
+            s = t
+        self._next, self._z = e, zi
+        return out
 
     def __getitem__(self, key) -> np.ndarray:
         if not isinstance(key, slice) or key.step not in (None, 1):
@@ -120,19 +131,21 @@ class FilteredBus:
         e = max(a, e)
         if self.sos is None:
             y = np.array(self.src[a:e], dtype=np.float64)
+        elif e <= a:
+            y = np.zeros(0)
+        elif a == self._next:  # a reader going through the bus in order: carry on from where the last read ended
+            y = self._filter(a, e, self._z)
         else:
-            c = a // self.cp
-            start = c * self.cp
-            y = signal.sosfilt(self.sos, np.asarray(self.src[start:e], dtype=np.float64), zi=self.zis[c])[0][a - start :] \
-                if e > a else np.zeros(0)
+            c = max(k for k in self.zis if k * self.cp <= a)
+            y = self._filter(c * self.cp, e, self.zis[c])[a - c * self.cp :]
         for g in self.scales:
             y *= g
         return y
 
     def materialize(self) -> np.ndarray:
         out = np.empty(self.n, dtype=np.float64)
-        for s in range(0, self.n, self.cp * 4):
-            out[s : s + self.cp * 4] = self[s : s + self.cp * 4]
+        for s in range(0, self.n, self.cp):
+            out[s : s + self.cp] = self[s : s + self.cp]
         return out
 
 

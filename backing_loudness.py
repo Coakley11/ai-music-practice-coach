@@ -135,24 +135,31 @@ def integrated_lufs_of_sum(parts, sr: int, *, chunk_sec: float = 8.0) -> float:
 _CHUNK = 1 << 18
 
 
-def _pairwise_sum_sq(x, a: int, n: int, leaf: int) -> np.float64:
+def _pairwise_sum_sq(x, a: int, n: int, leaf: int, on_leaf=None) -> np.float64:
     """``np.add.reduce(x[a:a+n] ** 2)`` (float64) with numpy's own pairwise split, squared one leaf at a time."""
     if n <= leaf:
-        return np.add.reduce(np.square(np.asarray(x[a : a + n], dtype=np.float64)))
+        seg = np.asarray(x[a : a + n], dtype=np.float64)
+        if on_leaf is not None:
+            on_leaf(a, seg)
+        return np.add.reduce(np.square(seg))
     n2 = n // 2
     n2 -= n2 % 8  # numpy's pairwise_sum splits a block at a multiple of its 8-way unroll
-    return _pairwise_sum_sq(x, a, n2, leaf) + _pairwise_sum_sq(x, a + n2, n - n2, leaf)
+    return _pairwise_sum_sq(x, a, n2, leaf, on_leaf) + _pairwise_sum_sq(x, a + n2, n - n2, leaf, on_leaf)
 
 
-def mean_square(x, *, leaf: int = _CHUNK) -> float:
+def mean_square(x, *, leaf: int = 1 << 20, on_leaf=None) -> float:
     """``np.mean(np.asarray(x, float64) ** 2)``, bit-identical, without the full-length squared copy. ``x`` may be any
-    sliceable bus (an array, or a :class:`backing_eq.FilteredBus` read a leaf at a time)."""
+    sliceable bus (an array, or a :class:`backing_eq.FilteredBus` read a leaf at a time, in order). ``on_leaf(start,
+    values)`` sees every value once, in order (a caller that also mixes the bus reads it only once)."""
     n = len(x)
     if n == 0:
         return float("nan")  # np.mean of an empty array
     if n <= leaf:
-        return float(np.mean(np.asarray(x[0:n], dtype=np.float64) ** 2))
-    return float(_pairwise_sum_sq(x, 0, n, leaf) / n)
+        seg = np.asarray(x[0:n], dtype=np.float64)
+        if on_leaf is not None:
+            on_leaf(0, seg)
+        return float(np.mean(seg ** 2))
+    return float(_pairwise_sum_sq(x, 0, n, leaf, on_leaf) / n)
 
 
 class _KWeightedRunningSum:
@@ -282,20 +289,13 @@ class _LimiterPlan:
             out[i] = prev
         self.curve = out
         self.centers = np.arange(nb) * _BLOCK + _BLOCK / 2.0
-        gmin = math.inf
-        turned = 0
-        thr = 10 ** (-0.5 / 20)
-        for s in range(0, self.n, _CHUNK):
-            gain = self._gain(s, min(self.n, s + _CHUNK))
-            gmin = min(gmin, float(gain.min()))
-            turned += int(np.count_nonzero(gain < thr))
-        self.stats = {
-            "max_gr_db": round(float(-20 * np.log10(max(gmin, 1e-9))), 2),
-            # Share of the take turned down by more than 0.5 dB (the release tail below that is inaudible).
-            # (== np.mean(gain < thr): a count of whole numbers over the length, exact in float64)
-            "limited_pct": round(float(np.float64(turned) / self.n * 100), 3),
-        }
+        self.reset()
+
+    def reset(self) -> None:
+        """Start a new pass over the take: the stats count what the next pass of :meth:`chunk` calls sees."""
         self.residual = 0
+        self.gmin = math.inf
+        self.turned = 0
 
     def _scaled(self, x: np.ndarray, s: int, e: int) -> np.ndarray:
         seg = np.array(x[s:e], dtype=np.float64)
@@ -311,7 +311,11 @@ class _LimiterPlan:
         y = self._scaled(x, s, e)
         if self.identity:
             return y
-        y *= self._gain(s, e)
+        gain = self._gain(s, e)
+        self.gmin = min(self.gmin, float(gain.min()))
+        self.turned += int(np.count_nonzero(gain < 10 ** (-0.5 / 20)))
+        y *= gain
+        del gain
         over = (y > self.ceiling) | (y < -self.ceiling)  # == np.abs(y) > ceiling
         if over.any():  # interpolation edge: scale only those samples onto the ceiling
             y[over] = np.sign(y[over]) * self.ceiling
@@ -319,9 +323,16 @@ class _LimiterPlan:
         return y
 
     def final_stats(self) -> dict[str, float]:
+        """The limiter's stats for the last full pass (as ``limit`` reports them for its whole-array gain curve)."""
         if self.identity:
             return dict(self.stats)
-        return {**self.stats, "residual_samples": float(self.residual)}
+        return {
+            "max_gr_db": round(float(-20 * np.log10(max(self.gmin, 1e-9))), 2),
+            # Share of the take turned down by more than 0.5 dB (the release tail below that is inaudible).
+            # (== np.mean(gain < thr): a count of whole numbers over the length, exact in float64)
+            "limited_pct": round(float(np.float64(self.turned) / self.n * 100), 3),
+            "residual_samples": float(self.residual),
+        }
 
 
 def limit(x: np.ndarray, sr: int, ceiling: float, *, owned: bool = False) -> tuple[np.ndarray, dict[str, float]]:
@@ -345,26 +356,32 @@ def limit(x: np.ndarray, sr: int, ceiling: float, *, owned: bool = False) -> tup
     return y, plan.final_stats()
 
 
-def _limited_lufs(x: np.ndarray, plan: _LimiterPlan, sr: int) -> float:
-    """``integrated_lufs(limit(x * scale))`` without building the limited take."""
+def _write_limited(x: np.ndarray, plan: _LimiterPlan, y: np.ndarray, sr: int) -> tuple[float, float]:
+    """``y[:] = limit(x * scale)`` a chunk at a time; returns (its integrated loudness, its peak), measured on the way."""
     n, hop = int(0.4 * sr), int(0.1 * sr)
-    if not (len(x) >= n and hop > 0 and n % hop == 0):
-        y = np.empty_like(x)
-        for s in range(0, len(x), _CHUNK):
-            y[s : s + _CHUNK] = plan.chunk(x, s, min(len(x), s + _CHUNK))
-        return _integrated_lufs_whole(y, sr)
-    acc = _KWeightedRunningSum(sr, hop)
+    stream = len(x) >= n and hop > 0 and n % hop == 0
+    acc = _KWeightedRunningSum(sr, hop) if stream else None
+    plan.reset()
+    peak = 0.0
     for s in range(0, len(x), _CHUNK):
-        acc.feed(plan.chunk(x, s, min(len(x), s + _CHUNK)))
-    return _lufs_from_running_sum(acc, len(x), n)
+        e = min(len(x), s + _CHUNK)
+        seg = plan.chunk(x, s, e)
+        peak = max(peak, float(np.max(np.abs(seg)))) if len(seg) else peak
+        if acc is not None:
+            acc.feed(seg)  # feed squares a copy of its own: seg keeps the limited values
+        y[s:e] = seg
+        del seg
+    lufs = _lufs_from_running_sum(acc, len(x), n) if acc is not None else _integrated_lufs_whole(y, sr)
+    return lufs, peak
 
 
 def master(audio: np.ndarray, sr: int, *, owned: bool = False) -> tuple[np.ndarray, dict[str, float]]:
     """The full mix at the target loudness, every sample under the ceiling (two passes: the limiter takes a little).
 
-    Memory (2026-12-14): each pass is measured chunk by chunk without building its limited take; only the final pass
-    is written -- into ``audio`` itself when ``owned`` (the caller's mix, no longer needed), else into one new array.
-    Bit-identical to the whole-array master it replaces.
+    Memory (2026-12-14): the limiter's peaks, gain curve and output are taken a chunk at a time and the loudness of
+    each pass is measured while it is written into one output array (no scaled copy, gain curve, K-weighted copies or
+    running-sum array). ``owned``: the caller no longer needs ``audio`` (kept for callers; the output is always a new
+    float64 array, so a float32 mix is rounded only once). Bit-identical to the whole-array master it replaces.
     """
     x = np.asarray(audio)
     if x.dtype not in (np.float64, np.float32):
@@ -375,24 +392,17 @@ def master(audio: np.ndarray, sr: int, *, owned: bool = False) -> tuple[np.ndarr
         LAST_STATS.clear()
         return x, {}
     gain_db = target - before
+    y = np.empty(len(x), dtype=np.float64)
     plan = _LimiterPlan(x, 10 ** (gain_db / 20), sr, ceiling)
-    short = target - _limited_lufs(x, plan, sr)
+    lufs_y, peak = _write_limited(x, plan, y, sr)
+    short = target - lufs_y
     if short > 0.2:
         gain_db += short
         plan = _LimiterPlan(x, 10 ** (gain_db / 20), sr, ceiling)
-    # Owned: into the caller's (float64) mix; else a new float64 take (a float32 mix is never rounded twice).
-    y = x if owned and x.dtype == np.float64 else np.empty(len(x), dtype=np.float64)
-    acc_peak = 0.0
-    plan.residual = 0
-    for s in range(0, len(x), _CHUNK):
-        e = min(len(x), s + _CHUNK)
-        seg = plan.chunk(x, s, e)
-        acc_peak = max(acc_peak, float(np.max(np.abs(seg))))
-        y[s:e] = seg
-        del seg
+        lufs_y, peak = _write_limited(x, plan, y, sr)
     st = plan.final_stats()
-    stats = {"lufs_in": round(before, 2), "gain_db": round(gain_db, 2), "lufs_out": round(integrated_lufs(y, sr), 2),
-             "peak_dbfs": round(float(20 * np.log10(max(acc_peak, 1e-12))), 2), **st}
+    stats = {"lufs_in": round(before, 2), "gain_db": round(gain_db, 2), "lufs_out": round(lufs_y, 2),
+             "peak_dbfs": round(float(20 * np.log10(max(peak, 1e-12))), 2), **st}
     LAST_STATS.clear()
     LAST_STATS.update(stats)
     return y, stats

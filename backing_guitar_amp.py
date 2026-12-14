@@ -215,7 +215,7 @@ class _OverlapAddStream:
 
 
 def amplify_into(dst: np.ndarray, start: int, x: np.ndarray, tone_name: str, sr: int, *, replace: bool = False,
-                 chunk: int = 1 << 16) -> None:
+                 chunk: int = 1 << 18) -> None:
     """``dst[start:start+len(x)] += amplify(x, tone_name, sr)``, bit-identical, without the span-length scratch arrays.
 
     ``replace=True``: ``dst[start:...] = 0.0 + amplify(...)`` (``dst`` starts as zeros in the caller's code); ``x`` may

@@ -3792,12 +3792,17 @@ def synthesize_chords_to_numpy(
         _pre_stats = dict(
             rhythm_rms=_rms(audio), keys_rms=_rms(keys_bus),
             strings_rms=_rms(strings_bus) if strings_bus is not None else 0.0,
-            guitar_rms=_rms(guitar_bus) if guitar_bus is not None else 0.0,
+            guitar_rms=0.0,
         )
         audio += keys_bus
         keys_bus = None
         if guitar_bus is not None:
-            _add_into(audio, guitar_bus)
+            # Its RMS (diagnostics) and its place in the mix in one read of the bus: each value is added to the mix
+            # exactly as audio += guitar_bus would (elementwise), while the same values are summed for the RMS.
+            def _mix_in(start, seg, _dest=audio):
+                _dest[start : start + len(seg)] += seg
+
+            _pre_stats["guitar_rms"] = float(np.sqrt(_loud_mean_square(guitar_bus, on_leaf=_mix_in)))
             guitar_bus = None
         if strings_bus is not None:
             audio += strings_bus
@@ -3932,10 +3937,10 @@ class _SumBus:
         return self.a[key] + self.b[key]
 
 
-def _loud_mean_square(x) -> float:
+def _loud_mean_square(x, **kw) -> float:
     import backing_loudness as _loud
 
-    return _loud.mean_square(x)
+    return _loud.mean_square(x, **kw)
 
 
 def _scale_bus(bus, gain: float) -> None:
