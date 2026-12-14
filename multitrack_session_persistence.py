@@ -41,6 +41,11 @@ BACKING_SCOPES = (
 )
 
 
+
+# Whether the kept copy of the mix (``mixed_track_wav``) was made with the backing track. The copy is
+# labelled and saved by what it contains, never by the With/Without choice made after it.
+MT_COPY_INCLUDE_BACKING_KEY = "_mt_copy_include_backing"
+
 def multitrack_is_free_layering_mode(session_state: dict[str, Any]) -> bool:
     return str(session_state.get("mt_playback_scope") or "") == FREE_LAYERING_SCOPE
 
@@ -237,6 +242,7 @@ def reset_multitrack_working_session(session_state: dict[str, Any]) -> None:
         slot: f"{slot.replace(' ', '_').lower()}.wav" for slot in MULTITRACK_SLOTS
     }
     session_state["mixed_track_wav"] = None
+    session_state.pop(MT_COPY_INCLUDE_BACKING_KEY, None)
     clear_working_recording_ownership(session_state)
     session_state.pop("mt_export_save_name", None)
     session_state.pop("_mt_mixed_export_sig", None)
@@ -546,6 +552,7 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
         slot: f"{slot.replace(' ', '_').lower()}.wav" for slot in MULTITRACK_SLOTS
     }
     session_state["mixed_track_wav"] = None
+    session_state.pop(MT_COPY_INCLUDE_BACKING_KEY, None)
     clear_working_recording_ownership(session_state)
     session_state.pop("mt_export_save_name", None)
     session_state.pop("_mt_mixed_export_sig", None)
