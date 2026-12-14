@@ -473,3 +473,20 @@ class NoNetworkOrPaidAI(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MixSummaryPointsToTheStemsTests(unittest.TestCase):
+    def test_no_isolated_stems_sentence_is_replaced_when_stems_were_analysed(self):
+        import multitrack_stem_analysis as msa
+
+        res = {"ok": True, "coach_summary": "Input: one mixed ensemble file — ensemble-first analysis with limited "
+                                            "per-instrument attribution (no isolated stems)."}
+        orig = msa.analyze_session_stems
+        try:
+            msa.analyze_session_stems = lambda *a, **k: {"available": True, "instruments": [], "ensemble": {}}
+            out = msa.attach_stem_analysis(res, {}, {})
+        finally:
+            msa.analyze_session_stems = orig
+        self.assertNotIn("(no isolated stems)", out["coach_summary"])
+        self.assertIn("Individual instruments", out["coach_summary"])
+        self.assertIn("(no isolated stems)", res["coach_summary"])     # the mix result itself is untouched

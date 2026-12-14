@@ -565,6 +565,15 @@ def attach_stem_analysis(
         from multitrack_stem_manifest import REASON_NOT_LOADED
 
         out["stem_analysis"] = {"available": False, "reason": REASON_NOT_LOADED, "instruments": [], "ensemble": {}}
+    # The finished-mix summary says it cannot tell the instruments apart ("no isolated stems"). True of the
+    # mix; when the separate recordings were analysed too, say where the per-instrument coaching is instead.
+    if (out.get("stem_analysis") or {}).get("available"):
+        summary = str(out.get("coach_summary") or "")
+        out["coach_summary"] = summary.replace(
+            "(no isolated stems).",
+            "(this summary is about the finished mix; each instrument is coached from its own recording "
+            "in \u201cIndividual instruments\u201d).",
+        )
     return out
 
 
