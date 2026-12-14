@@ -44,14 +44,14 @@ class ChordFollowTests(unittest.TestCase):
 
 class MuteWordingTests(unittest.TestCase):
     def test_notes(self):
-        from multitrack_mixer_state import BLEED_NOTE, WITHOUT_BACKING_NOTE
+        from multitrack_mixer_state import BLEED_NOTE
 
-        self.assertIn("headphones", BLEED_NOTE)
-        self.assertIn("never changed", BLEED_NOTE)
-        self.assertIn("leaves the backing track out", WITHOUT_BACKING_NOTE)
+        self.assertEqual(BLEED_NOTE, "For a cleaner recording, use headphones so your microphone doesn't pick up the backing track.")
         app = Path("streamlit_music_practice_app.py").read_text(encoding="utf-8")
         self.assertIn("st.caption(_MT_BLEED_NOTE)", app)
-        self.assertIn("st.caption(_MT_WB_NOTE)", app)
+        self.assertIn("+ _MT_BLEED_NOTE_REC)", app)
+        self.assertNotIn("WITHOUT_BACKING_NOTE", app)
+        self.assertNotIn("Mute cannot", app)
 
 
 class KeptCopyLabelTests(unittest.TestCase):

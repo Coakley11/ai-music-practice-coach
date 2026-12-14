@@ -393,15 +393,7 @@ def merge_mt_track_controls(
     return merged
 
 
-# Owner 2026-12-13: "I pressed Mute and still heard the backing." The mixer and the export leave the separate
-# backing track out completely (measured by sound on the cloud VM). What they cannot remove is backing the
-# microphone heard from the speakers while recording: that sound is part of the recording itself.
-BLEED_NOTE = (
-    "Mute silences the backing track completely. If you recorded without headphones, your microphone may also "
-    "have picked up the backing from your speakers. That part is inside your recording, so Mute cannot remove "
-    "it. Your recordings are never changed. Use headphones to keep the backing out of new recordings."
-)
-WITHOUT_BACKING_NOTE = (
-    "Without backing leaves the backing track out of the file. Backing your microphone picked up from the "
-    "speakers while recording stays in that recording."
-)
+# Owner 2026-12-13/14: the mixer and the export leave the separate backing track out completely (measured by
+# sound on the cloud VM). Sound the microphone picked up from the speakers is part of a recording; the page
+# says one short sentence about headphones and never suggests that Mute can remove it.
+BLEED_NOTE = "For a cleaner recording, use headphones so your microphone doesn't pick up the backing track."
