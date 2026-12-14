@@ -753,6 +753,11 @@ _PERSIST_KEYS: tuple[str, ...] = (
     # 2026-12-13: the song + Practice Key this Multitrack workspace belongs to
     # (multitrack_session_context). A refresh must not read as a song or key change.
     "_mt_session_context",
+    # 12-14: saved projects a new Multitrack workspace was detached from - a stale link to one of
+    # them coming back with a restored state is removed again (multitrack_session_context).
+    "_mt_session_detached",
+    # 12-14: the project the workspace is bound to and the song + key it was bound in.
+    "_mt_session_bound_project",
     "guitar_capo_enabled",
     "guitar_capo_sounding_key",
     "guitar_capo_shape_key",

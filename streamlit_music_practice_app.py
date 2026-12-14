@@ -31151,8 +31151,9 @@ elif _studio_page == "multitrack":
             mark_page_snapshot_hydrated(st.session_state, "multitrack")
     except Exception:
         pass
-    # 2026-12-13 (owner): each song + Practice Key is its own recording. Opened with another song
-    # or key, Multitrack starts clean - asking first when the previous recording has unsaved work.
+    # 2026-12-13 / 12-14 (owner): each song + Practice Key is its own recording. Opened with another
+    # song or key - or with the Practice Key changed in the sidebar while on this page - Multitrack
+    # starts clean, asking first when the previous recording has unsaved work.
     # Settled HERE: after the workspace came back, before any Multitrack widget is drawn (the reset
     # clears widget keys) and before layers, drafts or project audio are restored into it. While
     # the question is open nothing else of the page is drawn.

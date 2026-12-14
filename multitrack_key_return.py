@@ -17,10 +17,11 @@ differ the page says which key the recording was made in and offers three choice
 
 The recording itself is never transposed or relabelled here.
 
-**2026-12-13 (owner refinement).** Each song + Practice Key is now its own recording: opening
-Multitrack in another key gives a clean workspace (asking first over unsaved work), settled by
-``multitrack_session_context`` before this card is reached. So the card no longer appears on
-coming *back* in another key; it remains for a Practice Key moved while staying on Multitrack.
+**2026-12-13 / 12-14 (owner).** Each song + Practice Key is its own recording: opening Multitrack
+in another key, or changing the Practice Key while on it, gives a clean workspace (asking first
+over unsaved work), settled by ``multitrack_session_context`` before this card is reached. The
+card is no longer the answer to a key change; it can still appear for a project opened whose
+recorded key could not be restored (another song's project, or one with mixed keys).
 """
 
 from __future__ import annotations
@@ -100,6 +101,15 @@ def key_return_state(session_state: Any, current_key: str) -> dict[str, Any]:
 
         if switch_is_pending(session_state):
             return state                # the open question comes first
+    except Exception:
+        pass
+    try:
+        from multitrack_session_context import PENDING_KEY as _SESSION_PENDING, REVERT_KEY
+
+        # 12-14 (owner): a Practice Key changed on Multitrack is a new session, settled by its
+        # own question - never by this card, not even while Cancel is putting the key back.
+        if session_state.get(_SESSION_PENDING) or session_state.get(REVERT_KEY):
+            return state
     except Exception:
         pass
     known, _unknown = working_recording_keys(session_state)

@@ -18,6 +18,19 @@ Practice Key, the musician gets a clean workspace with the normal Multitrack def
 is settled the moment Multitrack opens. The commit-time song guard that used to hold a Catalog
 pick on other pages no longer does (``multitrack_navigation_guard``).
 
+**A Practice Key changed while ON Multitrack** (owner 2026-12-14) is a new session too, decided
+on the very next run: saved and unchanged starts clean, unsaved work gets the same question. Its
+Cancel puts the previous key back through the Practice Key commit opening a project uses
+(``multitrack_project_key_restore.commit_project_practice_key``) and keeps the session; Cancel
+after a song change leaves Multitrack instead and changes nothing elsewhere.
+
+**A new session is detached completely** from the project it replaced: links, the working token,
+stored backing references, the loaded-project song, draft identity, and the copies of the page
+snapshot (live, Back/Forward history and the saved user state). The detached project ids are
+remembered; a link to one of them that comes back by any route but opening that project is
+removed before the library marks it, before a save, and before a backing is prepared - so saving
+the new session always creates a new project.
+
 **Opening a saved project is deliberate.** A load (including a project of another song, and
 the Practice Key restore that follows it one run later) is accepted as the new context; it is
 never wiped by this check. A workspace whose own song and recorded key match the song and key
@@ -33,6 +46,8 @@ Pure session logic plus two small render helpers; every rule is unit-testable wi
 
 from __future__ import annotations
 
+import json
+import os
 import time
 import uuid
 from typing import Any, Callable, Mapping
@@ -43,11 +58,20 @@ __all__ = [
     "CHOICE_SAVE_AND_START_NEW",
     "CHOICE_START_NEW_WITHOUT_SAVING",
     "CONTEXT_KEY",
+    "BOUND_KEY",
+    "DETACHED_KEY",
+    "KIND_ENTRY",
+    "KIND_KEY_ON_PAGE",
     "NOTICE_KEY",
+    "REVERT_KEY",
     "ON_PAGE_KEY",
     "PENDING_KEY",
     "describe_entry_prompt",
+    "detach_from_previous_project",
     "enforce_session_context",
+    "bind_project",
+    "guard_detached_project_link",
+    "guard_save_target",
     "live_key_fields",
     "note_project_loaded",
     "note_studio_page_run",
@@ -75,6 +99,34 @@ ON_PAGE_KEY = "_mt_session_on_page"
 ACCEPT_NEXT_KEY = "_mt_session_accept_next"
 #: One line for the page the musician lands on after Cancel.
 NOTICE_KEY = "_mt_session_switch_notice"
+#: Saved projects a new workspace was detached from (persisted). A link to one of them that comes
+#: back by any route other than deliberately opening that project is removed again, so a new
+#: recording can never be saved into - or prepare its backing into - another project (12-14).
+DETACHED_KEY = "_mt_session_detached"
+#: After Cancel on a Practice Key changed on Multitrack: the key is being put back. Until the
+#: sidebar shows it again (at most a few runs) the not-yet-reverted key is not a new change.
+REVERT_KEY = "_mt_session_key_revert"
+#: The saved project this workspace is bound to, and the song + Practice Key it was bound in
+#: (opened on purpose, or saved here). Persisted. A save into the linked project is trusted only
+#: while the song and key are still those; otherwise the save checks the project's own song and
+#: key (``guard_save_target``).
+BOUND_KEY = "_mt_session_bound_project"
+
+#: Why the question is asked: Multitrack opened with another song or key, or the Practice Key
+#: was changed while staying on Multitrack (owner 2026-12-14: a fresh session too; its Cancel
+#: puts the previous key back and stays).
+KIND_ENTRY = "entry"
+KIND_KEY_ON_PAGE = "key_on_page"
+
+#: Everything that ties a workspace to a saved project or to the audio stored for one. A new
+#: workspace drops all of it (owner 2026-12-14: detach completely).
+_PROJECT_LINK_KEYS = ("multitrack_catalog_active_id", "mt_hist_active_item",
+                      "_last_catalog_multitrack_id", "multitrack_history_loaded_item_key")
+_DETACH_KEYS = _PROJECT_LINK_KEYS + (
+    "_mt_loaded_backing_project_id", "_mt_session_backing_storage_ref", "mt_backing_storage_ref",
+    "_mt_loaded_project_song", "_mt_loaded_project_original_key", "_pending_catalog_multitrack_id",
+    "multitrack_id", "_mt_project_context_mid", "multitrack_history_loaded_notes",
+)
 
 CHOICE_SAVE_AND_START_NEW = "Save and start new"
 CHOICE_START_NEW_WITHOUT_SAVING = "Start new without saving"
@@ -168,15 +220,302 @@ def _current_owner_keys(ss: Any) -> list[str]:
         return []
 
 
+#: How many Multitrack runs after a restore are given to settle before the check decides anyway.
+RESTORE_GRACE_RUNS = 3
+#: ``{"stamp": <restore time>, "runs": n}`` - Multitrack runs seen since that restore.
+RESTORE_WINDOW_KEY = "_mt_session_restore_window"
+
+
 def _restore_in_progress(ss: Any) -> bool:
     """While a refresh is still putting the session back, the song in front of us may be a
-    stand-in - deciding then could clear a workspace that belongs to the song about to return."""
+    stand-in - deciding then could clear a workspace that belongs to the song about to return.
+
+    Bounded (browser 12-14): ``authoritative_restore_in_progress`` is not a "this refresh is still
+    running" signal. It is true whenever the restore-phase COMPLETE flag is missing and a restore
+    was EVER applied - ``_suite_persist_restore_applied`` is set by every restore and never cleared
+    (suite_user_persistence.py:1213), and COMPLETE is set once by the startup finalize
+    (music_persistent_state.py:476) but dropped by every later applied sync
+    (music_restore_phase.py:77, called at music_persistent_state.py:5193) or by
+    ``clear_stale_restore_completion_flags`` (music_workspace_hydration.py:77-90), with the
+    finalize never running again (music_persistent_state.py:366-367). On the VM it stayed true for
+    the whole session, so every check was deferred. Here it may defer at most
+    ``RESTORE_GRACE_RUNS`` Multitrack runs per restore (a new restore, a new window).
+    """
     try:
         from music_restore_phase import authoritative_restore_in_progress
 
-        return bool(authoritative_restore_in_progress(ss))
+        in_progress = bool(authoritative_restore_in_progress(ss))
+    except Exception:
+        in_progress = False
+    if not in_progress:
+        _pop(ss, RESTORE_WINDOW_KEY)
+        return False
+    stamp = _text(_get(ss, "_suite_persist_last_restore_at")) or "restore"
+    window = _get(ss, RESTORE_WINDOW_KEY)
+    runs = 0
+    if isinstance(window, Mapping) and _text(window.get("stamp")) == stamp:
+        try:
+            runs = int(window.get("runs") or 0)
+        except (TypeError, ValueError):
+            runs = RESTORE_GRACE_RUNS
+    runs += 1
+    _set(ss, RESTORE_WINDOW_KEY, {"stamp": stamp, "runs": runs})
+    return runs <= RESTORE_GRACE_RUNS
+
+
+# ------------------------------------------------------------------- trace (opt-in, read-only)
+def _trace_on() -> bool:
+    """On when MUSIC_MT_SESSION_TRACE is set, or a test harness put ``_mt_session_trace.on`` in the data folder."""
+    if os.environ.get("MUSIC_MT_SESSION_TRACE"):
+        return True
+    try:
+        return os.path.exists(os.path.join(os.environ.get("MUSIC_APP_DATA_DIR") or ".", "_mt_session_trace.on"))
     except Exception:
         return False
+
+
+def _trace(ss: Any, stage: str, **fields: Any) -> None:
+    """One JSON line per decision when ``MUSIC_MT_SESSION_TRACE`` is set (browser diagnosis).
+
+    Records the project link keys as the session holds them at that moment, so a link that comes
+    back after a reset can be pinned to the run and the step where it reappeared.
+    """
+    if not _trace_on():
+        return
+    try:
+        row = {"t": round(time.time(), 3), "stage": stage}
+        row.update({k: ("" if v is None else v) for k, v in fields.items()})
+        for key in _PROJECT_LINK_KEYS + ("studio_page", "active_catalog_pick_key",
+                                         "display_key", ON_PAGE_KEY):
+            row[key] = _text(_get(ss, key))
+        record = _get(ss, CONTEXT_KEY)
+        if isinstance(record, Mapping):
+            row["ctx_key"] = _text(record.get("key"))
+            row["ctx_owner"] = list(record.get("owner_keys") or [])
+        store = _get(ss, "_studio_page_snapshots")
+        snap = store.get("multitrack") if isinstance(store, Mapping) else None
+        if isinstance(snap, Mapping):
+            row["snapshot_link"] = _text(snap.get("multitrack_catalog_active_id")
+                                         or snap.get("_last_catalog_multitrack_id"))
+        row["detached"] = list(_get(ss, DETACHED_KEY) or [])
+        path = os.path.join(os.environ.get("MUSIC_APP_DATA_DIR") or ".", "_mt_session_trace.jsonl")
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row, ensure_ascii=True, default=str) + chr(10))
+    except Exception:
+        pass
+
+
+# ------------------------------------------------------------- detaching from a saved project
+def _linked_project_ids(ss: Any) -> list[str]:
+    ids: list[str] = []
+    for key in _PROJECT_LINK_KEYS + ("_mt_loaded_backing_project_id", "_pending_catalog_multitrack_id"):
+        mid = _text(_get(ss, key))
+        if mid and mid not in ids:
+            ids.append(mid)
+    return ids
+
+
+def _scrub_snapshot(snap: Any) -> Any:
+    """A multitrack page snapshot with every project link and stored-audio reference removed."""
+    if not isinstance(snap, Mapping):
+        return snap
+    clean = dict(snap)
+    for key in _DETACH_KEYS:
+        clean.pop(key, None)
+    return clean
+
+
+def _scrub_snapshots(ss: Any) -> None:
+    """The page snapshot and the Back / Forward history copies of the Multitrack page.
+
+    Each of them can be applied to the session again later (a page transition, a refresh, a
+    history step), and each still named the previous project.
+    """
+    store = _get(ss, "_studio_page_snapshots")
+    if isinstance(store, dict) and isinstance(store.get("multitrack"), Mapping):
+        store["multitrack"] = _scrub_snapshot(store["multitrack"])
+    for stack_key in ("studio_nav_back", "studio_nav_forward"):
+        stack = _get(ss, stack_key)
+        if not isinstance(stack, list):
+            continue
+        for i, entry in enumerate(stack):
+            if (isinstance(entry, dict) and str(entry.get("page") or "") == "multitrack"
+                    and isinstance(entry.get("snapshot"), Mapping)):
+                stack[i] = {**entry, "snapshot": _scrub_snapshot(entry["snapshot"])}
+
+
+def detach_from_previous_project(ss: Any) -> list[str]:
+    """Cut every tie between the workspace and the project it showed. Returns the project ids.
+
+    The ids are remembered (``DETACHED_KEY``) so a link that returns by any other route than
+    opening that project on purpose is removed again (``guard_detached_project_link``).
+    Saved projects and their stored audio are not touched.
+    """
+    ids = _linked_project_ids(ss)
+    for key in _DETACH_KEYS:
+        _pop(ss, key)
+    _pop(ss, BOUND_KEY)
+    if ids:
+        fence = [m for m in _owner_keys(_get(ss, DETACHED_KEY)) if m not in ids] + ids
+        _set(ss, DETACHED_KEY, fence[-20:])
+    _scrub_snapshots(ss)
+    _trace(ss, "detached", ids=ids)
+    return ids
+
+
+def guard_detached_project_link(ss: Any, *, where: str = "") -> bool:
+    """Remove a link to a project this workspace was detached from. True when one was removed.
+
+    Cheap (a few lookups); called on every Multitrack run, by the Project Library before it marks
+    a row "Currently loaded", and before a save or a backing preparation writes to a project.
+    """
+    fence = set(_owner_keys(_get(ss, DETACHED_KEY)))
+    if not fence:
+        return False
+    linked = [m for m in _linked_project_ids(ss) if m in fence]
+    if not linked:
+        return False
+    _trace(ss, "relink_removed", where=where, ids=linked)
+    for key in _DETACH_KEYS:
+        _pop(ss, key)
+    _scrub_snapshots(ss)
+    return True
+
+
+def _live_song_and_key(ss: Any, key_fields: Mapping[str, Any] | None = None) -> tuple[list[str], str]:
+    """The song + Practice Key a save is made in.
+
+    With ``key_fields`` (a save of the workspace under its own context: Save and start new, the
+    Library prompt) that is the recording's own song and the key the fields name; otherwise the
+    Global Active song and the Practice Key now.
+    """
+    if isinstance(key_fields, Mapping) and key_fields:
+        try:
+            from multitrack_work_state import recording_owner
+
+            owners = _owner_keys(recording_owner(ss).get("keys"))
+        except Exception:
+            owners = []
+        return owners, _text(key_fields.get("practice_concert_key") or key_fields.get("display_key"))
+    owners = _current_owner_keys(ss)
+    if not owners:
+        return [], ""
+    return owners, _text(live_key_fields(ss).get("practice_concert_key"))
+
+
+def bind_project(ss: Any, mid: str, *, key_fields: Mapping[str, Any] | None = None) -> None:
+    """Remember that the workspace is (now) this project, in the song and key in front of it."""
+    mid = _text(mid)
+    if not mid:
+        return
+    owners, key = _live_song_and_key(ss, key_fields)
+    _set(ss, BOUND_KEY, {"mid": mid, "owner_keys": owners, "key": key})
+
+
+def _active_link(ss: Any) -> str:
+    for key in ("_last_catalog_multitrack_id", "multitrack_catalog_active_id", "mt_hist_active_item"):
+        mid = _text(_get(ss, key))
+        if mid:
+            return mid
+    return ""
+
+
+def _project_row(mid: str, st: Any = None) -> dict[str, Any]:
+    try:
+        import media_multitrack_catalog as mmc
+
+        catalog = mmc.load_media_catalog(st=st)
+        for row in catalog.get("multitrack_sessions") or []:
+            if isinstance(row, Mapping) and _text(row.get("multitrack_id")) == mid:
+                return dict(row)
+    except Exception:
+        return {}
+    return {}
+
+
+def _row_song_and_keys(row: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+    """The project's own song (owner keys) and the key(s) its layers were recorded in."""
+    owners: list[str] = []
+    try:
+        from multitrack_work_state import owner_key
+    except Exception:
+        owner_key = None  # type: ignore[assignment]
+    if owner_key is not None:
+        ctx = row.get("activity_source_context")
+        if isinstance(ctx, Mapping):
+            k = owner_key(ctx.get("source_type"), ctx.get("source_id"))
+            if k:
+                owners.append(k)
+        ident = row.get("recording_identity")
+        if isinstance(ident, Mapping):
+            k = owner_key(ident.get("song_source_type"), ident.get("song_source_id"))
+            if k and k not in owners:
+                owners.append(k)
+    keys: list[str] = []
+    for track in row.get("tracks") or []:
+        if isinstance(track, Mapping) and not track.get("deleted"):
+            k = _text(track.get("recording_concert_key"))
+            if k and k not in keys:
+                keys.append(k)
+    if not keys and _text(row.get("practice_concert_key")):
+        keys.append(_text(row.get("practice_concert_key")))
+    return owners, keys
+
+
+def guard_save_target(
+    ss: Any,
+    *,
+    st: Any = None,
+    where: str = "",
+    key_fields: Mapping[str, Any] | None = None,
+) -> str:
+    """Never let a save (or a backing preparation) write into a project of another song or key.
+
+    Independent of the entry check (12-14: with that check deferred, "Save project" on Tenor
+    Madness renamed and overwrote the open Let It Be project). The linked project is trusted
+    while the workspace is still in the song + key it was opened or saved in; otherwise its own
+    song and recorded key are compared with the song + key of the save, and when either provably
+    differs the link is dropped (and remembered as detached) so the save creates a NEW project.
+    Returns ``""`` when the link may be used (or there is none), else ``"song"`` / ``"key"``.
+    Unknown on either side never counts as a difference.
+    """
+    mid = _active_link(ss)
+    if not mid:
+        return ""
+    owners, key = _live_song_and_key(ss, key_fields)
+    if not owners:
+        return ""
+    bound = _get(ss, BOUND_KEY)
+    if (isinstance(bound, Mapping) and _text(bound.get("mid")) == mid
+            and _same_owner(bound.get("owner_keys"), owners)
+            and (not _text(bound.get("key")) or not key or _same_key(bound.get("key"), key))):
+        return ""
+    row = _project_row(mid, st)
+    if not row:
+        return ""
+    row_owners, row_keys = _row_song_and_keys(row)
+    reason = ""
+    if row_owners and not set(row_owners) & set(owners):
+        reason = "song"
+    elif key and row_keys and not any(_same_key(k, key) for k in row_keys):
+        reason = "key"
+    if not reason:
+        return ""
+    _trace(ss, "save_target_refused", where=where, mid=mid, reason=reason, key=key)
+    for k in _DETACH_KEYS:
+        _pop(ss, k)
+    _pop(ss, BOUND_KEY)
+    fence = [m for m in _owner_keys(_get(ss, DETACHED_KEY)) if m != mid] + [mid]
+    _set(ss, DETACHED_KEY, fence[-20:])
+    _scrub_snapshots(ss)
+    return reason
+
+
+def _unfence(ss: Any, mid: str) -> None:
+    mid = _text(mid)
+    fence = _owner_keys(_get(ss, DETACHED_KEY))
+    if mid and mid in fence:
+        _set(ss, DETACHED_KEY, [m for m in fence if m != mid])
 
 
 # ------------------------------------------------------------------------ the workspace's own
@@ -317,12 +656,29 @@ def note_studio_page_run(ss: Any, page: str) -> None:
         return
     _pop(ss, ON_PAGE_KEY)
     _pop(ss, PENDING_KEY)
+    _pop(ss, REVERT_KEY)
+    opened = _get(ss, ACCEPT_NEXT_KEY)
+    if isinstance(opened, Mapping) and opened.get("used"):
+        _pop(ss, ACCEPT_NEXT_KEY)          # the open was settled on Multitrack already
 
 
-def note_project_loaded(ss: Any) -> None:
-    """A saved project was opened on purpose: accept the song and key it brings."""
-    _set(ss, ACCEPT_NEXT_KEY, True)
+def note_project_loaded(ss: Any, mid: str = "") -> None:
+    """A saved project was opened on purpose: accept the song and key it brings, and let its link
+    stand even if an earlier new workspace was detached from it."""
+    # The key the load restores reaches the sidebar a run later; it is part of the open, not a
+    # Practice Key change (a restored project's layers carry no per-layer stamps to recognise it).
+    keys: list[str] = []
+    note = _get(ss, "_mt_key_note_meta")
+    for candidate in ((note or {}).get("key") if isinstance(note, Mapping) else "",
+                      _get(ss, "_mt_restore_display_key")):
+        if _text(candidate) and _text(candidate) not in keys:
+            keys.append(_text(candidate))
+    _set(ss, ACCEPT_NEXT_KEY, {"left": 3, "keys": keys, "used": False})
     _pop(ss, PENDING_KEY)
+    _pop(ss, REVERT_KEY)
+    mid = mid or _text(_get(ss, "multitrack_catalog_active_id"))
+    _unfence(ss, mid)
+    bind_project(ss, mid)
 
 
 def pending_entry_switch(ss: Any) -> dict[str, Any]:
@@ -379,7 +735,16 @@ def _project_name_if_open(ss: Any) -> str:
     return _text(_get(ss, "mt_history_save_name"))
 
 
-def enforce_session_context(
+def enforce_session_context(ss: Any, **kwargs: Any) -> dict[str, Any]:
+    """See ``_enforce_session_context``; every outcome is traced (opt-in) with what it was given."""
+    out = _enforce_session_context(ss, **kwargs)
+    if _trace_on():
+        _trace(ss, "enforce", action=_text((out or {}).get("action")), reason=_text((out or {}).get("reason")),
+               song=_text(kwargs.get("song_title")), key=_text(kwargs.get("current_key")))
+    return out
+
+
+def _enforce_session_context(
     ss: Any,
     *,
     song_title: str = "",
@@ -398,15 +763,17 @@ def enforce_session_context(
     ``ask``       another song or key over unsaved work: the question is open
                   (``pending_entry_switch``) and the page must render it and stop.
     ``deferred``  a refresh is still restoring the session; nothing is decided this run.
+
+    "Another key" counts on entry AND while staying on Multitrack (owner 2026-12-14): a Practice
+    Key changed in the sidebar on this page is a new recording session, like a song change.
     """
     if _restore_in_progress(ss):
+        _trace(ss, "deferred")
         return {"action": "deferred"}
+    guard_detached_project_link(ss, where="multitrack_run")
     entering = not bool(_get(ss, ON_PAGE_KEY))
-    pending = pending_entry_switch(ss)
-    if pending:
-        if not entering:
-            return {"action": "ask", "pending": pending}
-        _pop(ss, PENDING_KEY)            # from an earlier visit: decide afresh
+    if entering:
+        _pop(ss, REVERT_KEY)
 
     pick = _active_pick(ss)
     stored = _get(ss, CONTEXT_KEY)
@@ -420,31 +787,62 @@ def enforce_session_context(
         ss, owner_keys=_owner_keys(owner_keys), song_title=song_title, current_key=current_key,
         key_fields=_resolve_key_fields(key_fields, stored, pick=pick, current_key=current_key),
         pick=pick)
+    pending = pending_entry_switch(ss)
     if not current["owner_keys"] or not current["key"]:
         # Cannot tell which song or key is open: change nothing, and decide on a later run.
+        if pending and not entering:
+            return {"action": "ask", "pending": pending}
         return {"action": "keep", "reason": "unknown_current"}
 
-    if _pop(ss, ACCEPT_NEXT_KEY):
-        _accept(ss, current)
-        _set(ss, ON_PAGE_KEY, True)
-        return {"action": "accept", "reason": "project_loaded"}
+    if pending:
+        target = pending.get("target") if isinstance(pending.get("target"), Mapping) else {}
+        if not entering and target and _same_owner(target.get("owner_keys"), current["owner_keys"]) \
+                and _same_key(target.get("key"), current["key"]):
+            return {"action": "ask", "pending": pending}
+        # From an earlier visit, or the song / key moved again while it was open: decide afresh.
+        _pop(ss, PENDING_KEY)
 
-    if not entering and stored and _same_owner(stored.get("owner_keys"), current["owner_keys"]):
-        # Still on Multitrack, same song. A Practice Key moved on this page is the key card's
-        # business (it offers to go back to the recording's key). The context follows it only when
-        # nothing is recorded in another key: otherwise the next entry must still see the change
-        # (browser run 12-13: a key changed on this page was silently accepted, so returning in the
-        # new key with an unsaved recording in the old one never asked).
-        if not _own_context(ss).get("keys") or _matches_own(ss, current):
+    opened = _get(ss, ACCEPT_NEXT_KEY)
+    if opened:
+        opened = dict(opened) if isinstance(opened, Mapping) else {"left": 1, "keys": [], "used": False}
+        keys = [k for k in (opened.get("keys") or ()) if _text(k)]
+        first = not opened.get("used")
+        restored = (not first) and any(_same_key(k, current["key"]) for k in keys)
+        left = int(opened.get("left") or 0) - 1
+        if restored or left <= 0 or (first and not keys):
+            _pop(ss, ACCEPT_NEXT_KEY)        # settled: nothing further belongs to the open
+        else:
+            _set(ss, ACCEPT_NEXT_KEY, {**opened, "left": left, "used": True})
+        if first or restored:
+            # The run that opened the project, and the run its restored key reaches the sidebar.
             _accept(ss, current)
-        return {"action": "keep", "reason": "on_page"}
+            _set(ss, ON_PAGE_KEY, True)
+            _trace(ss, "accept_project_loaded", key=current["key"])
+            return {"action": "accept", "reason": "project_loaded"}
+
+    kind = KIND_ENTRY
+    if not entering and stored and _same_owner(stored.get("owner_keys"), current["owner_keys"]):
+        # Still on Multitrack, same song.
+        if _same_key(stored.get("key"), current["key"]) or _matches_own(ss, current):
+            # Same key - or the key the recording itself was made in (the Practice Key restored one
+            # run after opening a project, or "Continue recording in ..."): the same session.
+            _pop(ss, REVERT_KEY)
+            _accept(ss, current)
+            return {"action": "keep", "reason": "on_page"}
+        revert = _get(ss, REVERT_KEY)
+        if isinstance(revert, Mapping) and _same_key(revert.get("from"), current["key"]) \
+                and int(revert.get("left") or 0) > 0:
+            # Cancel is putting the previous key back; the sidebar has not caught up yet.
+            _set(ss, REVERT_KEY, {**dict(revert), "left": int(revert.get("left") or 0) - 1})
+            return {"action": "keep", "reason": "key_revert_pending"}
+        kind = KIND_KEY_ON_PAGE           # owner 2026-12-14: a key changed here is a new session
 
     previous = stored or workspace_context(ss)
     if not previous:
         _accept(ss, current)
         _set(ss, ON_PAGE_KEY, True)
         return {"action": "accept", "reason": "no_context"}
-    if _matches(previous, current) or _matches_own(ss, current):
+    if kind == KIND_ENTRY and (_matches(previous, current) or _matches_own(ss, current)):
         _accept(ss, current)
         _set(ss, ON_PAGE_KEY, True)
         return {"action": "keep", "reason": "same_context"}
@@ -462,12 +860,16 @@ def enforce_session_context(
         own_key = own["key"] or _text(previous.get("key"))
         record = {
             "token": uuid.uuid4().hex,
+            "kind": kind,
             "state": state,
             "previous": {
                 "song": own["song"] or _text(previous.get("song")),
                 "key": own_key,
                 "key_words": (" and ".join(_key_words(k) for k in own["keys"])
                               if len(own["keys"]) > 1 else _key_words(own_key)),
+                # The Practice Key the page was on before the change: what Cancel puts back.
+                "context_key": _text(previous.get("key")),
+                "pick": _text(previous.get("pick")) or pick,
                 "project_name": _project_name_if_open(ss),
                 "owner_keys": own["owner_keys"] or _owner_keys(previous.get("owner_keys")),
                 "draft_identity": _old_draft_identity(ss, previous),
@@ -478,12 +880,14 @@ def enforce_session_context(
         }
         _set(ss, PENDING_KEY, record)
         _set(ss, ON_PAGE_KEY, True)
+        _trace(ss, "ask", kind=kind, state=state, key=current["key"])
         return {"action": "ask", "pending": record}
 
     reset_to_clean_workspace(ss, song_title=current["song"], st=st)
     _accept(ss, current)
     _set(ss, ON_PAGE_KEY, True)
-    return {"action": "reset", "state": state}
+    _trace(ss, "reset", kind=kind, state=state, key=current["key"])
+    return {"action": "reset", "state": state, "kind": kind}
 
 
 # --------------------------------------------------------------------------------- the reset
@@ -533,6 +937,10 @@ def reset_to_clean_workspace(
     before its link and token were cleared) are deleted and tombstoned when given.
     """
     _discard_drafts_of(discard_drafts_of, st=st)
+    # Every tie to the project the workspace showed goes first, before anything below can save a
+    # snapshot that still names it (owner 2026-12-14: a new recording never writes into another
+    # project).
+    detach_from_previous_project(ss)
     try:
         from multitrack_slots import MULTITRACK_SLOTS
     except ImportError:
@@ -583,6 +991,16 @@ def reset_to_clean_workspace(
         save_page_snapshot(ss, "multitrack")
     except Exception:
         pass
+    _scrub_snapshots(ss)
+    if st is not None:
+        # The saved user state still holds the previous workspace (and its project link) until the
+        # next save; a later restore of it must find the new, empty workspace instead.
+        try:
+            from music_persistent_state import force_save_music_state
+
+            force_save_music_state(st, reason="multitrack_new_session")
+        except Exception:
+            pass
 
 
 # ------------------------------------------------------------------------------- the answers
@@ -671,6 +1089,28 @@ def _target_words(target: Mapping[str, Any]) -> str:
     return f"{song} in {words}" if words else song
 
 
+def _revert_practice_key(ss: Any, key: str, previous: Mapping[str, Any]) -> tuple[bool, str]:
+    """Put the song's Practice Key back to ``key`` the way opening a project does."""
+    key = _text(key)
+    pick = _active_pick(ss) or _text(previous.get("pick"))
+    if not pick:
+        try:
+            from multitrack_key_return import recording_pick_key
+
+            pick = recording_pick_key(ss)
+        except Exception:
+            pick = ""
+    if not key or not pick:
+        return False, ""
+    try:
+        from multitrack_project_key_restore import commit_project_practice_key
+
+        applied = commit_project_practice_key(ss, pick_key=pick, key=key)
+    except Exception:
+        applied = ""
+    return (True, "") if applied else (False, "")
+
+
 def _navigate_back(ss: Any) -> str:
     """Leave Multitrack for the page the musician came from (Home when there is none)."""
     target = "home"
@@ -703,6 +1143,7 @@ def resolve_entry_choice(
     st: Any = None,
     save: Callable[[Any, Mapping[str, Any]], tuple[bool, str]] | None = None,
     navigate: Callable[[Any], Any] | None = None,
+    revert_key: Callable[[Any, str, Mapping[str, Any]], tuple[bool, str]] | None = None,
 ) -> dict[str, Any]:
     """Carry out one answer to the open question. Used as the buttons' click callback.
 
@@ -716,6 +1157,24 @@ def resolve_entry_choice(
     target = record.get("target") if isinstance(record.get("target"), Mapping) else {}
     previous = record.get("previous") if isinstance(record.get("previous"), Mapping) else {}
     answer = _text(choice)
+
+    if answer == CHOICE_CANCEL and _text(record.get("kind")) == KIND_KEY_ON_PAGE:
+        # Owner 2026-12-14: Cancel on a key changed here cancels THAT change - the previous
+        # Practice Key goes back, through the same commit opening a project uses (never a
+        # widget written after it was drawn), and the recording session stays as it is.
+        back = _text(previous.get("context_key")) or _text(previous.get("key"))
+        ok, detail = (revert_key or _revert_practice_key)(ss, back, previous)
+        if not ok:
+            again = dict(record)
+            again["error"] = detail or (f"The Practice Key could not be changed back here. Choose "
+                                        f"{_key_words(back) or 'the previous key'} in the sidebar.")
+            _set(ss, PENDING_KEY, again)
+            return {"status": "failed", "error": again["error"]}
+        _pop(ss, PENDING_KEY)
+        _set(ss, REVERT_KEY, {"from": _text(target.get("key")), "to": back, "left": 3})
+        _flash(ss, f"Key change cancelled. The Practice Key is back to {_key_words(back)}; "
+                   "your recording is unchanged.", "info")
+        return {"status": "cancelled", "reverted_to": back}
 
     if answer == CHOICE_CANCEL:
         _pop(ss, PENDING_KEY)
@@ -781,15 +1240,25 @@ def describe_entry_prompt(ss: Any) -> dict[str, Any]:
         heading = f"Your recording of {what}{in_key} is not saved."
     new_song = _text(target.get("song")) or "another song"
     new_words = _key_words(target.get("key"))
-    now = f"**{new_song}**" + (f" in **{new_words}**" if new_words else "")
-    message = (f"You are now on {now}, so Multitrack starts a new recording. "
-               "What would you like to do?")
+    on_key = _text(record.get("kind")) == KIND_KEY_ON_PAGE
+    if on_key:
+        message = (f"You changed the Practice Key to **{new_words or 'another key'}**, so Multitrack "
+                   "starts a new recording. What would you like to do?")
+        back = _key_words(previous.get("context_key") or previous.get("key"))
+        cancel_help = (f"Keeps your recording as it is and changes the Practice Key back to "
+                       f"{back or 'the previous key'}.")
+    else:
+        now = f"**{new_song}**" + (f" in **{new_words}**" if new_words else "")
+        message = (f"You are now on {now}, so Multitrack starts a new recording. "
+                   "What would you like to do?")
+        cancel_help = "Keeps the previous recording exactly as it is and leaves Multitrack."
     return {
         "heading": heading,
         "message": message,
         "project_name": project,
         "error": _text(record.get("error")),
         "token": _text(record.get("token")),
+        "kind": _text(record.get("kind")) or KIND_ENTRY,
         "choices": list(CHOICES),
         "help": {
             CHOICE_SAVE_AND_START_NEW: (
@@ -798,8 +1267,7 @@ def describe_entry_prompt(ss: Any) -> dict[str, Any]:
             CHOICE_START_NEW_WITHOUT_SAVING: (
                 "Starts a new recording without keeping the unsaved changes. "
                 "Projects you already saved are not touched."),
-            CHOICE_CANCEL: (
-                "Keeps the previous recording exactly as it is and leaves Multitrack."),
+            CHOICE_CANCEL: cancel_help,
         },
     }
 

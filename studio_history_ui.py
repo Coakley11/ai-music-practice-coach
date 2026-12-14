@@ -490,6 +490,13 @@ _PROJECT_TEXT_KEY = "_mt_project_text_choices"
 
 def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> None:
     ss = st_obj.session_state
+    # 12-14: never mark (or save into) a project a new song / key workspace was detached from.
+    try:
+        from multitrack_session_context import guard_detached_project_link
+
+        guard_detached_project_link(ss, where="library")
+    except ImportError:
+        pass
     # Issue 64: a held move is asked about outside the expander, so the question cannot
     # be missed by the Project Library being collapsed.
     try:

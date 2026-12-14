@@ -313,19 +313,22 @@ class SaveAndStartNew(unittest.TestCase):
         _out, captured = self._answer_with_real_save_path(state, token, (True, "mt-april", ""))
         self.assertEqual(captured["save_mode"], "update")
 
-    def test_a_key_moved_on_multitrack_does_not_relabel_the_take(self):
-        """Recorded in G, the Practice Key then moved to Bb while staying on Multitrack: the
-        project is still filed as G, the key the instrument was played in."""
+    def test_a_key_moved_on_multitrack_asks_and_saves_the_take_in_its_own_key(self):
+        """Owner 2026-12-14: recorded in G, the Practice Key then moved to Bb ON Multitrack asks at
+        once; Save and start new files the project as G, the key the instrument was played in."""
         state = on_april()
-        enter(state, owner=APRIL_OWNER, key="Bb", song="I'll Remember April",
-              fields={"original_key": "G", "practice_concert_key": "Bb", "display_key": "Bb",
-                      "written_key": "C"})
-        leave_to(state, pick=BOSSA)
-        token = enter(state, owner=BOSSA_OWNER, key="F", song="Blue Bossa")["pending"]["token"]
-        _out, captured = self._answer_with_real_save_path(state, token)
+        out = enter(state, owner=APRIL_OWNER, key="Bb", song="I'll Remember April",
+                    fields={"original_key": "G", "practice_concert_key": "Bb", "display_key": "Bb",
+                            "written_key": "C"})
+        self.assertEqual(out["action"], "ask")
+        self.assertEqual(out["pending"]["kind"], ctx.KIND_KEY_ON_PAGE)
+        _out, captured = self._answer_with_real_save_path(state, out["pending"]["token"])
         self.assertEqual(captured["key_fields"]["practice_concert_key"], "G")
         self.assertEqual(captured["key_fields"]["written_key"], "")
+        self.assertEqual(captured["song_title"], "I'll Remember April")
         self.assertEqual(state.get("mt_layer_recording_keys"), None)       # cleared, not rewritten
+        assert_clean(self, state)
+        self.assertEqual(state[ctx.CONTEXT_KEY]["key"], "Bb")
 
     def test_a_failed_save_keeps_everything_and_still_asks(self):
         state, token = self._ask()
@@ -536,7 +539,7 @@ class OpeningASavedProjectIsNeverWiped(unittest.TestCase):
         src = (ROOT / "media_multitrack_catalog.py").read_text(encoding="utf-8")
         i = src.index("def apply_multitrack_catalog_ui_state(")
         j = src.index("\ndef ", i + 10)
-        self.assertIn("note_project_loaded(session_state)", src[i:j])
+        self.assertIn("note_project_loaded(session_state, mid)", src[i:j])
 
 
 class LegacyWorkspaces(unittest.TestCase):
@@ -708,6 +711,487 @@ class TheContextSurvivesARefresh(unittest.TestCase):
         self.assertEqual(state["mt_tracks"][SLOT], WAV)
 
 
+class KeyChangedWhileOnMultitrack(unittest.TestCase):
+    """Owner decision B (2026-12-14): a Practice Key changed in the sidebar WHILE on Multitrack
+    starts a new session exactly like a song change - asked about at once (browser 12-13: it was
+    deferred to the next entry and never asked)."""
+
+    def test_unsaved_work_asks_on_the_very_next_run_and_keeps_everything(self):
+        state = on_april()
+        out = enter(state, owner=APRIL_OWNER, key="C", song="I'll Remember April")
+        self.assertEqual(out["action"], "ask")
+        self.assertEqual(out["pending"]["kind"], ctx.KIND_KEY_ON_PAGE)
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)
+        self.assertEqual(state[ctx.CONTEXT_KEY]["key"], "G")          # not adopted
+        prompt = ctx.describe_entry_prompt(state)
+        self.assertIn("I'll Remember April", prompt["heading"])
+        self.assertIn("G major", prompt["heading"])
+        self.assertIn("You changed the Practice Key to **C major**", prompt["message"])
+        self.assertIn("back to G major", prompt["help"][ctx.CHOICE_CANCEL])
+        self.assertEqual(prompt["choices"], list(ctx.CHOICES))
+
+    def test_a_saved_unchanged_project_starts_clean_without_asking(self):
+        state = saved(on_april())
+        out = enter(state, owner=APRIL_OWNER, key="C", song="I'll Remember April")
+        self.assertEqual(out["action"], "reset")
+        self.assertEqual(out["kind"], ctx.KIND_KEY_ON_PAGE)
+        assert_clean(self, state)
+        self.assertEqual(state[ctx.CONTEXT_KEY]["key"], "C")
+        self.assertEqual(ctx.guard_detached_project_link(state), False)
+        self.assertIn("mt-april", state[ctx.DETACHED_KEY])
+
+    def test_start_new_without_saving_gives_a_clean_session_in_the_new_key(self):
+        state = on_april()
+        token = enter(state, owner=APRIL_OWNER, key="C", song="I'll Remember April")["pending"]["token"]
+        with mock.patch("multitrack_draft_store.discard_drafts_for_identity", return_value=0):
+            out = ctx.resolve_entry_choice(state, ctx.CHOICE_START_NEW_WITHOUT_SAVING, token=token)
+        self.assertEqual(out["status"], "started")
+        assert_clean(self, state)
+        self.assertEqual(state[ctx.CONTEXT_KEY]["key"], "C")
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="C",
+                               song="I'll Remember April")["action"], "keep")
+
+    def test_a_failed_save_keeps_everything(self):
+        state = on_april()
+        token = enter(state, owner=APRIL_OWNER, key="C", song="I'll Remember April")["pending"]["token"]
+        out = ctx.resolve_entry_choice(state, ctx.CHOICE_SAVE_AND_START_NEW, token=token,
+                                       save=lambda _s, _r: (False, "Disk full"))
+        self.assertEqual(out["status"], "failed")
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)
+        self.assertEqual(state[ctx.CONTEXT_KEY]["key"], "G")
+        self.assertIn("Disk full", ctx.pending_entry_switch(state)["error"])
+
+    def test_cancel_puts_the_previous_key_back_through_the_key_commit_and_stays(self):
+        state = on_april()
+        token = enter(state, owner=APRIL_OWNER, key="C", song="I'll Remember April")["pending"]["token"]
+        went = []
+        with mock.patch("multitrack_project_key_restore.commit_project_practice_key",
+                        return_value="G") as commit:
+            out = ctx.resolve_entry_choice(state, ctx.CHOICE_CANCEL, token=token,
+                                           navigate=lambda ss: went.append(True))
+        self.assertEqual(out["status"], "cancelled")
+        commit.assert_called_once_with(state, pick_key=APRIL, key="G")
+        self.assertEqual(went, [])                                     # stays on Multitrack
+        self.assertTrue(state.get(ctx.ON_PAGE_KEY))
+        self.assertFalse(ctx.pending_entry_switch(state))
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)
+        self.assertEqual(state["mt_history_save_name"], "April take")
+        self.assertIn("back to G major", state[FLASH_KEY])
+        # The sidebar may still show C for a run: that is the cancelled change, not a new one.
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="C",
+                               song="I'll Remember April")["action"], "keep")
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="G",
+                               song="I'll Remember April")["action"], "keep")
+        self.assertNotIn(ctx.REVERT_KEY, state)
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)
+        # A deliberate change to C afterwards is a new change again.
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="C",
+                               song="I'll Remember April")["action"], "ask")
+
+    def test_cancel_that_cannot_put_the_key_back_keeps_asking(self):
+        state = on_april()
+        token = enter(state, owner=APRIL_OWNER, key="C", song="I'll Remember April")["pending"]["token"]
+        with mock.patch("multitrack_project_key_restore.commit_project_practice_key", return_value=""):
+            out = ctx.resolve_entry_choice(state, ctx.CHOICE_CANCEL, token=token)
+        self.assertEqual(out["status"], "failed")
+        self.assertIn("G major", ctx.pending_entry_switch(state)["error"])
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)
+
+    def test_changing_the_key_back_while_the_question_is_open_drops_it(self):
+        state = on_april()
+        enter(state, owner=APRIL_OWNER, key="C", song="I'll Remember April")
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="G",
+                               song="I'll Remember April")["action"], "keep")
+        self.assertFalse(ctx.pending_entry_switch(state))
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)
+
+    def test_the_key_card_is_not_used_for_it(self):
+        import multitrack_key_return as kr
+
+        state = on_april()
+        enter(state, owner=APRIL_OWNER, key="C", song="I'll Remember April")
+        with mock.patch("multitrack_work_state._song_owner_keys", return_value=(APRIL_OWNER,)):
+            self.assertFalse(kr.key_return_state(state, "C")["show"])      # the question is open
+            state.pop(ctx.PENDING_KEY)
+            state[ctx.REVERT_KEY] = {"from": "C", "to": "G", "left": 2}
+            self.assertFalse(kr.key_return_state(state, "C")["show"])      # Cancel is reverting
+
+    def test_each_song_kind_asks_on_a_key_change(self):
+        for kind, (source_type, source_id, owner) in CatalogCustomAndCompositionSongs.OWNERS.items():
+            with self.subTest(kind=kind):
+                state = april_take(mt_activity_source_context={
+                    "source_type": source_type, "source_id": source_id, "song": f"My {kind} song",
+                    "practice_key": "G"})
+                enter(state, owner=owner, key="G", song=f"My {kind} song")
+                out = enter(state, owner=owner, key="E", song=f"My {kind} song")
+                self.assertEqual(out["action"], "ask")
+                self.assertEqual(out["pending"]["kind"], ctx.KIND_KEY_ON_PAGE)
+
+
+class OpeningAProjectInItsRecordedKey(unittest.TestCase):
+    """The deferred key restore after a load is part of the open, not a key change - even though a
+    restored project's layers carry no per-layer key stamps."""
+
+    def _open(self, state, *, mid, key, layer_keys=None):
+        state.update(april_take(mt_layer_recording_keys=layer_keys or {}))
+        state["mt_activity_source_context"] = {"source_type": "catalog", "source_id": APRIL,
+                                               "song": "I'll Remember April"}
+        saved(state, mid)
+        state["_mt_key_note_meta"] = {"key": key, "at": 1.0}      # set by the key restore
+        ctx.note_project_loaded(state, mid)
+
+    def test_the_restored_key_one_run_later_keeps_the_project(self):
+        state = {"active_catalog_pick_key": APRIL, "mt_tracks": {SLOT: None}}
+        enter(state, owner=APRIL_OWNER, key="Bb", song="I'll Remember April")
+        self._open(state, mid="mt-april-g", key="G")
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="Bb",
+                               song="I'll Remember April")["action"], "accept")
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="G",
+                               song="I'll Remember April")["action"], "accept")
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="G",
+                               song="I'll Remember April")["action"], "keep")
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)
+        self.assertEqual(state["multitrack_catalog_active_id"], "mt-april-g")
+
+    def test_a_key_change_after_the_open_is_still_a_new_session(self):
+        state = {"active_catalog_pick_key": APRIL, "mt_tracks": {SLOT: None}}
+        enter(state, owner=APRIL_OWNER, key="Bb", song="I'll Remember April")
+        self._open(state, mid="mt-april-g", key="G")
+        enter(state, owner=APRIL_OWNER, key="Bb", song="I'll Remember April")
+        enter(state, owner=APRIL_OWNER, key="G", song="I'll Remember April")
+        state[f"mt_vol_{SLOT}"] = 0.95                                       # an unsaved change
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="D",
+                               song="I'll Remember April")["action"], "ask")
+
+    def test_several_saved_projects_in_different_keys(self):
+        """Two April projects (G and Bb): each opens in its own key; a third key starts a new,
+        detached session; neither saved project is touched; reopening one re-links it."""
+        state = {"active_catalog_pick_key": APRIL, "mt_tracks": {SLOT: None}}
+        enter(state, owner=APRIL_OWNER, key="G", song="I'll Remember April")
+        with mock.patch("media_multitrack_catalog.delete_catalog_multitrack_session") as delete:
+            self._open(state, mid="mt-april-bb", key="Bb", layer_keys={SLOT: "Bb"})
+            enter(state, owner=APRIL_OWNER, key="G", song="I'll Remember April")
+            self.assertEqual(enter(state, owner=APRIL_OWNER, key="Bb",
+                                   song="I'll Remember April")["action"], "accept")
+            self._open(state, mid="mt-april-g", key="G", layer_keys={SLOT: "G"})
+            enter(state, owner=APRIL_OWNER, key="Bb", song="I'll Remember April")
+            self.assertEqual(enter(state, owner=APRIL_OWNER, key="G",
+                                   song="I'll Remember April")["action"], "accept")
+            self.assertEqual(state["multitrack_catalog_active_id"], "mt-april-g")
+            for _ in range(3):
+                enter(state, owner=APRIL_OWNER, key="G", song="I'll Remember April")
+            out = enter(state, owner=APRIL_OWNER, key="F", song="I'll Remember April")
+            self.assertEqual(out["action"], "reset")
+            assert_clean(self, state)
+            self.assertIn("mt-april-g", state[ctx.DETACHED_KEY])
+            # Reopening the Bb project on purpose links it again.
+            self._open(state, mid="mt-april-bb", key="Bb", layer_keys={SLOT: "Bb"})
+            self.assertFalse(ctx.guard_detached_project_link(state))
+            self.assertEqual(state["multitrack_catalog_active_id"], "mt-april-bb")
+        delete.assert_not_called()
+
+
+class ANewSessionNeverWritesIntoTheProjectItReplaced(unittest.TestCase):
+    """Browser 12-13: after a clean start for another song the library still marked the previous
+    song's project "Currently loaded", and preparing a backing updated that project."""
+
+    def _reset_from_saved_let_it_be(self):
+        state = saved(on_april(), "mt-let-it-be")
+        state["_studio_page_snapshots"] = {"multitrack": {
+            "multitrack_catalog_active_id": "mt-let-it-be", "_last_catalog_multitrack_id": "mt-let-it-be",
+            "mt_hist_active_item": "mt-let-it-be", "mt_history_save_name": "Session S"}}
+        state["studio_nav_back"] = [{"page": "multitrack", "snapshot": {
+            "multitrack_catalog_active_id": "mt-let-it-be", "mt_history_save_name": "Session S"}}]
+        state["_mt_session_backing_storage_ref"] = "ref://let-it-be/backing.wav"
+        state["_mt_loaded_project_song"] = "Let It Be"
+        leave_to(state, pick=BOSSA)
+        self.assertEqual(enter(state, owner=BOSSA_OWNER, key="F", song="Blue Bossa")["action"], "reset")
+        return state
+
+    def test_every_tie_to_the_previous_project_is_cut(self):
+        state = self._reset_from_saved_let_it_be()
+        assert_clean(self, state)
+        for key in ("_mt_session_backing_storage_ref", "mt_backing_storage_ref",
+                    "_mt_loaded_project_song", "_mt_working_project_token"):
+            self.assertNotIn(key, state, key)
+        snap = state["_studio_page_snapshots"]["multitrack"]
+        self.assertNotIn("multitrack_catalog_active_id", snap)
+        self.assertNotIn("_last_catalog_multitrack_id", snap)
+        self.assertNotIn("multitrack_catalog_active_id", state["studio_nav_back"][0]["snapshot"])
+
+    def test_a_link_that_comes_back_is_removed_before_the_library_marks_it(self):
+        state = self._reset_from_saved_let_it_be()
+        # What re-applying the saved user state from before the reset does: the old page snapshot,
+        # project link and all, back in the session (studio_page_persistence.apply_page_snapshot).
+        for key in ("multitrack_catalog_active_id", "_last_catalog_multitrack_id", "mt_hist_active_item"):
+            state[key] = "mt-let-it-be"
+        self.assertTrue(ctx.guard_detached_project_link(state, where="library"))
+        from media_multitrack_catalog import active_catalog_multitrack_id
+
+        self.assertEqual(active_catalog_multitrack_id(state), "")
+        self.assertEqual(enter(state, owner=BOSSA_OWNER, key="F", song="Blue Bossa")["action"], "keep")
+
+    def test_the_multitrack_run_removes_it_too(self):
+        state = self._reset_from_saved_let_it_be()
+        state["_last_catalog_multitrack_id"] = "mt-let-it-be"
+        enter(state, owner=BOSSA_OWNER, key="F", song="Blue Bossa")
+        self.assertNotIn("_last_catalog_multitrack_id", state)
+
+    def test_save_and_backing_preparation_check_the_link_first(self):
+        import media_multitrack_catalog as mmc
+
+        class Checked(Exception):
+            pass
+
+        with mock.patch("multitrack_session_context.guard_detached_project_link",
+                        side_effect=Checked):
+            with self.assertRaises(Checked):
+                mmc.save_multitrack_session_with_notes({}, project_name="x")
+            with self.assertRaises(Checked):
+                mmc.persist_prepared_multitrack_backing({}, b"RIFF")
+        src = (ROOT / "studio_history_ui.py").read_text(encoding="utf-8")
+        i = src.index("def render_multitrack_history_panel(")
+        self.assertLess(src.index('guard_detached_project_link(ss, where="library")', i),
+                        src.index("active_catalog_id = str(", i))
+
+    def test_saving_the_new_session_creates_a_new_project(self):
+        state = self._reset_from_saved_let_it_be()
+        state["_last_catalog_multitrack_id"] = "mt-let-it-be"            # a stale link came back
+        state["mt_tracks"][SLOT] = WAV                                     # a Blue Bossa take
+        captured = {}
+
+        def fake_add(st, fields):
+            captured["added"] = True
+            return {"multitrack_id": "mt-new-bossa", **fields}
+
+        with mock.patch("media_multitrack_catalog.add_multitrack_session", side_effect=fake_add), \
+                mock.patch("media_multitrack_catalog.update_multitrack_session",
+                           side_effect=lambda st, mid, fields: captured.setdefault("updated", []).append(mid)
+                           or {"multitrack_id": mid, **fields}), \
+                mock.patch("media_multitrack_catalog.load_media_catalog",
+                           return_value={"multitrack_sessions": []}), \
+                mock.patch("media_multitrack_catalog._persist_session_tracks",
+                           side_effect=lambda st, ss, mid, row, **k: row), \
+                mock.patch("media_multitrack_catalog._persist_session_backing",
+                           side_effect=lambda st, ss, mid, fields, **k: fields), \
+                mock.patch("media_persistence.last_media_catalog_save_ok", return_value=True):
+            import media_multitrack_catalog as mmc
+
+            ok, mid, _err = mmc.save_multitrack_session_with_notes(
+                state, project_name="Bossa take", song_title="Blue Bossa", save_mode="auto")
+        self.assertTrue(ok)
+        self.assertEqual(mid, "mt-new-bossa")
+        self.assertTrue(captured.get("added"))
+        self.assertNotIn("mt-let-it-be", captured.get("updated") or [])
+
+    def test_the_reset_saves_the_user_state_so_a_restore_finds_the_new_workspace(self):
+        state = saved(on_april(), "mt-let-it-be")
+        leave_to(state, pick=BOSSA)
+        fake_st = types.SimpleNamespace(session_state=state)
+        with mock.patch("music_persistent_state.force_save_music_state", return_value=True) as save:
+            out = ctx.enforce_session_context(state, song_title="Blue Bossa", current_key="F",
+                                              owner_keys=[BOSSA_OWNER], key_fields={}, st=fake_st)
+        self.assertEqual(out["action"], "reset")
+        save.assert_called_once_with(fake_st, reason="multitrack_new_session")
+
+    def test_the_detached_list_is_persisted(self):
+        from music_persistent_state import _PERSIST_KEYS
+
+        self.assertIn(ctx.DETACHED_KEY, _PERSIST_KEYS)
+
+
+class TheRestoreCanNeverDeferForever(unittest.TestCase):
+    """Browser 12-14: ``authoritative_restore_in_progress`` stayed true for the whole session (the
+    restore was applied, the COMPLETE flag never came back), so every check was deferred: no
+    question, old layers kept, a save into the previous project. Deferral is now bounded."""
+
+    STAMP = "2026-12-14T07:00:00+00:00"
+
+    def _restored(self, state, stamp=STAMP):
+        state["_suite_persist_restore_applied"] = True          # set by every restore, never cleared
+        state["_suite_persist_last_restore_at"] = stamp
+        state.pop("_music_restore_phase_complete", None)
+        return state
+
+    def test_many_runs_with_the_restore_flag_set_decide_once_the_window_passes(self):
+        state = on_april()
+        leave_to(state, pick=BOSSA)
+        self._restored(state)
+        actions = [enter(state, owner=BOSSA_OWNER, key="F", song="Blue Bossa")["action"]
+                   for _ in range(20)]
+        self.assertEqual(actions[:ctx.RESTORE_GRACE_RUNS], ["deferred"] * ctx.RESTORE_GRACE_RUNS)
+        self.assertEqual(actions[ctx.RESTORE_GRACE_RUNS], "ask")
+        self.assertNotIn("deferred", actions[ctx.RESTORE_GRACE_RUNS:])
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)               # asked, nothing cleared
+
+    def test_nothing_is_cleared_while_the_window_is_open(self):
+        state = saved(on_april())
+        leave_to(state, pick=BOSSA)
+        self._restored(state)
+        for _ in range(ctx.RESTORE_GRACE_RUNS):
+            self.assertEqual(enter(state, owner=BOSSA_OWNER, key="F", song="Blue Bossa")["action"],
+                             "deferred")
+            self.assertEqual(state["mt_tracks"][SLOT], WAV)
+            self.assertEqual(state["multitrack_catalog_active_id"], "mt-april")
+        self.assertEqual(enter(state, owner=BOSSA_OWNER, key="F", song="Blue Bossa")["action"], "reset")
+
+    def test_a_new_restore_opens_a_new_window(self):
+        state = on_april()
+        self._restored(state)
+        for _ in range(ctx.RESTORE_GRACE_RUNS + 2):
+            enter(state, owner=APRIL_OWNER, key="G", song="I'll Remember April")
+        self._restored(state, stamp="2026-12-14T08:00:00+00:00")
+        self.assertEqual(enter(state, owner=APRIL_OWNER, key="G",
+                               song="I'll Remember April")["action"], "deferred")
+
+    def test_a_completed_restore_phase_never_defers(self):
+        state = on_april()
+        leave_to(state, pick=BOSSA)
+        self._restored(state)
+        state["_music_restore_phase_complete"] = True
+        self.assertEqual(enter(state, owner=BOSSA_OWNER, key="F", song="Blue Bossa")["action"], "ask")
+        self.assertNotIn(ctx.RESTORE_WINDOW_KEY, state)
+
+
+LIB = "PopLet It Be - The Beatles"
+LIB_OWNER = f"catalog|{LIB}"
+
+
+def let_it_be_row(mid="mt-let-it-be", key="C"):
+    return {"multitrack_id": mid, "title": "Session S Let It Be", "song": "Let It Be",
+            "activity_source_context": {"source_type": "catalog", "source_id": LIB, "song": "Let It Be"},
+            "practice_concert_key": key,
+            "tracks": [{"track_id": "t1", "slot": SLOT, "recording_concert_key": key}]}
+
+
+class ASaveNeverWritesIntoAnotherSongsOrKeysProject(unittest.TestCase):
+    """12-14: with the entry check inert, "Save project" on Tenor Madness RENAMED the open Let It Be
+    project. The save path itself now refuses the link when the project's song or key differs."""
+
+    def _linked_bossa_take(self, **over):
+        state = april_take(active_catalog_pick_key=BOSSA, active_song_title="Blue Bossa",
+                           mt_activity_source_context={"source_type": "catalog", "source_id": BOSSA,
+                                                       "song": "Blue Bossa"},
+                           mt_layer_recording_keys={SLOT: "F"})
+        for key in ("multitrack_catalog_active_id", "_last_catalog_multitrack_id", "mt_hist_active_item"):
+            state[key] = "mt-let-it-be"
+        state[ctx.BOUND_KEY] = {"mid": "mt-let-it-be", "owner_keys": [LIB_OWNER], "key": "C"}
+        state.update(over)
+        return state
+
+    def _patches(self, *, owner=BOSSA_OWNER, key="F", rows=None):
+        return (mock.patch("multitrack_work_state._song_owner_keys", return_value=(owner,)),
+                mock.patch("practice_log_state.gather_practice_log_keys",
+                           return_value={"practice_concert_key": key, "display_key": key}),
+                mock.patch("media_multitrack_catalog.load_media_catalog",
+                           return_value={"multitrack_sessions": rows if rows is not None
+                                         else [let_it_be_row()]}))
+
+    def test_another_songs_project_is_refused_and_detached(self):
+        state = self._linked_bossa_take()
+        a, b, c = self._patches()
+        with a, b, c:
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "song")
+        from media_multitrack_catalog import active_catalog_multitrack_id
+
+        self.assertEqual(active_catalog_multitrack_id(state), "")
+        self.assertIn("mt-let-it-be", state[ctx.DETACHED_KEY])
+        self.assertNotIn(ctx.BOUND_KEY, state)
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)               # the take itself is untouched
+
+    def test_the_same_song_in_another_key_is_refused(self):
+        state = self._linked_bossa_take()
+        state[ctx.BOUND_KEY] = {"mid": "mt-let-it-be", "owner_keys": [LIB_OWNER], "key": "C"}
+        a, b, c = self._patches(owner=LIB_OWNER, key="D")
+        with a, b, c:
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "key")
+
+    def test_the_project_in_its_own_song_and_key_is_kept(self):
+        state = self._linked_bossa_take()
+        a, b, c = self._patches(owner=LIB_OWNER, key="C")
+        state.pop(ctx.BOUND_KEY)
+        with a, b, c:
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "")
+        self.assertEqual(state["multitrack_catalog_active_id"], "mt-let-it-be")
+
+    def test_a_project_opened_on_purpose_while_on_another_song_is_kept(self):
+        """Opened from the library while Blue Bossa (F) is the song: saving it there updates it."""
+        state = self._linked_bossa_take()
+        state[ctx.BOUND_KEY] = {"mid": "mt-let-it-be", "owner_keys": [BOSSA_OWNER], "key": "F"}
+        a, b, c = self._patches()
+        with a, b, c:
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "")
+        self.assertEqual(state["multitrack_catalog_active_id"], "mt-let-it-be")
+
+    def test_opening_a_project_binds_it_in_the_song_and_key_in_front_of_the_musician(self):
+        state = self._linked_bossa_take()
+        state.pop(ctx.BOUND_KEY)
+        a, b, c = self._patches()
+        with a, b, c:
+            ctx.note_project_loaded(state, "mt-let-it-be")
+            self.assertEqual(state[ctx.BOUND_KEY],
+                             {"mid": "mt-let-it-be", "owner_keys": [BOSSA_OWNER], "key": "F"})
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "")
+
+    def test_save_and_start_new_judges_by_the_workspaces_own_song_and_key(self):
+        """The previous recording is saved after the song changed: its own song + key count."""
+        state = self._linked_bossa_take(
+            mt_activity_source_context={"source_type": "catalog", "source_id": LIB, "song": "Let It Be"},
+            mt_layer_recording_keys={SLOT: "C"})
+        state.pop(ctx.BOUND_KEY)
+        a, b, c = self._patches(owner=BOSSA_OWNER, key="F")          # the sidebar is elsewhere now
+        with a, b, c:
+            self.assertEqual(ctx.guard_save_target(
+                state, where="save", key_fields={"practice_concert_key": "C"}), "")
+        self.assertEqual(state["multitrack_catalog_active_id"], "mt-let-it-be")
+
+    def test_an_unknown_song_never_counts_as_different(self):
+        state = self._linked_bossa_take()
+        with mock.patch("multitrack_work_state._song_owner_keys", return_value=()):
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "")
+        self.assertEqual(state["multitrack_catalog_active_id"], "mt-let-it-be")
+
+    def test_save_project_on_another_song_creates_a_new_project_and_leaves_the_old_one(self):
+        import media_multitrack_catalog as mmc
+
+        state = self._linked_bossa_take()
+        updated: list[str] = []
+        a, b, c = self._patches()
+        with a, b, c, \
+                mock.patch("media_multitrack_catalog.add_multitrack_session",
+                           side_effect=lambda st, fields: {"multitrack_id": "mt-new", **fields}), \
+                mock.patch("media_multitrack_catalog.update_multitrack_session",
+                           side_effect=lambda st, mid, fields: updated.append(mid)
+                           or {"multitrack_id": mid, **fields}), \
+                mock.patch("media_multitrack_catalog._persist_session_tracks",
+                           side_effect=lambda st, ss, mid, row, **k: row), \
+                mock.patch("media_multitrack_catalog._persist_session_backing",
+                           side_effect=lambda st, ss, mid, fields, **k: fields), \
+                mock.patch("media_persistence.last_media_catalog_save_ok", return_value=True), \
+                mock.patch("multitrack_draft_store.refile_drafts_after_save", return_value={}):
+            ok, mid, _err = mmc.save_multitrack_session_with_notes(
+                state, project_name="Session N Tenor new key", song_title="Blue Bossa",
+                save_mode="update")
+        self.assertTrue(ok)
+        self.assertEqual(mid, "mt-new")
+        self.assertNotIn("mt-let-it-be", updated)
+        self.assertEqual(state[ctx.BOUND_KEY]["mid"], "mt-new")
+
+    def test_the_guard_runs_in_the_save_and_the_backing_preparation(self):
+        src = (ROOT / "media_multitrack_catalog.py").read_text(encoding="utf-8")
+        save = src.index("def save_multitrack_session_with_notes(")
+        self.assertLess(src.index('guard_save_target(session_state, st=st, where="save"', save),
+                        src.index("active_mid = active_catalog_multitrack_id(session_state)", save))
+        prep = src.index("def persist_prepared_multitrack_backing(")
+        self.assertLess(src.index('guard_save_target(session_state, st=st, where="prepare_backing")', prep),
+                        src.index("active_mid = active_catalog_multitrack_id(session_state)", prep))
+
+    def test_the_bound_project_is_persisted(self):
+        from music_persistent_state import _PERSIST_KEYS
+
+        self.assertIn(ctx.BOUND_KEY, _PERSIST_KEYS)
+
+
 class FakeSt:
     """Just enough of Streamlit for the prompt and the notice."""
 
@@ -746,14 +1230,3 @@ class FakeSt:
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class OnPageKeyChangeTests(unittest.TestCase):
-    """Browser run 12-13: a Practice Key changed ON Multitrack was accepted as the new context."""
-
-    def test_a_key_changed_on_the_page_is_not_accepted_over_a_recording_in_another_key(self):
-        import inspect
-        import multitrack_session_context as msc
-
-        src = inspect.getsource(msc.enforce_session_context)
-        self.assertIn('if not _own_context(ss).get("keys") or _matches_own(ss, current):', src)
