@@ -254,6 +254,28 @@ def test_amplify_into_in_place_equals_a_new_zeroed_output(seconds):
     assert np.array_equal(got, want)
 
 
+def test_rock_guitar_paged_bus_behaves_as_a_float32_array():
+    import backing_rock_guitar as rg
+
+    n = 300_001
+    rng = np.random.default_rng(31)
+    plain = np.zeros(n, dtype=np.float32)
+    paged = rg._PagedBus(n)
+    for _ in range(400):
+        a = int(rng.integers(0, n - 10))
+        m = min(int(rng.integers(1, 9000)), n - a)
+        seg = rng.normal(size=m).astype(np.float32)
+        g = float(rng.random())
+        plain[a: a + m] += seg * 0.7 * g
+        paged[a: a + m] += seg * 0.7 * g
+    assert len(paged) == n
+    assert np.array_equal(paged[0:n], plain)
+    assert np.array_equal(np.asarray(paged), plain)
+    assert np.array_equal(paged.view(1000, 250_000)[5:70_000], plain[1005:71_000])
+    assert paged.any_in(0, n) and not rg._PagedBus(n).any_in(0, n)
+    assert len(paged.pages) <= (n + rg._PagedBus.PAGE - 1) // rg._PagedBus.PAGE
+
+
 # --- whole renders: PCM bytes of the unchanged code ---------------------------------------------------------------
 
 CHORDS = ["Cmaj7", "Am7", "Dm7", "G7", "Em7", "A7", "Dm7 G7", "Cmaj7"]

@@ -355,6 +355,88 @@ def guitar_bar(segments, plan: Plan, *, tone: str, chord_notes, next_chord, phra
 # --- The guitarist's hands and the amp. -------------------------------------------------------------------
 
 
+class _PagedBus:
+    """A tone's float32 bus, stored only where it plays (memory, 2026-12-14).
+
+    Each tone used to own a take-length float32 array although it plays only in its sections (verse clean, chorus
+    crunch, ...). This keeps 65536-sample pages, made when first written; unwritten audio reads as zeros. Reads and
+    writes are numpy slices (``bus[a:b] += seg`` reads the slice, adds in float32 and writes it back: the same
+    values as on a plain array).
+    """
+
+    PAGE = 1 << 16
+
+    def __init__(self, length: int):
+        self.length = int(length)
+        self.pages: dict[int, np.ndarray] = {}
+
+    def __len__(self) -> int:
+        return self.length
+
+    def _span(self, key) -> tuple[int, int]:
+        if not isinstance(key, slice) or key.step not in (None, 1):
+            raise TypeError("a guitar bus is read and written by contiguous slices")
+        a, e, _ = key.indices(self.length)
+        return a, max(a, e)
+
+    def _pages(self, a: int, e: int):
+        P = self.PAGE
+        for p in range(a // P, (e - 1) // P + 1 if e > a else a // P):
+            yield p, max(a, p * P), min(e, (p + 1) * P)
+
+    def __getitem__(self, key) -> np.ndarray:
+        a, e = self._span(key)
+        out = np.zeros(e - a, dtype=np.float32)
+        for p, s, t in self._pages(a, e):
+            page = self.pages.get(p)
+            if page is not None:
+                out[s - a : t - a] = page[s - p * self.PAGE : t - p * self.PAGE]
+        return out
+
+    def __setitem__(self, key, value) -> None:
+        a, e = self._span(key)
+        value = np.broadcast_to(np.asarray(value), (e - a,))
+        for p, s, t in self._pages(a, e):
+            page = self.pages.get(p)
+            if page is None:
+                page = self.pages[p] = np.zeros(self.PAGE, dtype=np.float32)
+            page[s - p * self.PAGE : t - p * self.PAGE] = value[s - a : t - a]
+
+    def any_in(self, a: int, e: int) -> bool:
+        """``bus[a:e].any()`` without copying the range."""
+        a, e = self._span(slice(a, e))
+        for p, s, t in self._pages(a, e):
+            page = self.pages.get(p)
+            if page is not None and page[s - p * self.PAGE : t - p * self.PAGE].any():
+                return True
+        return False
+
+    def view(self, a: int, e: int) -> "_BusRange":
+        return _BusRange(self, a, e)
+
+    def __array__(self, dtype=None, copy=None):
+        out = self[0 : self.length]
+        return out if dtype is None else out.astype(dtype)
+
+
+class _BusRange:
+    """``bus[a:e]`` of a :class:`_PagedBus`, read a slice at a time (the amp streams its input)."""
+
+    def __init__(self, bus: _PagedBus, a: int, e: int):
+        self.bus, self.a, self.e = bus, a, e
+
+    def __len__(self) -> int:
+        return self.e - self.a
+
+    def __getitem__(self, key) -> np.ndarray:
+        s, t, _ = key.indices(len(self))
+        return self.bus[self.a + s : self.a + max(s, t)]
+
+    def __array__(self, dtype=None, copy=None):
+        out = self.bus[self.a : self.e]
+        return out if dtype is None else out.astype(dtype)
+
+
 @dataclass
 class GuitarPart:
     length: int
@@ -365,9 +447,9 @@ class GuitarPart:
     _takes: dict = field(default_factory=dict)
     _noise_n: int = 0
 
-    def _bus(self, tone: str) -> np.ndarray:
+    def _bus(self, tone: str) -> "_PagedBus":
         if tone not in self.buses:
-            self.buses[tone] = np.zeros(self.length, dtype=np.float32)
+            self.buses[tone] = _PagedBus(self.length)
         return self.buses[tone]
 
     def _add_noise(self, bus, takes, t, gain) -> None:
@@ -441,9 +523,9 @@ class GuitarPart:
                     merged.append([a, b])
             for a, b in merged:
                 a, b = max(0, a), min(self.length, b + tail)
-                if b > a and bus[a:b].any():
+                if b > a and bus.any_in(a, b):
                     # == out[a:b] += amplify(bus[a:b], tone, self.sr), streamed (memory, 2026-12-14)
-                    amplify_into(out, a, bus[a:b], tone, self.sr)
+                    amplify_into(out, a, bus.view(a, b), tone, self.sr)
             self.buses[tone] = None  # this tone is in the output: its bus goes now, not after every tone
             del bus
         self.buses.clear()
