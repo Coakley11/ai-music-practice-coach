@@ -128,8 +128,105 @@ def integrated_lufs_of_sum(parts, sr: int, *, chunk_sec: float = 8.0) -> float:
     return -0.691 + 10 * math.log10(float(np.mean(gated)))
 
 
+# Memory (2026-12-14): the stages below work through the take in chunks of this many samples (a multiple of the
+# limiter's block), so no full-length scratch array (K-weighted copy, running sum, gain curve, scaled copy) is built.
+# Every chunked step repeats the whole-array operation's arithmetic exactly (IIR state carried, running sums carried,
+# numpy's pairwise sums rebuilt): the results are bit-identical (tests/test_backing_render_memory_20261214.py).
+_CHUNK = 1 << 18
+
+
+def _pairwise_sum_sq(x, a: int, n: int, leaf: int) -> np.float64:
+    """``np.add.reduce(x[a:a+n] ** 2)`` (float64) with numpy's own pairwise split, squared one leaf at a time."""
+    if n <= leaf:
+        return np.add.reduce(np.square(np.asarray(x[a : a + n], dtype=np.float64)))
+    n2 = n // 2
+    n2 -= n2 % 8  # numpy's pairwise_sum splits a block at a multiple of its 8-way unroll
+    return _pairwise_sum_sq(x, a, n2, leaf) + _pairwise_sum_sq(x, a + n2, n - n2, leaf)
+
+
+def mean_square(x, *, leaf: int = _CHUNK) -> float:
+    """``np.mean(np.asarray(x, float64) ** 2)``, bit-identical, without the full-length squared copy. ``x`` may be any
+    sliceable bus (an array, or a :class:`backing_eq.FilteredBus` read a leaf at a time)."""
+    n = len(x)
+    if n == 0:
+        return float("nan")  # np.mean of an empty array
+    if n <= leaf:
+        return float(np.mean(np.asarray(x[0:n], dtype=np.float64) ** 2))
+    return float(_pairwise_sum_sq(x, 0, n, leaf) / n)
+
+
+class _KWeightedRunningSum:
+    """BS.1770 K-weighting and the running sum of its squares, fed chunk by chunk.
+
+    Keeps the running sum only at every ``hop``-th sample (the block edges ``integrated_lufs`` reads): the same values
+    as the full-length ``cumsum`` it replaces, because the IIR state and the running total are carried across chunks.
+    """
+
+    def __init__(self, sr: int, hop: int):
+        (self.b1, self.a1), (self.b2, self.a2) = _k_coeffs(sr)
+        self.z1 = None
+        self.z2 = None
+        self.hop = hop
+        self.total = 0.0
+        self.count = 0
+        self.edges: list[np.ndarray] = [np.zeros(1)]  # sq[0] = 0.0
+
+    def feed(self, x: np.ndarray) -> None:
+        x = np.asarray(x, dtype=np.float64)
+        if not len(x):
+            return
+        y, self.z1 = lfilter(self.b1, self.a1, x, zi=self.z1 if self.z1 is not None else np.zeros(2))
+        y, self.z2 = lfilter(self.b2, self.a2, y, zi=self.z2 if self.z2 is not None else np.zeros(2))
+        np.square(y, out=y)
+        y[0] += self.total
+        np.cumsum(y, out=y)
+        self.total = float(y[-1])
+        # sq[j] (j = count + i + 1) is y[i]; keep the j that are multiples of hop.
+        first = (-(self.count + 1)) % self.hop
+        if first < len(y):
+            self.edges.append(y[first :: self.hop].copy())
+        self.count += len(y)
+
+    def sq_at_hops(self) -> np.ndarray:
+        return np.concatenate(self.edges)
+
+
+def _gated_lufs(blocks: np.ndarray) -> float:
+    blocks = blocks[blocks > 0]
+    if not len(blocks):
+        return float("-inf")
+    loud = -0.691 + 10 * np.log10(blocks)
+    gated = blocks[loud > -70.0]
+    if not len(gated):
+        return float("-inf")
+    rel = -0.691 + 10 * math.log10(float(np.mean(gated))) - 10.0
+    gated = gated[(-0.691 + 10 * np.log10(gated)) > rel]
+    return -0.691 + 10 * math.log10(float(np.mean(gated)))
+
+
+def _lufs_from_running_sum(acc: _KWeightedRunningSum, n_total: int, n: int) -> float:
+    hop = acc.hop
+    sq = acc.sq_at_hops()  # sq[k] == the full running sum at sample k * hop
+    k = n // hop
+    m = (n_total - n) // hop + 1  # block starts 0, hop, ... <= n_total - n
+    blocks = (sq[k : k + m] - sq[:m]) / n
+    return _gated_lufs(blocks)
+
+
 def integrated_lufs(x: np.ndarray, sr: int) -> float:
     """Gated integrated loudness of a mono signal (400 ms blocks, 75 % overlap, -70 LUFS and relative -10 LU gates)."""
+    n, hop = int(0.4 * sr), int(0.1 * sr)
+    if len(x) >= n and hop > 0 and n % hop == 0:
+        # Streamed (2026-12-14): chunk by chunk, no full-length K-weighted copy or running-sum array; bit-identical.
+        acc = _KWeightedRunningSum(sr, hop)
+        for s in range(0, len(x), _CHUNK):
+            acc.feed(x[s : s + _CHUNK])
+        return _lufs_from_running_sum(acc, len(x), n)
+    return _integrated_lufs_whole(x, sr)
+
+
+def _integrated_lufs_whole(x: np.ndarray, sr: int) -> float:
+    """The whole-array form (short signals, or a rate whose 400 ms block is not a whole number of 100 ms hops)."""
     y = _k_weight(np.asarray(x, dtype=np.float64), sr)
     n, hop = int(0.4 * sr), int(0.1 * sr)
     if len(y) < n:
@@ -143,16 +240,88 @@ def integrated_lufs(x: np.ndarray, sr: int) -> float:
     np.cumsum(y, out=sq[1:])
     starts = np.arange(0, len(y) - n + 1, hop)
     blocks = (sq[starts + n] - sq[starts]) / n
-    blocks = blocks[blocks > 0]
-    if not len(blocks):
-        return float("-inf")
-    loud = -0.691 + 10 * np.log10(blocks)
-    gated = blocks[loud > -70.0]
-    if not len(gated):
-        return float("-inf")
-    rel = -0.691 + 10 * math.log10(float(np.mean(gated))) - 10.0
-    gated = gated[(-0.691 + 10 * np.log10(gated)) > rel]
-    return -0.691 + 10 * math.log10(float(np.mean(gated)))
+    return _gated_lufs(blocks)
+
+
+class _LimiterPlan:
+    """The limiter's gain curve for ``x * scale``, from its 32-sample block peaks (one small array per block)."""
+
+    def __init__(self, x: np.ndarray, scale: float | None, sr: int, ceiling: float):
+        self.n = len(x)
+        self.scale = scale
+        self.ceiling = ceiling
+        nb = (self.n + _BLOCK - 1) // _BLOCK
+        # The block peaks of |x * scale| (the last block padded with zeros), a chunk at a time.
+        peak = np.empty(nb)
+        for s in range(0, self.n, _CHUNK):  # _CHUNK is a multiple of _BLOCK: a block never spans two chunks
+            e = min(self.n, s + _CHUNK)
+            seg = self._scaled(x, s, e)
+            k = (e - s + _BLOCK - 1) // _BLOCK
+            if (e - s) % _BLOCK:
+                pad = np.zeros(k * _BLOCK)
+                np.abs(seg, out=pad[: e - s])
+            else:
+                pad = np.abs(seg, out=seg)
+            peak[s // _BLOCK : s // _BLOCK + k] = pad.reshape(k, _BLOCK).max(axis=1)
+            del seg, pad
+        need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-12))
+        self.identity = float(need.min()) >= 1.0
+        if self.identity:
+            self.stats = {"max_gr_db": 0.0, "limited_pct": 0.0, "residual_samples": 0.0}
+            return
+        look = max(1, int(round(LOOKAHEAD_MS * 1e-3 * sr / _BLOCK)))
+        from scipy.ndimage import minimum_filter1d, uniform_filter1d
+
+        g = minimum_filter1d(need, size=2 * (look + 1) + 1, mode="nearest")
+        g = np.minimum(uniform_filter1d(g, size=2 * look + 1, mode="nearest"), need)
+        rel = 1.0 - math.exp(-_BLOCK / (RELEASE_MS * 1e-3 * sr))
+        out = np.empty_like(g)
+        prev = 1.0
+        for i, gi in enumerate(g):  # recover slowly, fall at once (the look-ahead already prepared the fall)
+            prev = gi if gi < prev else min(gi, prev + (1.0 - prev) * rel)
+            out[i] = prev
+        self.curve = out
+        self.centers = np.arange(nb) * _BLOCK + _BLOCK / 2.0
+        gmin = math.inf
+        turned = 0
+        thr = 10 ** (-0.5 / 20)
+        for s in range(0, self.n, _CHUNK):
+            gain = self._gain(s, min(self.n, s + _CHUNK))
+            gmin = min(gmin, float(gain.min()))
+            turned += int(np.count_nonzero(gain < thr))
+        self.stats = {
+            "max_gr_db": round(float(-20 * np.log10(max(gmin, 1e-9))), 2),
+            # Share of the take turned down by more than 0.5 dB (the release tail below that is inaudible).
+            # (== np.mean(gain < thr): a count of whole numbers over the length, exact in float64)
+            "limited_pct": round(float(np.float64(turned) / self.n * 100), 3),
+        }
+        self.residual = 0
+
+    def _scaled(self, x: np.ndarray, s: int, e: int) -> np.ndarray:
+        seg = np.array(x[s:e], dtype=np.float64)
+        if self.scale is not None:
+            seg *= self.scale  # == (x * scale)[s:e]
+        return seg
+
+    def _gain(self, s: int, e: int) -> np.ndarray:
+        return np.interp(np.arange(s, e), self.centers, self.curve)
+
+    def chunk(self, x: np.ndarray, s: int, e: int) -> np.ndarray:
+        """``limit(x * scale)[s:e]``, computed for that chunk alone (a new array)."""
+        y = self._scaled(x, s, e)
+        if self.identity:
+            return y
+        y *= self._gain(s, e)
+        over = (y > self.ceiling) | (y < -self.ceiling)  # == np.abs(y) > ceiling
+        if over.any():  # interpolation edge: scale only those samples onto the ceiling
+            y[over] = np.sign(y[over]) * self.ceiling
+            self.residual += int(np.count_nonzero(over))
+        return y
+
+    def final_stats(self) -> dict[str, float]:
+        if self.identity:
+            return dict(self.stats)
+        return {**self.stats, "residual_samples": float(self.residual)}
 
 
 def limit(x: np.ndarray, sr: int, ceiling: float, *, owned: bool = False) -> tuple[np.ndarray, dict[str, float]]:
@@ -163,50 +332,40 @@ def limit(x: np.ndarray, sr: int, ceiling: float, *, owned: bool = False) -> tup
     recovers at the release rate.
 
     ``owned=True``: ``x`` is the caller's scratch copy and becomes the output (no second full-length array).
-    Memory (2026-11-30): the padded peak buffer is filled in place and released at once, the gain curve becomes the
-    output when ``x`` is not owned -- the same operations on the same values, so the output is bit-identical.
+    Memory (2026-11-30, 2026-12-14): the block peaks and the gain curve are taken a chunk at a time, and the output is
+    written chunk by chunk (into ``x`` when owned, else into one new array) -- the same operations on the same values,
+    so the output is bit-identical.
     """
     x = np.asarray(x, dtype=np.float64)
-    nb = (len(x) + _BLOCK - 1) // _BLOCK
-    pad = np.zeros(nb * _BLOCK)
-    np.abs(x, out=pad[: len(x)])
-    peak = pad.reshape(nb, _BLOCK).max(axis=1)
-    del pad
-    need = np.minimum(1.0, ceiling / np.maximum(peak, 1e-12))
-    if float(need.min()) >= 1.0:
-        return (x if owned else x.copy()), {"max_gr_db": 0.0, "limited_pct": 0.0, "residual_samples": 0.0}
-    look = max(1, int(round(LOOKAHEAD_MS * 1e-3 * sr / _BLOCK)))
-    from scipy.ndimage import minimum_filter1d, uniform_filter1d
-
-    g = minimum_filter1d(need, size=2 * (look + 1) + 1, mode="nearest")
-    g = np.minimum(uniform_filter1d(g, size=2 * look + 1, mode="nearest"), need)
-    rel = 1.0 - math.exp(-_BLOCK / (RELEASE_MS * 1e-3 * sr))
-    out = np.empty_like(g)
-    prev = 1.0
-    for i, gi in enumerate(g):  # recover slowly, fall at once (the look-ahead already prepared the fall)
-        prev = gi if gi < prev else min(gi, prev + (1.0 - prev) * rel)
-        out[i] = prev
-    centers = np.arange(nb) * _BLOCK + _BLOCK / 2.0
-    gain = np.interp(np.arange(len(x)), centers, out)
-    stats = {
-        "max_gr_db": round(float(-20 * np.log10(max(float(gain.min()), 1e-9))), 2),
-        # Share of the take turned down by more than 0.5 dB (the release tail below that is inaudible).
-        "limited_pct": round(float(np.mean(gain < 10 ** (-0.5 / 20)) * 100), 3),
-    }
-    if owned:
-        y = np.multiply(x, gain, out=x)  # x * gain, in the caller's scratch copy
-        del gain
-    else:
-        y = np.multiply(x, gain, out=gain)  # x * gain, in the gain curve's own array
-    over = (y > ceiling) | (y < -ceiling)  # == np.abs(y) > ceiling, without a full-length float copy
-    if over.any():  # interpolation edge: scale only those samples onto the ceiling
-        y[over] = np.sign(y[over]) * ceiling
-    stats["residual_samples"] = float(np.count_nonzero(over))
-    return y, stats
+    plan = _LimiterPlan(x, None, sr, ceiling)
+    y = x if owned else np.empty_like(x)
+    for s in range(0, len(x), _CHUNK):
+        e = min(len(x), s + _CHUNK)
+        y[s:e] = plan.chunk(x, s, e)
+    return y, plan.final_stats()
 
 
-def master(audio: np.ndarray, sr: int) -> tuple[np.ndarray, dict[str, float]]:
-    """The full mix at the target loudness, every sample under the ceiling (two passes: the limiter takes a little)."""
+def _limited_lufs(x: np.ndarray, plan: _LimiterPlan, sr: int) -> float:
+    """``integrated_lufs(limit(x * scale))`` without building the limited take."""
+    n, hop = int(0.4 * sr), int(0.1 * sr)
+    if not (len(x) >= n and hop > 0 and n % hop == 0):
+        y = np.empty_like(x)
+        for s in range(0, len(x), _CHUNK):
+            y[s : s + _CHUNK] = plan.chunk(x, s, min(len(x), s + _CHUNK))
+        return _integrated_lufs_whole(y, sr)
+    acc = _KWeightedRunningSum(sr, hop)
+    for s in range(0, len(x), _CHUNK):
+        acc.feed(plan.chunk(x, s, min(len(x), s + _CHUNK)))
+    return _lufs_from_running_sum(acc, len(x), n)
+
+
+def master(audio: np.ndarray, sr: int, *, owned: bool = False) -> tuple[np.ndarray, dict[str, float]]:
+    """The full mix at the target loudness, every sample under the ceiling (two passes: the limiter takes a little).
+
+    Memory (2026-12-14): each pass is measured chunk by chunk without building its limited take; only the final pass
+    is written -- into ``audio`` itself when ``owned`` (the caller's mix, no longer needed), else into one new array.
+    Bit-identical to the whole-array master it replaces.
+    """
     x = np.asarray(audio, dtype=np.float64)
     target, ceiling = target_lufs(), 10 ** (CEILING_DBFS / 20)
     before = integrated_lufs(x, sr)
@@ -214,15 +373,23 @@ def master(audio: np.ndarray, sr: int) -> tuple[np.ndarray, dict[str, float]]:
         LAST_STATS.clear()
         return x, {}
     gain_db = target - before
-    # Each pass limits its own scaled copy in place (owned); the first pass is released before a second one.
-    y, st = limit(x * 10 ** (gain_db / 20), sr, ceiling, owned=True)
-    short = target - integrated_lufs(y, sr)
+    plan = _LimiterPlan(x, 10 ** (gain_db / 20), sr, ceiling)
+    short = target - _limited_lufs(x, plan, sr)
     if short > 0.2:
         gain_db += short
-        del y
-        y, st = limit(x * 10 ** (gain_db / 20), sr, ceiling, owned=True)
+        plan = _LimiterPlan(x, 10 ** (gain_db / 20), sr, ceiling)
+    y = x if owned else np.empty_like(x)
+    acc_peak = 0.0
+    plan.residual = 0
+    for s in range(0, len(x), _CHUNK):
+        e = min(len(x), s + _CHUNK)
+        seg = plan.chunk(x, s, e)
+        acc_peak = max(acc_peak, float(np.max(np.abs(seg))))
+        y[s:e] = seg
+        del seg
+    st = plan.final_stats()
     stats = {"lufs_in": round(before, 2), "gain_db": round(gain_db, 2), "lufs_out": round(integrated_lufs(y, sr), 2),
-             "peak_dbfs": round(float(20 * np.log10(max(float(np.max(np.abs(y))), 1e-12))), 2), **st}
+             "peak_dbfs": round(float(20 * np.log10(max(acc_peak, 1e-12))), 2), **st}
     LAST_STATS.clear()
     LAST_STATS.update(stats)
     return y, stats

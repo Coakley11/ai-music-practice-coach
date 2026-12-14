@@ -3681,8 +3681,14 @@ def synthesize_chords_to_numpy(
     if _finish_kit is not None:
         _finish_kit.flush()  # the held hi-hat hits, with chokes, join the drums before the mix is levelled
 
+    # Memory (2026-12-14): every stage below is bit-identical to the whole-array code it replaced (the same values
+    # summed in the same order); full-length scratch copies are avoided and each bus is released once it is in the mix.
+    # tests/test_backing_render_memory_20261214.py pins the rendered PCM.
+    _has_upright = upright_bus is not None
+    del upright_dest  # an alias of the upright's bus (or of the mix): it must not keep either alive
     if upright_bus is not None:
-        audio += _bv.finish_upright_bus(upright_bus, sr)
+        _bv.add_finished_upright_bus(audio, upright_bus, sr)  # == audio += _bv.finish_upright_bus(upright_bus, sr)
+        upright_bus = None
     # Keys bus level per style, relative to the rhythm section (bass + drums):
     # the old per-style comp multipliers were tuned for a sustained organ and
     # left the piano at 0.05x the rhythm in Jazz and 0.2x in Pop / Bossa.
@@ -3692,16 +3698,16 @@ def synthesize_chords_to_numpy(
         _rhythm_rms = float(np.sqrt(np.mean((audio + drum_bus) ** 2)))
     else:
         _rhythm_rms = _bus_sum_rms(audio, drum_bus)  # chunked: no full-length sum with the voicing's float32 bus
-    _keys_rms = float(np.sqrt(np.mean(keys_bus ** 2)))
+    _keys_rms = _rms(keys_bus)
     if _rhythm_rms > 1e-6 and _keys_rms > 1e-6:
         _target = _KEYS_BALANCE.get(style, 0.55) * float(song_profile.get("keys_level", 1.0))
-        if upright_bus is not None:
+        if _has_upright:
             _target *= _bv.KEYS_LIFT  # the trio's balance with the recorded upright (bass under piano and drums)
         if plan is not None and plan.plays("keys") and not plan.plays("bass"):
             _target = _KEYS_OVER_BEAT  # a duo with no bass player: the keys lead, the beat sits under them
         keys_bus *= float(np.clip(_target * _rhythm_rms / _keys_rms, 0.25, 12.0))
     if strings_bus is not None:
-        _strings_rms = float(np.sqrt(np.mean(strings_bus ** 2)))
+        _strings_rms = _rms(strings_bus)
         if _rhythm_rms > 1e-6 and _strings_rms > 1e-6:
             # Supportive, never on top: a fraction of the piano's level, and
             # less where the style's groove needs the space (strings_style).
@@ -3713,25 +3719,41 @@ def synthesize_chords_to_numpy(
             )
             strings_bus *= float(np.clip(_s_target * _rhythm_rms / _strings_rms, 0.05, 20.0))
     guitar_bus = None
+    # The guitars' EQ'd buses are read a slice at a time (backing_eq.FilteredBus: the float32 source + the filter's
+    # state, exactly the values of the whole-array filter) wherever every reader can slice; Band Balance (which sums
+    # whole arrays after the horns) and diagnostics renders (layers) keep full arrays.
+    _lazy_guitar = layers is None and not (drum_bus is not None and _bb.enabled())
     if guitar_part is not None:
         # The guitar has its own layer; the piano moves behind it.
         import backing_eq as _eq
 
-        guitar_bus = _eq.apply(guitar_part.finish().astype(np.float64), sr, _guitar_slot_eq())
-        _guitar_rms = float(np.sqrt(np.mean(guitar_bus ** 2)))
+        _g32 = guitar_part.finish()
+        guitar_part = None  # its tone buses go with it
+        guitar_bus = (_eq.FilteredBus(_g32, sr, _guitar_slot_eq()) if _lazy_guitar
+                      else _eq.apply_f64(_g32, sr, _guitar_slot_eq()))  # == _eq.apply(_g32.astype(np.float64), ...)
+        del _g32
+        _guitar_rms = _rms(guitar_bus)
         if _rhythm_rms > 1e-6 and _guitar_rms > 1e-6:
             keys_bus *= _ROCK_KEYS_BEHIND_GUITAR
-            guitar_bus = guitar_bus * float(np.clip(_ROCK_GUITAR_BALANCE * _rhythm_rms / _guitar_rms, 0.05, 20.0))
+            _scale_bus(guitar_bus, float(np.clip(_ROCK_GUITAR_BALANCE * _rhythm_rms / _guitar_rms, 0.05, 20.0)))
     if acoustic_part is not None:
         # The acoustic / archtop guitar in its own slot, levelled against the rhythm section; the piano a touch behind it.
         import backing_eq as _eq
 
-        _ac_bus = _eq.apply(acoustic_part.finish().astype(np.float64), sr, _ag.slot_eq(acoustic_part.instrument))
-        _ac_rms = float(np.sqrt(np.mean(_ac_bus ** 2)))
+        _a32 = acoustic_part.finish()
+        acoustic_part.bus = None  # the part's own float32 bus (finish returns it, or the archtop's amplified copy)
+        _ac_bus = (_eq.FilteredBus(_a32, sr, _ag.slot_eq(acoustic_part.instrument)) if _lazy_guitar
+                   else _eq.apply_f64(_a32, sr, _ag.slot_eq(acoustic_part.instrument)))
+        del _a32
+        _ac_rms = _rms(_ac_bus)
         if _rhythm_rms > 1e-6 and _ac_rms > 1e-6:
             keys_bus *= _ACOUSTIC_KEYS_BEHIND_GUITAR
-            _ac_bus = _ac_bus * float(np.clip(_ag.BALANCE.get(acoustic_part.instrument, 0.4) * _rhythm_rms / _ac_rms, 0.05, 20.0))
-            guitar_bus = _ac_bus if guitar_bus is None else guitar_bus + _ac_bus
+            _scale_bus(_ac_bus, float(np.clip(_ag.BALANCE.get(acoustic_part.instrument, 0.4) * _rhythm_rms / _ac_rms, 0.05, 20.0)))
+            if guitar_bus is None:
+                guitar_bus = _ac_bus
+            else:  # both guitars (== guitar_bus + _ac_bus)
+                guitar_bus = _as_array(guitar_bus)
+                _add_into(guitar_bus, _ac_bus)
         del _ac_bus
     if plan is not None and not plan.plays("keys"):
         keys_bus[:] = 0.0  # a band without keys (a Rock trio): the comping lays out entirely
@@ -3747,6 +3769,26 @@ def synthesize_chords_to_numpy(
         drum_bus = None
         if _style_kit is not None:
             _style_kit.redirect = None
+    # The harmony layers join the mix now, in the order the final mix has always added them (rhythm, keys, guitar,
+    # strings), when nothing else is added between them: the horn stage below measures the band as that same sum
+    # (_band_segment adds the parts in this order), so the values are identical and the buses are released before
+    # the horns render. Diagnostics renders (layers) and Band Balance (drums placed after the horns) keep the old path.
+    _early_mix = layers is None and drum_bus is None
+    _pre_stats = None
+    if _early_mix:
+        _pre_stats = dict(
+            rhythm_rms=_rms(audio), keys_rms=_rms(keys_bus),
+            strings_rms=_rms(strings_bus) if strings_bus is not None else 0.0,
+            guitar_rms=_rms(guitar_bus) if guitar_bus is not None else 0.0,
+        )
+        audio += keys_bus
+        keys_bus = None
+        if guitar_bus is not None:
+            _add_into(audio, guitar_bus)
+            guitar_bus = None
+        if strings_bus is not None:
+            audio += strings_bus
+            strings_bus = None
     _horn_plan, _horn_arr = plan, arr_plan
     if horns and plan is None and pulses_per_bar == 4:
         # A song's Horn section (backing_catalog_horns): the quintet's horns, placed by the song's own sections.
@@ -3783,12 +3825,15 @@ def synthesize_chords_to_numpy(
         audio += _placed
         del _placed
     LAST_MIX_STATS.clear()
-    LAST_MIX_STATS.update(
-        rhythm_rms=float(np.sqrt(np.mean(audio ** 2))),
-        keys_rms=float(np.sqrt(np.mean(keys_bus ** 2))),
-        strings_rms=float(np.sqrt(np.mean(strings_bus ** 2))) if strings_bus is not None else 0.0,
-        guitar_rms=float(np.sqrt(np.mean(guitar_bus ** 2))) if guitar_bus is not None else 0.0,
-    )
+    if _pre_stats is not None:
+        LAST_MIX_STATS.update(_pre_stats)
+    else:
+        LAST_MIX_STATS.update(
+            rhythm_rms=_rms(audio),
+            keys_rms=_rms(keys_bus),
+            strings_rms=_rms(strings_bus) if strings_bus is not None else 0.0,
+            guitar_rms=_rms(guitar_bus) if guitar_bus is not None else 0.0,
+        )
     if sec_bars is not None:
         LAST_MIX_STATS["section_plan"] = _sacc.take_plan_tag(take_instrumentation[0])  # diagnostics: which plan played
         # Diagnostics for listening checks: each section block's role, guitar texture, drum / bass variation, winds.
@@ -3800,7 +3845,7 @@ def synthesize_chords_to_numpy(
     if _acoustic_error:
         LAST_MIX_STATS["acoustic_guitar_error"] = _acoustic_error
     if horns_bus is not None:
-        LAST_MIX_STATS["horns_rms"] = float(np.sqrt(np.mean(horns_bus ** 2)))
+        LAST_MIX_STATS["horns_rms"] = _rms(horns_bus)
         LAST_MIX_STATS.update(LAST_MIX_STATS_PENDING)
     if _balance_stats:
         LAST_MIX_STATS.update({f"balance_{k}": v for k, v in _balance_stats.items() if v is not None})
@@ -3809,20 +3854,27 @@ def synthesize_chords_to_numpy(
     want = {"rhythm", "keys", "strings", "guitar", "horns"} if layers is None else set(layers)
     if "rhythm" not in want:
         audio[:] = 0.0
-    if "keys" in want:
+    if keys_bus is not None and "keys" in want:  # None: already in the mix (_early_mix)
         audio += keys_bus
+    keys_bus = None
     if guitar_bus is not None and "guitar" in want:
-        audio += guitar_bus
+        _add_into(audio, guitar_bus)
+    guitar_bus = None
     if strings_bus is not None and "strings" in want:
         audio += strings_bus
+    strings_bus = None
     if horns_bus is not None and "horns" in want:
         audio += horns_bus
-    audio = np.tanh(audio)
+    horns_bus = None
+    if _style_kit is not None:
+        _style_kit.redirect = None  # the kit's view of the mix (every hit has been placed)
+    np.tanh(audio, out=audio)  # == audio = np.tanh(audio): nothing else reads the mix before it
     import backing_loudness as _loud
 
     if layers is None and _loud.loudness_mode():
         # One loudness for every full-mix take, peaks held under the ceiling (MUSIC_BACKING_LOUDNESS=match).
-        audio, _loud_stats = _loud.master(audio, sr)
+        # The master is written into the mix itself (owned): no second full-length array.
+        audio, _loud_stats = _loud.master(audio, sr, owned=True)
         LAST_MIX_STATS.update({f"master_{k}": float(v) for k, v in _loud_stats.items()})
         return audio, sr
     audio = audio / (np.max(np.abs(audio)) + 1e-9) * 0.86
@@ -3842,10 +3894,39 @@ TWO_HORN_TRIM = {"trumpet": 1.0, "tenor": 0.9, "trombone": 0.9,
                  "alto": 0.92, "soprano": 0.85, "baritone": 0.9, "clarinet": 0.88, "flute": 0.8}
 
 
+def _rms(x: np.ndarray) -> float:
+    """``float(np.sqrt(np.mean(x ** 2)))`` for a float64 bus, bit-identical, without the full-length squared copy."""
+    import backing_loudness as _loud
+
+    return float(np.sqrt(_loud.mean_square(x)))
+
+
+def _scale_bus(bus, gain: float) -> None:
+    """``bus *= gain`` for an array or a :class:`backing_eq.FilteredBus` (the same multiplication, applied as read)."""
+    if isinstance(bus, np.ndarray):
+        bus *= gain
+    else:
+        bus.scale(gain)
+
+
+def _as_array(bus) -> np.ndarray:
+    return bus if isinstance(bus, np.ndarray) else bus.materialize()
+
+
+def _add_into(dest: np.ndarray, bus, chunk: int = 1 << 18) -> None:
+    """``dest += bus`` (elementwise, so the same values when a lazy bus is added a slice at a time)."""
+    if isinstance(bus, np.ndarray):
+        dest += bus
+        return
+    for s in range(0, len(dest), chunk):
+        e = min(len(dest), s + chunk)
+        dest[s:e] += bus[s:e]
+
+
 def _bus_sum_rms(a: np.ndarray, b: np.ndarray | None, chunk: int = 1 << 18) -> float:
     """RMS of ``a + b`` (``b`` may be None or float32) in chunks: the full-length sum is never built."""
     if b is None:
-        return float(np.sqrt(np.mean(a ** 2))) if len(a) else 0.0
+        return _rms(a) if len(a) else 0.0
     n = min(len(a), len(b))
     acc = 0.0
     for s in range(0, n, chunk):
@@ -3860,7 +3941,13 @@ def _sounding_rms(x: np.ndarray, sr: int, within_db: float = 40.0) -> float:
     m = len(x) // hop
     if m == 0:
         return 0.0
-    fr = np.sqrt(np.mean(np.asarray(x[: m * hop], dtype=np.float64).reshape(m, hop) ** 2, axis=1))
+    # A block of frames at a time (2026-12-14): each frame's mean is its own row's sum, so the values are identical
+    # to the whole-array form, without its float64 copy and squared copy.
+    fr = np.empty(m)
+    rows = max(1, (1 << 18) // hop)
+    for r0 in range(0, m, rows):
+        r1 = min(m, r0 + rows)
+        fr[r0:r1] = np.sqrt(np.mean(np.asarray(x[r0 * hop : r1 * hop], dtype=np.float64).reshape(r1 - r0, hop) ** 2, axis=1))
     top = float(fr.max())
     if top <= 1e-9:
         return 0.0
@@ -3911,7 +3998,11 @@ def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rh
             continue
         r = _sounding_rms(line, sr)
         if r > 1e-9:
-            bus[: min(n, len(line))] += line[:n] * (TWO_HORN_TRIM.get(name, 1.0) / r)
+            seg = line[:n]
+            seg *= TWO_HORN_TRIM.get(name, 1.0) / r  # == line[:n] * (...), in the line's own (float32) array
+            bus[: min(n, len(line))] += seg
+            del seg
+        del line
     horns_rms = _sounding_rms(bus, sr)
     if rhythm_rms > 1e-6 and horns_rms > 1e-9:
         bus *= float(np.clip(TWO_HORNS_BALANCE * rhythm_rms / horns_rms, 0.0, 50.0))
@@ -4119,7 +4210,8 @@ def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm
         return None
     bus = np.zeros(n, dtype=np.float64)
     bus[: min(n, len(line))] = line[:n]
-    horns_rms = float(np.sqrt(np.mean(bus ** 2)))
+    del line
+    horns_rms = _rms(bus)
     if rhythm_rms > 1e-6 and horns_rms > 1e-6:
         bus *= float(np.clip(HORNS_BALANCE * rhythm_rms / horns_rms, 0.05, 50.0))
     # Level 3: the quartet's tenor is a sustained bed -- behind the piano and bass, judged every four bars.
@@ -4129,7 +4221,24 @@ def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm
     return bus
 
 
+def _pcm16(audio) -> np.ndarray:
+    """``(audio * 32767).astype(np.int16)``, bit-identical, a chunk at a time (no full-length float64 copy)."""
+    audio = np.asarray(audio)
+    if audio.ndim != 1 or audio.dtype != np.float64:
+        return (audio * 32767).astype(np.int16)
+    out = np.empty(len(audio), dtype=np.int16)
+    for s in range(0, len(audio), 1 << 18):
+        out[s : s + (1 << 18)] = (audio[s : s + (1 << 18)] * 32767).astype(np.int16)
+    return out
+
+
 def pcm16_wav_bytes_from_float(audio, sr=44100):
+
+    return _wav_bytes_from_pcm16(_pcm16(audio), sr)
+
+
+def _wav_bytes_from_pcm16(pcm: np.ndarray, sr=44100) -> bytes:
+    """A mono 16-bit WAV of ``pcm`` (int16): the same bytes ``pcm16_wav_bytes_from_float`` has always written."""
 
     out = io.BytesIO()
 
@@ -4139,11 +4248,7 @@ def pcm16_wav_bytes_from_float(audio, sr=44100):
         wf.setsampwidth(2)
         wf.setframerate(sr)
 
-        wf.writeframes(
-            (audio * 32767)
-            .astype(np.int16)
-            .tobytes()
-        )
+        wf.writeframes(memoryview(pcm).cast("B"))  # the same bytes as pcm.tobytes(), without the copy
 
     out.seek(0)
 
@@ -4198,7 +4303,9 @@ def generate_backing_track(
         # A song's Horn section (backing_catalog_horns); without one the call is exactly as before.
         **({"horns": tuple(horns)} if horns else {}),
     )
-    return pcm16_wav_bytes_from_float(audio, sr)
+    pcm = _pcm16(audio)
+    del audio  # the float mix is released before the WAV's bytes are built (memory, 2026-12-14)
+    return _wav_bytes_from_pcm16(pcm, sr)
 
 
 def backing_bytes_to_float(
