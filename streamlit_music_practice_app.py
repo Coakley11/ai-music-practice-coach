@@ -30176,6 +30176,15 @@ elif _studio_page == "analysis":
                                 )
                                 with st.spinner(_mt_spin):
                                     mt_result = run_multitrack_upload_analysis(tracks, ctx)
+                                # Package 4: + each instrument from its own recording (mix analysis unchanged).
+                                if _mt_use_handoff and isinstance(mt_result, dict) and mt_result.get("ok"):
+                                    try:
+                                        from multitrack_stem_analysis import attach_stem_analysis
+
+                                        with st.spinner("Listening to each instrument's own recording…"):
+                                            mt_result = attach_stem_analysis(mt_result, st.session_state, ctx)
+                                    except Exception:
+                                        pass
                                 mt_result = _finalize_upload_analysis_result(mt_result, ctx)
                                 st.session_state["last_analysis_result"] = mt_result
                                 if not mt_result.get("ok"):

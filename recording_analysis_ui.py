@@ -423,6 +423,17 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
             f"<span class='ra-pill focus'>Layer: {_esc(result.get('target_layer'))}</span>"
         )
 
+    # Package 4: a Multitrack mix sent from Multitrack also gets each instrument from its own separate
+    # recording, and the band together - or one honest line when the separate recordings are not available.
+    stem_sections_html = ""
+    if isinstance(result.get("stem_analysis"), dict):
+        try:
+            from multitrack_stem_report_ui import render_stem_sections_html
+
+            stem_sections_html = render_stem_sections_html(result.get("stem_analysis"))
+        except Exception:
+            stem_sections_html = ""
+
     song_ctx = result.get("selected_song_analysis_context")
     if not isinstance(song_ctx, dict):
         song_ctx = {}
@@ -476,6 +487,8 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
       <span class="ra-pill focus">→ {_esc(result.get('next_focus', ''))}</span>
     </div>
   </div>
+
+  {stem_sections_html}
 
   {song_authority_html}
 
