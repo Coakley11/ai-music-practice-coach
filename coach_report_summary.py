@@ -201,7 +201,7 @@ def observations(result: Mapping[str, Any]) -> list[Observation]:
     flat = _num(_feat(f, "dyn_flatness")) or 0.0
     if dyn_range >= 0.05:
         out.append(Observation("dynamics", True, 1.5, _say(
-            "Your playing had loud and soft moments.",
+            f"{'The band' if ensemble else 'Your playing'} had loud and soft moments.",
             "There was real contrast between softer and stronger moments.",
             "The dynamic shape gave the performance a sense of direction.",
         ), {}, scope))
