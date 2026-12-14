@@ -276,6 +276,26 @@ def test_rock_guitar_paged_bus_behaves_as_a_float32_array():
     assert len(paged.pages) <= (n + rg._PagedBus.PAGE - 1) // rg._PagedBus.PAGE
 
 
+@pytest.mark.parametrize("n", [100, (1 << 18) - 3, 700_001])
+def test_band_balance_lean_filtfilt_equals_scipy(n):
+    from scipy import signal
+
+    import backing_band_balance as bb
+
+    x = np.random.default_rng(n).normal(size=n) * 0.2
+    a_s = np.exp(-1.0 / (0.004 * SR))
+    assert np.array_equal(bb._filtfilt_lean([1 - a_s], [1, -a_s], x), signal.filtfilt([1 - a_s], [1, -a_s], x))
+    sos = signal.butter(2, 2500.0, "highpass", fs=SR, output="sos")
+    keep = x.copy()
+    assert np.array_equal(bb._sosfiltfilt_lean(sos, x), signal.sosfiltfilt(sos, x))
+    assert np.array_equal(x, keep)  # the input is never filtered in place
+
+
+def test_sum_bus_mean_square_equals_the_whole_sum():
+    a, b = _music(13.1, 41), _music(13.1, 42) * 0.5
+    assert ba._loud_mean_square(ba._SumBus(a, b)) == float(np.mean((a + b) ** 2))
+
+
 # --- whole renders: PCM bytes of the unchanged code ---------------------------------------------------------------
 
 CHORDS = ["Cmaj7", "Am7", "Dm7", "G7", "Em7", "A7", "Dm7 G7", "Cmaj7"]

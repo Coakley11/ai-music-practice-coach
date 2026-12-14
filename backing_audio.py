@@ -3709,7 +3709,7 @@ def synthesize_chords_to_numpy(
     # The band is levelled against the rhythm section as it has always been (bass + drums at today's level).
     if drum_bus is not None and _bb.enabled():
         # Band Balance's path, exactly as it always measured (its takes stay byte-identical).
-        _rhythm_rms = float(np.sqrt(np.mean((audio + drum_bus) ** 2)))
+        _rhythm_rms = float(np.sqrt(_loud_mean_square(_SumBus(audio, drum_bus))))  # == np.mean((audio + drum_bus) ** 2)
     else:
         _rhythm_rms = _bus_sum_rms(audio, drum_bus)  # chunked: no full-length sum with the voicing's float32 bus
     _keys_rms = _rms(keys_bus)
@@ -3734,9 +3734,8 @@ def synthesize_chords_to_numpy(
             strings_bus *= float(np.clip(_s_target * _rhythm_rms / _strings_rms, 0.05, 20.0))
     guitar_bus = None
     # The guitars' EQ'd buses are read a slice at a time (backing_eq.FilteredBus: the float32 source + the filter's
-    # state, exactly the values of the whole-array filter) wherever every reader can slice; Band Balance (which sums
-    # whole arrays after the horns) and diagnostics renders (layers) keep full arrays.
-    _lazy_guitar = layers is None and not (drum_bus is not None and _bb.enabled())
+    # state, exactly the values of the whole-array filter); diagnostics renders (layers) keep full arrays.
+    _lazy_guitar = layers is None
     if guitar_part is not None:
         # The guitar has its own layer; the piano moves behind it.
         import backing_eq as _eq
@@ -3826,8 +3825,10 @@ def synthesize_chords_to_numpy(
         # bus is shaped, and the drum bus is released once it is in the mix -- the same numbers, a lower peak.
         _music = audio + keys_bus
         for _bus in (guitar_bus, strings_bus, horns_bus):
-            if _bus is not None:
+            if isinstance(_bus, np.ndarray):
                 _music += _bus
+            elif _bus is not None:  # a guitar read a slice at a time (FilteredBus)
+                _add_into(_music, _bus)
         _music_lufs = _bb.music_loudness(_music, sr)
         del _music
         _mix_key = _bb.SAMBA_ENSEMBLE if (style == _lg.SAMBA and _se.enabled() and pulses_per_bar == 4) else str(style)
@@ -3916,6 +3917,25 @@ def _rms(x: np.ndarray) -> float:
     import backing_loudness as _loud
 
     return float(np.sqrt(_loud.mean_square(x)))
+
+
+class _SumBus:
+    """``a + b`` read a slice at a time (for :func:`backing_loudness.mean_square`: no full-length sum)."""
+
+    def __init__(self, a: np.ndarray, b: np.ndarray):
+        self.a, self.b = a, b
+
+    def __len__(self) -> int:
+        return len(self.a)
+
+    def __getitem__(self, key) -> np.ndarray:
+        return self.a[key] + self.b[key]
+
+
+def _loud_mean_square(x) -> float:
+    import backing_loudness as _loud
+
+    return _loud.mean_square(x)
 
 
 def _scale_bus(bus, gain: float) -> None:
