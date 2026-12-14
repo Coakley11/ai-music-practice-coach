@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from media_persistence import (
     add_multitrack_session,
@@ -425,8 +425,14 @@ def build_multitrack_catalog_fields(
     notes: str = "",
     song_title: str = "",
     st: Any | None = None,
+    key_fields: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Build canonical multitrack_sessions fields from the live session (metadata only)."""
+    """Build canonical multitrack_sessions fields from the live session (metadata only).
+
+    ``key_fields`` (2026-12-13): the project's own key fields, used instead of the live sidebar's.
+    Saving a workspace after the musician moved to another song or key must file it under the
+    key it was recorded in, never the key now open.
+    """
     payload, _build_err = build_multitrack_history_payload(
         session_state,
         project_name=project_name,
@@ -437,7 +443,11 @@ def build_multitrack_catalog_fields(
     if not payload:
         return None
 
-    key_fields = _gather_key_fields(session_state)
+    key_fields = (
+        {str(k): str(v or "") for k, v in key_fields.items()}
+        if isinstance(key_fields, Mapping)
+        else _gather_key_fields(session_state)
+    )
     instrument, instrument_family = _gather_instrument(session_state)
     song = str(song_title or payload.get("song_title") or session_state.get("active_song_title") or "").strip()
 
@@ -1167,10 +1177,16 @@ def save_multitrack_session_with_notes(
     song_title: str = "",
     st: Any | None = None,
     save_mode: str = "auto",
+    key_fields: Mapping[str, Any] | None = None,
+    drafts_filed_under: Mapping[str, str] | None = None,
 ) -> tuple[bool, str, str]:
     """Save current multitrack project to catalog; optionally mirror legacy cloud history.
 
     save_mode: auto | update | new
+
+    ``key_fields`` / ``drafts_filed_under`` (2026-12-13): the workspace's own key fields and the
+    identity its drafts were filed under, for a save made after the musician moved to another
+    song or key (``multitrack_session_context``). Omitted, both are read from the live session.
     """
     fields = build_multitrack_catalog_fields(
         session_state,
@@ -1178,6 +1194,7 @@ def save_multitrack_session_with_notes(
         notes=notes,
         song_title=song_title,
         st=st,
+        key_fields=key_fields,
     )
     if not fields:
         if not session_has_saveable_multitrack_content(session_state):
@@ -1207,7 +1224,10 @@ def save_multitrack_session_with_notes(
     try:
         from multitrack_draft_store import draft_identity as _draft_identity
 
-        drafts_filed_under = _draft_identity(session_state)
+        if isinstance(drafts_filed_under, Mapping) and drafts_filed_under:
+            drafts_filed_under = {str(k): str(v) for k, v in drafts_filed_under.items()}
+        else:
+            drafts_filed_under = _draft_identity(session_state)
     except Exception:
         drafts_filed_under = None
     existing_session: dict[str, Any] | None = None
@@ -1579,6 +1599,14 @@ def apply_multitrack_catalog_ui_state(session_state: dict[str, Any], row: dict[s
         from multitrack_work_state import mark_project_saved
 
         mark_project_saved(session_state)
+    except ImportError:
+        pass
+    # 2026-12-13: an opened project is a deliberate choice of song and key. The next Multitrack
+    # check adopts it, rather than treating its song or its restored key as a reason to clear it.
+    try:
+        from multitrack_session_context import note_project_loaded
+
+        note_project_loaded(session_state)
     except ImportError:
         pass
 

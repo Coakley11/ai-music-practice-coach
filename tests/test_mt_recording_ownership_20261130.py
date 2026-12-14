@@ -406,15 +406,19 @@ class TheAppAsksWhoOwnsTheKey(unittest.TestCase):
         self.assertNotIn("_mt_pk_owner(st.session_state, _pk_widget_key)", app)
         self.assertIn("a Practice Key change never asks about Multitrack", app)
 
-    def test_the_song_change_guard_is_still_in_place(self):
-        """Leaving the recording's song is still protected; only key ownership changed."""
+    def test_a_song_change_is_not_held_on_other_pages(self):
+        """Owner refinement 2026-12-13 (replaces "the song change guard is still in place"):
+        a song change never asks on other pages. The take is protected when Multitrack next
+        opens with the other song (multitrack_session_context), not by holding the pick."""
         from multitrack_navigation_guard import hold_song_commit_if_needed
+        from multitrack_switch_intent import switch_is_pending
 
         state = blue_bossa_take(active_catalog_pick_key=BLUE_BOSSA_PICK)
         held = hold_song_commit_if_needed(state, pick_key=AUTUMN_PICK, reason="song_pick",
                                           song_title="Autumn Leaves")
-        self.assertTrue(held)
-        self.assertIn("Blue Bossa", describe_pending(state)["heading"])
+        self.assertFalse(held)
+        self.assertFalse(switch_is_pending(state))
+        self.assertEqual(recording_song_title(state), "Blue Bossa")   # the take keeps its song
 
 
 if __name__ == "__main__":

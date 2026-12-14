@@ -17363,6 +17363,14 @@ try:  # "Open in Backing" opens the chosen uploaded panels for that one Backing 
     _bmm_note_studio_page(st.session_state, _studio_page)
 except Exception:
     pass
+try:
+    # 2026-12-13: any other page ends a Multitrack visit, so the next Multitrack run checks the
+    # song and Practice Key it opens with (multitrack_session_context). Never asks anything here.
+    from multitrack_session_context import note_studio_page_run as _mt_note_page_run
+
+    _mt_note_page_run(st.session_state, _studio_page)
+except Exception:
+    pass
 
 if _studio_page == "openai" and not _openai_api_key:
     navigate_studio_page(st.session_state, "practice")
@@ -17556,6 +17564,15 @@ try:
             where="sidebar",
         )
 except ImportError:
+    pass
+# 2026-12-13: after Cancel on Multitrack's "new song or key" question, one line on the page the
+# musician went back to says the previous recording was kept.
+try:
+    from multitrack_session_context import render_switch_notice as _mt_render_switch_notice
+
+    with _working_sidebar:
+        _mt_render_switch_notice(st, st.session_state)
+except Exception:
     pass
 
 
@@ -31134,6 +31151,40 @@ elif _studio_page == "multitrack":
             mark_page_snapshot_hydrated(st.session_state, "multitrack")
     except Exception:
         pass
+    # 2026-12-13 (owner): each song + Practice Key is its own recording. Opened with another song
+    # or key, Multitrack starts clean - asking first when the previous recording has unsaved work.
+    # Settled HERE: after the workspace came back, before any Multitrack widget is drawn (the reset
+    # clears widget keys) and before layers, drafts or project audio are restored into it. While
+    # the question is open nothing else of the page is drawn.
+    _mt_ctx_action = ""
+    try:
+        from multitrack_session_context import enforce_session_context as _mt_enforce_ctx
+        from multitrack_session_context import live_key_fields as _mt_live_key_fields
+
+        _mt_ctx_action = str(
+            _mt_enforce_ctx(
+                st.session_state,
+                song_title=str(song or ""),
+                current_key=str(concert_key or ""),
+                # Resolved only when the song or key changed since the last run (the fields a
+                # later "Save and start new" files the previous project under).
+                key_fields=lambda: _mt_live_key_fields(st.session_state),
+                st=st,
+            ).get("action")
+            or ""
+        )
+    except Exception:
+        _mt_ctx_action = ""
+    if _mt_ctx_action == "ask":
+        _mt_ctx_drawn = False
+        try:
+            from multitrack_session_context import render_entry_prompt as _mt_render_entry_prompt
+
+            _mt_ctx_drawn = bool(_mt_render_entry_prompt(st, st.session_state))
+        except Exception:
+            _mt_ctx_drawn = False
+        if _mt_ctx_drawn:
+            st.stop()
     # 2026-12-03 mixer: the change the musician just made in Listen and Mix is applied FIRST, so the layer
     # list, the saved project and the download built further down this run already include it.
     try:

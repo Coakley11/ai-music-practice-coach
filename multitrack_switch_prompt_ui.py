@@ -243,6 +243,20 @@ def _save_action(st_obj: Any, session_state: Any, *, save_mode: str, song_title:
                 name = default_project_name(session_state, song_title=own_title)
             except Exception:
                 name = "My project"
+        # 2026-12-13: the project's key fields are the workspace's own (the key its instruments
+        # were recorded in), not whatever the sidebar says when the question is answered.
+        extra: dict[str, Any] = {}
+        try:
+            from multitrack_session_context import CONTEXT_KEY, workspace_save_key_fields
+
+            # Only with a recorded context: a workspace from before it existed has no key fields
+            # of its own, and the live sidebar is still the best source for it.
+            if isinstance(session_state.get(CONTEXT_KEY), dict):
+                own_keys = workspace_save_key_fields(session_state)
+                if own_keys:
+                    extra["key_fields"] = own_keys
+        except Exception:
+            pass
         ok, item_key, err = save_multitrack_session_with_notes(
             session_state,
             project_name=name,
@@ -250,6 +264,7 @@ def _save_action(st_obj: Any, session_state: Any, *, save_mode: str, song_title:
             song_title=own_title,
             st=st_obj,
             save_mode=save_mode,
+            **extra,
         )
         if not ok:
             return False, str(err or "The project could not be saved.")
@@ -331,6 +346,12 @@ def render_switch_prompt(
 ) -> bool:
     """Render the held question, if there is one. True when it rendered."""
     if not switch_is_pending(session_state):
+        return False
+    if str(pending_switch(session_state).get("kind") or "") == KIND_SONG:
+        # 2026-12-13 (owner): a song change never asks on other pages any more; Multitrack settles
+        # the previous recording when it next opens. A held song question left in the session
+        # is dropped - the song change was never applied, so nothing else changes.
+        clear_pending(session_state)
         return False
     if str(pending_switch(session_state).get("kind") or "") == KIND_PRACTICE_KEY:
         # 12-05: a Practice Key change no longer asks. A question held from before that change

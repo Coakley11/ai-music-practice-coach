@@ -750,6 +750,9 @@ _PERSIST_KEYS: tuple[str, ...] = (
     # describes. Without it, a refresh leaves a saved project looking changed, and the
     # musician is asked to save on every song or key change for no reason.
     "_mt_work_stamp",
+    # 2026-12-13: the song + Practice Key this Multitrack workspace belongs to
+    # (multitrack_session_context). A refresh must not read as a song or key change.
+    "_mt_session_context",
     "guitar_capo_enabled",
     "guitar_capo_sounding_key",
     "guitar_capo_shape_key",

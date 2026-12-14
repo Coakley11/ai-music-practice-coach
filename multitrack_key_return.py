@@ -16,6 +16,11 @@ differ the page says which key the recording was made in and offers three choice
 * **Open a saved project** - the saved projects list, this song's projects first.
 
 The recording itself is never transposed or relabelled here.
+
+**2026-12-13 (owner refinement).** Each song + Practice Key is now its own recording: opening
+Multitrack in another key gives a clean workspace (asking first over unsaved work), settled by
+``multitrack_session_context`` before this card is reached. So the card no longer appears on
+coming *back* in another key; it remains for a Practice Key moved while staying on Multitrack.
 """
 
 from __future__ import annotations
