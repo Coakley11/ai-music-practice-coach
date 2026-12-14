@@ -656,6 +656,12 @@ _LABEL_ALIASES: dict[str, str] = {
     "emotional delivery": "Phrasing",
     "harmony singing": "Harmony",
     "vibrato": "Tone",
+    # 2026-12-13 per-instrument focuses (Drums, Violin, Intonation everywhere it is pitched).
+    "intonation": "Ear Training",
+    "coordination": "Technique",
+    "fills": "Rhythm",
+    "bowing": "Technique",
+    "chord accuracy": "Harmony",
 }
 
 

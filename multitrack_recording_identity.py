@@ -634,10 +634,17 @@ def _instrument_focus_defaults(
     primary = _text(identity.get("primary_instrument"))
     recorded_focuses = list(coerce_focus_list(identity.get("recording_focuses")))
 
+    try:
+        from practice_focus_policy import canonical_instrument_label as _canon
+    except Exception:  # pragma: no cover
+        _canon = lambda x: str(x or "")  # noqa: E731
+
     out: dict[str, list[str]] = {}
     for inst in instruments:
         options = list(focus_options_for_instrument_safe(inst) or [])
-        if inst == primary and recorded_focuses:
+        # The sidebar says "Saxophone" while the layer says "Tenor saxophone (Bb)": same player.
+        is_primary = bool(primary) and (inst == primary or _canon(inst) == _canon(primary))
+        if is_primary and recorded_focuses:
             kept = [f for f in recorded_focuses if not options or f in options]
             out[inst] = kept or ([options[0]] if options else [])
             continue

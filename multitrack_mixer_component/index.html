@@ -45,6 +45,11 @@
       .trk.silent .who, .trk.silent .vol { opacity: 0.45; }
       .who { min-width: 0; }
       .who strong { display: block; font-size: 15px; overflow-wrap: anywhere; }
+      .who .nm { display: flex; align-items: baseline; gap: 0; min-width: 0; }
+      .who .nm strong { flex: 1 1 auto; min-width: 0; }
+      .who .ico { display: inline-block; width: 1.25em; margin-right: 6px; text-align: center; line-height: 1; vertical-align: -0.1em; }
+      .who .ico svg { width: 1.05em; height: 1.05em; vertical-align: -0.12em; }
+      .who .ico.src-catalog { color: #6d28d9; filter: drop-shadow(0 0 3px rgba(109, 40, 217, 0.35)); }
       .state { font-size: 12px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); min-height: 1.1em; }
       .trk.soloed .state { color: var(--solo); }
       .vol { display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -117,6 +122,25 @@
         if (c.vol <= 0) return "Volume 0%";
         if (c.solo) return "Solo";
         return "";
+      }
+      function iconOf(id) { const t = tracks.find((x) => x.id === id); return t ? t.icon : null; }
+      // Name with its icon in front: an emoji as text; SVG only when it is the app's own icon markup.
+      function setName(row, name, icon, isBk) {
+        const el = row.querySelector("strong"), i = row.querySelector(".ico");
+        if (el) el.textContent = name;
+        if (!i) return;
+        i.className = "ico" + (isBk && icon && icon.source ? " src-" + icon.source : "");
+        i.title = icon && icon.title ? String(icon.title) : "";
+        const svg = icon && typeof icon.svg === "string" ? icon.svg.trim() : "";
+        if (svg && /^<svg[\s>]/.test(svg) && !/<script|\son\w+=/i.test(svg)) i.innerHTML = svg;
+        else i.textContent = (icon && icon.icon) || "\u{1F3B6}";
+      }
+      // A changed instrument (or song source) redraws just the names and icons: the audio keeps playing.
+      function renameRows() {
+        document.querySelectorAll("#mixer .trk").forEach((row) => {
+          const id = row.dataset.id, isBk = id === "backing";
+          setName(row, isBk ? "Backing track" : nameOf(id), isBk ? (backing && backing.icon) : iconOf(id), isBk);
+        });
       }
       function nameOf(id) { if (id === "backing") return "Backing"; const t = tracks.find((x) => x.id === id); return t ? t.name : id; }
 
@@ -408,11 +432,11 @@
           row.dataset.id = id;
           const max = isBk ? 150 : 200;
           row.innerHTML =
-            '<div class="who"><strong></strong><div class="state"></div></div>' +
+            '<div class="who"><div class="nm"><span class="ico" aria-hidden="true"></span><strong></strong></div><div class="state"></div></div>' +
             '<div class="vol"><input type="range" min="0" max="' + max + '" step="5"><output></output></div>' +
             '<button class="tg mute" type="button" aria-pressed="false">Mute</button>' +
             '<button class="tg solo" type="button" aria-pressed="false">Solo</button>';
-          row.querySelector("strong").textContent = isBk ? "Backing track" : nameOf(id);
+          setName(row, isBk ? "Backing track" : nameOf(id), isBk ? (backing && backing.icon) : iconOf(id), isBk);
           const r = row.querySelector("input");
           r.setAttribute("aria-label", (isBk ? "Backing track" : nameOf(id)) + " volume");
           r.value = String(c0.vol);
@@ -468,10 +492,12 @@
           id: String(t.id), name: String(t.name || t.id), url: String(t.url || ""), fp: String(t.fp || ""),
           startDelaySec: Number(t.startDelaySec) || 0, bufferOffsetSec: Number(t.bufferOffsetSec) || 0,
           volume: Number(t.volume), mute: !!t.mute, solo: !!t.solo,
+          icon: t.icon && typeof t.icon === "object" ? t.icon : null,
         }));
         const b = args.backing && args.backing.url ? args.backing : null;
         const newBacking = b ? { url: String(b.url), fp: String(b.fp || ""), durationSec: Number(b.duration_sec) || 0,
-                                  volume: Number(b.volume), mute: !!b.mute, solo: !!b.solo } : null;
+                                  volume: Number(b.volume), mute: !!b.mute, solo: !!b.solo,
+                                  icon: b.icon && typeof b.icon === "object" ? b.icon : null } : null;
         const shape = (bk, ts) => (bk ? "B" + bk.fp : "") + "|" + ts.map((t) => t.id + ":" + t.fp + ":" + t.name + ":" + t.startDelaySec + ":" + t.bufferOffsetSec).join(",");
         const audioChanged = shape(newBacking, newTracks) !== shape(backing, tracks);
         tracks = newTracks; backing = newBacking;
@@ -488,7 +514,7 @@
         });
         if (fresh) metronome = !!args.metronome;
         if (audioChanged && state !== "stopped") stopAll("The tracks changed. Press Play mix to hear the new mix.");
-        if (audioChanged || !built) { renderMixer(); prefetch(); } else { refresh(); }
+        if (audioChanged || !built) { renderMixer(); prefetch(); } else { renameRows(); refresh(); }
         applyGains();
         if (!built) { built = true; restorePosition(); setState("stopped", $("status").textContent); }
         else setState(state, $("status").textContent);

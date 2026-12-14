@@ -1053,6 +1053,7 @@ def melody_text(ctx: CardContext) -> str:
 def focus_kind(focus: str) -> str:
     low = " ".join(str(focus or "").lower().split())
     table = (
+        ("intonation", "intonation"),
         ("guide tone", "guide_tones"), ("voice leading", "voice_leading"),
         ("bebop", "bebop"), ("jazz phrasing", "bebop"), ("pentatonic", "pentatonics"),
         ("scale", "scales"), ("strum", "strumming"), ("rhythm guitar", "rhythm"), ("comping", "comping"),
@@ -1322,6 +1323,17 @@ def _focus_and_challenge(ctx: CardContext) -> tuple[str, str]:
             "Advanced": f"Perform the whole form at {bpm} BPM with a written dynamic plan and record it to check the contrast.",
         }[lvl]
         return fb[LEVELS.index(lvl)], chal
+
+    if kind == "intonation":
+        # Its own guidance (2026-12-13): playing in tune with the band, not hearing changes by ear.
+        if lvl == "Beginner":
+            return ("Play long, steady notes and listen that each one stays in tune with the backing.",
+                    f"Over {ch_open}, hold the root of each chord for four beats at {slow} BPM, steady and in tune.")
+        if lvl == "Intermediate":
+            return ("Tune the important notes of each chord, the root, 3rd and 7th, against the backing as you play.",
+                    f"Loop {sec} at {slow} BPM and hold the 3rd of each chord until it blends with the band.")
+        return ("Keep every chord tone centred in pitch, including held notes, wide leaps and the top of your range.",
+                f"Play {sec} at {bpm} BPM and check that sustained 3rds and 7ths stay in tune without drifting.")
 
     if kind in ("ear", "pitch", "harmony_singing"):
         if lvl == "Beginner":
