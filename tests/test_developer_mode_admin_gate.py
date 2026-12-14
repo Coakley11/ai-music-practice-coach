@@ -297,6 +297,119 @@ class TestFormerDirectQueryReaders(unittest.TestCase):
         self.assertTrue(st.session_state.get("_ami_claude_dev_enabled"))
 
 
+class TestSessionLifecycleCannotKeepDeveloperAccess(unittest.TestCase):
+    """Sign-out, account switch, refresh and restore never carry developer access to a non-admin."""
+
+    def setUp(self) -> None:
+        self._auth = _auth_on()
+        self._auth.__enter__()
+
+    def tearDown(self) -> None:
+        self._auth.__exit__(None, None, None)
+
+    def _admin_in_dev_mode(self) -> _FakeSt:
+        from music_persistence_trace import init_developer_mode_from_query
+
+        st = _FakeSt(uid=ADMIN_UID, dev_query=True,
+                     session={"_ami_claude_dev_mode": True, "_ami_claude_dev_enabled": True})
+        init_developer_mode_from_query(st)
+        self.assertTrue(suite_workspace.is_developer_mode_enabled(st=st))
+        return st
+
+    def test_sign_out_removes_developer_access(self) -> None:
+        from suite_auth import logout
+
+        st = self._admin_in_dev_mode()
+        logout(st.session_state, st=None)
+        # ?dev=1 is still in the URL after signing out.
+        self.assertFalse(suite_workspace.is_developer_mode_enabled(st=st))
+        suite_workspace.sync_developer_mode_session_flags(st)
+        for key in ALL_DEV_FLAGS + ("_ami_claude_dev_mode", "_ami_claude_dev_enabled"):
+            self.assertNotIn(key, st.session_state, key)
+
+    def test_switching_to_a_member_account_in_the_same_tab(self) -> None:
+        st = self._admin_in_dev_mode()
+        st.session_state[AUTH_USER_ID_KEY] = MEMBER_UID  # different account, same browser session
+        self.assertFalse(suite_workspace.is_developer_mode_enabled(st=st))  # immediately, before any sync
+        suite_workspace.sync_developer_mode_session_flags(st)
+        self.assertNotIn("developer_mode", st.session_state)
+        self.assertNotIn("_ami_claude_dev_mode", st.session_state)
+        self.assertNotIn("_ami_claude_dev_enabled", st.session_state)
+
+    def test_refresh_gives_a_member_nothing_from_the_url(self) -> None:
+        from music_persistence_trace import init_developer_mode_from_query
+
+        self._admin_in_dev_mode()
+        refreshed = _FakeSt(uid=MEMBER_UID, dev_query=True)  # a refresh is a brand-new session
+        init_developer_mode_from_query(refreshed)
+        self.assertFalse(suite_workspace.is_developer_mode_enabled(st=refreshed))
+        self.assertNotIn("developer_mode", refreshed.session_state)
+
+    def test_restored_session_values_cannot_reintroduce_flags(self) -> None:
+        # Even if a restore wrote developer flags back into a member's session, the next run clears them.
+        restored = {k: True for k in ALL_DEV_FLAGS}
+        restored.update({"_ami_claude_dev_mode": True, "_ami_claude_dev_enabled": True})
+        st = _FakeSt(uid=MEMBER_UID, session=restored)
+        suite_workspace.sync_developer_mode_session_flags(st)
+        self.assertFalse(suite_workspace.is_developer_mode_enabled(st=st))
+        for key in restored:
+            self.assertNotIn(key, st.session_state, key)
+
+    def test_admin_session_restore_keeps_admin_access(self) -> None:
+        st = _FakeSt(uid=ADMIN_UID, session={"developer_mode": True})
+        suite_workspace.sync_developer_mode_session_flags(st)
+        self.assertTrue(suite_workspace.is_developer_mode_enabled(st=st))
+
+
+class TestPaidAiStaysBehindAdminDeveloperMode(unittest.TestCase):
+    """The paid Claude calls need the developer flags; a member never keeps them."""
+
+    def setUp(self) -> None:
+        self._auth = _auth_on()
+        self._auth.__enter__()
+        from music_coach_ami.claude_settings import PRICING_USD_PER_MTOK, ClaudeSettings
+
+        self.cfg = ClaudeSettings(
+            master_enabled=True, model=next(iter(PRICING_USD_PER_MTOK)), max_output_tokens=100,
+            effort="low", budget_usd=1.0, session_call_cap=1, timeout_s=1.0, interpret_enabled=True,
+        )
+
+    def tearDown(self) -> None:
+        self._auth.__exit__(None, None, None)
+
+    def _gates(self, st: _FakeSt) -> tuple[bool, bool]:
+        from music_coach_ami.claude_interpret import interpretation_gate
+        from music_coach_ami.claude_settings import enrichment_gate
+
+        return enrichment_gate(self.cfg, st.session_state)[0], interpretation_gate(self.cfg, st.session_state)[0]
+
+    def test_member_with_injected_flags_cannot_reach_paid_calls(self) -> None:
+        st = _FakeSt(uid=MEMBER_UID, dev_query=True,
+                     session={"_ami_claude_dev_mode": True, "_ami_claude_dev_enabled": True})
+        suite_workspace.sync_developer_mode_session_flags(st)
+        self.assertEqual(self._gates(st), (False, False))
+
+    def test_admin_with_developer_toggle_still_reaches_them(self) -> None:
+        st = _FakeSt(uid=ADMIN_UID, dev_query=True,
+                     session={"_ami_claude_dev_mode": True, "_ami_claude_dev_enabled": True})
+        suite_workspace.sync_developer_mode_session_flags(st)
+        self.assertEqual(self._gates(st), (True, True))
+
+    def test_ai_submit_derives_its_developer_flag_from_the_admin_gate(self) -> None:
+        # suite_analytical_question sets _ami_claude_dev_mode from the developer_mode argument; every
+        # Music call site passes the app's admin-gated _developer_mode_enabled().
+        import re
+        from pathlib import Path
+
+        root = Path(suite_workspace.__file__).resolve().parent
+        aq = (root / "suite_analytical_question.py").read_text(encoding="utf-8")
+        self.assertIn('session_state["_ami_claude_dev_mode"] = bool(developer_mode)', aq)
+        app = (root / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
+        passed = re.findall(r"developer_mode\s*=\s*([A-Za-z_][\w.]*)\(\)", app)
+        self.assertTrue(passed)
+        self.assertEqual(set(passed), {"_developer_mode_enabled"}, passed)
+
+
 class TestNoModuleInterpretsDevQueryItself(unittest.TestCase):
     """Permanent guard: only suite_workspace may read the ``dev`` / ``developer`` query params.
 
