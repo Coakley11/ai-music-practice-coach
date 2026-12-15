@@ -77,6 +77,7 @@ class SubscriptionRecord:
     trial_end: datetime | None
     latest_event_id: str
     latest_event_created: int
+    payment_verified: bool = False
 
 
 @dataclass(frozen=True)
@@ -139,6 +140,8 @@ class StripeGateway(Protocol):
     def create_portal(self, *, customer_id: str, return_url: str) -> Mapping[str, Any]: ...
 
     def retrieve_subscription(self, subscription_id: str) -> Mapping[str, Any]: ...
+
+    def retrieve_invoice(self, invoice_id: str) -> Mapping[str, Any]: ...
 
 
 def event_fingerprint(event: Mapping[str, Any]) -> str:
@@ -352,11 +355,13 @@ def verify_stripe_signature(
 
 
 def _unix_datetime(value: Any) -> datetime | None:
-    try:
-        stamp = int(value or 0)
-    except (TypeError, ValueError):
+    # Stripe timestamps are integer seconds, never bools, floats or strings.
+    if type(value) is not int or value <= 0:
         return None
-    return datetime.fromtimestamp(stamp, tz=timezone.utc) if stamp > 0 else None
+    try:
+        return datetime.fromtimestamp(value, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 def _object_id(value: Any) -> str:
@@ -397,8 +402,14 @@ def derive_entitlement(
     plan = Plan.FREE
     status = SubscriptionStatus.AUTHENTICATED_FREE
     reason = "unknown_price"
-    if known_price and raw == "trialing":
+    if (known_price and raw == "trialing" and subscription.trial_end is not None
+            and subscription.trial_end.tzinfo is not None
+            and subscription.trial_end > datetime.now(timezone.utc)):
         plan, status, reason = Plan.PRO, SubscriptionStatus.TRIALING, "trialing"
+    elif known_price and raw == "trialing":
+        reason = "trial_unverified"
+    elif known_price and raw == "active" and not subscription.payment_verified:
+        reason = "payment_unverified"
     elif known_price and raw == "active" and subscription.cancel_at_period_end:
         plan, status, reason = (
             Plan.PRO,
@@ -418,13 +429,16 @@ def derive_entitlement(
     }:
         plan, status, reason = Plan.FREE, SubscriptionStatus.EXPIRED, raw
     end = subscription.current_period_end
+    if (raw == "trialing" and end and end.tzinfo is not None
+            and subscription.trial_end and subscription.trial_end.tzinfo is not None):
+        end = min(end, subscription.trial_end)
     if plan is Plan.PRO and (end is None or end.tzinfo is None or end <= datetime.now(timezone.utc)):
         plan, status, reason = Plan.FREE, SubscriptionStatus.EXPIRED, "period_expired"
     return DerivedEntitlement(
         app_user_id=subscription.app_user_id,
         plan=plan,
         status=status,
-        current_period_end=subscription.current_period_end,
+        current_period_end=end,
         source_subscription_id=subscription.stripe_subscription_id,
         source_event_id=subscription.latest_event_id,
         source_event_created=subscription.latest_event_created,
@@ -541,7 +555,7 @@ class WebhookProcessor:
                 and user_id not in self.config.staging_allowed_users.values()):
             raise BillingError('Subscription owner is outside staging scope')
         product_id, price_id, period_end = _subscription_terms(subscription, self.config.known_price_ids)
-        return SubscriptionRecord(
+        record = SubscriptionRecord(
             app_user_id=user_id,
             stripe_customer_id=customer_id,
             stripe_subscription_id=subscription_id,
@@ -554,6 +568,120 @@ class WebhookProcessor:
             latest_event_id=event_id,
             latest_event_created=created,
         )
+        if record.provider_status == 'active' and price_id in self.config.known_price_ids:
+            record = replace(record, payment_verified=self._payment_verified(subscription, record))
+        return record
+
+    def _payment_verified(self, subscription: Mapping[str, Any], record: SubscriptionRecord) -> bool:
+        """Use fresh provider evidence, never invoice fields from the webhook body.
+
+        Conservative paid-access policy: positive current-term invoice fully funded
+        by succeeded Stripe PaymentIntents. Credits, free invoices and out-of-band
+        settlement need a separately reviewed policy; they do not imply paid access.
+        """
+        invoice_id = _object_id(subscription.get('latest_invoice'))
+        if not invoice_id or record.current_period_end is None:
+            raise BillingUnavailable('Current invoice or subscription period is unavailable')
+        # Endive periods belong to subscription items. Legacy top-level periods
+        # are accepted only when neither item boundary is present.
+        items = subscription.get('items') or {}
+        matches = [item for item in items.get('data', [])
+                   if _object_id(item.get('price')) in self.config.known_price_ids]
+        if items.get('has_more') or len(matches) != 1:
+            raise BillingUnavailable('Subscription billing period is ambiguous')
+        item = matches[0]
+        source = item if ('current_period_start' in item or 'current_period_end' in item) else subscription
+        period_start = _unix_datetime(source.get('current_period_start'))
+        period_end = _unix_datetime(source.get('current_period_end'))
+        if (not period_start or not period_end or period_start >= period_end
+                or period_start > datetime.now(timezone.utc)):
+            raise BillingUnavailable('Subscription billing period is invalid or future dated')
+        invoice = self.stripe.retrieve_invoice(invoice_id)
+        parent = invoice.get('parent') or {}
+        invoice_sub = _object_id(invoice.get('subscription') or
+                                (parent.get('subscription_details') or {}).get('subscription'))
+        if (invoice.get('id') != invoice_id or invoice.get('livemode') is not False
+                or _object_id(invoice.get('customer')) != record.stripe_customer_id
+                or invoice_sub != record.stripe_subscription_id):
+            raise BillingError('Invoice identity, mode or ownership mismatch')
+        status = invoice.get('status')
+        if status in {'draft', 'open', 'void', 'uncollectible'}:
+            return False  # Fresh provider state positively establishes no paid access.
+        if status != 'paid':
+            raise BillingUnavailable('Invoice payment status is unavailable')
+        due, paid, remaining = (invoice.get(k) for k in ('amount_due', 'amount_paid', 'amount_remaining'))
+        if any(type(value) is not int or value < 0 for value in (due, paid, remaining)):
+            raise BillingUnavailable('Invoice settlement evidence is incomplete')
+        off_stripe = invoice.get('amount_paid_off_stripe')
+        if type(off_stripe) is not int or off_stripe < 0:
+            raise BillingUnavailable('Off-Stripe settlement evidence is unavailable')
+        if due == 0 or invoice.get('paid_out_of_band') is True or off_stripe > 0:
+            return False  # Explicitly excluded zero/credit-only/off-Stripe settlement.
+        if paid < due or remaining != 0 or not isinstance(invoice.get('currency'), str) or not invoice['currency']:
+            raise BillingUnavailable('Paid invoice settlement evidence is inconsistent')
+        lines, payments = invoice.get('lines'), invoice.get('payments')
+        for evidence in (lines, payments):
+            if not isinstance(evidence, Mapping) or not isinstance(evidence.get('data'), list):
+                raise BillingUnavailable('Invoice evidence is incomplete')
+            if evidence.get('has_more') is not False:
+                raise BillingUnavailable('Invoice evidence requires pagination')
+        term_lines = []
+        for line in lines['data']:
+            if not isinstance(line, Mapping):
+                raise BillingUnavailable('Invoice line evidence is incomplete')
+            pricing = line.get('pricing') or {}
+            price = _object_id(line.get('price') or (pricing.get('price_details') or {}).get('price'))
+            details = (line.get('parent') or {}).get('subscription_item_details') or {}
+            line_sub = _object_id(line.get('subscription') or details.get('subscription'))
+            if price != record.stripe_price_id or line_sub != record.stripe_subscription_id:
+                continue
+            if line.get('proration') or details.get('proration'):
+                continue  # Never combine prorations into authorization for a full term.
+            period = line.get('period') or {}
+            start, end = _unix_datetime(period.get('start')), _unix_datetime(period.get('end'))
+            if (not start or not end or start >= end or start != period_start or end != period_end
+                    or type(line.get('amount')) is not int or line['amount'] <= 0):
+                raise BillingUnavailable('Invoice line does not match the current billing period')
+            term_lines.append(line)
+        if len(term_lines) != 1:
+            raise BillingUnavailable('Current billing period payment evidence is missing or ambiguous')
+        received = 0
+        seen = set()
+        for payment in payments['data']:
+            if not isinstance(payment, Mapping):
+                raise BillingUnavailable('Invoice Payment evidence is incomplete')
+            if payment.get('invoice') != invoice_id or payment.get('livemode') is not False:
+                raise BillingError('Invoice Payment identity or mode mismatch')
+            if payment.get('status') in {'open', 'canceled'}:
+                continue  # Historical attempts are not funding evidence.
+            if payment.get('status') != 'paid':
+                raise BillingUnavailable('Invoice Payment status is unavailable')
+            funding = payment.get('payment') or {}
+            if funding.get('type') not in {'payment_intent', 'payment_record', 'charge'}:
+                raise BillingUnavailable('Invoice Payment funding type is unavailable')
+            if funding['type'] != 'payment_intent':
+                return False  # The approved policy requires Stripe PaymentIntent funding.
+            intent = funding.get('payment_intent')
+            amount = payment.get('amount_paid')
+            if not isinstance(intent, Mapping):
+                raise BillingUnavailable('Invoice Payment PaymentIntent expansion is incomplete')
+            if (intent.get('livemode') is not False
+                    or _object_id(intent.get('customer')) != record.stripe_customer_id
+                    or intent.get('currency') != invoice['currency']
+                    or payment.get('currency') != invoice['currency']):
+                raise BillingError('PaymentIntent ownership, mode or currency mismatch')
+            if (not str(intent.get('id') or '').startswith('pi_')
+                    or intent.get('id') in seen or intent.get('status') != 'succeeded'
+                    or type(amount) is not int or amount <= 0
+                    or type(intent.get('amount_received')) is not int
+                    or intent['amount_received'] < amount):
+                raise BillingUnavailable('PaymentIntent settlement evidence is incomplete or inconsistent')
+            seen.add(intent['id'])
+            received += amount
+        if received != paid:
+            raise BillingUnavailable('Invoice Payment coverage is incomplete or inconsistent')
+        return True
+
 
 
 def parse_verified_event(raw_body: bytes, signature: str, secret: str) -> Mapping[str, Any]:

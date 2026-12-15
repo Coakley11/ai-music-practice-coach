@@ -65,6 +65,35 @@ class FakeStripe:
     def retrieve_subscription(self, subscription_id: str) -> Mapping[str, Any]:
         return self.subscriptions[subscription_id]
 
+    def retrieve_invoice(self, invoice_id: str) -> Mapping[str, Any]:
+        sub = next(s for s in self.subscriptions.values() if s.get('latest_invoice') == invoice_id)
+        return _paid_invoice(sub)
+
+
+def _paid_invoice(sub):
+    """Explicit synthetic settled current-term invoice for lifecycle fixtures."""
+    item = next((i for i in sub['items']['data'] if i.get('price', {}).get('id') == 'price_pro'), sub['items']['data'][0])
+    invoice_id = sub['latest_invoice']
+    return {
+        'id': invoice_id, 'livemode': False, 'customer': sub['customer'],
+        'parent': {'subscription_details': {'subscription': sub['id']}},
+        'status': 'paid', 'currency': 'usd', 'amount_due': 1499,
+        'amount_paid': 1499, 'amount_remaining': 0, 'amount_paid_off_stripe': 0,
+        'lines': {'has_more': False, 'data': [{
+            'price': item['price'], 'subscription': sub['id'],
+            'amount': 1499,
+            'period': {'start': item.get('current_period_start', sub.get('current_period_start')), 'end': item.get('current_period_end', sub.get('current_period_end'))},
+        }]},
+        'payments': {'has_more': False, 'data': [{
+            'invoice': invoice_id, 'livemode': False, 'status': 'paid',
+            'amount_paid': 1499, 'currency': 'usd',
+            'payment': {'type': 'payment_intent', 'payment_intent': {
+                'id': 'pi_synthetic', 'livemode': False, 'customer': sub['customer'],
+                'status': 'succeeded', 'amount_received': 1499, 'currency': 'usd',
+            }},
+        }]},
+    }
+
 
 def _subscription(
     *,
@@ -78,6 +107,9 @@ def _subscription(
         "livemode": False,
         "customer": "cus_1",
         "status": status,
+        "collection_method": "charge_automatically",
+        "latest_invoice": "in_sub_1",
+        "current_period_start": 1_790_000_000,
         "current_period_end": 1_900_000_000,
         "cancel_at_period_end": cancel_at_period_end,
         "trial_end": 1_800_000_000 if status == "trialing" else None,

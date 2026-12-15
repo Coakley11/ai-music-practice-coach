@@ -140,6 +140,17 @@ class StripeHttpGateway:
             raise BillingError("Subscription id is required")
         return self._request("GET", f"subscriptions/{subscription_id}")
 
+    def retrieve_invoice(self, invoice_id: str) -> Mapping[str, Any]:
+        if not invoice_id.startswith('in_'):
+            raise BillingError('Invoice id is required')
+        invoice = dict(self._request('GET', f'invoices/{invoice_id}', data={'expand[]': ['amount_paid_off_stripe']}))
+        if invoice.get('status') == 'paid':
+            invoice['payments'] = self._request('GET', 'invoice_payments', data={
+                'invoice': invoice_id, 'limit': 100,
+                'expand[]': ['data.payment.payment_intent'],
+            })
+        return invoice
+
 
 def _bearer(request: Request) -> str:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")

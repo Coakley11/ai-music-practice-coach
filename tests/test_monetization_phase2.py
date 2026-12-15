@@ -55,6 +55,7 @@ def test_free_to_pro_and_renewal_with_current_item_period(runtime):
     del sub['current_period_end']
     end = clock.instant + timedelta(days=30)
     sub['items']['data'].insert(0, {'price': {'id': 'price_unrelated'}})
+    sub['items']['data'][1]['current_period_start'] = int(clock.instant.timestamp())
     sub['items']['data'][1]['current_period_end'] = int(end.timestamp())
     deliver(runtime, kind='customer.subscription.created')
     assert store.entitlement_for_user('user-1').plan is Plan.PRO
@@ -215,6 +216,7 @@ def test_old_subscription_deletion_does_not_revoke_new_subscription(runtime):
     deliver(runtime)
     sub2 = deepcopy(stripe.subscriptions['sub_1'])
     sub2['id'] = 'sub_2'
+    sub2['latest_invoice'] = 'in_sub_2'
     stripe.subscriptions['sub_2'] = sub2
     deliver(runtime, 'evt_other', payload=sub2)
     stripe.subscriptions['sub_1']['status'] = 'canceled'
@@ -357,8 +359,10 @@ def test_portal_rejects_non_stripe_url_and_disabled_rollout(runtime):
 def test_missing_period_cannot_grant_access(runtime):
     store, stripe, _, _ = runtime
     stripe.subscriptions['sub_1'].pop('current_period_end')
-    deliver(runtime)
-    assert store.entitlement_for_user('user-1').plan is Plan.FREE
+    with pytest.raises(BillingUnavailable):
+        deliver(runtime)
+    assert store.entitlement_for_user('user-1') is None
+    assert store.events['evt_1']['state'] == 'failed'
 
 
 def test_signed_webhook_route_retries_busy_customer(runtime, monkeypatch):
