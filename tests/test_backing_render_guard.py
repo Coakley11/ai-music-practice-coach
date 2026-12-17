@@ -40,7 +40,7 @@ def free(monkeypatch, value):
     ("Jewish ballad", 81, 72, 2734), ("Pop groove", 128, 88, 3538), ("Rock groove", 120, 75, 4472)])
 def test_the_estimate_covers_the_measured_peak_without_wild_excess(style, bars, bpm, measured_mb):
     est = guard.estimate_bytes(bars=bars, loops=10, bar_sec=240 / bpm, style=style)
-    assert measured_mb * 1e6 <= est <= measured_mb * 1.65e6 + guard.FIXED_BYTES
+    assert measured_mb * 1e6 <= est <= (measured_mb * 1.65e6 + guard.FIXED_BYTES) * guard.SAFETY
 
 
 def test_strings_and_band_balance_raise_the_estimate(monkeypatch):

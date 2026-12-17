@@ -52,6 +52,9 @@ FALLBACK_CEILING_BYTES = _env_mb("BACKING_RENDER_CEILING_MB", 2600)
 #: Samples and packs loaded the first time a style plays.
 FIXED_BYTES = _env_mb("BACKING_RENDER_FIXED_MB", 80)
 WAIT_SEC = 180.0
+#: Estimates are multiplied by this. In the two-hour session of 2026-12-17 one 10-loop take peaked about 30 % above its
+#: estimate inside the full application, so the guard reserves more than the renderer alone needs.
+SAFETY = max(1.0, float(os.environ.get("BACKING_RENDER_SAFETY", "1.3") or 1.3))
 
 #: Full-length float64 buffers alive at the peak, measured at 10 loops (2026-12-14) plus about 10 %.
 _ARRAYS_DEFAULT = 3.35
@@ -178,7 +181,7 @@ def estimate_bytes(*, bars: int, loops: int, bar_sec: float, style: str = "", st
             arrays += _ARRAYS_BAND_BALANCE
     except Exception:
         pass
-    return int(samples * 8 * arrays) + FIXED_BYTES
+    return int((samples * 8 * arrays + FIXED_BYTES) * SAFETY)
 
 
 def _describe(args: tuple, kw: dict[str, Any]) -> dict[str, Any] | None:
