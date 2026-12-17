@@ -222,7 +222,7 @@ def render_multitrack_export_library(
                         use_container_width=True,
                     )
             with bc3:
-                if st_module.button(action_label("analyze", "Send to AI Coaching"), key=f"mt_export_analyze_{eid}"):
+                if st_module.button(action_label("send_to_analysis", "Send to AI Coaching"), key=f"mt_export_analyze_{eid}"):
                     ok, err = send_export_to_upload_analysis(session_state, eid, st=st_module)
                     if ok:
                         try:

@@ -118,3 +118,16 @@ class StoredValueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SendToCoachingIconTests(unittest.TestCase):
+    """Owner 2026-12-17: Send to AI Coaching opens Upload Analysis, so it wears that page's icon, not the Practice target."""
+
+    def test_every_send_button_uses_the_upload_icon(self):
+        from music_feature_icons import FEATURE_ICONS, action_label
+
+        self.assertEqual(action_label("send_to_analysis", "Send to AI Coaching"), f"{FEATURE_ICONS['upload_analysis']} Send to AI Coaching")
+        for name in ("streamlit_music_practice_app.py", "multitrack_export_ui.py"):
+            src = (ROOT / name).read_text(encoding="utf-8")
+            self.assertIn('action_label("send_to_analysis", "Send to AI Coaching")', src, name)
+            self.assertNotIn('action_label("analyze", "Send to AI Coaching")', src, name)

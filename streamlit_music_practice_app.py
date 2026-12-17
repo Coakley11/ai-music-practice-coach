@@ -32623,7 +32623,7 @@ elif _studio_page == "multitrack":
                 )
             with _mt_act_send:
                 _mt_send_clicked = st.button(
-                    action_label("analyze", "Send to AI Coaching"),
+                    action_label("send_to_analysis", "Send to AI Coaching"),
                     type="primary",
                     use_container_width=True,
                     key="mt_send_coaching_btn",
