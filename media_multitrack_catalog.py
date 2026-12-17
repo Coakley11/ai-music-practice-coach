@@ -1206,8 +1206,19 @@ def save_multitrack_session_with_notes(
         guard_detached_project_link(session_state, where="save")
         # 12-14: and never into a project of another song or key, whatever the entry check did -
         # the link is dropped and this save creates a new project.
-        guard_save_target(session_state, st=st, where="save",
-                          key_fields=key_fields if isinstance(key_fields, Mapping) else None)
+        before = active_catalog_multitrack_id(session_state)
+        if guard_save_target(session_state, st=st, where="save",
+                             key_fields=key_fields if isinstance(key_fields, Mapping) else None):
+            # 12-17: a new project must not carry the name of the one it was kept out of.
+            rows = load_media_catalog(st=st).get("multitrack_sessions") or []
+            old = next((str(r.get("title") or "") for r in rows
+                        if isinstance(r, dict) and str(r.get("multitrack_id") or "") == before), "")
+            if old and str(project_name or "").strip() == old.strip():
+                from multitrack_history import default_project_name
+
+                project_name = default_project_name(session_state, song_title=song_title)
+                # The name box is usually on the page already, so it takes the new name before it is drawn again.
+                session_state["_mt_project_name_next"] = project_name
     except ImportError:
         pass
     fields = build_multitrack_catalog_fields(

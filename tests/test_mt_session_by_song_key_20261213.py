@@ -1140,6 +1140,38 @@ class ASaveNeverWritesIntoAnotherSongsOrKeysProject(unittest.TestCase):
             self.assertEqual(ctx._active_link(state), "")
             self.assertNotIn(ctx.NEW_TAKES_KEY, state)
 
+    def test_the_new_project_is_named_after_its_own_song(self):
+        """Saved beside "Session S Let It Be", the Blue Bossa take must not be called that too."""
+        import media_multitrack_catalog as mmc
+
+        state = self._opened_on_blue_bossa()
+        row = dict(let_it_be_row(), title="Session S Let It Be")
+        seen = {}
+
+        def fields(ss, **kw):
+            seen.update(kw)
+            raise RuntimeError("stop after the name is decided")
+        a, b, c = self._patches(rows=[row])
+        with a, b, c, mock.patch.object(mmc, "build_multitrack_catalog_fields", side_effect=fields):
+            ctx.note_new_take(state, SLOT, "F")
+            with self.assertRaises(RuntimeError):
+                mmc.save_multitrack_session_with_notes(state, project_name="Session S Let It Be", song_title="Blue Bossa")
+        self.assertTrue(seen["project_name"].startswith("Blue Bossa"), seen)
+        self.assertEqual(state["_mt_project_name_next"], seen["project_name"])
+
+    def test_a_name_the_musician_typed_is_kept(self):
+        import media_multitrack_catalog as mmc
+
+        state = self._opened_on_blue_bossa()
+        seen = {}
+        a, b, c = self._patches(rows=[dict(let_it_be_row(), title="Session S Let It Be")])
+        with a, b, c, mock.patch.object(mmc, "build_multitrack_catalog_fields",
+                                        side_effect=lambda ss, **kw: (seen.update(kw), (_ for _ in ()).throw(RuntimeError()))[0]):
+            ctx.note_new_take(state, SLOT, "F")
+            with self.assertRaises(RuntimeError):
+                mmc.save_multitrack_session_with_notes(state, project_name="My bossa", song_title="Blue Bossa")
+        self.assertEqual(seen["project_name"], "My bossa")
+
     def test_a_new_take_in_another_key_never_goes_into_the_opened_project(self):
         state = self._opened_on_blue_bossa()
         a, b, c = self._patches(owner=LIB_OWNER, key="D")
