@@ -9708,6 +9708,13 @@ def make_count_in_click(*, bpm, beats, sr=44100):
 
 def _load_audio_mono_bytes(audio_bytes, filename, sr):
 
+    # Exactly librosa's samples for a WAV, without the 10-20 s it takes to load librosa the first time.
+    from quick_wav import load_wav_mono
+
+    quick = load_wav_mono(audio_bytes, sr)
+    if quick is not None:
+        return quick
+
     suffix = "." + filename.split(".")[-1].lower() if "." in filename else ".wav"
 
     if librosa is None:
