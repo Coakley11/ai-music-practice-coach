@@ -683,6 +683,9 @@ _PERSIST_KEYS: tuple[str, ...] = (
     # Song activation epoch (active_song_transition): a refresh is not a song change.
     "_active_song_activation_identity",
     "_active_song_activation_epoch",
+    # The tempo and Feel chosen for that activation (song_visit_bpm / song_visit_groove): a refresh keeps them.
+    "_song_visit_bpm",
+    "_song_visit_groove",
     # Backing's own stamp of that epoch: a refresh must not read as a song change (backing_play_session).
     "_backing_settings_activation_epoch",
     # Key Cycling settings belong to one song activation (reset to defaults on a new one).
