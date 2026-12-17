@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from backing_render_guard import guarded_render
 from chord_subdivisions import (
     chord_at_beat as _sub_chord_at_beat,
     chord_at_pulse as _sub_chord_at_pulse,
@@ -4297,6 +4298,7 @@ def _wav_bytes_from_pcm16(pcm: np.ndarray, sr=44100) -> bytes:
     return out.getvalue()
 
 
+@guarded_render
 def generate_backing_track(
     chords,
     bpm=100,

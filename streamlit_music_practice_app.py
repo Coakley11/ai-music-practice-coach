@@ -4650,7 +4650,9 @@ from backing_wav_runtime_cache import (
     BACKING_TIMELINE_CACHE as _BACKING_TIMELINE_CACHE,
     BACKING_WAV_CACHE as _BACKING_WAV_CACHE,
     BACKING_WAV_EXECUTOR as _BACKING_WAV_EXECUTOR,
+    BACKING_WAV_ERRORS as _BACKING_WAV_ERRORS,
     BACKING_WAV_FUTURES as _BACKING_WAV_FUTURES,
+    note_render_error as _note_render_error,
     backing_chord_digest as _backing_chord_digest,
     evict_oldest as _evict_oldest,
     install_when_done as _install_wav_when_done,
@@ -5059,7 +5061,8 @@ def backing_wav_build_ready(session: dict) -> bool:
             return False
     try:
         produced = bool(fut.result())
-    except Exception:
+    except Exception as exc:
+        _note_render_error(sig, exc)
         produced = False
     if not produced:
         session.pop(BACKING_WAV_BUILDING_KEY, None)
@@ -5234,7 +5237,8 @@ def _cached_backing_wav_nonblocking(
     _BACKING_WAV_FUTURES.pop(signature, None)
     try:
         wav = fut.result()
-    except Exception:
+    except Exception as exc:
+        _note_render_error(signature, exc)
         return None, "error"
     _BACKING_WAV_CACHE[signature] = wav
     _evict_oldest(_BACKING_WAV_CACHE)
@@ -26185,6 +26189,9 @@ elif _studio_page == "backing":
                         _gen_profile.synthesis_ms = profile_elapsed_ms(_syn_t0)
                         _gen_profile.cache_hit_wav = _wav_hit
                     except Exception as _wav_exc:
+                        _note_render_error(_current_backing_signature, _wav_exc)
+                        # A failed job must not stay registered: the next Play starts a new one.
+                        _BACKING_WAV_FUTURES.pop(_current_backing_signature, None)
                         st.session_state["_backing_play_last_error"] = (
                             f"{type(_wav_exc).__name__}: {_wav_exc}"
                         )
@@ -26646,7 +26653,8 @@ elif _studio_page == "backing":
                 _backing_clear_wav_building(st.session_state)
                 st.session_state[BACKING_TRANSPORT_STATUS] = "error"
                 st.session_state[BACKING_PLAY_FEEDBACK_KEY] = (
-                    "Backing track generation failed - press Play Backing Track to try again."
+                    _BACKING_WAV_ERRORS.pop(_current_backing_signature, "")
+                    or "Backing track generation failed - press Play Backing Track to try again."
                 )
                 st.session_state[BACKING_AUTOPLAY] = False
                 st.session_state.pop("_backing_play_request", None)

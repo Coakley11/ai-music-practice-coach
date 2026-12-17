@@ -230,6 +230,16 @@ class BackingWavCache(MutableMapping):
     def evict(self) -> None:
         self._spill(self._evict_locked_snapshot(protect=None))
 
+    def move_to_disk(self) -> int:
+        """Move every entry to the disk tier (a render needs the memory). Returns the bytes moved; nothing is lost."""
+        with self._lock:
+            victims = [(key, self._pop_mem_locked(key)) for key in list(self._mem.keys())]
+            for key, val in victims:
+                self._spilling[key] = val
+                self.stats["evictions"] += 1
+        self._spill(victims)
+        return sum(len(val) for _key, val in victims)
+
     # -- disk tier -----------------------------------------------------------------------
     def _disk_record_valid(self, rec: tuple[str, int, int]) -> bool:
         try:
@@ -246,6 +256,9 @@ class BackingWavCache(MutableMapping):
         data: bytes | None = None
         if self._disk_record_valid(rec):
             try:
+                from songs.key_state import note_backing_spill_used
+
+                note_backing_spill_used(rec[0])
                 with open(rec[0], "rb") as fh:
                     data = fh.read()
             except OSError:
@@ -406,6 +419,19 @@ BACKING_TIMELINE_CACHE: dict = {}
 # Streamlit script reruns (see module docstring above).
 BACKING_WAV_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kc-wav-synth")
 BACKING_WAV_FUTURES: dict[object, Future] = {}
+# Why a take was not rendered (signature -> message for the musician); only the newest few are kept.
+BACKING_WAV_ERRORS: dict[object, str] = {}
+
+
+def note_render_error(signature: Any, exc: BaseException) -> None:
+    """Keep a refused render's own message, so the page can show it instead of a generic failure."""
+    from backing_render_guard import BackingRenderRefused
+
+    BACKING_WAV_ERRORS.pop(signature, None)
+    if isinstance(exc, BackingRenderRefused):
+        BACKING_WAV_ERRORS[signature] = str(exc)
+        while len(BACKING_WAV_ERRORS) > 32:
+            BACKING_WAV_ERRORS.pop(next(iter(BACKING_WAV_ERRORS)), None)
 
 
 def evict_oldest(cache: Any) -> None:
@@ -435,7 +461,13 @@ def _current_session_owner() -> str:
 def pin_session_takes(*signatures: Any, owner: str | None = None) -> None:
     """Pin the takes this session plays / builds so the cache evicts them from memory last."""
     try:
-        BACKING_WAV_CACHE.pin(owner if owner is not None else _current_session_owner(), *signatures)
+        who = owner if owner is not None else _current_session_owner()
+        BACKING_WAV_CACHE.pin(who, *signatures)
+        from songs.key_state import backing_wav_spill_path, note_backing_spill_used
+
+        for sig in signatures:
+            if sig is not None:
+                note_backing_spill_used(backing_wav_spill_path(sig), who)
     except Exception:
         pass
 
@@ -533,7 +565,9 @@ __all__ = [
     "BACKING_TIMELINE_CACHE",
     "BACKING_WAV_CACHE",
     "BACKING_WAV_EXECUTOR",
+    "BACKING_WAV_ERRORS",
     "BACKING_WAV_FUTURES",
+    "note_render_error",
     "backing_chord_digest",
     "evict_oldest",
 ]
