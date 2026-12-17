@@ -226,7 +226,7 @@ def drum_rows(sig: Mapping[str, Any], *, level: str, bpm: float | None,
     feel = sig["feel"]
     rows: list[dict[str, Any]] = []
     measures: dict[str, Any] = {"hits": int(on.size)}
-    if on.size >= 60 and feel.ok and not feel.confident:
+    if on.size >= 60 and feel.ok and not feel.confident and not feel.other_tempo:
         rows.append(_row("time", False, 2.4, say(
             level, "It is hard to hear one steady beat in the drums.", "The hits do not settle on one clear beat.",
             "The hits land in so many different places that no clear pulse forms."),
@@ -253,7 +253,7 @@ def drum_rows(sig: Mapping[str, Any], *, level: str, bpm: float | None,
             rows.append(_row("accents", True, 1.7, say(
                 level, "Your strong hits stand out clearly.", "Good contrast between accents and lighter hits.",
                 "Accents and softer notes are clearly apart, which gives the groove depth.")))
-    if bpm and level != "Beginner":
+    if bpm and level != "Beginner" and not feel.other_tempo:         # bar numbers only mean something in tempo
         bar_len = _beats_per_bar(meter) * 60.0 / float(bpm)
         bars = np.floor(song_on[song_on >= 0] / bar_len).astype(int)
         counts = np.bincount(bars) if bars.size else np.zeros(0, int)
@@ -317,20 +317,21 @@ def coach_signal(sig: dict[str, Any], *, level: str, bpm: float | None, meter: s
     sig.setdefault("feel", time_feel(sig["song_onsets"], bpm))
     feel = sig["feel"]
     clear_time = bool(feel.ok and feel.confident)
+    other_tempo = bool(feel.other_tempo)
     rows = time_rows(feel, level=level, bpm=bpm, kind=kind)
     measures: dict[str, Any] = {}
     not_judged: list[str] = []
     if kind == "drums":
         more, measures = drum_rows(sig, level=level, bpm=bpm, meter=meter)
         rows += more
-        if not any(r["key"] == "time" for r in rows):
+        if not other_tempo and not any(r["key"] == "time" for r in rows):
             not_judged.append("time (too few clear hits)")
     elif kind == "lead":
         more, measures = lead_rows(sig, level=level)
         rows += more
         if str((sig.get("tuning") or {}).get("pitch_evidence") or "low") != "high":
             not_judged.append("tuning (too few clear notes)")
-        if not clear_time:
+        if not clear_time and not other_tempo:
             not_judged.append("time (this part is played freely, or has too few notes)")
     else:
         on = np.asarray(sig.get("onsets"), float)
@@ -342,8 +343,10 @@ def coach_signal(sig: dict[str, Any], *, level: str, bpm: float | None, meter: s
                            offset=float(sig.get("placement_sec") or 0.0))
         not_judged.append("tuning (low notes are not measured well)" if kind == "bass" else
                           "tuning and single notes (several notes sound at once)")
-        if not clear_time:
+        if not clear_time and not other_tempo:
             not_judged.append("time (too few clear notes)")
+    if other_tempo:
+        not_judged.append("time (this recording follows another tempo than the project)")
     if clear_time:
         measures.update(tempo_difference_pct=feel.tempo_pct, tempo_change_pct=round(feel.end_pct - feel.start_pct, 1),
                         on_beat_spread_ms=feel.beat_spread_ms)
@@ -370,4 +373,20 @@ def coach_signal(sig: dict[str, Any], *, level: str, bpm: float | None, meter: s
     }
 
 
-__all__ = ["coach_signal", "drum_rows", "focus_notes", "lead_rows", "say", "time_rows", "touch_rows"]
+def other_tempo_line(names: list[str], *, level: str, bpm: float | None, everyone: bool) -> str:
+    """One sentence for the whole report when recordings do not follow the project's tempo. Never a criticism."""
+    if not names or not bpm:
+        return ""
+    who = ("These recordings do" if len(names) > 1 else "This recording does") if everyone else (
+        f"{', '.join(names[:-1])} and {names[-1]} do" if len(names) > 1 else f"{names[0]} does")
+    speed = f"{int(round(bpm))} BPM"
+    return say(level,
+               f"{who} not match the speed of this project ({speed}), so your timing is not judged. Set the project to "
+               "the speed you played, then send it again.",
+               f"{who} not follow the project's tempo ({speed}), so timing is not judged. Set the project to the "
+               "tempo you played at, then send it again.",
+               f"{who} not follow the project's tempo ({speed}), so nothing is compared with its beat, bars or chords. Set "
+               "the project to the tempo you played at, then send it again.")
+
+
+__all__ = ["coach_signal", "drum_rows", "focus_notes", "lead_rows", "other_tempo_line", "say", "time_rows", "touch_rows"]

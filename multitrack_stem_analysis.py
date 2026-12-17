@@ -26,7 +26,8 @@ from typing import Any, Callable, Mapping
 
 import numpy as np
 
-from multitrack_stem_coaching import coach_signal
+from multitrack_stem_coaching import coach_signal, other_tempo_line
+from multitrack_time_feel import settle_shared_tempo
 from multitrack_stem_ensemble import ensemble_measures, stem_signal
 from multitrack_stem_manifest import (
     LAYER_UNAVAILABLE_LINE,
@@ -164,6 +165,7 @@ def analyze_session_stems(
     total = sum(1 for x in layers if x.get("status") == STATUS_OK)
     instruments: list[dict[str, Any]] = []
     signals: list[dict[str, Any]] = signals_out if signals_out is not None else []
+    heard: list[tuple[dict[str, Any], dict[str, Any], Mapping[str, Any]]] = []
     for layer in layers:
         name = str(layer.get("name") or layer.get("instrument") or "")
         base = {"slot": str(layer.get("slot") or ""), "name": name, "instrument": str(layer.get("instrument") or "")}
@@ -185,11 +187,18 @@ def analyze_session_stems(
             entry = {**base, "kind": sig["kind"], "status": "analysed", "focuses": focuses,
                      "bleed_note": bleed_note(layer.get("monitor_count")),
                      "placement": str(layer.get("placement_mode") or "")}
-            entry.update(coach_signal(sig, level=level, bpm=bpm, meter=meter, focuses=focuses))
             signals.append(sig)
             instruments.append(entry)
+            heard.append((entry, sig, layer))
         except Exception:
             instruments.append({**base, "status": "unavailable", "note": _COULD_NOT_READ})
+    # Coached together: recordings made at another tempo than the project's are recognised first.
+    other_tempo = settle_shared_tempo(signals, bpm)
+    for entry, sig, layer in heard:
+        try:
+            entry.update(coach_signal(sig, level=level, bpm=bpm, meter=meter, focuses=entry["focuses"]))
+        except Exception:
+            entry.update(status="unavailable", note=_COULD_NOT_READ)
     try:
         session_state[MEASURES_KEY] = store
     except Exception:
@@ -211,6 +220,10 @@ def analyze_session_stems(
         }
     else:
         ensemble = {"well": [], "improve": [], "findings": [_ONLY_ONE]}
+    tempo_line = other_tempo_line(other_tempo, level=level, bpm=bpm, everyone=len(other_tempo) == len(signals))
+    if tempo_line:
+        ensemble["improve"] = [tempo_line] + list(ensemble["improve"])
+        ensemble["findings"] = [tempo_line] + [x for x in ensemble["findings"] if x != _ONLY_ONE]
 
     # "Steady time" is said once, for the band, not again for every player who was part of it.
     for entry in instruments:
@@ -223,6 +236,7 @@ def analyze_session_stems(
         "available": True,
         "reason": "",
         "source": "separate_recordings",
+        "other_tempo": list(other_tempo),
         "level": level,
         "bpm": bpm,
         "meter": meter,
