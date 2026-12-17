@@ -356,7 +356,7 @@ def coach_signal(sig: dict[str, Any], *, level: str, bpm: float | None, meter: s
     work = [r for r in ranked if not r["good"] and r["what"] not in in_focus]
     # An even volume is an idea for next time, not a problem: only when nothing else needs work.
     work = [r for r in work if r["weight"] > 1.0 or len(work) == 1][:work_n]
-    improve = [{"key": r["key"], "what": r["what"], "how": r["how"]} for r in work]
+    improve = [{"key": r["key"], "what": r["what"], "how": r["how"], "idea": r["weight"] <= 1.0} for r in work]
     if not well and not improve and not any(n["note"] in {r["what"] for r in rows} for n in notes):
         well = ["Nothing stood out as a problem in this recording."] if rows or clear_time else []
     return {

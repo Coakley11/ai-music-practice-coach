@@ -70,7 +70,8 @@ def _instrument_card(entry: Mapping[str, Any]) -> str:
     for row in entry.get("improve") or []:
         if isinstance(row, Mapping) and str(row.get("what") or "").strip():
             how = str(row.get("how") or "").strip()
-            items.append(f"<li><strong>Work on:</strong> {_esc(row['what'])}" + (f" {_esc(how)}" if how else "") + "</li>")
+            label = "An idea for next time:" if row.get("idea") else "Work on:"
+            items.append(f"<li><strong>{label}</strong> {_esc(row['what'])}" + (f" {_esc(how)}" if how else "") + "</li>")
     for row in entry.get("harmony") or []:
         if str(row).strip():
             items.append(f"<li>{_esc(row)}</li>")

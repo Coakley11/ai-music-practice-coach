@@ -201,6 +201,7 @@ def analyze_session_stems(
         ensemble = {
             "well": ens["well"],
             "improve": ens["improve"],
+            "ideas": ens["ideas"],
             "findings": ens["findings"],
             "same_pulse": ens["same_pulse"],
             "shared_pulse": {k: v for k, v in ens["shared_pulse"].items() if k != "findings"},
