@@ -7,7 +7,7 @@ server ends the whole process: every session goes down, with nothing in the log.
 * the memory really available now is read: the container's own limit and usage when the system shows one, the
   machine's free memory, and this process's current size. The configured ceiling is only used when no container
   limit is visible;
-* renders already running are counted at their full estimate. A take that only lacks room because of them waits;
+* what renders already running may still take is kept for them. A take that only lacks room because of them waits;
 * cached takes are moved to disk before anything is refused.
 
 A take that cannot fit raises :class:`BackingRenderTooLarge` with a message for the musician. Nothing about the
@@ -249,6 +249,8 @@ def _relieve() -> None:
 
 _cond = threading.Condition()
 _running: dict[int, int] = {}
+#: The process size when the first of the renders now running was admitted.
+_base_rss: int | None = None
 _ids = iter(range(1, 1 << 62))
 _announced = False
 #: A Key Cycle neighbour asks again every 2 s: the same refusal is answered from here for a moment.
@@ -280,8 +282,28 @@ def _available(now: dict[str, Any], needed: int) -> int | None:
     return None if now["free"] is None else int(now["free"]) - min(MARGIN_BYTES, needed)
 
 
+def _still_coming(rss: int | None) -> int:
+    """What the running renders may still take. The part they already took is no longer free: it counts once."""
+    total = sum(_running.values())
+    if not total or rss is None or _base_rss is None:
+        return total
+    return max(0, total - max(0, int(rss) - _base_rss))
+
+
+def room_beside(args: tuple, kw: dict[str, Any]) -> bool:
+    """Whether a ``generate_backing_track`` call would be admitted right now, beside the renders that are running."""
+    take = _describe(args, kw)
+    if take is None or not enabled():
+        return True
+    needed = estimate_bytes(**take)
+    now = memory_now()
+    available = _available(now, needed)
+    with _cond:
+        return available is None or needed <= available - _still_coming(now["rss"])
+
+
 def _admit(take: dict[str, Any]) -> int:
-    global _announced
+    global _announced, _base_rss
     needed = estimate_bytes(**take)
     key = tuple(sorted(take.items()))
     known = _refusals.get(key)
@@ -294,8 +316,10 @@ def _admit(take: dict[str, Any]) -> int:
         with _cond:
             now = memory_now()
             available = _available(now, needed)
-            others = sum(_running.values())
+            others = _still_coming(now["rss"])
             if available is None or needed <= available - others:
+                if not _running:
+                    _base_rss = now["rss"]
                 ticket = next(_ids)
                 _running[ticket] = needed
                 if not _announced:
@@ -303,7 +327,7 @@ def _admit(take: dict[str, Any]) -> int:
                     _log.warning("[backing_memory] decided_by=%s limit_mb=%s rss_mb=%s free_mb=%s", now["source"],
                                  (now["limit"] or 0) // _MB, (now["rss"] or 0) // _MB, (now["free"] or 0) // _MB)
                 return ticket
-            if relieved and others:
+            if relieved and _running:
                 left = deadline - time.monotonic()
                 if left <= 0:
                     raise BackingRenderBusy(
@@ -323,8 +347,11 @@ def _admit(take: dict[str, Any]) -> int:
 
 
 def _leave(ticket: int) -> None:
+    global _base_rss
     with _cond:
-        _running.pop(ticket, None)
+        needed = _running.pop(ticket, 0)
+        if _running and _base_rss is not None:
+            _base_rss += needed // 10  # its finished WAV stays: that is not the other renders' memory
         _cond.notify_all()
 
 

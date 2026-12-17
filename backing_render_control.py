@@ -26,8 +26,9 @@ def _env_sec(name: str, default: float) -> float:
         return float(default)
 
 
-#: A take up to this many seconds of music is short: it may render beside a long one, which waits for it.
-EXPRESS_AUDIO_SEC = _env_sec("BACKING_RENDER_EXPRESS_AUDIO_SEC", 200.0)
+#: A take up to this many seconds of music is short (most songs at the default two loops; about ten seconds of work):
+#: it may render beside a long one, which waits for it.
+EXPRESS_AUDIO_SEC = _env_sec("BACKING_RENDER_EXPRESS_AUDIO_SEC", 400.0)
 #: A long render gives way to short ones for at most this long in all; after that it runs on beside them.
 MAX_PAUSE_SEC = _env_sec("BACKING_RENDER_MAX_PAUSE_SEC", 45.0)
 #: How often a running render asks whether it is still wanted.

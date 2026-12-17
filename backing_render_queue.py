@@ -68,12 +68,13 @@ def session_connected(owner: str) -> bool:
 class RenderCall:
     """A render with what the queue needs to know: ``submit(RenderCall(fn, ...), *args, **kwargs)``."""
 
-    __slots__ = ("fn", "key", "owner", "kind", "audio_sec")
+    __slots__ = ("fn", "key", "owner", "kind", "audio_sec", "fits")
 
     def __init__(self, fn: Callable[..., Any], *, key: Hashable = None, owner: str = "", kind: str = PLAY,
-                 audio_sec: float | None = None) -> None:
+                 audio_sec: float | None = None, fits: Callable[[], bool] | None = None) -> None:
         self.fn, self.key, self.owner, self.kind = fn, key, str(owner or ""), kind
         self.audio_sec = audio_sec
+        self.fits = fits  # is there memory for it beside the render that is running?
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
         return self.fn(*args, **kwargs)
@@ -129,7 +130,8 @@ class RenderFuture(Future):
 
 
 class _Job:
-    __slots__ = ("key", "call", "args", "kwargs", "audio_sec", "requests", "token", "started", "preemptions", "lane")
+    __slots__ = ("key", "call", "args", "kwargs", "audio_sec", "requests", "token", "started", "preemptions", "lane",
+                 "room")
 
     def __init__(self, call: RenderCall, args: tuple, kwargs: dict) -> None:
         self.key, self.call, self.args, self.kwargs = call.key, call, args, kwargs
@@ -139,6 +141,7 @@ class _Job:
         self.started = 0.0
         self.preemptions = 0
         self.lane = ""
+        self.room = True
 
     def live_requests(self, now: float) -> list[RenderFuture]:
         return [r for r in self.requests if r.live(now)]
@@ -233,6 +236,9 @@ class RenderQueue:
             if not any(j.lane == "main" and not self._express(j, now) for j in self._running):
                 return None
             ready = [r for r in ready if self._express(r[2], now)]
+            for _due, _i, job in ready:  # one that does not fit keeps its place for the main worker
+                job.room = job.call.fits is None or bool(job.call.fits())
+            ready = [r for r in ready if r[2].room]
         if not ready:
             return None
         job = min(ready)[2]
@@ -273,7 +279,7 @@ class RenderQueue:
         beside = job.lane == "main" and not self._express(job, now)
         for other in self._waiting:
             due = self._due(other, now)
-            if due is None or (beside and self._express(other, now)):
+            if due is None or (beside and other.room and self._express(other, now)):
                 continue
             if before is None or (due < before and self._wanted_now(other, now)):
                 return True

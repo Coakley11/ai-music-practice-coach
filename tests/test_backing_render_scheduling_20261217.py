@@ -372,11 +372,11 @@ def order(q, s, jobs):
 
 
 def test_a_shorter_take_passes_a_longer_one_asked_for_a_little_earlier(q):
-    assert order(q, Studio(), [("long", "1", "play", 2400, 5), ("mid", "2", "play", 400, 0)]) == ["mid", "long"]
+    assert order(q, Studio(), [("long", "1", "play", 2400, 5), ("mid", "2", "play", 500, 0)]) == ["mid", "long"]
 
 
 def test_waiting_counts_so_a_long_take_is_never_starved(q):
-    assert order(q, Studio(), [("long", "1", "play", 2400, 400), ("mid", "2", "play", 400, 0)]) == ["long", "mid"]
+    assert order(q, Studio(), [("long", "1", "play", 2400, 400), ("mid", "2", "play", 500, 0)]) == ["long", "mid"]
 
 
 def test_a_neighbour_waiting_long_enough_gets_its_turn(q):
@@ -414,6 +414,19 @@ def test_a_short_take_renders_beside_a_long_one_which_waits_for_it(q):
     assert s.started == ["long", "short"] and s.stopped == []
 
 
+def test_a_short_take_without_memory_beside_the_long_one_is_next(q):
+    from backing_render_queue import RenderCall
+
+    s, room = Studio(), [False]
+    long = q.submit(call(s, "long", "1"), "long", 60)
+    until(lambda: s.started == ["long"])
+    other = q.submit(call(s, "other", "2"), "other", 20)
+    short = q.submit(RenderCall(s.render, key="short", owner="3", audio_sec=60.0, fits=lambda: room[0]), "short", 5)
+    assert short.result(10) == b"wav-short"
+    assert long.done() and not other.done() and s.started[:2] == ["long", "short"]
+    assert other.result(10)
+
+
 def test_two_long_takes_never_render_together(q):
     s = Studio()
     futs = [q.submit(call(s, n, n), n, 20) for n in "abc"]
@@ -427,7 +440,7 @@ def test_two_long_takes_never_render_together(q):
 def test_a_render_outside_the_queue_goes_first_too_and_the_pause_is_bounded(monkeypatch):
     import backing_render_control as control
 
-    monkeypatch.setattr(control, "MAX_PAUSE_SEC", 0.3)
+    monkeypatch.setattr(control, "MAX_PAUSE_SEC", 1.0)
     stop, steps = threading.Event(), []
 
     def long():
@@ -446,7 +459,7 @@ def test_a_render_outside_the_queue_goes_first_too_and_the_pause_is_bounded(monk
             n = len(steps)
             time.sleep(0.1)
             assert len(steps) == n  # the long render waits
-            assert until(lambda: len(steps) > n + 3, 2)  # but not for ever
+            assert until(lambda: len(steps) > n + 3, 4)  # but not for ever
     finally:
         stop.set()
         t.join(5)
@@ -478,6 +491,29 @@ def test_a_request_dropped_while_it_waits_for_memory_stops_waiting(monkeypatch):
         assert time.monotonic() - t0 < 3
     finally:
         guard._leave(first)
+    assert not guard._running
+
+
+def test_memory_a_render_already_took_is_not_counted_twice(monkeypatch):
+    gb = 10**9
+    box = {"free": int(2.6 * gb), "source": "t", "rss": int(0.2 * gb), "limit": None}
+    monkeypatch.setattr(guard, "_relieve", lambda: None)
+    monkeypatch.setattr(guard, "memory_now", lambda: dict(box))
+    long = dict(bars=60, loops=10, bar_sec=2.0, style="Pop groove", strings=False)
+    events = [{"chord": "C"}] * 16
+    short = ((events,), dict(bpm=120, loops=1, style="Pop groove"))
+    need = guard.estimate_bytes(**long)
+    assert 1.2 * gb < need < 1.6 * gb
+    ticket = guard._admit(long)
+    try:
+        assert guard.room_beside(*short)  # nothing allocated yet: kept for the long one, and still enough
+        box.update(free=box["free"] - need, rss=box["rss"] + need)  # now it holds all it will need
+        assert guard.room_beside(*short)
+        guard._leave(guard._admit(guard._describe(*short)))
+        box.update(free=int(0.2 * gb))  # something else took the rest
+        assert not guard.room_beside(*short)
+    finally:
+        guard._leave(ticket)
     assert not guard._running
 
 

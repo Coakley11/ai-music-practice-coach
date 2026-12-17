@@ -511,10 +511,10 @@ BACKING_WAV_EXECUTOR.housekeeping = BACKING_WAV_FUTURES.sweep
 
 def render_call(fn: Callable[..., bytes], signature: Any, args: tuple, kwargs: dict, *, prefetch: bool = False) -> RenderCall:
     """``fn(*args, **kwargs)`` as this session's request for the take of ``signature``."""
-    from backing_render_guard import audio_seconds
+    from backing_render_guard import audio_seconds, room_beside
 
     return RenderCall(fn, key=signature, owner=_current_session_owner(), kind=PREFETCH if prefetch else PLAY,
-                      audio_sec=audio_seconds(args, kwargs))
+                      audio_sec=audio_seconds(args, kwargs), fits=lambda: room_beside(args, kwargs))
 
 
 def supersede_session_renders(signature: Any, request: Any = None, *, prefetch: bool = False) -> int:
