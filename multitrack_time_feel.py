@@ -42,6 +42,7 @@ class TimeFeel:
     confident: bool = False         # the beat is clear enough in THIS take to say anything about its time
     swing: float | None = None      # where the off-beat falls: 0.50 straight, about 0.67 triplet swing
     tempo_track: tuple[tuple[float, float], ...] = ()   # (seconds, % against the recording's tempo)
+    other_tempo: bool = False       # clearly played to some other tempo: nothing may be compared with this one
 
 
 def _template() -> np.ndarray:
@@ -98,6 +99,38 @@ def _local_tempo(pos: np.ndarray, centres: np.ndarray, width: float, log_t: np.n
     return path
 
 
+_TICKS = np.arange(.40, 4.61, .02)           # an even pulse, in pulses per beat of the recording's tempo
+_OWN_TICKS = np.any(np.abs(_TICKS[:, None] / np.array([1.0, 2.0, 3.0, 4.0]) - 1.0) <= .06, axis=1)
+_OWN_BEATS = np.any(np.abs(_TICKS[:, None] / np.array([1.0, 2.0]) - 1.0) <= .06, axis=1)
+
+
+def _follows_other_tempo(pos: np.ndarray, centres: np.ndarray, width: float) -> bool:
+    """True when the notes clearly follow an even pulse that this tempo cannot produce.
+
+    A file recorded at 130 BPM in a project set to 160 is not "slightly ahead": it has nothing to do with the
+    project's beat. Beats, eighths, triplets and sixteenths at (or near) the project's tempo all count as its own.
+    """
+    total = np.zeros(_TICKS.size)
+    used = 0
+    for c in centres:
+        x = pos[(pos >= c - width / 2) & (pos < c + width / 2)]
+        if x.size < 8:
+            continue
+        together = np.abs(np.exp(2j * np.pi * np.outer(_TICKS, x - c)).sum(axis=1)) ** 2
+        total += (together / x.size - 1.0) / (x.size - 1.0)          # 0 by chance, 1 when every note is on the pulse
+        used += 1
+    if not used:
+        return False
+    total /= used
+    # Chosen on 372 real drummers and 431 jazz solos: 1 of those 803 performances in tempo is mistaken
+    # (docs/ENSEMBLE_COACHING_CALIBRATION.md, "A recording at another tempo").
+    other = float(total[~_OWN_TICKS].max())
+    if other >= .13 and other >= 2.0 * max(float(total[_OWN_TICKS].max()), 0.0):
+        return True
+    # Its sixteenths can look like this tempo's triplets; then no beat or eighth of this tempo is heard at all.
+    return other >= .25 and other >= 3.0 * max(float(total[_OWN_BEATS].max()), 0.0)
+
+
 def _one_long_change(pos: np.ndarray) -> float | None:
     """A plain part that steadily speeds up or slows down a lot (%, + faster), too fast to follow bar by bar.
 
@@ -138,6 +171,8 @@ def time_feel(onsets: Any, bpm: float | None) -> TimeFeel:
     width = 12.0 if span < 40 else 16.0
     count = max(2, int((span - width) // 4) + 1) if span > width else 1
     centres = pos[0] + width / 2 + 4.0 * np.arange(count)
+    if _follows_other_tempo(pos, centres, width):
+        return TimeFeel(True, notes=int(on.size), beats=round(span, 1), other_tempo=True)
     template = _T0
     rates = np.zeros(centres.size)
     warped = pos
@@ -214,6 +249,23 @@ def time_feel(onsets: Any, bpm: float | None) -> TimeFeel:
     )
 
 
+def settle_shared_tempo(signals: Any, bpm: float | None) -> list[str]:
+    """Names of the recordings that clearly follow another tempo than the project's.
+
+    Recordings of one session share their tempo. When one clearly follows another tempo and none is clearly steady
+    in the project's, the others are not compared with it either.
+    """
+    for s in signals:
+        s.setdefault("feel", time_feel(s["song_onsets"], bpm))
+    if not any(s["feel"].other_tempo for s in signals):
+        return []
+    if not any(time_verdict(s["feel"], lead=s.get("kind") == "lead") == "steady" for s in signals):
+        for s in signals:
+            if not s["feel"].other_tempo:
+                s["feel"] = TimeFeel(s["feel"].ok, notes=s["feel"].notes, beats=s["feel"].beats, other_tempo=True)
+    return [str(s.get("name") or "") for s in signals if s["feel"].other_tempo]
+
+
 #: Outside what real players do (99 of 100 stay inside): drums and rhythm parts / lead lines.
 _LIMITS = {"rhythm": {"change": 2.0, "tempo": 1.5, "range": 3.0, "spread": 42.0},
            "lead": {"change": 3.5, "tempo": 2.0, "range": 5.5, "spread": 36.0}}
@@ -244,4 +296,4 @@ def moment_of_change(feel: TimeFeel, *, lead: bool = False) -> float | None:
     return next((t for t, v in feel.tempo_track if abs(v - first) >= limit), None)
 
 
-__all__ = ["TimeFeel", "moment_of_change", "time_feel", "time_verdict"]
+__all__ = ["TimeFeel", "moment_of_change", "settle_shared_tempo", "time_feel", "time_verdict"]
