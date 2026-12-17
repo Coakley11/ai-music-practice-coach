@@ -9234,24 +9234,74 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             "John Denver",
             "Country",
             "A",
+            # BEGINNER - plain triads, but the borrowed G and the full form stay:
+            # they are what makes the song recognisable, not decoration.
             {
-                "Intro": ["A", "A", "F#m", "F#m", "E", "E", "D", "A"],
-                "Verse": ["A", "F#m", "E", "D", "A", "A", "E", "E"],
-                "Chorus": ["A", "E", "F#m", "D", "A", "E", "D", "A"],
-                "Bridge": ["F#m", "E/G#", "A", "D", "A", "E", "D", "A"],
-                "Outro": ["A", "E", "D", "A"],
+                "Intro": ["A", "A", "A", "A"],
+                "Verse": ["A", "A", "F#m", "F#m", "E", "E", "D", "A",
+                          "A",
+                          "A", "A", "F#m", "F#m", "E", "E", "D", "A"],
+                "Chorus": ["A", "A", "E", "E", "F#m", "F#m", "D", "D",
+                           "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Bridge": ["F#m", "E", "A", "A", "D", "A", "E", "E",
+                           "F#m", "G", "D", "A", "E", "E", "E", "N.C."],
+                "Final Chorus": ["A", "A", "E", "E", "F#m", "F#m", "D", "D",
+                                 "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Outro": ["E", "E", "A", "A", "E", "E", "A", "A"],
             },
+            # INTERMEDIATE - the sourced chart, one cell per bar at 164 BPM.
             {
-                "Intro": ["A", "A", "F#m7", "F#m7", "E", "E", "D", "A"],
-                "Verse": ["A", "F#m7", "E", "D", "A", "A", "E", "E"],
-                "Chorus": ["A", "E/G#", "F#m7", "D", "A", "E", "D", "A"],
-                "Bridge": ["F#m7", "E/G#", "A", "D", "A", "E", "D", "A"],
-                "Outro": ["A", "E/G#", "D", "A"],
+                "Intro": ["A", "A", "A", "A"],
+                "Verse": ["A", "A", "F#m", "F#m", "E", "E", "D", "A",
+                          "A",
+                          "A", "A", "F#m", "F#m", "E", "E", "D", "A"],
+                "Chorus": ["A", "A", "E", "E", "F#m", "F#m", "D", "D",
+                           "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Bridge": ["F#m", "E", "A", "A", "D", "A", "E", "E",
+                           "F#m", "G", "D", "A", "E", "E", "E7", "N.C."],
+                "Final Chorus": ["A", "A", "E", "E", "F#m", "F#m", "D", "D",
+                                 "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Outro": ["E", "E", "A", "A", "E", "E", "A", "A"],
+            },
+            # ADVANCED - the bass motion the sources describe, and the dominant
+            # seventh. No jazz substitutions: this is a country song.
+            advanced={
+                "Intro": ["A", "A", "A", "A"],
+                "Verse": ["A", "A", "F#m", "F#m", "E", "E", "D", "A",
+                          "A",
+                          "A", "A", "F#m", "F#m", "E", "E", "D", "A"],
+                "Chorus": ["A", "A", "E/G#", "E/G#", "F#m", "F#m", "D", "D",
+                           "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Bridge": ["F#m", "E/G#", "A", "A", "D", "A", "E", "E",
+                           "F#m", "G", "D/F#", "A", "E", "E", "E7", "N.C."],
+                "Final Chorus": ["A", "A", "E/G#", "E/G#", "F#m", "F#m", "D", "D",
+                                 "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Outro": ["E", "E", "A", "A", "E", "E", "A", "A"],
             },
             composer="John Denver, Bill Danoff & Taffy Nivert",
-            lyric_cues={"Intro": ["acoustic pickup / establish tempo"], "Verse": ["place-name storytelling"], "Chorus": ["homeward title hook"], "Bridge": ["memory swell before final chorus"], "Outro": ["final home cadence"]},
-            guitar_tabs={"A": "x02220", "F#m7": "242222", "E/G#": "4x2400", "D": "xx0232", "E": "022100"},
-            notes="Original-key country chart in A; chorus keeps E/G# bass motion for the stepwise lift into F#m.",
+            lyric_cues={"Intro": ["acoustic pickup / establish tempo"], "Verse": ["place-name storytelling"], "Chorus": ["homeward title hook"], "Bridge": ["memory swell before final chorus"], "Final Chorus": ["repeated hook, as on the record"], "Outro": ["final home cadence"]},
+            guitar_tabs={"A": "x02220", "F#m": "244222", "E/G#": "4x2400", "D": "xx0232", "D/F#": "2x0232", "E": "022100", "E7": "020100", "G": "320003"},
+            chart_status="sourced_harmony_verified_timing",
+            default_bpm=164,
+            default_groove="Pop groove",
+            section_order=["Intro", "Verse", "Chorus", "Verse", "Chorus",
+                           "Bridge", "Chorus", "Final Chorus", "Outro"],
+            full_form_levels=["Beginner", "Intermediate", "Advanced"],
+            notes=(
+                "**Sourced harmony, verified timing - not yet listened to.** Concert **A major**, "
+                "**4/4**, **164 BPM**, 126 bars (~3:04). **Sourced:** the bar-lined chart from two "
+                "independent references that agree on key, meter, the 17-bar verse with its extra "
+                "tonic bar, 16-bar choruses, the 16-bar bridge and its borrowed **G** (bVII of A, "
+                "also analysable as IV/IV), and the 8-bar dominant-to-tonic outro. A third reference "
+                "supplies the bridge's closing **E7 | N.C.** break. **The 164/82 question:** the "
+                "sounding pulse is ~82 BPM; 164 is the same music counted in a quick two, which is "
+                "how the sheet music marks it. 164 is stored because a 17-bar verse at 164 is 8.5 "
+                "bars at 82, and a half-bar is not expressible. **Ours:** nothing in the harmony. "
+                "**Corrected 2026-12-17** from a chart that had an 8-bar verse ending A-A-E-E (no IV, "
+                "no resolution), an 8-bar bridge with **no G at all**, and a non-tonic intro. "
+                "**Groove:** the engine has no country/folk groove; **Pop groove is a temporary "
+                "substitute** pending one from Backing - the Country genre is unchanged."
+            ),
         ),
         v(
             "How Deep Is Your Love",
