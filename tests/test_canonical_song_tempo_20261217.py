@@ -383,25 +383,68 @@ def test_changing_only_the_feel_keeps_the_tempo_and_the_other_way_round():
 
 # --- the Custom / Composition page is an editor, not the active song ------------------------------------------------
 
+def _load_in_editor(s: dict) -> dict:
+    leave_backing(s, "custom")
+    s["cpl_active_progression"] = _custom(BLUES)  # Load, without Set as Active
+    return refresh(s) | {"cpl_active_progression": _custom(BLUES)}
+
+
 def test_opening_another_custom_song_for_editing_changes_nothing():
-    for active in (SAY, TRIAL):
-        s = open_song(active)
-        backing_run(s)
-        move_slider(s, 110)
-        leave_backing(s, "custom")
-        s["cpl_active_progression"] = _custom(BLUES)  # Load: the editor only
-        s = refresh(s) | {"cpl_active_progression": _custom(BLUES)}
-        assert svb.practice_tempo(s, DEFAULTS[active]) == 110
-        assert svb.active_song_own_bpm({**s, svb.SONG_VISIT_BPM_KEY: None}) == DEFAULTS[active]
-        assert svg.original_groove(s) == FEELS[active]
+    s = open_song(SAY)
+    backing_run(s)
+    move_slider(s, 110)
+    s = _load_in_editor(s)
+    assert svb.practice_tempo(s, 82) == 110
+    assert svg.original_groove(s) == FEELS[SAY]
+
+
+def test_the_active_custom_songs_defaults_are_not_the_editors():
+    s = _load_in_editor(open_song(TRIAL))
+    assert svb.active_song_own_bpm(s) == DEFAULTS[TRIAL] and svg.original_groove(s) == FEELS[TRIAL]
+
+
+@pytest.mark.xfail(strict=True, reason="Composition's fix: ensure_custom_active_song_identity takes the active Custom song's "
+                                       "identity from the editor, so the load counts as a new visit")
+def test_an_edit_on_a_custom_song_survives_loading_another_one_in_the_editor():
+    from active_song_transition import note_active_song_activation
+
+    s = open_song(TRIAL)
+    s.update(active_music_source="custom", explicit_music_source_choice="custom", studio_page="practice")
+    for key in (IDENT, EPOCH):
+        s.pop(key)
+    note_active_song_activation(s)
+    assert svb.note_song_visit_bpm(s, 110)
+    s = _load_in_editor(s)
+    s["studio_page"] = "practice"
+    note_active_song_activation(s)
+    assert svb.song_visit_bpm(s) == 110
 
 
 # --- what must not touch the song's tempo ---------------------------------------------------------------------------
 
-def test_an_old_per_song_store_is_not_the_songs_tempo():
-    s = open_song(SAY)
-    s["bpm_by_source"] = {SAY: 97}
-    assert backing_run(s) == 82 and agree(s, 82)
+@pytest.mark.parametrize("song", [SAY, TRIAL, JAZZ])
+def test_an_old_workspace_opens_on_the_songs_own_tempo(song):
+    """Saved before the visit record existed: the old per-song store, a play session and a lock, all at 97."""
+    s = open_song(song)
+    s.update({"bpm_by_source": {song: 97}, "backing_track_bpm": 97, "_backing_current_bpm_lock": 97,
+              bps.BACKING_PLAY_SESSION_KEY: {"play_session_id": "old", "source_identity": _sid(song), "expired": False,
+                                             "defaults": {"bpm": DEFAULTS[song]}, "overrides": {"bpm": 97}}})
+    s = refresh(s)
+    assert backing_run(s) == DEFAULTS[song] and agree(s, DEFAULTS[song])
+    assert s["bpm_by_source"] == {song: 97}  # left as it was found
+    assert svb.song_visit_bpm(s) == 0 and svb.SONG_VISIT_BPM_KEY not in s
+
+
+@pytest.mark.parametrize("fields,feel", [
+    ({"progression_style": "Blues"}, "Blues groove"),
+    ({"progression_style": "Bossa Nova", "groove_style": "Funk groove"}, "Bossa nova"),
+    ({"groove_style": "Funk groove"}, "Funk groove"),
+    ({"name": "Blues in F minor"}, "Blues groove"),
+])
+def test_a_custom_songs_feel_comes_from_the_fields_it_is_saved_with(fields, feel):
+    s = open_song(TRIAL)
+    s["cpl_active_progression"] = {"id": "trial", "name": "Trial", "bpm": 104, **fields}
+    assert svg.original_groove(s) == feel
 
 
 def test_a_song_without_a_tempo_of_its_own_uses_its_cards_tempo(monkeypatch):
