@@ -24,6 +24,8 @@ from functools import lru_cache
 
 import numpy as np
 
+from backing_render_control import checkpoint as _checkpoint
+
 from backing_sampled_instrument import SampledInstrument
 
 DOUBLE_BASS_PACK = pathlib.Path(__file__).resolve().parent / "assets" / "instruments" / "double_bass"
@@ -219,6 +221,7 @@ def add_finished_upright_bus(dest: np.ndarray, bus: np.ndarray, sr: int, *, chun
     zs = [np.zeros(max(len(a), len(b)) - 1) for b, a in stages]
     n = min(len(dest), len(bus))
     for s in range(0, n, chunk):
+        _checkpoint()
         y = np.array(bus[s : s + chunk], dtype=np.float64)
         for i, (b, a) in enumerate(stages):
             y, zs[i] = lfilter(b, a, y, zi=zs[i])

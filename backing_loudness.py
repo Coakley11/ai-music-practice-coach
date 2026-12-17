@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import os
+from backing_render_control import checkpoint as _checkpoint
 from backing_sound_defaults import sound_switch as _sound_switch  # BE2 batch 1 defaults
 
 import numpy as np
@@ -97,6 +98,7 @@ def integrated_lufs_of_sum(parts, sr: int, *, chunk_sec: float = 8.0) -> float:
     hops: list[np.ndarray] = []
     carry = np.zeros(0)
     for s in range(0, n_total, chunk):
+        _checkpoint()
         e = min(n_total, s + chunk)
         seg = np.array(parts[0][s:e], dtype=np.float64)
         for p in parts[1:]:
@@ -138,6 +140,7 @@ _CHUNK = 1 << 18
 def _pairwise_sum_sq(x, a: int, n: int, leaf: int, on_leaf=None) -> np.float64:
     """``np.add.reduce(x[a:a+n] ** 2)`` (float64) with numpy's own pairwise split, squared one leaf at a time."""
     if n <= leaf:
+        _checkpoint()
         seg = np.asarray(x[a : a + n], dtype=np.float64)
         if on_leaf is not None:
             on_leaf(a, seg)
@@ -179,6 +182,7 @@ class _KWeightedRunningSum:
         self.edges: list[np.ndarray] = [np.zeros(1)]  # sq[0] = 0.0
 
     def feed(self, x: np.ndarray) -> None:
+        _checkpoint()
         x = np.asarray(x, dtype=np.float64)
         if not len(x):
             return
@@ -261,6 +265,7 @@ class _LimiterPlan:
         # The block peaks of |x * scale| (the last block padded with zeros), a chunk at a time.
         peak = np.empty(nb)
         for s in range(0, self.n, _CHUNK):  # _CHUNK is a multiple of _BLOCK: a block never spans two chunks
+            _checkpoint()
             e = min(self.n, s + _CHUNK)
             seg = self._scaled(x, s, e)
             k = (e - s + _BLOCK - 1) // _BLOCK

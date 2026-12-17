@@ -13,7 +13,7 @@ server ends the whole process: every session goes down, with nothing in the log.
 A take that cannot fit raises :class:`BackingRenderTooLarge` with a message for the musician. Nothing about the
 music, the number of loops on offer or the rendered audio changes.
 
-After every render, finished or failed, freed memory is handed back to the system (glibc keeps it otherwise).
+After every render, finished, failed or stopped, freed memory is handed back to the system (glibc keeps it otherwise).
 """
 
 from __future__ import annotations
@@ -29,6 +29,8 @@ import time
 import traceback
 from pathlib import Path
 from typing import Any
+
+import backing_render_control as control
 
 _log = logging.getLogger(__name__)
 _MB = 1024 * 1024
@@ -184,6 +186,12 @@ def estimate_bytes(*, bars: int, loops: int, bar_sec: float, style: str = "", st
     return int((samples * 8 * arrays + FIXED_BYTES) * SAFETY)
 
 
+def audio_seconds(args: tuple, kw: dict[str, Any]) -> float | None:
+    """Seconds of music a ``generate_backing_track`` call renders (``None`` when they cannot be read)."""
+    take = _describe(args, kw)
+    return None if take is None else take["bars"] * take["bar_sec"] * take["loops"]
+
+
 def _describe(args: tuple, kw: dict[str, Any]) -> dict[str, Any] | None:
     """Length and style of a ``generate_backing_track`` call, or ``None`` when they cannot be read."""
     try:
@@ -282,6 +290,7 @@ def _admit(take: dict[str, Any]) -> int:
     deadline = time.monotonic() + WAIT_SEC
     relieved = False
     while True:
+        control.check_stop()  # a request nobody waits for any more does not wait for memory either
         with _cond:
             now = memory_now()
             available = _available(now, needed)
@@ -299,7 +308,7 @@ def _admit(take: dict[str, Any]) -> int:
                 if left <= 0:
                     raise BackingRenderBusy(
                         "The server is still preparing other long backing tracks. Please press Play again in a moment.")
-                _cond.wait(timeout=min(5.0, left))
+                _cond.wait(timeout=min(1.0, left))
                 continue
             if relieved:
                 _log.warning("[backing_memory] refused needed_mb=%s free_mb=%s decided_by=%s", needed // _MB,
@@ -367,11 +376,13 @@ def guarded_render(fn):
 
     @functools.wraps(fn)
     def wrapper(*args: Any, **kw: Any) -> Any:
-        take = _describe(args, kw) if enabled() else None
-        ticket = _admit(take) if take is not None else None
+        take = _describe(args, kw)
+        ticket = _admit(take) if take is not None and enabled() else None
         probe = _peak_start(take) if ticket is not None else None
+        seconds = take["bars"] * take["bar_sec"] * take["loops"] if take is not None else None
         try:
-            return fn(*args, **kw)
+            with control.render_run(seconds):  # admitted: from here on a short take makes a long one wait
+                return fn(*args, **kw)
         except BaseException as exc:
             # A failed render's frames still hold its buffers through the traceback.
             traceback.clear_frames(exc.__traceback__)

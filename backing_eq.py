@@ -8,6 +8,8 @@ from functools import lru_cache
 import numpy as np
 from scipy import signal
 
+from backing_render_control import checkpoint as _checkpoint
+
 
 def _row(b0: float, b1: float, b2: float, a0: float, a1: float, a2: float) -> tuple[float, ...]:
     return (b0 / a0, b1 / a0, b2 / a0, 1.0, a1 / a0, a2 / a0)
@@ -116,6 +118,7 @@ class FilteredBus:
         out = np.empty(e - start, dtype=np.float64)
         s = start
         while s < e:
+            _checkpoint()
             t = min(e, (s // self.cp + 1) * self.cp)
             out[s - start : t - start], zi = signal.sosfilt(self.sos, np.asarray(self.src[s:t], dtype=np.float64), zi=zi)
             if t % self.cp == 0 and t // self.cp not in self.zis:

@@ -18,6 +18,7 @@ from scipy import signal
 from scipy.signal import _signaltools as _sigtools
 
 import backing_eq as eq
+from backing_render_control import checkpoint as _checkpoint
 
 
 @dataclass(frozen=True)
@@ -248,6 +249,7 @@ def amplify_into(dst: np.ndarray, start: int, x: np.ndarray, tone_name: str, sr:
     conv = _OverlapAddStream(n, ir)
     w = start
     for s in range(0, n, chunk):
+        _checkpoint()
         final = s + chunk >= n
         x1 = np.asarray(x[s : s + chunk], dtype=np.float32)
         if sos_in is not None:

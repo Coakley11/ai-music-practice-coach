@@ -4657,6 +4657,12 @@ from backing_wav_runtime_cache import (
     evict_oldest as _evict_oldest,
     install_when_done as _install_wav_when_done,
     pin_session_takes as _pin_session_backing_takes,
+    release_session_renders as _release_session_renders,
+    render_call as _backing_render_call,
+    renders_ahead as _backing_renders_ahead,
+    supersede_session_renders as _supersede_session_renders,
+    wait_for_take as _wait_for_backing_take,
+    waiting_text as _backing_waiting_text,
 )
 
 
@@ -4974,6 +4980,11 @@ def _render_backing_wav_building_poller(st: Any) -> None:
 
         with pinned_cycle_owner(_poll_owner):
             if backing_wav_is_building(st.session_state):
+                _ahead = _backing_waiting_text(
+                    _backing_renders_ahead(st.session_state.get(BACKING_WAV_BUILDING_KEY))
+                )
+                if _ahead:
+                    st.caption(_ahead)
                 return
             if backing_wav_build_ready(st.session_state):
                 # Keep the marker until the full app run consumes the completed
@@ -5067,6 +5078,9 @@ def backing_wav_build_ready(session: dict) -> bool:
     if not produced:
         session.pop(BACKING_WAV_BUILDING_KEY, None)
         _BACKING_WAV_FUTURES.pop(sig, None)
+        if fut.cancelled():
+            # Dropped while nobody looked (a phone asleep for minutes): build the current selection once more.
+            _rearm_refused_take(session, sig)
         return False
     return True
 
@@ -5196,18 +5210,26 @@ def _cached_backing_wav_nonblocking(
     """
     # A Future outlives this script run. Never relabel an old pending job with
     # a fresh request merely because its arrangement signature is identical.
+    # The old request is cancelled only after the new one is in: the render they
+    # share goes on (a Key Cycle neighbour becomes the key that is played next).
+    _prefetch = bool(install_when_done or getattr(take_request, "prefetch", False))
     fut = _BACKING_WAV_FUTURES.get(signature)
-    if take_request is not None and fut is not None and getattr(fut, "_backing_take_request", None) != take_request:
+    _old = None
+    if fut is not None and (
+        fut.cancelled()
+        or (take_request is not None and getattr(fut, "_backing_take_request", None) != take_request)
+    ):
         _BACKING_WAV_FUTURES.pop(signature, None)
-        fut.cancel()
-        fut = None
+        _old, fut = fut, None
     cached = _BACKING_WAV_CACHE.get(signature)
     if cached is not None:
+        if _old is not None:
+            _old.cancel()
+        _supersede_session_renders(signature, take_request, prefetch=_prefetch)
         return cached, "ready"
     if fut is None:
-        fut = _BACKING_WAV_EXECUTOR.submit(
-            generate_backing_track,
-            backing_events,
+        _args = (backing_events,)
+        _kwargs = dict(
             bpm=bpm,
             loops=loops,
             style=style,
@@ -5222,6 +5244,15 @@ def _cached_backing_wav_nonblocking(
             performance=performance,
             **({"horns": tuple(horns)} if horns else {}),
         )
+        fut = _BACKING_WAV_EXECUTOR.submit(
+            _backing_render_call(generate_backing_track, signature, _args, _kwargs, prefetch=_prefetch),
+            *_args,
+            **_kwargs,
+        )
+        if _old is not None:
+            _old.cancel()
+        # What this session asked for before and no longer needs stops rendering at its next bar.
+        _supersede_session_renders(signature, take_request, prefetch=_prefetch)
         fut._backing_take_request = take_request
         _BACKING_WAV_FUTURES[signature] = fut
         if install_when_done:
@@ -11579,8 +11610,10 @@ def _stop_backing_playback(*, karaoke_index_before: int | None = None) -> bool:
     st.session_state[BACKING_PLAY_FEEDBACK_KEY] = "Playback stopped"
     st.session_state.pop("playback_start_time", None)
     # A render still in flight belongs to the stopped session: finishing later
-    # it counted as a Play and started the take.
+    # it counted as a Play and started the take. It no longer holds up anybody's
+    # render either, and stops by itself unless Play is pressed again at once.
     st.session_state.pop(BACKING_WAV_BUILDING_KEY, None)
+    _release_session_renders()
     try:
         from backing_key_cycle import (
             hard_stop_key_cycle_audio,
@@ -21237,6 +21270,10 @@ try:  # saved audio that cannot be downloaded right now is named as temporarily 
 except Exception:
     pass
 
+if _studio_page != "backing":
+    # Nobody waits for a backing take on another page: it must not hold up another musician's.
+    _release_session_renders()
+
 if _monetization_surface_rendered:
     pass
 
@@ -26164,8 +26201,14 @@ elif _studio_page == "backing":
                             _fut = _BACKING_WAV_FUTURES.get(_current_backing_signature)
                             # A finished neighbour job may have installed itself and left
                             # the futures map between the poll above and this read.
+                            _queue_note = st.empty()
                             wav = (
-                                _fut.result()
+                                _wait_for_backing_take(
+                                    _fut,
+                                    notice=_queue_note.caption,
+                                    # Any session read is a point where Streamlit may end this run.
+                                    may_stop=lambda: st.session_state.get(BACKING_TRANSPORT_STATUS),
+                                )
                                 if _fut is not None
                                 else (_BACKING_WAV_CACHE.get(_current_backing_signature) or b"")
                             )

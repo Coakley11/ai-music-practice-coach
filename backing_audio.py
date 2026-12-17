@@ -14,6 +14,7 @@ from typing import Any
 
 import numpy as np
 
+from backing_render_control import checkpoint as _checkpoint
 from backing_render_guard import guarded_render
 from chord_subdivisions import (
     chord_at_beat as _sub_chord_at_beat,
@@ -2544,6 +2545,7 @@ def synthesize_chords_to_numpy(
 
     for idx, event in enumerate(chord_list):
 
+        _checkpoint()  # between two bars: stop here when nobody wants the take, let a short take go first
         chord = event["chord"]
         next_event = chord_list[idx + 1] if idx + 1 < len(chord_list) else None
         next_chord = next_event["chord"] if next_event else None
@@ -3699,6 +3701,7 @@ def synthesize_chords_to_numpy(
     # Memory (2026-12-14): every stage below is bit-identical to the whole-array code it replaced (the same values
     # summed in the same order); full-length scratch copies are avoided and each bus is released once it is in the mix.
     # tests/test_backing_render_memory_20261214.py pins the rendered PCM.
+    _checkpoint()
     _has_upright = upright_bus is not None
     del upright_dest  # an alias of the upright's bus (or of the mix): it must not keep either alive
     if upright_bus is not None:
@@ -3733,6 +3736,7 @@ def synthesize_chords_to_numpy(
                 * float(song_profile.get("strings_level", 1.0))
             )
             strings_bus *= float(np.clip(_s_target * _rhythm_rms / _strings_rms, 0.05, 20.0))
+    _checkpoint()
     guitar_bus = None
     # The guitars' EQ'd buses are read a slice at a time (backing_eq.FilteredBus: the float32 source + the filter's
     # state, exactly the values of the whole-array filter); diagnostics renders (layers) keep full arrays.
@@ -3772,6 +3776,7 @@ def synthesize_chords_to_numpy(
     if plan is not None and not plan.plays("keys"):
         keys_bus[:] = 0.0  # a band without keys (a Rock trio): the comping lays out entirely
     _dv_stats = None
+    _checkpoint()
     if drum_bus is not None and not _bb.enabled():
         # The kit at the style's level against the harmony instruments (bass, piano, guitar, strings), measured in
         # chunks and applied in place; the horns are then levelled against the band WITH these drums.
@@ -3788,6 +3793,7 @@ def synthesize_chords_to_numpy(
     # (_band_segment adds the parts in this order), so the values are identical and the buses are released before
     # the horns render. Diagnostics renders (layers) and Band Balance (drums placed after the horns) keep the old path.
     _early_mix = layers is None and drum_bus is None
+    _checkpoint()
     _pre_stats = None
     if _early_mix:
         _pre_stats = dict(
@@ -3808,6 +3814,7 @@ def synthesize_chords_to_numpy(
         if strings_bus is not None:
             audio += strings_bus
             strings_bus = None
+    _checkpoint()
     _horn_plan, _horn_arr = plan, arr_plan
     if horns and plan is None and pulses_per_bar == 4:
         # A song's Horn section (backing_catalog_horns): the quintet's horns, placed by the song's own sections.
@@ -3824,6 +3831,7 @@ def synthesize_chords_to_numpy(
                                  style=style, swing=swing_amt, seed=_kit_song_seed, arrangement=_horn_arr,
                                  band_parts=(audio, keys_bus, guitar_bus, strings_bus))
     _balance_stats = None
+    _checkpoint()
     if drum_bus is not None:
         # The drums take their place under the music (backing_band_balance): softer cymbals, rounded attacks, a
         # per-style perceived level against piano, bass, guitar, strings and horns.
@@ -3889,7 +3897,10 @@ def synthesize_chords_to_numpy(
     horns_bus = None
     if _style_kit is not None:
         _style_kit.redirect = None  # the kit's view of the mix (every hit has been placed)
-    np.tanh(audio, out=audio)  # == audio = np.tanh(audio): nothing else reads the mix before it
+    _checkpoint()
+    for _s in range(0, len(audio), 1 << 18):  # == audio = np.tanh(audio): nothing else reads the mix before it
+        np.tanh(audio[_s : _s + (1 << 18)], out=audio[_s : _s + (1 << 18)])
+        _checkpoint()
     import backing_loudness as _loud
 
     if layers is None and _loud.loudness_mode():
@@ -3973,6 +3984,7 @@ def _bus_sum_rms(a: np.ndarray, b: np.ndarray | None, chunk: int = 1 << 18) -> f
     n = min(len(a), len(b))
     acc = 0.0
     for s in range(0, n, chunk):
+        _checkpoint()
         seg = np.asarray(a[s:s + chunk], dtype=np.float64) + b[s:s + chunk]
         acc += float(np.dot(seg, seg))
     return float(np.sqrt(acc / max(1, n)))
@@ -3989,6 +4001,7 @@ def _sounding_rms(x: np.ndarray, sr: int, within_db: float = 40.0) -> float:
     fr = np.empty(m)
     rows = max(1, (1 << 18) // hop)
     for r0 in range(0, m, rows):
+        _checkpoint()
         r1 = min(m, r0 + rows)
         fr[r0:r1] = np.sqrt(np.mean(np.asarray(x[r0 * hop : r1 * hop], dtype=np.float64).reshape(r1 - r0, hop) ** 2, axis=1))
     top = float(fr.max())
@@ -4271,6 +4284,7 @@ def _pcm16(audio) -> np.ndarray:
         return (audio * 32767).astype(np.int16)
     out = np.empty(len(audio), dtype=np.int16)
     for s in range(0, len(audio), 1 << 18):
+        _checkpoint()
         out[s : s + (1 << 18)] = (audio[s : s + (1 << 18)] * 32767).astype(np.int16)
     return out
 
