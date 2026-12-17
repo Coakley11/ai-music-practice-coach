@@ -1981,6 +1981,11 @@ def apply_pending_multitrack_catalog_load(
                 session_state[MT_FLASH_KEY] = f"Loaded multitrack project ({msg.replace('_', ' ')})."
             else:
                 session_state[MT_FLASH_KEY] = "Loaded multitrack project with audio."
+            from multitrack_open_song import opened_song_note
+
+            _song_note = opened_song_note(session_state)
+            if _song_note:
+                session_state[MT_FLASH_KEY] = f"{session_state[MT_FLASH_KEY]} {_song_note}"
         except ImportError:
             pass
         try:
