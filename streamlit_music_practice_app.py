@@ -4980,9 +4980,7 @@ def _render_backing_wav_building_poller(st: Any) -> None:
 
         with pinned_cycle_owner(_poll_owner):
             if backing_wav_is_building(st.session_state):
-                _ahead = _backing_waiting_text(
-                    _backing_renders_ahead(st.session_state.get(BACKING_WAV_BUILDING_KEY))
-                )
+                _ahead = _backing_queue_text(st.session_state)
                 if _ahead:
                     st.caption(_ahead)
                 return
@@ -5030,6 +5028,11 @@ def _backing_mark_wav_building(session: dict, signature: Any) -> None:
 
 def _backing_clear_wav_building(session: dict) -> None:
     session.pop(BACKING_WAV_BUILDING_KEY, None)
+
+
+def _backing_queue_text(session: dict) -> str:
+    """Other musicians' takes that come before the one this session is waiting for ('' = none)."""
+    return _backing_waiting_text(_backing_renders_ahead(session.get(BACKING_WAV_BUILDING_KEY)))
 
 
 def backing_wav_is_building(session: dict) -> bool:
