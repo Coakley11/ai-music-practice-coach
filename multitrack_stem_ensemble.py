@@ -478,12 +478,14 @@ def ensemble_measures(signals: list[dict[str, Any]], *, bpm: float | None = None
     rows = sorted(pulse["findings"] + bal["findings"] + spc["findings"] + shape["findings"], key=lambda r: -r["weight"])
     keep = {"Beginner": (1, 1), "Advanced": (2, 3)}.get(level, (2, 2))
     good = [r["text"] for r in rows if r["good"]][: keep[0]]
-    work = [r for r in rows if not r["good"]]
-    work = [r["text"] for r in work if not r.get("idea") or len(work) == 1][: keep[1]]   # an idea, not a problem
+    # An idea for next time is never mixed with problems: said only when there are none.
+    ideas = [r["text"] for r in rows if r.get("idea")][:1]
+    work = [r["text"] for r in rows if not r["good"] and not r.get("idea")][: keep[1]]
+    ideas = [] if work else ideas
     same_pulse = next((r.get("names") or [] for r in pulse["findings"] if r["good"] and r.get("names")), [])
     return {"shared_pulse": pulse, "balance": bal, "space": spc, "dynamic_shape": shape,
             "same_pulse": same_pulse if any(r["text"] in good for r in pulse["findings"] if r.get("names")) else [],
-            "well": good, "improve": work, "findings": good + work}
+            "well": good, "improve": work, "ideas": ideas, "findings": good + work + ideas}
 
 
 __all__ = [

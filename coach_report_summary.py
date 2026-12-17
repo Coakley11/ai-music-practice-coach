@@ -443,7 +443,8 @@ def build_stem_report(result: Mapping[str, Any], stem: Mapping[str, Any]) -> dic
     together = next(iter(band.get("improve") or []), "")
     if together:
         main = f"Work on this together first: {together}"
-    elif todo:
+    elif any(not i.get("idea") for _, i in todo):
+        todo = [x for x in todo if not x[1].get("idea")] + [x for x in todo if x[1].get("idea")]
         what = str(todo[0][1].get("what") or "")
         main = f"The first thing to work on is for {todo[0][0]}: {what[:1].lower()}{what[1:]}"
     else:
@@ -455,6 +456,8 @@ def build_stem_report(result: Mapping[str, Any], stem: Mapping[str, Any]) -> dic
         nxt.append("Listen to your mix together, and play the place named at the top of this report until it fits.")
     named: list[str] = []
     for name, i in todo:
+        if i.get("idea"):
+            continue
         kind = _EXERCISE_NAMES.get(str(i.get("key") or ""), "the exercise above")
         if name not in [n.split(":")[0] for n in named]:
             named.append(f"{name}: start with {kind}.")

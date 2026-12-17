@@ -143,6 +143,9 @@ def _add_song_lines(entry: dict[str, Any], sig: Mapping[str, Any], layer: Mappin
                                   session_state=session_state)
         facts = line_facts(sig, player, bpm)
         well, improve = harmony_lines(facts, level=level)
+        if level == "Beginner" and (entry.get("improve") or any(
+                n.get("note") and n["note"] in (entry.get("findings") or []) for n in entry.get("focus_notes") or [])):
+            improve = []                                     # one thing to work on is enough for a Beginner
         entry["song_well"], entry["song_improve"] = well, improve
         entry["findings"] = list(entry.get("findings") or []) + well + [i["what"] for i in improve]
         if not facts.ok and facts.why and facts.why != "no chord chart":
@@ -231,8 +234,9 @@ def analyze_session_stems(
         ensemble = {
             "well": well,
             "improve": ens["improve"],
-            "findings": well + ens["improve"],
-            "same_pulse": ens["same_pulse"] if any(w in ens["well"] for w in well) else [],
+            "ideas": ens["ideas"],
+            "findings": well + ens["improve"] + ens["ideas"],
+            "same_pulse": ens["same_pulse"] if any("same beat" in w or "same pulse" in w or "one time feel" in w for w in well) else [],
             "shared_pulse": {k: v for k, v in ens["shared_pulse"].items() if k != "findings"},
             "balance_db": dict(ens["balance"]["levels_db"]),
             "overlap": list(ens["space"]["pairs"]),
