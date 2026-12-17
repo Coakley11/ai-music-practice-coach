@@ -482,10 +482,13 @@ def render_setup_quick_controls(
     with st_module.container(key=f"{key_prefix}_qc_row"):
         c1, c2, c3 = st_module.columns(3)
         with c1:
+            from music_feature_icons import instrument_option_label
+
             st_module.selectbox(
                 "Instrument",
                 instruments,
                 key=ik,
+                format_func=instrument_option_label,
                 on_change=_apply_instrument,
                 label_visibility="visible",
             )

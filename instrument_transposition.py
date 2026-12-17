@@ -650,10 +650,12 @@ def render_sidebar_transposing_widgets(
         }
         if on_transposing_type_change is not None:
             sax_kwargs["on_change"] = on_transposing_type_change
+        from music_feature_icons import instrument_option_label
+
         st.sidebar.selectbox(
             "Saxophone type",
             list(SAXOPHONE_TYPES),
-            format_func=lambda t: instrument_display_name(str(t), "Saxophone"),
+            format_func=lambda t: instrument_option_label(instrument_display_name(str(t), "Saxophone")),
             key=SELECTED_TRANSPOSING_INSTRUMENT_KEY,
             **sax_kwargs,
         )

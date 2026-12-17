@@ -61,8 +61,10 @@ def layer_icon_html(session_state: Mapping[str, Any] | None, slot: str) -> str:
 
 
 def instrument_option_label(instrument: str) -> str:
-    """Dropdown label "🥁 Drums" (plain text: dropdowns cannot draw the SVG icons)."""
-    return f"{instrument_icon_text(instrument)} {instrument}"
+    """Dropdown label "🥁 Drums": the same label every instrument selector in the app uses."""
+    from music_feature_icons import instrument_option_label as _shared
+
+    return _shared(instrument)
 
 
 def project_source_type(session_state: Mapping[str, Any] | None) -> str:

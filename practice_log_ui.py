@@ -623,7 +623,10 @@ def render_filters(st: Any, entries: list[dict[str, Any]]) -> dict[str, Any]:
     with c2:
         window_label = st.selectbox("Date range", window_labels, key="plog_filter_window")
     with c3:
-        instrument = st.selectbox("Instrument", inst_opts, key="plog_filter_instrument")
+        from music_feature_icons import instrument_option_label
+
+        instrument = st.selectbox("Instrument", inst_opts, key="plog_filter_instrument",
+                                  format_func=instrument_option_label)
     with c4:
         focus_area = st.selectbox("Focus area", focus_opts, key="plog_filter_focus")
     with c5:
