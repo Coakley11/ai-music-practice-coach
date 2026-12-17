@@ -41,7 +41,7 @@ def _score_bar(label: str, value: int, tone: str = "") -> str:
 
 def _radar_svg(scores: dict[str, int]) -> str:
     keys = ["timing", "pitch", "technique", "groove", "musicality", "confidence", "tone"]
-    labels = ["Timing", "Pitch", "Technique", "Groove", "Music", "Conf.", "Tone"]
+    labels = ["Timing", "Pitch", "Technique", "Groove", "Music", "Energy", "Tone"]
     cx, cy, r = 120, 120, 88
     pts = []
     for i, k in enumerate(keys):
@@ -241,9 +241,20 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
     <h4>Musical shape</h4><ul>{_ens_list("musical_shape")}</ul>
   </div>"""
 
+    # Owner 2026-12-13: a score is shown only where the recording can support it. "Confidence" measured
+    # energy and attack, not a state of mind -- it is named for what it measures. A blended mix of
+    # several instruments cannot give a pitch score for anyone, so none is shown.
+    _blended_mix = bool(result.get("multitrack")) and not bool(result.get("has_isolated_stems")) and len(
+        [i for i in (result.get("instruments") or []) if str(i).strip()]) > 1
+    _pitch_ev = str(getattr(features, "pitch_evidence", "") if features is not None and not isinstance(features, dict)
+                    else (features or {}).get("pitch_evidence", "")) if features is not None else ""
+    _hide = {"pitch"} if (_blended_mix or (_pitch_ev and _pitch_ev not in ("high", "limited"))) else set()
+    _labels = {"confidence": "Energy & attack"}
+    _suffix = " (whole mix)" if _blended_mix else ""
     score_rows = "".join(
-        _score_bar(k.title(), scores.get(k, 0))
+        _score_bar(_labels.get(k, k.title()) + _suffix, scores.get(k, 0))
         for k in ["timing", "pitch", "technique", "groove", "musicality", "confidence", "tone"]
+        if k not in _hide
     )
 
     categories_html = ""
@@ -253,7 +264,7 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
         sc = cat.get("score", scores.get(key, 0))
         categories_html += f"""
 <details class="ra-section" open>
-  <summary><span>{_esc(cat.get('title', key))}</span><span class="ra-badge">{sc}/100</span></summary>
+  <summary><span>{_esc(_labels.get(key, cat.get('title', key)) if key in _labels else cat.get('title', key))}</span><span class="ra-badge">{sc}/100</span></summary>
   <div class="ra-section-body">
     <strong>Coach observations</strong><ul>{findings}</ul>
     <strong>Practice tips</strong><ul>{tips}</ul>
@@ -370,8 +381,10 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
     ref_line = ""
     if ref_bpm not in (None, ""):
         try:
+            _rt = str(result.get("recording_type") or "").lower()
+            _ref_label = "Recorded at" if (result.get("multitrack") or "multitrack" in _rt) else "Song reference"
             ref_line = (
-                f"<span class='ra-pill'>Song reference {int(float(ref_bpm))} BPM</span>"
+                f"<span class='ra-pill'>{_ref_label} {int(float(ref_bpm))} BPM</span>"
             )
         except (TypeError, ValueError):
             ref_line = f"<span class='ra-pill'>Song reference {_esc(str(ref_bpm))}</span>"
@@ -471,9 +484,24 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
     except Exception:
         song_authority_html = ""
 
+    # Owner 2026-12-13: the musician reads a short musical report first; every measurement, score and
+    # timeline stays available, one click away, in Detailed analysis.
+    musician_html = ""
+    try:
+        from coach_report_summary import musician_report_for, render_musician_report_html
+
+        _musician_report = musician_report_for(result)
+        musician_html = render_musician_report_html(_musician_report) if _musician_report else ""
+    except Exception:
+        musician_html = ""
+    detail_open = "" if musician_html else " open"
+
     return _compact_html(f"""
 {ANALYSIS_CSS}
 <div class="ra-dashboard">
+  {musician_html}
+  <details class="ra-detail"{detail_open}>
+  <summary>Detailed analysis: scores, measurements and timeline</summary>
   <div class="ra-hero">
     <h2>🎓 AI Coach Summary</h2>
     <p>{_esc(result.get('coach_summary', ''))}</p>
@@ -527,6 +555,7 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
     <ul class="ra-plan">{plan_items}</ul>
     {"" if mission_html else (f'<p class="ra-muted">{_esc(result.get("mission_next_recommendation", ""))}</p>' if result.get("mission_next_recommendation") else "")}
   </div>
+  </details>
 </div>""")
 
 

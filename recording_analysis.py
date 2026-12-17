@@ -1578,11 +1578,23 @@ def analyze_recording(
     try:
         y, sr, _ = _load_audio(audio_bytes, filename)
         instrument = str(ctx.get("instrument") or "Piano")
+        # Owner 2026-12-13: one blended recording of several instruments is analysed as the ENSEMBLE,
+        # never as its first instrument (a Flute + Drums + Tenor mix was read in the flute's range and
+        # the tenor's card said "Flute attack profile"). Names, ranges and technique text follow.
+        analysis_instrument = instrument
+        try:
+            from multitrack_upload_analysis import _is_multitrack_mix_ctx
+
+            _mix_insts = {str(i).strip().lower() for i in (ctx.get("instruments") or []) if str(i).strip()}
+            if _is_multitrack_mix_ctx(ctx) and len(_mix_insts) > 1 and not ctx.get("has_isolated_stems"):
+                analysis_instrument = "Ensemble"
+        except Exception:
+            analysis_instrument = instrument
         from instrument_pitch_range import sounding_pitch_range
 
-        _lo, _hi, _specific = sounding_pitch_range(instrument)
+        _lo, _hi, _specific = sounding_pitch_range(analysis_instrument)
         features = extract_audio_features(y, sr, midi_range=(_lo, _hi))
-        scores = compute_performance_scores(features, instrument)
+        scores = compute_performance_scores(features, analysis_instrument)
 
         from analysis_coach_quality import (
             instrument_family as _inst_fam,
@@ -1592,8 +1604,8 @@ def analyze_recording(
 
         categories = {
             "timing": {**_timing_analysis(features, ctx), "score": scores["timing"]},
-            "pitch": {**_pitch_analysis(features, instrument, ctx), "score": scores["pitch"]},
-            "technique": {**_technique_analysis(features, instrument), "score": scores["technique"]},
+            "pitch": {**_pitch_analysis(features, analysis_instrument, ctx), "score": scores["pitch"]},
+            "technique": {**_technique_analysis(features, analysis_instrument), "score": scores["technique"]},
             "musicality": {**_musicality_analysis(features), "score": scores["musicality"]},
             "groove": {
                 "title": "Groove / Feel",
@@ -1612,7 +1624,7 @@ def analyze_recording(
             "confidence": {
                 "title": "Confidence / Energy",
                 "findings": [
-                    "Confidence inferred from energy trajectory and attack strength across the take.",
+                    "Energy and attack strength across the take (a measure of the sound, not of how you felt).",
                 ],
                 "tips": ["Record two takes back-to-back — second take often sounds more assured."],
                 "score": scores["confidence"],
@@ -1631,7 +1643,7 @@ def analyze_recording(
             import librosa as _lr
 
             categories["pitch"]["findings"] = list(categories["pitch"].get("findings") or []) + [
-                f"Pitch detection used {instrument}'s sounding range ({_lr.midi_to_note(_lo)}–{_lr.midi_to_note(_hi)}), "
+                f"Pitch detection used {analysis_instrument}'s sounding range ({_lr.midi_to_note(_lo)}–{_lr.midi_to_note(_hi)}), "
                 "so accompaniment heard through the microphone (e.g. a bass line) is not counted as your notes."
             ]
 
@@ -1679,11 +1691,13 @@ def analyze_recording(
                         song_line += f" (song reference {int(float(ref_bpm))} BPM)"
                 except (TypeError, ValueError):
                     pass
-            elif ref_bpm not in (None, ""):
-                try:
-                    song_line += f", reference tempo {int(float(ref_bpm))} BPM"
-                except (TypeError, ValueError):
-                    song_line += f", reference tempo {ref_bpm}"
+            else:
+                # The tempo the musician practised at leads; the song's own tempo is information.
+                from recording_analysis_context import tempo_context_phrase
+
+                _tp = tempo_context_phrase(ctx, song_ctx)
+                if _tp:
+                    song_line += f", {_tp}"
             song_line += "."
             summary = f"{song_line} {summary}".strip()
 

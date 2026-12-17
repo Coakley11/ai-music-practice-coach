@@ -1120,11 +1120,11 @@ def enrich_layer_analysis_result(
                 song_line += f" — {song_key}"
             if meter:
                 song_line += f", {meter}"
-            if ref_bpm not in (None, ""):
-                try:
-                    song_line += f", reference tempo {int(float(ref_bpm))} BPM"
-                except (TypeError, ValueError):
-                    song_line += f", reference tempo {ref_bpm}"
+            from recording_analysis_context import tempo_context_phrase
+
+            _tp = tempo_context_phrase(ctx, song_ctx if isinstance(song_ctx, dict) else None)
+            if _tp:
+                song_line += f", {_tp}"
             song_line += "."
             ownership = (
                 f"Analyzing your {target or 'uploaded'} layer in {song_name}. {ownership} {song_line}"
@@ -1502,15 +1502,12 @@ def _build_mix_practice_plan(
     song_ctx = ctx.get("selected_song_analysis_context")
     if isinstance(song_ctx, dict):
         meter = str(song_ctx.get("meter") or meter).strip()
-    ref_bpm = None
-    if isinstance(song_ctx, dict):
-        ref_bpm = song_ctx.get("bpm")
-    if ref_bpm in (None, ""):
-        ref_bpm = ctx.get("reference_bpm") or ctx.get("practice_bpm")
-    try:
-        bpm_txt = str(int(float(ref_bpm))) if ref_bpm not in (None, "") else "practice"
-    except (TypeError, ValueError):
-        bpm_txt = "practice"
+    # The tempo the band recorded at leads (owner 2026-12-13); the song's own tempo is a fallback only.
+    from recording_analysis_context import recorded_and_original_bpm
+
+    _practice, _original = recorded_and_original_bpm(ctx, song_ctx if isinstance(song_ctx, dict) else None)
+    ref_bpm = _practice or _original
+    bpm_txt = str(ref_bpm) if ref_bpm else "practice"
 
     plan: list[str] = []
     # A) Ensemble
@@ -1869,11 +1866,11 @@ def enrich_mix_analysis_result(
             song_line += f". Concert Key: {song_key}"
         if meter:
             song_line += f". Meter: {meter}"
-        if ref_bpm not in (None, ""):
-            try:
-                song_line += f". Reference tempo: {int(float(ref_bpm))} BPM"
-            except (TypeError, ValueError):
-                song_line += f". Reference tempo: {ref_bpm}"
+        from recording_analysis_context import tempo_context_phrase
+
+        _tp = tempo_context_phrase(ctx, song_ctx if isinstance(song_ctx, dict) else None)
+        if _tp:
+            song_line += f". Recorded at {_tp[len('practice tempo '):]}" if _tp.startswith("practice tempo ") else f". {_tp[0].upper()}{_tp[1:]}"
         song_line += "."
         ownership = f"{ownership} {song_line}"
     if not isolated:
