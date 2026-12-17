@@ -449,13 +449,35 @@ def test_a_custom_songs_feel_is_its_saved_groove_then_its_style(fields, feel):
 
 
 @pytest.mark.parametrize("style,groove,feel", [
-    ("Pop", "Ballad", "Ballad"), ("Jazz", "Bossa nova", "Bossa nova"), ("Jazz", "Auto", "Jazz swing")])
+    ("Pop", "Ballad", "Ballad"), ("Jazz", "Bossa nova", "Bossa nova"),
+    ("Jazz", "Auto", "Jazz swing"), ("Rock", "Auto", "Rock groove"), ("Blues", "Auto", "Blues groove"),
+    ("Ballad", "Auto", "Ballad"), ("Jazz", None, "Jazz swing"), ("Blues", None, "Blues groove")])  # None: an older document
 def test_a_compositions_feel_is_its_saved_groove_then_its_style(monkeypatch, style, groove, feel):
     from composition_document import playback_globals
 
-    saved = playback_globals({"global": {"progression_style": style, "groove_style": groove}})
+    document = {"progression_style": style} | ({"groove_style": groove} if groove else {})
+    saved = playback_globals({"global": document})
     monkeypatch.setattr(bc, "_composition_style_groove_for_pick", lambda s, pick: (saved["style"], saved["groove"]))
     assert svg.original_groove(open_song(JAZZ)) == feel
+
+
+@pytest.mark.xfail(strict=True, reason="Composition's fix: Set as Active is stamped only when a page outside Custom / Composer / "
+                                       "Creative opens, so the previous visit still applies there")
+@pytest.mark.parametrize("new,page", [(TRIAL, "custom"), (JAZZ, "composer")])
+def test_set_as_active_then_straight_to_creative_shows_the_new_songs_values(new, page):
+    from active_song_transition import note_active_song_activation
+
+    s = open_song(SAY)
+    svb.note_song_visit_bpm(s, 110)
+    s["studio_page"] = page
+    s["active_catalog_pick_key"] = new
+    s["selected_song"] = {"pick_key": new, "title": new}
+    if new == TRIAL:
+        s.update(cpl_active_progression=_custom(TRIAL), active_music_source="custom", explicit_music_source_choice="custom")
+    note_active_song_activation(s)
+    s["studio_page"] = "creative"
+    note_active_song_activation(s)
+    assert svb.song_visit_bpm(s) == 0 and svb.active_song_own_bpm(s) == DEFAULTS[new]
 
 
 def test_an_edit_before_the_first_stamp_still_counts_after_it():
