@@ -1398,7 +1398,7 @@ def canonical_backing_filters(session: dict[str, Any]) -> dict[str, Any] | None:
         return None
     if not backing_state_owner_matches(session, meta.get(BACKING_STATE_OWNER_FIELD)):
         return None
-    filters = _normalize_filters(meta)
+    filters = _as_the_visit_has_it(session, _normalize_filters(meta))
     if _filters_have_content(filters):
         return filters
     reason = str(meta.get("last_write_reason") or "")
@@ -1999,6 +1999,17 @@ def record_may_drive_controls(session: Any, *, reason: str, record_owner: str) -
     return not live or live == rec_owner
 
 
+def _as_the_visit_has_it(session: Any, filters: dict[str, Any]) -> dict[str, Any]:
+    """The active song's tempo and Feel come from its visit (song_visit_bpm / song_visit_groove); a saved record only
+    copies them, so an older copy never brings an ended visit's values back. Other sources' records are unchanged."""
+    try:
+        from song_visit_groove import project_filters
+
+        return project_filters(session, filters)
+    except Exception:  # noqa: BLE001
+        return filters
+
+
 def own_settings_record(session: Any) -> dict[str, Any] | None:
     """The saved Backing record when it is the ACTIVE source's own (None otherwise)."""
     try:
@@ -2007,7 +2018,8 @@ def own_settings_record(session: Any) -> dict[str, Any] | None:
             return None
         owner = str(backing_state_owner(session) or "")
         # An unknown owner never "owns" anything: an ownerless (legacy) record is nobody's own (v2).
-        return rec if owner and str(rec.get(BACKING_STATE_OWNER_FIELD) or "") == owner else None
+        own = owner and str(rec.get(BACKING_STATE_OWNER_FIELD) or "") == owner
+        return _as_the_visit_has_it(session, rec) if own else None
     except Exception:  # noqa: BLE001
         return None
 
@@ -2076,6 +2088,7 @@ def write_canonical_backing_state(
     if not allowed:
         existing = session.get(BACKING_STATE_KEY)
         return _normalize_filters(existing) if isinstance(existing, dict) else normalized
+    normalized = _as_the_visit_has_it(session, normalized) if owner_now == backing_state_owner(session) else normalized
     session[BACKING_STATE_KEY] = {
         **normalized,
         "last_write_reason": reason or None,
@@ -2161,6 +2174,7 @@ def commit_backing_canonical_blob_only(
         session.pop(BACKING_PENDING_SYNC_KEY, None)
         existing = session.get(BACKING_STATE_KEY)
         return _normalize_filters(existing) if isinstance(existing, dict) else normalized
+    normalized = _as_the_visit_has_it(session, normalized) if owner_now == backing_state_owner(session) else normalized
     session[BACKING_STATE_KEY] = {
         **normalized,
         "last_write_reason": reason or None,

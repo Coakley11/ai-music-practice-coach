@@ -82,7 +82,9 @@ def test_explicit_backing_bpm_edits_record_the_visit_and_implicit_ones_do_not(ba
                                         "defaults": {"bpm": 120, "groove": "Jazz swing"}, "overrides": {}}
     bps.capture_backing_play_session_overrides(s)  # a rerun reading the widgets: not a choice
     assert svb.song_visit_bpm(s) == 0
-    bps.capture_backing_play_session_overrides(s, bpm=100)  # the musician moved the tempo
+    bps.capture_backing_play_session_overrides(s, bpm=100)  # Play or a restored lock passing its tempo: not a choice
+    assert svb.song_visit_bpm(s) == 0
+    bps.capture_backing_play_session_overrides(s, bpm=100, user_edit=True)  # the musician moved the tempo
     assert svb.song_visit_bpm(s) == 100
 
 
@@ -103,7 +105,7 @@ def test_the_app_reads_the_visit_tempo_where_tempo_applies():
     assert "_bk_visit or _bk_comp_pg.get(\"bpm\")" in src  # Composition melody on Backing
     assert 'st.session_state.get("multitrack_bpm")\n            or _mt_visit_tempo' in src  # a NEW Multitrack project
     ps = open("backing_play_session.py", encoding="utf-8").read()
-    assert "the tempo chosen for this song" in ps and "note_song_visit_bpm(session, resolved_bpm)" in ps
+    assert "the tempo chosen for this song" in ps and "note_song_visit_bpm(session, bpm)" in ps
 
 
 def test_the_visit_tempo_is_never_saved_into_documents_or_the_catalog():

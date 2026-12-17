@@ -632,7 +632,21 @@ def _stale_widget_default_bpms(session: dict[str, Any], ps: dict[str, Any] | Non
     return out
 
 
+def _visit_bpm(session: dict[str, Any]) -> int | None:
+    """The tempo chosen for this visit while Backing plays the active song (0 = none chosen). None when Backing's source
+    keeps its own tempo (a jam, SBI, Mission or Karaoke entry): the play session below then decides."""
+    try:
+        from song_visit_bpm import song_visit_bpm, song_visit_governs_backing
+
+        return int(song_visit_bpm(session)) if song_visit_governs_backing(session) else None
+    except Exception:
+        return None
+
+
 def _lock_bpm(session: dict[str, Any]) -> int:
+    visit = _visit_bpm(session)
+    if visit is not None:
+        return visit
     try:
         return int(session.get("_backing_current_bpm_lock") or 0)
     except (TypeError, ValueError):
@@ -711,11 +725,26 @@ def effective_backing_play_overrides(session: dict[str, Any]) -> dict[str, Any]:
     for key in _OVERRIDE_FIELDS:
         if key in overrides and overrides[key] not in (None, ""):
             out[key] = copy.deepcopy(overrides[key])
+    try:
+        from song_visit_groove import project_filters
+
+        view = project_filters(session, {})
+        if view.get("backing_track_bpm"):
+            out["bpm"] = view["backing_track_bpm"]
+        if view.get("backing_groove_style"):
+            out["groove"] = view["backing_groove_style"]
+    except Exception:
+        pass
     return out
 
 
 def _live_slider_bpm(session: dict[str, Any], *, sync_id: str = "") -> int:
-    """Streamlit Quick BPM widget value for this Backing sync (same-rerun authority)."""
+    """Streamlit Quick BPM widget value for this Backing sync (same-rerun authority).
+
+    While Backing plays the active song the control shows the visit's tempo; a real change reached the visit through the
+    control's callback, so anything else found in the widget keys is a leftover."""
+    if _visit_bpm(session) is not None:
+        return current_backing_play_bpm(session)
     domain = 0
     try:
         domain = int(session.get("backing_track_bpm") or 0)
@@ -814,7 +843,14 @@ def current_backing_play_bpm(session: dict[str, Any], *, default: int = 0, sync_
     2. current lock when it is a real user Current (not source default)
     3. live preferred widget when it is a non-default edit
     4. source/default only when there is no Current override
+
+    While Backing plays the active song none of these is evidence of a choice: the visit's tempo, else the song's own.
     """
+    visit = _visit_bpm(session)
+    if visit is not None:
+        from song_visit_bpm import active_song_own_bpm
+
+        return visit or int(active_song_own_bpm(session) or 0) or _source_init_bpm(session) or int(default or 0)
     source_defaults = _stale_widget_default_bpms(session)
     source = _source_init_bpm(session)
     override_bpm = _play_session_current_bpm(session)
@@ -915,6 +951,9 @@ def promote_live_slider_bpm_to_current(session: dict[str, Any], *, sync_id: str 
 
 def _play_session_current_bpm(session: dict[str, Any]) -> int:
     """Authoritative Current BPM for an unexpired play session (override only)."""
+    visit = _visit_bpm(session)
+    if visit is not None:
+        return visit
     ps = get_backing_play_session(session)
     if ps is None or ps.get("expired"):
         return 0
@@ -1025,8 +1064,20 @@ def capture_backing_play_session_overrides(
     bpm: int | None = None,
     skip_bpm: bool = False,
     groove: str | None = None,
+    user_edit: bool = False,
 ) -> dict[str, Any]:
-    """Read live Backing widgets into the current play-session override bag."""
+    """Read live Backing widgets into the current play-session override bag.
+
+    ``user_edit``: ``bpm`` comes from the musician's own change. A value passed without it (Play, a restored lock, a
+    reseeded slider) is carried along but is never recorded as a choice.
+    """
+    if user_edit and bpm is not None:
+        try:
+            from song_visit_bpm import note_song_visit_bpm
+
+            note_song_visit_bpm(session, bpm)
+        except Exception:
+            pass
     session["_backing_bpm_trace_phase"] = str(session.get("_backing_bpm_trace_phase") or "capture")
     existing = get_backing_play_session(session)
     expired = bool((existing or {}).get("expired"))
@@ -1047,7 +1098,12 @@ def capture_backing_play_session_overrides(
     else:
         ps = existing
     overrides = dict(ps.get("overrides") or {})
-    if skip_bpm:
+    visit = _visit_bpm(session)
+    if visit is not None:
+        resolved_bpm = visit  # the bag carries the visit's tempo, or none
+        if not visit:
+            overrides.pop("bpm", None)
+    elif skip_bpm:
         resolved_bpm = 0
     else:
         # Prefer the Streamlit Quick BPM widget key over domain backing_track_bpm —
@@ -1075,7 +1131,7 @@ def capture_backing_play_session_overrides(
         existing_session = _play_session_is_existing(session) or bool(ps.get("play_session_id"))
         # Implicit capture must not reseal Current to catalog default.
         # Catalog 96 is initialization metadata, not a user override.
-        if bpm is None and resolved_bpm in source_defaults:
+        if visit is None and bpm is None and resolved_bpm in source_defaults:
             if existing_session and prev_override > 0 and prev_override != resolved_bpm:
                 resolved_bpm = prev_override
             elif prev_override <= 0:
@@ -1095,14 +1151,6 @@ def capture_backing_play_session_overrides(
             ps["current_bpm_lock"] = resolved_bpm
             session["backing_track_bpm"] = resolved_bpm
             session["bpm"] = resolved_bpm
-            if bpm is not None:
-                # An explicit tempo choice on the active song's own Backing is the song visit's tempo.
-                try:
-                    from song_visit_bpm import note_song_visit_bpm
-
-                    note_song_visit_bpm(session, resolved_bpm)
-                except Exception:
-                    pass
 
     defaults = dict(ps.get("defaults") or {})
     default_groove = str(defaults.get("groove") or "").strip()
@@ -1119,8 +1167,15 @@ def capture_backing_play_session_overrides(
     # Explicit Play Feel wins. On widget on_change, trust the widget (canon is
     # still the prior Feel until _sync_canonical runs after this capture). Prefer
     # canonical only while Pending — remount lag after a Feel commit.
-    explicit_groove = groove is not None and bool(str(groove).strip())
-    if explicit_groove:
+    visit_feel = ""
+    if visit is not None:
+        from song_visit_groove import backing_groove
+
+        visit_feel = backing_groove(session)
+    explicit_groove = bool(visit_feel) or (groove is not None and bool(str(groove).strip()))
+    if visit_feel:
+        groove = visit_feel  # the active song's Feel for this visit; Play or a redrawn control carries it, never sets it
+    elif explicit_groove:
         groove = str(groove).strip()
     else:
         groove = str(session.get("backing_groove_style") or "").strip()
@@ -2190,6 +2245,12 @@ def sync_backing_play_session_on_backing_page(session: dict[str, Any]) -> dict[s
 
 
 def backing_play_session_has_override(session: dict[str, Any], field: str) -> bool:
+    if field in ("bpm", "groove"):
+        visit = _visit_bpm(session)
+        if visit is not None:
+            from song_visit_groove import visit_groove
+
+            return bool(visit if field == "bpm" else visit_groove(session))
     ps = get_backing_play_session(session)
     if ps is None or ps.get("expired"):
         return False
