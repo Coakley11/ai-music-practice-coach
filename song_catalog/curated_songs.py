@@ -12052,6 +12052,7 @@ def _jazz_standards_expansion_songs() -> list[dict[str, Any]]:
                 "Eb7", "Eb7", "Db7", "Db7", "C7", "C7", "Fm7", "Fm7",
             ],
         }, composer="Horace Silver",
+          chart_status="sourced_harmony_verified_timing",
           section_order=["A1", "A2", "B", "Solo"],
           chart_versions=_levels(
               beginner={
@@ -12095,20 +12096,27 @@ def _jazz_standards_expansion_songs() -> list[dict[str, Any]]:
               additional_genres=["Latin"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
-                  "**Sourced and high confidence:** **24 bars in AAB form**, "
-                  "**4/4**, composed in **F minor**, in a **bossa nova** style "
-                  "over a bass ostinato, and built on a very small chord "
-                  "vocabulary - published descriptions give just **Fm, Eb, Db and "
-                  "C** (as ninth chords), which is exactly the vocabulary used "
-                  "here. **Ours:** the bar-by-bar placement, in particular the "
-                  "eight-bar B section, which stretches the same descent rather "
-                  "than introducing new harmony; the 24-bar solo chorus; the tier "
-                  "colours; and the practice tempo of **140 BPM**, chosen inside "
-                  "the 138-145 range the listings cluster in. **Not reproduced:** "
-                  "the second-chorus reharmonisation in fourths that the "
-                  "recording introduces, and the melody. Filed under **Jazz and "
-                  "Latin** - the first record in the catalog to carry the Latin "
-                  "genre."
+                  "**Sourced and high confidence, cross-verified 2026-12-17 "
+                  "against two independent published sources (Wikipedia's "
+                  "article on the composition, citing Owens 1996, and "
+                  "standardrepertoire.com), which agree with each other and "
+                  "with this chart:** **24 bars in AAB form (8+8+8)**, **4/4**, "
+                  "composed in **F minor**, in a **bossa nova** style over a "
+                  "bass ostinato, and built on a very small chord vocabulary - "
+                  "both sources give just **Fm, Eb, Db and C** (Wikipedia "
+                  "specifies these as ninth chords: Fm9-Eb9-Db9-C9), which is "
+                  "exactly the vocabulary used here. **Ours:** the bar-by-bar "
+                  "placement, in particular the eight-bar B section, which "
+                  "stretches the same descent rather than introducing new "
+                  "harmony; the 24-bar solo chorus; the tier colours; and the "
+                  "practice tempo of **140 BPM**, chosen inside the 138-145 "
+                  "range the listings cluster in (neither source states a "
+                  "tempo). **Not reproduced, confirmed from Wikipedia:** the "
+                  "second-chorus reharmonisation in fourths that the recording "
+                  "introduces starting at bar 25 of the solo chorus; a rhythm-"
+                  "section break at measure 6 of every section; and the melody. "
+                  "Filed under **Jazz and Latin** - the first record in the "
+                  "catalog to carry the Latin genre."
               ),
               default_bpm=140,
               default_groove="Bossa nova",
