@@ -9196,10 +9196,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             composer="Red Hot Chili Peppers",
             lyric_cues={"Intro / Verse Riff": ["low conversational riff entry"], "Chorus": ["wide melodic hook over C-G-Dm-Am"], "Guitar Solo": ["relative minor solo color"]},
             guitar_tabs={"Am": "x02210", "Fmaj7": "1x2210", "C": "x32010", "G": "320003", "Dm": "xx0231", "Gmaj7": "320002", "Dm9": "x5355x"},
+            default_bpm=96,
+            default_groove="Rock groove",
             notes=(
                 "Chorus and Outro follow C-Gmaj7-Dm9-Am then C-G-Dm9-Am (Wikipedia; Dm9 on the 2nd line, final Am kept to hold the "
                 "8-bar grid). The catalog Pre-Chorus (C G Fmaj7 Dm x2) is really the second half of the verse and keeps its name. "
-                "One chord cell equals one bar."
+                "One chord cell equals one bar. **Added 2026-12-17:** this record had no default_bpm/default_groove despite its "
+                "practice_level_verified status, so it was silently falling back to a neutral 100 BPM Pop groove. Two independent "
+                "tempo-analysis sites agree on 96-97 BPM; 96 is stored with a Rock groove, matching the recording's laid-back rock feel."
             ),
         ),
         v(
@@ -9334,7 +9338,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Barry Gibb, Robin Gibb & Maurice Gibb",
             lyric_cues={"Intro": ["soft electric-piano color"], "Verse": ["soft falsetto setup"], "Pre-Chorus": ["gentle lift into question hook"], "Chorus": ["question-hook phrase"], "Bridge": ["tender dynamic dip"], "Outro": ["fade with warm maj7 color"]},
-            notes="Practice-level Bee Gees ballad chart in Eb; maj7 and slash-bass colors preserve the soft harmonic motion.",
+            default_bpm=105,
+            default_groove="Ballad",
+            notes=(
+                "Practice-level Bee Gees ballad chart in Eb; maj7 and slash-bass colors preserve the soft harmonic motion. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove. A tempo-analysis source gives about 105 BPM; stored "
+                "with a Ballad groove to match the soft, unhurried feel (this is not a disco-era Bee Gees track)."
+            ),
         ),
         v(
             "Isn't She Lovely",
@@ -9364,7 +9375,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Stevie Wonder",
             lyric_cues={"Intro / Harmonica Vamp": ["harmonica pickup over main cycle"], "Verse": ["joyful newborn celebration"], "Chorus": ["title-hook smile"], "Solo Vamp": ["harmonica / vocal ad-lib space"], "Outro": ["repeat groove with ad-lib feel"]},
-            notes="Soul-funk cycle with ii-V motion into E; advanced chart keeps dominant colors for comping.",
+            default_bpm=118,
+            default_groove="Funk groove",
+            notes=(
+                "Soul-funk cycle with ii-V motion into E; advanced chart keeps dominant colors for comping. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove - a real misrepresentation of this tune's harmonica-"
+                "led funk character. Tempo-analysis sources cluster around 118-119 BPM; 118 is stored with a Funk groove."
+            ),
         ),
         v(
             "Just the Two of Us",
@@ -9401,10 +9419,15 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Bill Withers, William Salter & Ralph MacDonald",
             lyric_cues={"Intro / Groove": ["electric piano and sax texture"], "Verse": ["smooth conversational phrase"], "Chorus": ["two-person hook"], "Bridge": ["brighter harmonic lift"], "Solo": ["sax lead over main groove"], "Outro": ["fade on main groove"]},
+            default_bpm=96,
+            default_groove="Funk groove",
             notes=(
                 "Soul-jazz practice chart in Db; keeps the Dbmaj7-C7-Fm7 color and ii-V movement "
                 "into Db. The turnaround is four bars with Ebm7 and Ab7 sharing the fourth "
-                "(two beats each), so each section holds whole passes of it."
+                "(two beats each), so each section holds whole passes of it. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove. A tempo-analysis source gives 95.8 BPM; stored as "
+                "96 with a Funk groove to match the Rhodes-and-sax soul-funk feel (the engine has no dedicated smooth-jazz groove)."
             ),
         ),
         v(
@@ -9580,7 +9603,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Robert Hazard",
             lyric_cues={"Intro": ["bright synth/guitar pickup"], "Verse": ["phone-call story setup"], "Pre-Chorus": ["parent-response lift"], "Chorus": ["big title hook"], "Bridge": ["dance-break contrast"], "Outro": ["repeat hook vamp"]},
-            notes="Synth-pop chart in F#; add9 colors and F#/A# slash bass keep the bright chorus lift playable.",
+            default_bpm=120,
+            default_groove="Pop groove",
+            notes=(
+                "Synth-pop chart in F#; add9 colors and F#/A# slash bass keep the bright chorus lift playable. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM - too slow for this upbeat track. Two tempo-analysis sources "
+                "agree on about 120 BPM; stored as 120 with a Pop groove."
+            ),
         ),
         v(
             "Every Breath You Take",
@@ -9603,7 +9633,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Sting",
             lyric_cues={"Intro / Verse Arpeggio": ["fingerpicked/arpeggio entry"], "Pre-Chorus": ["minor-to-major tension"], "Chorus": ["title observation hook"], "Bridge": ["darker harmonic contrast"], "Outro Vamp": ["repeat arpeggio fade"]},
-            notes="Arpeggio song reduced to harmonic bars; add9 colors preserve the recorded guitar texture.",
+            default_bpm=117,
+            default_groove="Rock groove",
+            notes=(
+                "Arpeggio song reduced to harmonic bars; add9 colors preserve the recorded guitar texture. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove. A tempo-analysis source gives 117.4 BPM; stored as "
+                "117 with a Rock groove."
+            ),
         ),
         v(
             "Careless Whisper",
@@ -9668,7 +9705,16 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Magne Furuholmen, Morten Harket & Pal Waaktaar",
             lyric_cues={"Synth Intro": ["iconic synth-riff entry"], "Verse": ["quick synth-pop verse"], "Pre-Chorus": ["rising pickup"], "Chorus": ["high title hook"], "Bridge": ["brief breakdown before return"], "Outro": ["riff tag"]},
-            notes="Original-key A synth-pop chart; slash bass and add9 colors support the bright keyboard riff movement.",
+            default_bpm=169,
+            default_groove="Pop groove",
+            notes=(
+                "Original-key A synth-pop chart; slash bass and add9 colors support the bright keyboard riff movement. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM - far too slow for this famously driving track. Tempo-analysis "
+                "sources measure 84 BPM, which is the well-known half-time reading of this song's actual 168-169 BPM pulse "
+                "(the same double-time ambiguity already handled for Silhouette/The Moment); 169 is stored to match the "
+                "fast, driving feel everyone knows this song by."
+            ),
         ),
         v(
             "Take On Me (MTV Unplugged Version)",
@@ -10109,7 +10155,16 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             composer="Randy Newman",
             lyric_cues={"Verse": ["friendly conversational entry"], "Chorus": ["loyalty hook"], "Bridge": ["ragtime-style contrast"]},
             guitar_tabs={"C": "x32010", "E7": "020100", "Am7": "x02010", "C7": "x32310", "F": "133211", "G7": "320001", "Dm7": "xx0211"},
-            notes="Swing-pop/jazz practice chart with secondary dominants and diminished passing harmony retained.",
+            default_bpm=116,
+            default_groove="Jazz swing",
+            notes=(
+                "Swing-pop/jazz practice chart with secondary dominants and diminished passing harmony retained. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove. Sources disagree more than usual here - readings "
+                "range from 96 to 116 BPM depending on recording/arrangement - so this is flagged as a practice default, "
+                "not a settled fact; 116 (the published sheet-music tempo marking) is stored with a Jazz swing groove to "
+                "match the ragtime-tinged bridge."
+            ),
         ),
         v(
             "So Nice (Summer Samba)",
