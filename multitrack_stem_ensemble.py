@@ -182,7 +182,11 @@ def place(arr: np.ndarray, placement_sec: float, hop_sec: float = HOP_SEC) -> tu
 
 # --------------------------------------------------------------------------- per-stem signal summary
 def _listening_level(y: np.ndarray, sr: int) -> float | None:
-    """How loud the part sounds while it plays (dB): the louder 400 ms moments, low rumble counted less."""
+    """How loud the part sounds while it plays (dB): its louder tenths of a second, low rumble counted less.
+
+    Short moments, because a drum part is all short sounds: averaged over longer stretches a clearly audible
+    ride cymbal looks 20 dB quieter than a flute.
+    """
     if y.size < sr // 2:
         return None
     x = y
@@ -192,16 +196,15 @@ def _listening_level(y: np.ndarray, sr: int) -> float | None:
         x = sosfilt(butter(2, 110.0, "highpass", fs=sr, output="sos"), y)
     except Exception:
         pass
-    block = max(1, int(0.4 * sr))
+    block = max(1, int(0.1 * sr))
     hop = max(1, block // 2)
     csum = np.concatenate([[0.0], np.cumsum(x * x)])
     starts = np.arange(0, max(1, x.size - block), hop)
     power = (csum[np.minimum(starts + block, x.size)] - csum[starts]) / block
-    top = float(np.percentile(power, 98))
-    playing = power[power > top * 1e-3]               # the part's own rests do not make it "quiet"
-    if top <= 1e-12 or playing.size == 0:
+    playing = power[power > float(power.max()) * 1e-3]        # the part's own rests do not make it "quiet"
+    if playing.size == 0 or float(power.max()) <= 1e-12:
         return None
-    return float(10.0 * np.log10(np.mean(np.sort(playing)[playing.size // 2:])))
+    return float(10.0 * np.log10(np.percentile(playing, 90)))
 
 
 def stem_signal(stem: Mapping[str, Any], *, pitch: bool = True) -> dict[str, Any]:
@@ -252,6 +255,11 @@ def _join(names: Sequence[str]) -> str:
     if len(names) <= 1:
         return "".join(names)
     return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _many(names: Sequence[str]) -> bool:
+    """Drums, Keys, two players: "are" and "them"."""
+    return len(names) != 1 or str(names[0]).strip().lower().endswith(("drums", "keys", "bongos", "congas", "vocals"))
 
 
 def _say(level: str, beginner: str, intermediate: str, advanced: str) -> str:
@@ -309,7 +317,7 @@ def shared_pulse(signals: list[dict[str, Any]], *, bpm: float | None, level: str
                     "a mistake - keep it if you meant it.")})
     if together and (leader is not None or len(together) > 1):
         names = _join(together + ([leader["name"]] if leader else []))
-        findings.append({"good": True, "weight": 2.5, "text": _say(
+        findings.append({"good": True, "weight": 2.5, "names": together + ([leader["name"]] if leader else []), "text": _say(
             level, f"{names} kept the same beat.", f"{names} held the same pulse through the take.",
             f"{names} shared one time feel from start to finish.")})
     return {"reference": ref_name if (leader or others) else "", "findings": findings, "parts": parts,
@@ -323,27 +331,30 @@ def _level_db(s: dict[str, Any]) -> float | None:
 
 def balance(signals: list[dict[str, Any]], *, level: str = "Intermediate") -> dict[str, Any]:
     """How loud each part sounds at its actual mixer gain. A lead may sit on top; nobody should vanish."""
+    # Drums are heard by their attacks, which carry about 12 dB less energy than a held note sounding as loud.
     rows = [(s["name"], _level_db(s), s["kind"]) for s in signals]
-    rows = [r for r in rows if r[1] is not None]
+    rows = [(n, v + (12.0 if k == "drums" else 0.0), k) for n, v, k in rows if v is not None]
     findings: list[dict[str, Any]] = []
     ranked = sorted(rows, key=lambda x: x[1], reverse=True)
     if len(ranked) >= 2:
         (top_name, top, top_kind), (_, second, _) = ranked[0], ranked[1]
         if top - second > (12.0 if top_kind == "lead" else 9.0):
             findings.append({"good": False, "weight": 2.5, "text": _say(
-                level, f"{top_name} covers the others. Turn it down a little in the mixer.",
-                f"{top_name} is much louder than the others. Turn it down, or bring the others up.",
-                f"{top_name} sits far on top of the mix, so the detail in the other parts is lost. Bring it down "
-                "until you can follow every part.")})
-        quiet = [n for n, v, _ in ranked[1:] if top - v > 16.0]
+                level, f"{top_name} {'cover' if _many([top_name]) else 'covers'} the others. Turn "
+                f"{'them' if _many([top_name]) else 'it'} down a little in the mixer.",
+                f"{top_name} {'are' if _many([top_name]) else 'is'} much louder than the others. Turn "
+                f"{'them' if _many([top_name]) else 'it'} down, or bring the others up.",
+                f"{top_name} {'sit' if _many([top_name]) else 'sits'} far on top of the mix, so the detail in the other "
+                f"parts is lost. Bring {'them' if _many([top_name]) else 'it'} down until you can follow every part.")})
+        quiet = [n for n, v, k in ranked[1:] if top - v > (12.0 if k == "lead" else 16.0)]
         if quiet:
             names = _join(quiet)
-            be = "is" if len(quiet) == 1 else "are"
+            be, it = ("are", "them") if _many(quiet) else ("is", "it")
             findings.append({"good": False, "weight": 2.0, "text": _say(
-                level, f"{names} {be} hard to hear. Turn {'it' if len(quiet) == 1 else 'them'} up a little.",
-                f"{names} {be} hard to hear next to {top_name}. Raise {'it' if len(quiet) == 1 else 'them'} in the mixer.",
-                f"{names} {be} buried under {top_name}. Raise {'it' if len(quiet) == 1 else 'them'}, or thin out "
-                f"{top_name} where they play together.")})
+                level, f"{names} {be} hard to hear. Turn {it} up a little.",
+                f"{names} {be} hard to hear next to {top_name}. Raise {it} in the mixer.",
+                f"{names} {be} buried under {top_name}. Raise {it}, or leave more room in the {top_name} part where you "
+                "play together.")})
         if not findings:
             findings.append({"good": True, "weight": 1.5, "text": _say(
                 level, "You can hear everyone in the mix.", "The instruments are well balanced - nobody is buried.",
@@ -452,7 +463,7 @@ def dynamic_shape(signals: list[dict[str, Any]], *, level: str = "Intermediate")
             level, "The band gets softer towards the end.", "The band gets softer towards the end - fine for a fade.",
             "The energy comes down towards the end. Keep it if the ending is meant to settle.")})
     elif spread < 1.5 and level != "Beginner":
-        rows.append({"good": False, "weight": .6, "text": (
+        rows.append({"good": False, "weight": .6, "idea": True, "text": (
             "The band stays at one volume the whole way. Try one softer section, so the next one has somewhere to grow.")})
     return {"quarters_db": [round(v - max(levels), 1) for v in levels], "findings": rows}
 
@@ -467,8 +478,11 @@ def ensemble_measures(signals: list[dict[str, Any]], *, bpm: float | None = None
     rows = sorted(pulse["findings"] + bal["findings"] + spc["findings"] + shape["findings"], key=lambda r: -r["weight"])
     keep = {"Beginner": (1, 1), "Advanced": (2, 3)}.get(level, (2, 2))
     good = [r["text"] for r in rows if r["good"]][: keep[0]]
-    work = [r["text"] for r in rows if not r["good"]][: keep[1]]
+    work = [r for r in rows if not r["good"]]
+    work = [r["text"] for r in work if not r.get("idea") or len(work) == 1][: keep[1]]   # an idea, not a problem
+    same_pulse = next((r.get("names") or [] for r in pulse["findings"] if r["good"] and r.get("names")), [])
     return {"shared_pulse": pulse, "balance": bal, "space": spc, "dynamic_shape": shape,
+            "same_pulse": same_pulse if any(r["text"] in good for r in pulse["findings"] if r.get("names")) else [],
             "well": good, "improve": work, "findings": good + work}
 
 

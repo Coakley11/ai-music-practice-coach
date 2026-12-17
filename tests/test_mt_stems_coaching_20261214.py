@@ -272,9 +272,30 @@ class LevelsChangeTheMusicNotTheEnglish(unittest.TestCase):
                 self.assertEqual(len(texts), 3, (inst, focus, texts))
 
 
+class InstrumentsAreHeardWhereTheySound(unittest.TestCase):
+    def test_transposing_instruments_use_their_sounding_range(self):
+        from instrument_pitch_range import sounding_pitch_range
+
+        for inst, low in (("Tenor saxophone (Bb)", 44), ("Baritone saxophone (Eb)", 36), ("Alto saxophone (Eb)", 49),
+                          ("Soprano saxophone (Bb)", 56), ("Bb Clarinet", 50), ("Bb Trumpet", 52), ("Trombone", 40)):
+            lo, hi, specific = sounding_pitch_range(inst)
+            self.assertEqual((lo, specific), (low, True), inst)
+            self.assertGreaterEqual(hi - lo, 30, inst)
+        self.assertEqual(sounding_pitch_range("Flute")[0], 60)
+
+    @unittest.skipUnless(HAS_LIBROSA, "librosa needed")
+    def test_low_tenor_notes_are_heard(self):
+        sig = signal(steady_line([46, 48, 50, 51, 53, 51, 50, 48]), "Tenor saxophone (Bb)")
+        self.assertGreaterEqual(len(sig["notes"]), 36)
+        self.assertEqual(sig["tuning"]["pitch_evidence"], "high")
+
+
 class RestsShapeAndFeelAreNotMistakes(unittest.TestCase):
     def _lead(self, sig, level="Intermediate"):
-        return sc.coach_signal(sig, level=level, bpm=120, meter="4/4", focuses=[])
+        """Every finding about the line itself, before the report keeps only the most useful ones."""
+        rows, _ = sc.lead_rows(sig, level=level)
+        return {"well": [r["what"] for r in rows if r["good"]],
+                "improve": [{"what": r["what"], "how": r["how"]} for r in rows if not r["good"]]}
 
     def _sig(self, levels, *, dur=0.4, gap=0.1, rest_every=8):
         t, rows = 0.0, []

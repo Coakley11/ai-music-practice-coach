@@ -41,7 +41,8 @@ and loud hits; drums are called flat only below 5 dB.
 
 ## Pitch (flute, saxophones, clarinet, trumpet, trombone, voice, violin only)
 
-On rendered lines with known tuning the average tuning is read within 2 cents and about 8 of 10 notes are found
+Notes are searched where the instrument really sounds. (Until 2026-12-17 saxophones, clarinet and trumpet were searched in
+their written range, so the low notes of a tenor were never heard.) On rendered lines with known tuning the average tuning is read within 2 cents and about 8 of 10 notes are found
 (fast passages lose the most). **Reliable:** overall sharp or flat beyond 15 cents with at least six clear notes.
 **Approximate:** vibrato against unsteadiness - the report says which it might be.
 **Never judged:** piano, guitar and other chords, bass, drums.
@@ -56,7 +57,8 @@ with different rhythms in several places; playing the same rhythm together is re
 
 Levels are compared while each part plays, at its mixer setting, with low frequencies counted less. **Approximate:** there
 was no set of professionally judged mixes to check against, so only large differences are reported (9-12 dB above
-everyone else, or 16 dB below the loudest part).
+everyone else; a lead 12 dB or another part 16 dB below the loudest). Drums are compared by their hits, with a fixed 12 dB allowance
+for short sounds - an estimate.
 
 ## Song and chords (song-aware coaching)
 

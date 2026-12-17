@@ -232,6 +232,7 @@ def analyze_session_stems(
             "well": well,
             "improve": ens["improve"],
             "findings": well + ens["improve"],
+            "same_pulse": ens["same_pulse"] if any(w in ens["well"] for w in well) else [],
             "shared_pulse": {k: v for k, v in ens["shared_pulse"].items() if k != "findings"},
             "balance_db": dict(ens["balance"]["levels_db"]),
             "overlap": list(ens["space"]["pairs"]),
@@ -239,6 +240,13 @@ def analyze_session_stems(
         }
     else:
         ensemble = {"well": [], "improve": [], "findings": [_ONLY_ONE]}
+
+    # "Steady time" is said once, for the band, not again for every player who was part of it.
+    for entry in instruments:
+        if entry.get("name") in (ensemble.get("same_pulse") or []) and "time" in (entry.get("well_keys") or []):
+            rest = [w for w, k in zip(entry["well"], entry["well_keys"]) if k != "time"]
+            if rest or entry.get("improve") or entry.get("focus_notes"):
+                entry["well"] = rest
 
     return _jsonable({
         "available": True,
