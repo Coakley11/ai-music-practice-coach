@@ -1,5 +1,14 @@
 # VERSION: v49_global_transpose_key
 
+# Temporary maintenance page. It runs before any app module is loaded, so no saved work is read or written while it
+# is up, and nothing already stored is changed. Remove this block to reopen the app.
+import streamlit as _maintenance_st
+
+_maintenance_st.set_page_config(page_title="Music Practice Coach", page_icon="🎵")
+_maintenance_st.title("Music Practice Coach")
+_maintenance_st.info("The app is closed for maintenance. Please check back later.")
+_maintenance_st.stop()
+
 # SECURITY (2026-11-23): first, before any app module. After an in-place Streamlit Cloud pull the process can
 # still hold the previous release's auth modules; this loads the current ones (see suite_security_module_refresh).
 try:
