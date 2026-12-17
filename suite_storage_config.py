@@ -8,14 +8,23 @@ Environment fallback (local / CI):
   SUITE_SUPABASE_URL
   SUITE_SUPABASE_KEY
   SUITE_SUPABASE_ANON_KEY  (preferred for Auth sign-in; optional — falls back to SUPABASE_KEY)
+
+A configured store is used only together with sign-in: see ``cloud_identity_misconfigured``.
+
+Local development: sign-in off means every browser session gets its own temporary workspace (see
+``suite_workspace_access``). To work in the persistent ``daniel`` workspace on your own machine, start the app
+with ``MUSIC_LOCAL_SINGLE_USER=1``. The variable is ignored on Streamlit Community Cloud, when sign-in is on,
+and when a cloud store is configured. It never grants admin rights.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 EXPECTED_SECRETS_TOML = """\
@@ -173,7 +182,8 @@ def probe_secrets() -> SecretsProbe:
 
 
 @lru_cache(maxsize=1)
-def get_cloud_config() -> SuiteCloudConfig | None:
+def _configured_cloud_config() -> SuiteCloudConfig | None:
+    """Cloud store settings as configured, before the sign-in check below."""
     url = os.environ.get("SUITE_SUPABASE_URL", "").strip()
     key = os.environ.get("SUITE_SUPABASE_KEY", "").strip()
     if not url or not key:
@@ -185,13 +195,81 @@ def get_cloud_config() -> SuiteCloudConfig | None:
     return SuiteCloudConfig(url=url.rstrip("/"), key=key)
 
 
+LOCAL_SINGLE_USER_ENV = "MUSIC_LOCAL_SINGLE_USER"
+_COMMUNITY_CLOUD_ROOT = "/mount/src"
+_APP_DIR = Path(__file__).resolve().parent
+_logger = logging.getLogger(__name__)
+_logged_states: set[str] = set()
+
+
+def _log_once(state: str, message: str) -> None:
+    if state not in _logged_states:
+        _logged_states.add(state)
+        _logger.warning(message)
+
+
+def _sign_in_enabled() -> bool:
+    """True only when sign-in is known to be on; a check that fails counts as off."""
+    try:
+        from suite_auth import is_auth_enabled  # noqa: WPS433 (lazy: suite_auth imports this module)
+
+        return bool(is_auth_enabled())
+    except Exception:
+        return False
+
+
+def _cloud_store_configured() -> bool:
+    """True when a cloud store is configured; a check that fails counts as configured."""
+    try:
+        return _configured_cloud_config() is not None
+    except Exception:
+        return True
+
+
+def cloud_identity_misconfigured() -> bool:
+    """True when a cloud store is configured but sign-in is not enabled.
+
+    Without sign-in there is no account to keep cloud rows apart by, so the store is treated as off for the
+    whole process: no read, no write, no client. Stored rows are not touched.
+    """
+    if _sign_in_enabled() or not _cloud_store_configured():
+        return False
+    _log_once(
+        "misconfigured",
+        "Cloud saving is off: a cloud store is configured but sign-in is not enabled for this deployment. "
+        "Each visitor's work stays in its own browser session.",
+    )
+    return True
+
+
+def on_community_cloud() -> bool:
+    """True when the app's files are under Streamlit Community Cloud's source mount."""
+    path = _APP_DIR.as_posix()
+    return path == _COMMUNITY_CLOUD_ROOT or path.startswith(_COMMUNITY_CLOUD_ROOT + "/")
+
+
+def local_single_user_mode() -> bool:
+    """One person on their own machine, by explicit opt-in (see the module docstring)."""
+    if os.environ.get(LOCAL_SINGLE_USER_ENV, "").strip().lower() not in ("1", "true", "yes", "on"):
+        return False
+    return not (on_community_cloud() or _sign_in_enabled() or _cloud_store_configured())
+
+
+def get_cloud_config() -> SuiteCloudConfig | None:
+    """Cloud store settings, or None when no store is configured or sign-in is not enabled."""
+    return None if cloud_identity_misconfigured() else _configured_cloud_config()
+
+
+get_cloud_config.cache_clear = _configured_cloud_config.cache_clear  # type: ignore[attr-defined]
+
+
 def cloud_storage_enabled() -> bool:
     return get_cloud_config() is not None
 
 
 def reset_cloud_config_cache() -> None:
-    get_cloud_config.cache_clear()
-    get_auth_api_key.cache_clear()
+    _configured_cloud_config.cache_clear()
+    _configured_auth_api_key.cache_clear()
     try:
         from suite_storage_supabase import reset_supabase_client_cache
 
@@ -228,8 +306,13 @@ def _auth_key_from_streamlit_secrets() -> str:
         return ""
 
 
-@lru_cache(maxsize=1)
 def get_auth_api_key() -> str | None:
+    """API key for Supabase Auth, or None while the cloud store is off (see ``get_cloud_config``)."""
+    return None if cloud_identity_misconfigured() else _configured_auth_api_key()
+
+
+@lru_cache(maxsize=1)
+def _configured_auth_api_key() -> str | None:
     """
     API key for Supabase Auth (sign-in / sign-up / reset).
 
@@ -244,3 +327,6 @@ def get_auth_api_key() -> str | None:
         return secret_anon
     cfg = get_cloud_config()
     return cfg.key if cfg else None
+
+
+get_auth_api_key.cache_clear = _configured_auth_api_key.cache_clear  # type: ignore[attr-defined]

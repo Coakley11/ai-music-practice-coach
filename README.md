@@ -273,6 +273,10 @@ pip install -r requirements.txt
 streamlit run streamlit_music_practice_app.py
 ```
 
+Without sign-in every browser session gets its own temporary workspace: nothing is kept after a refresh. To keep
+your work on your own machine, set `MUSIC_LOCAL_SINGLE_USER=1` before starting the app (ignored on Streamlit
+Community Cloud and when a cloud store is configured).
+
 Open the URL Streamlit prints (usually `http://localhost:8501`).
 
 ### Optional configuration
