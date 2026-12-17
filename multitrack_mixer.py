@@ -230,6 +230,11 @@ def layer_payloads(
     except ImportError:  # pragma: no cover
         placement_delay = None  # type: ignore[assignment]
 
+    try:
+        from multitrack_icons import layer_icon_payload
+    except ImportError:  # pragma: no cover
+        layer_icon_payload = None  # type: ignore[assignment]
+
     out: list[dict[str, Any]] = []
     for item in track_items:
         slot = str(item.get("slot") or item.get("name") or "")
@@ -250,6 +255,8 @@ def layer_payloads(
                 "volume": _clamp(session_state.get(f"mt_vol_{slot}", item.get("volume", 1.0)), LAYER_VOLUME_MAX, 1.0),
                 "mute": bool(session_state.get(f"mt_mute_{slot}", item.get("mute", False))),
                 "solo": bool(session_state.get(f"mt_solo_{slot}", item.get("solo", False))),
+                # The instrument's own icon beside its name (display only).
+                "icon": layer_icon_payload(session_state, slot) if layer_icon_payload else {},
                 **transport_payload(place),
             }
         )
@@ -267,7 +274,15 @@ def backing_payload(
     if not backing_wav:
         return None
     fp = fingerprint(backing_wav)
+    try:
+        from multitrack_icons import backing_source_icon
+
+        icon = backing_source_icon(session_state)
+    except Exception:  # display only
+        icon = {}
     return {
+        # The song source's logo (Catalog / Custom / Composition) beside "Backing track".
+        "icon": icon,
         "url": url_for(bytes(backing_wav), "audio/wav", f"{key}.backing.{fp}"),
         "fp": fp,
         "duration_sec": float(duration_sec or 0.0),

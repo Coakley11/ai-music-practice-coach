@@ -30098,7 +30098,8 @@ elif _studio_page == "analysis":
                     max_upload_size=UPLOAD_MAX_SIZE_MB,
                 )
                 if st.button(
-                    "Analyze ensemble",
+                    # Same analysis icon as the single-recording "Run AI coach analysis" button.
+                    action_label("analyze", "Analyze ensemble"),
                     type="primary",
                     key="analysis_mt_btn",
                     use_container_width=True,
@@ -31469,11 +31470,13 @@ elif _studio_page == "multitrack":
 
                     layer_name = _mt_short_name(layer_instrument(st.session_state, slot))
                 try:
-                    from music_feature_icons import format_icon_html, instrument_icon
+                    # The instrument the musician chose for this layer, never its storage slot (a Drums
+                    # layer in the "Piano / Keys" slot showed a piano). Unknown -> neutral music glyph.
+                    from multitrack_icons import layer_icon_html as _mt_layer_icon_html
 
-                    _layer_ico = format_icon_html(instrument_icon(slot))
+                    _layer_ico = _mt_layer_icon_html(st.session_state, slot)
                 except Exception:
-                    _layer_ico = "\u2728"
+                    _layer_ico = "\U0001F3B6"
                 _mt_take_kept = _slot_ready and is_take_saved(st.session_state, slot)
                 _mt_chip = (
                     ("\u2713 Kept", "#166534", "#dcfce7") if _mt_take_kept
@@ -31518,9 +31521,12 @@ elif _studio_page == "multitrack":
                                 max_chars=40,
                             )
                             if _mt_layer_chords_ok:
+                                from multitrack_icons import instrument_option_label as _mt_inst_label
+
                                 st.selectbox(
                                     "Instrument",
                                     layer_instrument_options(),
+                                    format_func=_mt_inst_label,
                                     key=_mt_sync_editor(
                                         st.session_state, LAYER_INSTRUMENT_KEY_PREFIX, slot,
                                         layer_instrument(st.session_state, slot),
@@ -32180,6 +32186,7 @@ elif _studio_page == "multitrack":
             with st.container(key="mt_add_instrument_row", border=False):
                 if len(_mt_shown) < _MT_MAX_INSTRUMENTS:
                     from multitrack_layer_chords import layer_instrument_options as _mt_inst_options
+                    from multitrack_icons import instrument_option_label as _mt_add_label
 
                     def _mt_add_picked():
                         _pick = st.session_state.get("mt_add_instrument_pick")
@@ -32194,6 +32201,7 @@ elif _studio_page == "multitrack":
                         index=None,
                         placeholder="Choose an instrument",
                         key="mt_add_instrument_pick",
+                        format_func=_mt_add_label,
                     )
                     _ad_b.button(
                         action_label("add", "Add"),
