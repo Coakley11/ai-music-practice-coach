@@ -167,7 +167,8 @@ class PagedBus:
         self.dtype = np.dtype(dtype)
         self.ndim = 1
         self.file: _Scratch | None = None
-        self.on_disk: set[int] = set()
+        self.on_disk: dict[int, int] = {}  # page -> how many of the bus's gains its stored samples have had
+        self.gains: list = []  # bus *= g, done to each page when it is next read (the same products, in order)
         self.closed = False
 
     def __len__(self) -> int:
@@ -226,9 +227,7 @@ class PagedBus:
             yield s, min(self.length, s + PAGE)
 
     def __imul__(self, gain):
-        for s, e in self._steps():
-            if self.store.has(self, s // PAGE):  # silence stays silence
-                self[s:e] *= gain
+        self.gains.append(gain)
         return self
 
     scale = __imul__
@@ -286,7 +285,7 @@ class TakeStorage:
         self.folder = folder or scratch_dir()
         self.ram_bytes = int(ram_bytes if ram_bytes is not None
                              else max(16.0, _env_float("MUSIC_BACKING_LONG_TAKE_RAM_MB", 96.0)) * 1048576)
-        self._pages: "OrderedDict[tuple[int, int], list]" = OrderedDict()  # (bus, page) -> [array, changed]
+        self._pages: "OrderedDict[tuple[int, int], list]" = OrderedDict()  # (bus, page) -> [array, changed, gains had]
         self._held = 0
         self._buses: list = []
         self._maps: list = []  # (Windows keeps a mapped file until its mapping is gone: memmap is for POSIX servers)
@@ -350,12 +349,15 @@ class TakeStorage:
         rec = self._pages.get(key)
         if rec is not None:
             self._pages.move_to_end(key)
+            self._catch_up(bus, rec)
             return rec[0]
         if bus.closed:
             raise RuntimeError("a long take's bus was used after its release")
+        had = len(bus.gains)
         if p in bus.on_disk:
             page = np.empty(PAGE, dtype=bus.dtype)
             if load:
+                had = bus.on_disk[p]
                 bus.file.readinto(p * page.nbytes, page)
                 self.stats["read"] += page.nbytes
             changed = not load
@@ -363,11 +365,18 @@ class TakeStorage:
             return None
         else:
             page, changed = np.zeros(PAGE, dtype=bus.dtype), False
-        self._pages[key] = [page, changed]
+        rec = self._pages[key] = [page, changed, had]
+        self._catch_up(bus, rec)
         self._held += page.nbytes
         self._shrink()
         self.stats["peak_held"] = max(self.stats["peak_held"], self._held)
         return page
+
+    @staticmethod
+    def _catch_up(bus: PagedBus, rec: list) -> None:
+        for g in bus.gains[rec[2]:]:
+            rec[0] *= g
+        rec[2] = len(bus.gains)
 
     def dirty(self, bus: PagedBus, p: int) -> None:
         self._pages[(id(bus), p)][1] = True
@@ -376,23 +385,24 @@ class TakeStorage:
         rec = self._pages.pop((id(bus), p), None)
         if rec is not None:
             self._held -= rec[0].nbytes
-        bus.on_disk.discard(p)
+        bus.on_disk.pop(p, None)
 
     def _shrink(self) -> None:
         while self._held > self.ram_bytes and len(self._pages) > 2:
-            key, (page, changed) = self._pages.popitem(last=False)
+            key, (page, changed, had) = self._pages.popitem(last=False)
             self._held -= page.nbytes
             if changed:
-                self._write(key, page)
+                self._write(key, page, had)
 
-    def _write(self, key, page: np.ndarray) -> None:
+    def _write(self, key, page: np.ndarray, had: int) -> None:
         bus = next(b for b in self._buses if id(b) == key[0])
         if bus.file is None:
             bus.file = _Scratch(self.folder)
         bus.file.write(key[1] * page.nbytes, page)
         self.stats["written"] += page.nbytes
-        if key[1] not in bus.on_disk:
-            bus.on_disk.add(key[1])
+        new = key[1] not in bus.on_disk
+        bus.on_disk[key[1]] = had
+        if new:
             bus.file.bytes += page.nbytes
             _count(page.nbytes)
             self.stats["peak_disk"] = max(self.stats["peak_disk"], sum(b.file.bytes for b in self._buses if b.file is not None))
