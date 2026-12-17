@@ -41,20 +41,20 @@ def original_demonstration(idea: Any, *, bpm: int, meter: str = "4/4", target_ke
     """Audition explicit source pitches/timing, without retargeting to song chords."""
     import numpy as np
     from song_coach_development import source_events
-    from song_coach_scope import _beats_per_bar
+    from song_coach_scope import _beats_per_bar, pulse_bpm
     from song_coach_backing import _wav, LOOP_SAMPLE_RATE
     from song_coach_instrument_audio import mix_notated_melody as _mix_melody_onto_backing
     beats = _beats_per_bar(meter)
     events = audition_events(idea, beats, target_key=target_key)
     if not events:
         raise ValueError("This source has no explicit timed notes to audition.")
-    duration = max(e.measure * beats + e.beat + e.duration_beats for e in events) * 60 / bpm
+    duration = max(e.measure * beats + e.beat + e.duration_beats for e in events) * 60 / pulse_bpm(bpm, meter)
     if duration > MAX_CLIP_SECONDS:
         raise ValueError("The original exceeds the 30-second audition limit.")
     bed = _wav(np.zeros(round(duration * LOOP_SAMPLE_RATE)), LOOP_SAMPLE_RATE)
     return _mix_melody_onto_backing(bed,
         [{**e.to_dict(), "beat": e.measure * beats + e.beat} for e in events],
-        bpm=bpm, time_signature=meter, loops=1, melody_gain=.55, backing_gain=0, instrument=instrument or idea.instrument)
+        bpm=pulse_bpm(bpm, meter), time_signature=meter, loops=1, melody_gain=.55, backing_gain=0, instrument=instrument or idea.instrument)
 
 
 def form_demonstration(ctx: Any, development: Any, *, bpm: int, mode: str,
@@ -62,18 +62,18 @@ def form_demonstration(ctx: Any, development: Any, *, bpm: int, mode: str,
     """One continuous shared backing render; bounded melody overlays on its timeline."""
     import numpy as np
     from song_coach_instrument_audio import mix_notated_melody as _mix_melody_onto_backing
-    from song_coach_scope import _beats_per_bar
+    from song_coach_scope import _beats_per_bar, bar_seconds, playable_meter, pulse_bpm
     from song_coach_backing import (loop_events, loop_request, LOOP_SAMPLE_RATE, PracticeLoop,
                                      check_loop, render_loop, decode_wav, _wav)
     from song_coach_form import form_bars, section_passages
     if mode not in {"Melody", "Melody and backing", "Backing"}:
         raise ValueError("Choose a demonstration mode.")
-    if ctx.meter not in {"3/4", "4/4"}:
-        raise ValueError("Synchronized demonstrations currently support 3/4 and 4/4.")
+    if not playable_meter(ctx.meter):
+        raise ValueError(f"The practice player cannot count {ctx.meter} yet.")
     if not 20 <= bpm <= 240:
         raise ValueError("Choose a tempo between 20 and 240.")
     beats = _beats_per_bar(ctx.meter)
-    seconds_per_bar = beats * 60 / bpm
+    seconds_per_bar = bar_seconds(bpm, ctx.meter)
     count = development.end - development.start + 1
     if count < 1 or seconds_per_bar * count > MAX_FORM_SECONDS:
         raise ValueError("Choose a passage under five minutes for the connected preview.")
@@ -113,7 +113,7 @@ def form_demonstration(ctx: Any, development: Any, *, bpm: int, mode: str,
             notes = [_audible_event(e, (e.measure - offset) * beats + e.beat)
                      for e in events if offset <= e.measure < offset + size]
             blank = _wav(np.zeros(round(size * seconds_per_bar * sr)), sr)
-            mixed = _mix_melody_onto_backing(blank, notes, bpm=bpm, time_signature=ctx.meter,
+            mixed = _mix_melody_onto_backing(blank, notes, bpm=pulse_bpm(bpm, ctx.meter), time_signature=ctx.meter,
                 loops=1, melody_gain=melody_gain, backing_gain=1.,instrument=development.instrument)
             melody, _ = decode_wav(mixed)
             start = round(offset * seconds_per_bar * sr)
@@ -136,19 +136,18 @@ def demonstration(ctx: Any, phrase: Any, *, groove: str, bpm: int, mode: str,
         LOOP_SAMPLE_RATE, PracticeLoop, _wav, check_loop, loop_events, loop_request, render_loop,
     )
     from song_coach_form import form_bars
-    from songs.meter import meter_timing
-    from song_coach_scope import _beats_per_bar
+    from song_coach_scope import _beats_per_bar, bar_seconds, playable_meter, pulse_bpm
     if mode not in {"Melody", "Melody and backing", "Backing"}:
         raise ValueError("Choose a demonstration mode.")
-    # The shared mixer's timing contract is quarter-beat simple meter. Do not
-    # mislabel a compound-meter demonstration as synchronized.
-    if ctx.meter not in {"3/4", "4/4"}:
-        raise ValueError("Synchronized demonstrations currently support 3/4 and 4/4. The written lesson remains available in this meter.")
+    # Events are written in the bar's pulses (eighth notes in 6/8); both the mixer and the arranger get the
+    # same seconds for them.
+    if not playable_meter(ctx.meter):
+        raise ValueError(f"The practice player cannot count {ctx.meter} yet. The written lesson remains available in this meter.")
     tokens = tuple(b.chord for b in form_bars(ctx)[phrase.start - 1:phrase.end])
     scope = SimpleNamespace(start_bar=phrase.start, end_bar=phrase.end, bars=tokens,
                             key_center=ctx.concert_key, meter=ctx.meter, section_label="Idea development")
     request = loop_request(ctx, scope, start_bar=phrase.start, end_bar=phrase.end, bpm=bpm, style=groove, level=level)
-    bar_sec = float(meter_timing(request.bpm, ctx.meter).bar_sec)
+    bar_sec = bar_seconds(request.bpm, ctx.meter)
     seconds = bar_sec * len(tokens)
     if seconds > MAX_CLIP_SECONDS:
         raise ValueError(f"This phrase lasts {seconds:.0f} seconds. Choose a shorter passage or a faster practice tempo for a demonstration (maximum {MAX_CLIP_SECONDS} seconds per clip).")
@@ -168,7 +167,7 @@ def demonstration(ctx: Any, phrase: Any, *, groove: str, bpm: int, mode: str,
         return loop
     bpb = _beats_per_bar(ctx.meter)
     events = [_audible_event(e, e.measure * bpb + e.beat) for e in phrase.events]
-    mixed = _mix_melody_onto_backing(loop.wav, events, bpm=request.bpm, time_signature=ctx.meter,
+    mixed = _mix_melody_onto_backing(loop.wav, events, bpm=pulse_bpm(request.bpm, ctx.meter), time_signature=ctx.meter,
                                    loops=1, melody_gain=melody_gain, backing_gain=1.0,instrument=instrument or ctx.instrument)
     # The existing mixer adds a release tail. The reusable loop transport needs
     # precisely the selected passage length so its chord cursor stays aligned.

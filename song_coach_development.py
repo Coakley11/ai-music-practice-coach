@@ -104,14 +104,40 @@ def generation_signature(ctx: Any, *, level: str, focus: str, groove: str, instr
                     instrument, written_offset, idea.idea_id if idea else "", nonce, direction])
 
 
+def _concert_pitches(motif: Any, projected: str, key: str) -> list[int] | None:
+    """Sounding pitches of an example that is shown in a written or capo key.
+
+    The example keeps its concert note names next to the projected ones. The pitches are brought back by the
+    distance between the two keys only when every single note then agrees with its stored concert name; otherwise
+    None, and the source is refused as before instead of being guessed.
+    """
+    from improvisation_motif import _midi_from_note
+    from music_theory import semitone_distance
+
+    midi, names = list(motif.get("midi") or []), list(motif.get("_concert_notes") or [])
+    if not midi or len(names) != len(midi):
+        return None
+    steps = int(semitone_distance(key, projected) or 0)
+    wanted = [_midi_from_note(str(n), 4) % 12 for n in names]
+    for shift in dict.fromkeys((-steps, 12 - steps, 0)):
+        moved = [int(m) + shift for m in midi]
+        if all(m % 12 == w for m, w in zip(moved, wanted)):
+            return moved
+    return None
+
+
 def source_events(idea: MusicalIdea, beats_per_bar: float) -> tuple[MelodyEvent, ...]:
     """Decode explicit events or registered legacy symbols, without guessed timing."""
     motif = idea.original.get("motif", idea.original)
     projected = motif.get("_projected_display_key") or motif.get("projected_chart_key")
-    if projected and projected != idea.key:
+    concert = _concert_pitches(motif, str(projected), idea.key) if projected and projected != idea.key and idea.key else None
+    if projected and projected != idea.key and concert is None:
         raise ValueError("This imported source contains written/shape pitches without a verified concert-register snapshot. Switch the source to concert charts and send it again. Its original remains preserved.")
-    midi = motif.get("midi") or []
+    midi = concert or motif.get("midi") or []
     rhythm = motif.get("rhythm_events") or []
+    # Motifs and Missions count quarter notes; coaching counts the bar's own pulses (eighths in 6/8).
+    source_meter = str(motif.get("meter") or (motif.get("rhythm_meta") or {}).get("meter") or "")
+    per_quarter = 2.0 if source_meter.endswith("/8") else 1.0
     if midi and not rhythm and motif.get("rhythm_symbols"):
         # Normal single-chord Motifs still use the shared legacy symbol format.
         # Match its notation's bar-padding policy, retaining the original payload.
@@ -121,7 +147,7 @@ def source_events(idea: MusicalIdea, beats_per_bar: float) -> tuple[MelodyEvent,
             raise ValueError("The source's rhythm symbols and pitches cannot be decoded without guessing.")
         onset = 0.
         for index, symbol in enumerate(symbols):
-            duration = float(_RHYTHM_BEATS[str(symbol)])
+            duration = float(_RHYTHM_BEATS[str(symbol)]) * per_quarter
             within = onset % beats_per_bar
             if within > 1e-7 and within + duration > beats_per_bar + 1e-7:
                 padding = beats_per_bar - within
@@ -131,13 +157,14 @@ def source_events(idea: MusicalIdea, beats_per_bar: float) -> tuple[MelodyEvent,
             onset += duration
         if onset % beats_per_bar > 1e-7:
             rhythm.append({"on": onset, "dur": beats_per_bar - onset % beats_per_bar, "rest": True})
+        per_quarter = 1.0                               # already in pulses
     if not midi or not rhythm:
         return ()
     out: list[MelodyEvent] = []
     note_index = 0
     from music_theory import spell_note_in_key
     for row in rhythm:
-        onset, duration = float(Fraction(str(row["on"]))), float(Fraction(str(row["dur"])))
+        onset, duration = float(Fraction(str(row["on"]))) * per_quarter, float(Fraction(str(row["dur"]))) * per_quarter
         if not math.isfinite(onset + duration) or onset < 0 or duration <= 0:
             raise ValueError("The imported idea contains invalid timing.")
         if onset + duration > MAX_DEVELOPMENT_BARS * beats_per_bar:

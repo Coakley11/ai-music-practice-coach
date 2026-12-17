@@ -87,6 +87,32 @@ def generation_instrument(session, ctx):
     return instrument, offset
 
 
+#: Choices made on this page. Streamlit drops a widget's value while the page is not drawn, so the choice itself
+#: is kept here and put back before the widget is drawn again.
+CHOICES_KEY = "_song_coach_dev_choices"
+
+
+def song_token(identity: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(str(identity).encode("utf-8")).hexdigest()[:16]
+
+
+def keep_choice(session: Any, key: str, options: list[str]) -> None:
+    saved = (session.get(CHOICES_KEY) or {}).get(key)
+    if key not in session and saved in options:
+        session[key] = saved
+    elif key in session and session[key] not in options:
+        session.pop(key)
+
+
+def remember_choice(session: Any, key: str, value: str) -> None:
+    kept = dict(session.get(CHOICES_KEY) or {})
+    if kept.get(key) != value:
+        kept[key] = value
+        session[CHOICES_KEY] = kept
+
+
 def render_development(st: Any, session: Any, ctx: Any, rec: Any, groove: str) -> None:
     from music_feature_icons import semantic_action_icon
     from song_coach_instrument_audio import RENDERER_VERSION
@@ -94,7 +120,9 @@ def render_development(st: Any, session: Any, ctx: Any, rec: Any, groove: str) -
     # Store choices and generated note events only after a user action. Nothing
     # synthesizes on render, and the old guided lesson remains independently intact.
     saved = state.development or {}
-    prefix = "song_coach_dev_" + ctx.fingerprint
+    # Per song, not per chart fingerprint: the fingerprint contains the Practice Key, so a key change used to
+    # reset every choice on this page. Generated music still checks the full fingerprint itself.
+    prefix = "song_coach_dev_" + song_token(ctx.identity)
     from practice_setup_globals import get_active_level
     from song_coach_settings import canonical_level_changed
     from practice_ui_labels import level_label
@@ -116,14 +144,22 @@ def render_development(st: Any, session: Any, ctx: Any, rec: Any, groove: str) -
     from song_coach_plan import FOCUS_LABELS
     choices = ["Use Practice Focus", *FOCUS_LABELS.values(), "Scales", "Articulation", "Dynamics", "Space and breathing",
                "Interval Development", "Pattern Development", "Melodic Development"]
+    keep_choice(session, prefix + "_focus", choices)
     focus_choice = st.selectbox("Coaching Focus", choices, key=prefix + "_focus")
+    remember_choice(session, prefix + "_focus", focus_choice)
     focus = str(session.get("focus") or "Melodic Phrasing") if focus_choice == choices[0] else focus_choice
     if focus in {"Interval Development", "Pattern Development"}:
         from song_coach_relationships import INTERVALS, PATTERNS
         relationships = INTERVALS if focus == "Interval Development" else PATTERNS
-        relationship = st.selectbox("Musical relationship", list(relationships), key=prefix + "_" + focus)
+        relationship_key = prefix + "_" + focus
+        keep_choice(session, relationship_key, list(relationships))
+        relationship = st.selectbox("Musical relationship", list(relationships), key=relationship_key)
+        remember_choice(session, relationship_key, relationship)
         focus += ": " + relationship
-    direction = st.selectbox("Musical direction", ["Develop", "Answer", "Contrast", "More space", "Return to the opening"], key=prefix + "_direction")
+    directions = ["Develop", "Answer", "Contrast", "More space", "Return to the opening"]
+    keep_choice(session, prefix + "_direction", directions)
+    direction = st.selectbox("Musical direction", directions, key=prefix + "_direction")
+    remember_choice(session, prefix + "_direction", direction)
     st.caption(f"Practice Focus: {focus} · Groove: {groove} · Concert key: {ctx.concert_key}")
     idea = None
     if state.idea:
@@ -403,7 +439,7 @@ def render_playback(st, session, ctx, result, phrase, prefix):
         from dataclasses import replace
         from types import SimpleNamespace
         from song_coach_backing import PracticeLoop, loop_request, loop_events, LOOP_SAMPLE_RATE
-        from song_coach_scope import _beats_per_bar
+        from song_coach_scope import bar_seconds
         from song_coach_transport import render_transport
         playing_start, playing_end = (result.start, result.end) if connected else (phrase.start, phrase.end)
         tokens = tuple(b.chord for b in form_bars(ctx)[playing_start-1:playing_end])
@@ -411,7 +447,7 @@ def render_playback(st, session, ctx, result, phrase, prefix):
                                 start_bar=playing_start, end_bar=playing_end)
         request = loop_request(ctx, scope, start_bar=playing_start, end_bar=playing_end,
                                bpm=bpm, style=result.groove, level=result.level)
-        seconds = _beats_per_bar(ctx.meter) * 60 / bpm
+        seconds = bar_seconds(bpm, ctx.meter)
         stub = PracticeLoop(request, b"", LOOP_SAMPLE_RATE, seconds,
                             seconds * len(tokens), loop_events(request), 1)
         cache = session.setdefault("_song_coach_audio_cache", {})

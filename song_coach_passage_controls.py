@@ -3,6 +3,13 @@ import hashlib
 from song_coach_form import form_bars, section_passages, minimum_passage, default_range, passage_allowed
 
 
+def first_choice(choices, minimum):
+    """The section to open with: a full-length one that is not just the way in or out of the song."""
+    edge=('intro','outro','ending','coda','tag','pickup')
+    body=[c for c in choices if not str(c[2]).strip().lower().startswith(edge)]
+    return next((c for c in body if c[1]-c[0]+1>=minimum),None) or max(body or choices,key=lambda c:c[1]-c[0])
+
+
 def render_passage(st, session, ctx, level, prefix, initial_range=None):
     total=len(form_bars(ctx));minimum=minimum_passage(level)
     token=hashlib.sha256((ctx.identity+ctx.fingerprint+level).encode()).hexdigest()[:12]
@@ -24,6 +31,8 @@ def render_passage(st, session, ctx, level, prefix, initial_range=None):
     sections=[p for p in section_passages(ctx) if passage_allowed(p.start,p.end,level,ctx)]
     if mode=='Select a Song Section':
         choices=[(p.start,p.end,p.label) for p in sections]+[(1,total,'Entire Song')]
+        if session.get(key+'_section') not in choices:
+            session[key+'_section']=first_choice(choices,minimum)
         selected=st.selectbox('Song section',choices,format_func=lambda p:f'{p[2]} - Bars {p[0]}-{p[1]}',key=key+'_section')
         first,last=selected[:2]
         # Section mode is exact. These are read-only projections, never competing

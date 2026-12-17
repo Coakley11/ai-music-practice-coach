@@ -240,6 +240,25 @@ def suggested_ranges(section: CoachSection, *, phrase_bars: int = DEFAULT_PHRASE
 # --------------------------------------------------------------------------- harmony
 
 
+def playable_meter(meter: str) -> bool:
+    """Meters the shared arranger and the melody mixer both count the same way."""
+    from songs.meter import BACKING_TIME_SIGNATURES
+
+    return str(meter or "4/4").strip() in BACKING_TIME_SIGNATURES
+
+
+def bar_seconds(bpm: float, meter: str) -> float:
+    """Length of one bar. In 6/8 and 12/8 the tempo counts dotted quarters, as in Backing."""
+    from songs.meter import meter_timing
+
+    return float(meter_timing(100, meter).bar_sec) * 100.0 / float(bpm)
+
+
+def pulse_bpm(bpm: float, meter: str) -> float:
+    """Tempo of the pulses coaching events are written in (eighth notes in 6/8): 3 x the tempo there."""
+    return 60.0 * _beats_per_bar(meter) / bar_seconds(bpm, meter)
+
+
 def _beats_per_bar(meter: str) -> float:
     from chord_events import beats_per_bar_from_signature
 

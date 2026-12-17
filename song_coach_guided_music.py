@@ -40,6 +40,12 @@ def render_guided_music(st, session, ctx, rec):
     instrument, offset = generation_instrument(session, ctx)
     from song_coach_idea import MusicalIdea
     idea = MusicalIdea.from_dict(rec.state.idea) if rec.state.idea else None
+    if idea and idea.song_identity and idea.song_identity != ctx.identity:
+        # Sent while another song was open: it stays saved for "Develop an idea", and never shapes this song's
+        # guided lesson without the musician asking for it here.
+        idea = None
+    if idea:
+        st.caption(f"Built on your starting idea: {idea.title}. You can clear it under \u201cDevelop an idea through the song\u201d.")
     key = (plan.plan_id, groove, ctx.projection_fingerprint, first, last, idea.idea_id if idea else "")
     cache = session.get("_song_coach_guided_music")
     if not cache or cache[0] != key:

@@ -35,7 +35,7 @@ def app():
     os.environ["MUSIC_APP_DATA_DIR"] = data_dir
     try:
         require_isolated_data_dir(data_dir)
-        at = AppTest.from_file("streamlit_music_practice_app.py", default_timeout=300)
+        at = AppTest.from_file(os.path.abspath("streamlit_music_practice_app.py"), default_timeout=300)
         at.run(timeout=300)
         _click(at, "studio_quick_nav_btn_picker")
         dropdown = at.selectbox(key="matching_song_dropdown")
