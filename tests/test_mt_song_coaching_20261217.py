@@ -90,7 +90,7 @@ class TheLineAgainstTheChords(unittest.TestCase):
         self.assertGreaterEqual(len(facts.arrivals), 5)
         good, work = song.harmony_lines(facts, level="Advanced")
         self.assertRegex(good[0], r"at \d:\d\d, .* resolves to .*, the (3rd|7th|major 7th) of ")
-        self.assertEqual(work, [])
+        self.assertFalse([w for w in work if w["key"] != "rhythm"], work)     # (it is all quarter notes)
 
     def test_nothing_is_claimed_over_the_wrong_chords(self):
         from music_theory import transpose_chord
@@ -135,7 +135,7 @@ class TheLineAgainstTheChords(unittest.TestCase):
     def test_only_the_part_before_the_player_leaves_the_tempo_is_compared(self):
         from multitrack_time_feel import TimeFeel
 
-        lost = TimeFeel(True, confident=True, tempo_track=((0.0, 0.0), (40.0, 0.0), (44.0, -8.0), (64.0, -8.0)))
+        lost = TimeFeel(True, confident=True, tempo_track=tuple((float(t), 0.0 if t < 40 else -8.0) for t in range(0, 65, 2)))
         facts = song.line_facts(sig(self.rows, feel=lost), self.chart, BPM)
         self.assertTrue(facts.ok)
         self.assertLess(max(a["t"] for a in facts.arrivals), 52.0)

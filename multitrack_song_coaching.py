@@ -183,7 +183,7 @@ def _fit(pcs: np.ndarray, beats: np.ndarray, chart: Chart, shift_bars: int) -> f
 def _motifs(beats: np.ndarray, midi: np.ndarray, ends: np.ndarray, chart: Chart) -> list[dict[str, Any]]:
     """An idea of 4+ notes that returns with the same rhythm: exactly, moved, or with a changed ending."""
     gaps = beats[1:] - ends[:-1]
-    heads = [0] + [int(i) + 1 for i in np.flatnonzero(gaps >= 0.4)]
+    heads = [0] + [int(i) + 1 for i in np.flatnonzero(gaps >= 0.75)]
     cells = []
     for h, nxt in zip(heads, heads[1:] + [len(beats)]):
         if nxt - h < 4:
@@ -226,9 +226,9 @@ def line_facts(sig: Mapping[str, Any], chart: Chart | None, bpm: float | None) -
         return LineFacts(why="too few clear notes")
     if feel is not None and getattr(feel, "confident", False) and getattr(feel, "tempo_track", ()):
         # A player who speeds up or slows down leaves the chart: only the part before that can be compared with it.
-        when = np.asarray([x[0] for x in feel.tempo_track]) / beat
-        rate = np.asarray([x[1] for x in feel.tempo_track]) / 100.0
-        lost = np.concatenate([[0.0], np.cumsum(np.diff(when) * (rate[1:] + rate[:-1]) / 2.0)]) + rate[0] * (when[0] - pos[0])
+        when = np.arange(float(pos[0]), float(pos[-1]) + 1.0)
+        rate = np.interp(when, [x[0] / beat for x in feel.tempo_track], [x[1] / 100.0 for x in feel.tempo_track])
+        lost = np.concatenate([[0.0], np.cumsum(np.diff(when) * (rate[1:] + rate[:-1]) / 2.0)]) 
         gone = np.flatnonzero(np.abs(lost) > 0.4)
         if gone.size:
             early = pos < when[gone[0]]
@@ -389,6 +389,7 @@ def harmony_lines(facts: LineFacts, *, level: str, instrument: str = "") -> tupl
     n_good, n_work = {"Beginner": (1, 1), "Advanced": (2, 1)}.get(level, (1, 1))
     good.sort(key=lambda r: -r[0])
     work.sort(key=lambda r: -r[0])
+    work = [w for w in work if w[3] != "rhythm" or len(work) == 1]      # an idea for next time, not a problem
     return [g[1] for g in good[:n_good]], [{"key": w[3], "what": w[1], "how": w[2]} for w in work[:n_work]]
 
 
@@ -416,8 +417,8 @@ def conversation_lines(signals: Sequence[Mapping[str, Any]], *, level: str, bpm:
     for i in range(len(phrases)):
         for j in range(i + 1, len(phrases)):
             (a, pa), (b, pb) = phrases[i], phrases[j]
-            answers = [y[0] for x in pa for y in pb if -0.5 * beat <= y[0] - x[1] <= 2.0 * beat]
-            backs = [x[0] for y in pb for x in pa if -0.5 * beat <= x[0] - y[1] <= 2.0 * beat]
+            answers = [y[0] for x in pa for y in pb if -0.5 * beat <= y[0] - x[1] <= 3.0 * beat]
+            backs = [x[0] for y in pb for x in pa if -0.5 * beat <= x[0] - y[1] <= 3.0 * beat]
             if len(answers) >= 2 and len(backs) >= 1 and len(answers) + len(backs) >= 0.5 * (len(pa) + len(pb)):
                 where = clock(answers[0])
                 out.append(say(level, f"{a} and {b} answer each other, like a conversation.",
