@@ -70,7 +70,7 @@ class FontTests(unittest.TestCase):
         sent = []
         render_instrument_option_font(type("S", (), {"html": staticmethod(sent.append)}))
         self.assertEqual(len(sent), 1)
-        self.assertIn("unicode-range:U+E000", sent[0])
+        self.assertIn("unicode-range:U+266A", sent[0])
         self.assertIn("'Source Sans'", sent[0])          # the app's own font still draws every name
         self.assertNotIn("http", sent[0])                # nothing is downloaded
 
@@ -82,7 +82,7 @@ class FontTests(unittest.TestCase):
             self.skipTest("fontTools not installed")
         import io
 
-        self.assertIn(0xE000, TTFont(io.BytesIO(raw)).getBestCmap())
+        self.assertIn(0x266A, TTFont(io.BytesIO(raw)).getBestCmap())
 
     def test_the_app_renders_it_before_the_first_instrument_dropdown(self):
         src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
