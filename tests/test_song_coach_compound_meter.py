@@ -95,3 +95,26 @@ def test_symbols_in_six_eight_and_four_four():
     assert [e.duration_beats for e in ev] == [3, 3]
     ev = source_events(_idea({"midi": [67, 71], "rhythm_symbols": ["\u2669", "\u2669"], "meter": "4/4"}), 4)
     assert [e.duration_beats for e in ev if not e.is_rest] == [1, 1]
+
+
+def _request(style, meter="4/4"):
+    from song_coach_backing import LoopRequest
+
+    return LoopRequest("x", "f", "C", meter, "A", 1, 2, ("Cm7", "F7"), 120, style, song_title="Test", artist="")
+
+
+def test_the_melody_swings_exactly_like_the_backing():
+    from song_coach_development_audio import _audible_event, feel_of
+    from practice_melody_model import MelodyEvent
+
+    feel = feel_of(_request("Jazz swing"))
+    assert feel(0) == 0 and feel(3) == 3 and 0.6 <= feel(0.5) <= 0.68
+    row = _audible_event(MelodyEvent(0, .5, .5, False, "C", 60), .5, feel)
+    assert row["beat"] == pytest.approx(feel(.5)) and row["beat"] + row["duration_beats"] == pytest.approx(1.0)
+
+
+def test_straight_styles_and_compound_meters_are_not_swung():
+    from song_coach_development_audio import feel_of
+
+    assert feel_of(_request("Bossa nova"))(0.5) == pytest.approx(0.5, abs=.02)
+    assert feel_of(_request("Ballad", "6/8"))(1.5) == 1.5

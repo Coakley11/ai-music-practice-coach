@@ -14,8 +14,38 @@ MAX_CLIP_SECONDS = 30
 MAX_FORM_SECONDS = 300
 
 
-def _audible_event(event, beat):
+def feel_of(request: Any) -> Any:
+    """Where the backing really places a beat for this song and style: ``feel(beat) -> beat``.
+
+    The arranger moves its off-beats (swing, shuffle, a laid-back pocket). A melody played exactly as written on
+    top of that sounds 50-70 ms early on every off-beat, so it takes the same placement.
+    """
+    import backing_arrangement_profiles as arrangements
+    import backing_audio as arranger
+
+    try:
+        # The same two sources the arranger reads, in the same order (backing_audio.synthesize_chords_to_numpy).
+        profile = dict(arranger._song_backing_profile(request.song_title, request.artist, request.style, bpm=request.bpm))
+        groove = arranger._groove_profiles.resolve_groove_profile(
+            request.style, song_profile_id=arrangements.song_groove_profile_id(request.song_title, request.artist),
+            time_signature=request.meter)
+        for name in ("swing", "pocket_offset"):
+            if groove is not None and name in groove.flags and profile.get(name) == arrangements.DEFAULT_PROFILE.get(name):
+                profile[name] = groove.flags[name]
+    except Exception:
+        profile = {}
+    swing = 0.0 if request.style in {"Bossa nova", "Samba", "Latin jazz"} else float(profile.get("swing") or 0.0)
+    pocket = float(profile.get("pocket_offset") or 0.0)
+    if request.meter not in {"2/4", "3/4", "4/4"}:
+        return lambda beat: beat                        # 6/8 and 12/8 already divide the beat in three
+    return lambda beat: arranger._groove_time(0.0, round(float(beat), 6), 1.0, request.style, swing=swing, pocket=pocket)
+
+
+def _audible_event(event, beat, feel=None):
     row = {**event.to_dict(), "beat": beat}
+    if feel is not None and not event.is_rest:
+        start, stop = feel(beat), feel(beat + event.duration_beats)
+        row.update(beat=start, duration_beats=max(0.1, stop - start))
     if not event.is_rest:
         gate = {"staccato": .55, "tenuto": .95}.get(event.articulation, 1.)
         row["duration_beats"] *= gate
@@ -108,9 +138,10 @@ def form_demonstration(ctx: Any, development: Any, *, bpm: int, mode: str,
         events = tuple(replace(e, measure=e.measure + p.start - development.start)
                        for p in development.phrases for e in p.events)
         chunk_bars = max(1, int(MAX_CLIP_SECONDS // seconds_per_bar))
+        feel = feel_of(request)
         for offset in range(0, count, chunk_bars):
             size = min(chunk_bars, count - offset)
-            notes = [_audible_event(e, (e.measure - offset) * beats + e.beat)
+            notes = [_audible_event(e, (e.measure - offset) * beats + e.beat, feel)
                      for e in events if offset <= e.measure < offset + size]
             blank = _wav(np.zeros(round(size * seconds_per_bar * sr)), sr)
             mixed = _mix_melody_onto_backing(blank, notes, bpm=pulse_bpm(bpm, ctx.meter), time_signature=ctx.meter,
@@ -166,7 +197,8 @@ def demonstration(ctx: Any, phrase: Any, *, groove: str, bpm: int, mode: str,
     if mode == "Backing" or melody_gain <= 0:
         return loop
     bpb = _beats_per_bar(ctx.meter)
-    events = [_audible_event(e, e.measure * bpb + e.beat) for e in phrase.events]
+    feel = feel_of(request)
+    events = [_audible_event(e, e.measure * bpb + e.beat, feel) for e in phrase.events]
     mixed = _mix_melody_onto_backing(loop.wav, events, bpm=pulse_bpm(request.bpm, ctx.meter), time_signature=ctx.meter,
                                    loops=1, melody_gain=melody_gain, backing_gain=1.0,instrument=instrument or ctx.instrument)
     # The existing mixer adds a release tail. The reusable loop transport needs
