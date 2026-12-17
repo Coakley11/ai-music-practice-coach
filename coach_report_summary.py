@@ -441,7 +441,9 @@ def build_stem_report(result: Mapping[str, Any], stem: Mapping[str, Any]) -> dic
     best = next(iter(band.get("well") or []), "")
     todo = [(str(e.get("name") or ""), dict(i)) for e in rows for i in list(e.get("improve") or []) + list(e.get("song_improve") or [])]
     together = next(iter(band.get("improve") or []), "")
-    if together:
+    if together and stem.get("other_tempo"):
+        main = together                                  # what could not be compared, and what to do about it
+    elif together:
         main = f"Work on this together first: {together}"
     elif any(not i.get("idea") for _, i in todo):
         todo = [x for x in todo if not x[1].get("idea")] + [x for x in todo if x[1].get("idea")]
@@ -449,7 +451,7 @@ def build_stem_report(result: Mapping[str, Any], stem: Mapping[str, Any]) -> dic
         main = f"The first thing to work on is for {todo[0][0]}: {what[:1].lower()}{what[1:]}"
     else:
         main = "Nothing big stood out as a problem in this take."
-    tempo = f"Recorded at {t.practice} BPM." if t.practice and level != "Beginner" else ""
+    tempo = f"Recorded at {t.practice} BPM." if t.practice and level != "Beginner" and not stem.get("other_tempo") else ""
     # The next session points to the exercises above instead of writing them out again.
     nxt: list[str] = []
     if together and re.search(r"\d:\d\d", together):

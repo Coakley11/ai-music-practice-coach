@@ -72,3 +72,24 @@ the chart was one bar late.
 The pitch tracker's decoder was replaced by one that gives the same result (tested for equality against librosa) and skips
 impossible moves. Each recording is decoded and measured once per session; a new level, focus or mixer setting does not
 measure it again.
+
+## A recording at another tempo (added 2026-12-17)
+
+A file played at 130 BPM and placed in a 160 BPM project used to be told it "runs slightly ahead": on real players
+whose project tempo was set wrong on purpose, 94-100 % of drummers got a false timing finding. The timing step now
+first asks whether the notes follow an even pulse that the project's tempo cannot produce. If so, nothing is compared
+with its beat, bars or chords, and the report says so in one sentence.
+
+| Real performances (analysis only) | recognised as another tempo |
+|---|---|
+| 372 drummers in tempo | 1 (0.3 %) |
+| 431 jazz solos in tempo | 0 |
+| drummers 3 % too fast | 0 (still reported as too fast) |
+| drummers slowing down by 12 % | 2 % |
+| drummers, project tempo 8-23 % wrong | 95-98 % |
+| drummers, project tempo 40 % too high / 25 % too low | 33 % / 30 % |
+| jazz solos, project tempo wrong | 33-43 % (most of the others are "not judged") |
+
+Limits: at some ratios (for example 4:3 or 7:5) the notes also fit the project's triplets or sixteenths and can still
+be read as slightly slow or fast. When one recording of a session clearly follows another tempo and none is steady in
+the project's, the others are not compared with it either.

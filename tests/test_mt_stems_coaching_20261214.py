@@ -239,6 +239,48 @@ class DrumsAreCoachedOnRhythmOnly(unittest.TestCase):
             self.assertIn("not judged from a drum recording", melody["note"])
 
 
+class ARecordingAtAnotherTempoIsNotCompared(unittest.TestCase):
+    """2026-12-17: a 130 BPM take in a 160 BPM project was told it ran "slightly ahead"."""
+
+    @staticmethod
+    def _onsets(bpm, beats=96, swing=True, seed=3):
+        rng = np.random.default_rng(seed)
+        out = [b + o for b in range(beats) for o in ((0.0, 2 / 3) if swing and b % 2 else (0.0,) if swing else (0.0, 0.5))]
+        return np.asarray(out) * 60.0 / bpm + rng.normal(0, .007, len(out)) + .2
+
+    def test_it_is_recognised_and_never_judged(self):
+        from multitrack_time_feel import time_feel, time_verdict
+
+        for swing in (True, False):
+            for played, project in ((130, 160), (120, 100), (100, 111), (140, 120)):
+                with self.subTest(played=played, project=project, swing=swing):
+                    feel = time_feel(self._onsets(played, swing=swing), project)
+                    self.assertTrue(feel.other_tempo)
+                    self.assertEqual(time_verdict(feel), "unclear")
+
+    def test_in_tempo_and_slightly_off_is_still_judged(self):
+        from multitrack_time_feel import time_feel, time_verdict
+
+        for swing in (True, False):
+            self.assertEqual(time_verdict(time_feel(self._onsets(160, swing=swing), 160)), "steady")
+            self.assertEqual(time_verdict(time_feel(self._onsets(165, swing=swing), 160)), "fast")
+
+    def test_the_report_says_it_once_and_blames_nobody(self):
+        state = {}
+        take = drums([60 / 130] * 90)
+        items = [{"slot": "Extra layer", "name": "Drums", "instrument": "Drums", "audio_bytes": take, "filename": "d.wav",
+                  "volume": 1.0, "timing": {}}]
+        state["mt_tracks"] = {"Extra layer": take}
+        sm.record_stem_manifest(state, sm.build_stem_manifest(items, state, export_id="e", mix_wav=b"x", bpm=160, meter="4/4"))
+        out = sa.analyze_session_stems(state, {"level": "Intermediate", "instruments": ["Drums"]}, export_id="e")
+        self.assertEqual(out["other_tempo"], ["Drums"])
+        said = " ".join(out["ensemble"]["findings"])
+        self.assertIn("not follow the project's tempo (160 BPM)", said)
+        text = " ".join(out["instruments"][0]["findings"]).lower()
+        for word in ("ahead", "behind", "steady beat", "clear beat", "bar "):
+            self.assertNotIn(word, text)
+
+
 class LevelsChangeTheMusicNotTheEnglish(unittest.TestCase):
     CHORD = re.compile(r"\b[A-G](?:b|#|♭|♯)?(?:maj|min|m|dim|sus)?[679]\b|ii.v|enclosure|chromatic|guide tone|altered", re.I)
 

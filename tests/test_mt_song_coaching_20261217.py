@@ -47,6 +47,28 @@ def leading_line(chart, *, loops=2):
     return rows
 
 
+class AnotherTempo(unittest.TestCase):
+    def test_a_line_at_another_tempo_is_never_compared_with_the_chords(self):
+        from multitrack_time_feel import TimeFeel
+
+        chart = song.build_chart(BARS, key="C", loops=2, meter="4/4")
+        row = sig(leading_line(chart), feel=TimeFeel(True, notes=90, beats=120.0, other_tempo=True))
+        facts = song.line_facts(row, chart, BPM)
+        self.assertFalse(facts.ok)
+        self.assertEqual(song.harmony_lines(facts, level="Advanced"), ([], []))
+
+    def test_the_report_opens_with_what_could_not_be_compared(self):
+        line = "These recordings do not follow the project's tempo (160 BPM), so timing is not judged."
+        stem = {"available": True, "level": "Intermediate", "other_tempo": ["Flute", "Drums"],
+                "instruments": [{"name": "Flute", "instrument": "Flute", "status": "analysed", "well": [], "improve": [], "focus_notes": []}],
+                "ensemble": {"well": [], "improve": [line], "findings": [line]}}
+        rep = build_stem_report({"ok": True, "level": "Intermediate", "reference_bpm": 160, "practice_bpm": 160}, stem)
+        html = render_musician_report_html(rep)
+        self.assertIn("not follow the project", html)
+        self.assertNotIn("Work on this together first", html)
+        self.assertNotIn("Recorded at", html)
+
+
 class TheChart(unittest.TestCase):
     def test_bars_split_bars_and_repeats(self):
         chart = song.build_chart(BARS, key="C", loops=2, meter="4/4")

@@ -214,6 +214,8 @@ def line_facts(sig: Mapping[str, Any], chart: Chart | None, bpm: float | None) -
         return LineFacts(why="no chord chart")
     if len(notes) < 24:
         return LineFacts(why="too few clear notes")
+    if getattr(sig.get("feel"), "other_tempo", False):
+        return LineFacts(why="this recording follows another tempo than the project")
     beat = 60.0 / float(bpm)
     offset = float(sig.get("placement_sec") or 0.0)
     pos = (np.asarray([n["t"] for n in notes]) + offset) / beat
