@@ -316,6 +316,49 @@ def _leave(ticket: int) -> None:
         _cond.notify_all()
 
 
+
+# -- measured peak per render (telemetry; only when this is the only render running) -------------------------
+
+
+def _status_mb(key: str) -> float | None:
+    try:
+        with open("/proc/self/status", encoding="ascii") as fh:
+            for line in fh:
+                if line.startswith(key + ":"):
+                    return int(line.split()[1]) / 1024.0
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def _peak_start(take: dict[str, Any] | None) -> tuple[float, float] | None:
+    """Reset the peak counter and note the start; ``None`` when another render runs or the kernel offers no counter."""
+    try:
+        if take is None or len(_running) != 1:
+            return None
+        before = _status_mb("VmRSS")
+        if before is None:
+            return None
+        with open("/proc/self/clear_refs", "w", encoding="ascii") as fh:
+            fh.write("5")
+        est = estimate_bytes(**{k: take[k] for k in ("bars", "loops", "bar_sec", "style", "strings")}) / 1048576.0
+        return before, est
+    except Exception:
+        return None
+
+
+def _peak_report(probe: tuple[float, float] | None) -> None:
+    """One log line: estimate against the real peak above the starting size (so the estimate can be checked)."""
+    if probe is None:
+        return
+    try:
+        peak = _status_mb("VmHWM")
+        if peak is not None:
+            _log.warning("[backing_memory] done est_mb=%d peak_over_start_mb=%d start_mb=%d", probe[1], peak - probe[0], probe[0])
+    except Exception:
+        pass
+
+
 def guarded_render(fn):
     """Wrap the render entry point: wait for room or refuse before it starts, hand memory back when it ends."""
 
@@ -323,6 +366,7 @@ def guarded_render(fn):
     def wrapper(*args: Any, **kw: Any) -> Any:
         take = _describe(args, kw) if enabled() else None
         ticket = _admit(take) if take is not None else None
+        probe = _peak_start(take) if ticket is not None else None
         try:
             return fn(*args, **kw)
         except BaseException as exc:
@@ -330,6 +374,7 @@ def guarded_render(fn):
             traceback.clear_frames(exc.__traceback__)
             raise
         finally:
+            _peak_report(probe)
             release_memory()
             if ticket is not None:
                 _leave(ticket)
