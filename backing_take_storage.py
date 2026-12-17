@@ -54,7 +54,9 @@ _stage_t0 = 0.0
 
 def mode() -> str:
     raw = str(os.environ.get(SWITCH) or "").strip().lower()
-    return raw if raw in {"memmap", "paged"} else ""
+    if raw in {"0", "off", "false", "no", "memory"}:
+        return ""  # the server switched it off: every take renders in memory
+    return raw if raw in {"memmap"} else "paged"  # long takes render from scratch disk unless told otherwise (12-17)
 
 
 def _env_float(name: str, default: float) -> float:

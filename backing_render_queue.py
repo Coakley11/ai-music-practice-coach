@@ -131,7 +131,7 @@ class RenderFuture(Future):
 
 class _Job:
     __slots__ = ("key", "call", "args", "kwargs", "audio_sec", "requests", "token", "started", "preemptions", "lane",
-                 "room")
+                 "room", "queued")
 
     def __init__(self, call: RenderCall, args: tuple, kwargs: dict) -> None:
         self.key, self.call, self.args, self.kwargs = call.key, call, args, kwargs
@@ -142,6 +142,7 @@ class _Job:
         self.preemptions = 0
         self.lane = ""
         self.room = True
+        self.queued = time.monotonic()
 
     def live_requests(self, now: float) -> list[RenderFuture]:
         return [r for r in self.requests if r.live(now)]
@@ -325,6 +326,9 @@ class RenderQueue:
         except BaseException as exc:
             error = exc
         took = time.monotonic() - job.started
+        # The musician's wait is queue wait + rendering + starting the player: the first two are told apart here.
+        _log.warning("[backing_queue] done lane=%s end=%s waited_s=%.1f render_s=%.1f audio_s=%.0f", job.lane, stopped or ("ok" if error is None else "error"),
+                     max(0.0, job.started - job.queued), took, job.audio_sec)
         with self._cond:
             self._running.remove(job)
             self.history.append({"key": job.key, "lane": job.lane, "took": round(took, 2),

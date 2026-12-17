@@ -59,6 +59,9 @@ WAIT_SEC = 180.0
 SAFETY = max(1.0, float(os.environ.get("BACKING_RENDER_SAFETY", "1.3") or 1.3))
 
 #: Full-length float64 buffers alive at the peak, measured at 10 loops (2026-12-14) plus about 10 %.
+#: Scratch-disk renders (backing_take_storage): bytes of process memory per sample, and the page cache + code.
+PAGED_BYTES_PER_SAMPLE = 4.6
+PAGED_FIXED_BYTES = _env_mb("BACKING_RENDER_PAGED_FIXED_MB", 130)
 _ARRAYS_DEFAULT = 3.35
 _ARRAYS_BY_STYLE = {"jazz swing": 4.4, "rock groove": 3.85}
 _ARRAYS_STRINGS = 1.1
@@ -183,7 +186,18 @@ def estimate_bytes(*, bars: int, loops: int, bar_sec: float, style: str = "", st
             arrays += _ARRAYS_BAND_BALANCE
     except Exception:
         pass
-    return int((samples * 8 * arrays + FIXED_BYTES) * SAFETY)
+    in_memory = int((samples * 8 * arrays + FIXED_BYTES) * SAFETY)
+    try:
+        import backing_take_storage as _storage
+
+        if _storage.wanted(int(samples)):
+            # A long take renders from scratch disk (buses paged to a file): measured 2026-12-17 on 7 songs at 10 loops
+            # (up to 101 min): process memory over its start stayed within 6.1 MB per minute of music, plus the finished
+            # WAV's bytes (2 per sample) that the caller reads back.
+            return min(in_memory, int((samples * PAGED_BYTES_PER_SAMPLE + PAGED_FIXED_BYTES + FIXED_BYTES) * SAFETY))
+    except Exception:
+        pass
+    return in_memory
 
 
 def audio_seconds(args: tuple, kw: dict[str, Any]) -> float | None:

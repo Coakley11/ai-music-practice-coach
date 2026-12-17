@@ -38,7 +38,8 @@ def free(monkeypatch, value):
     ("Funk groove", 12, 100, 243), ("Jazz swing", 24, 140, 554), ("Pop groove", 36, 100, 873),
     ("Blues groove", 48, 108, 1097), ("Reggae groove", 48, 72, 1617), ("Bossa nova", 84, 120, 1696),
     ("Jewish ballad", 81, 72, 2734), ("Pop groove", 128, 88, 3538), ("Rock groove", 120, 75, 4472)])
-def test_the_estimate_covers_the_measured_peak_without_wild_excess(style, bars, bpm, measured_mb):
+def test_the_estimate_covers_the_measured_peak_without_wild_excess(style, bars, bpm, measured_mb, monkeypatch):
+    monkeypatch.setenv("MUSIC_BACKING_LONG_TAKE", "0")  # these peaks were measured rendering in memory
     est = guard.estimate_bytes(bars=bars, loops=10, bar_sec=240 / bpm, style=style)
     assert measured_mb * 1e6 <= est <= (measured_mb * 1.65e6 + guard.FIXED_BYTES) * guard.SAFETY
 
@@ -257,3 +258,17 @@ def test_pinned_takes_belong_to_their_session(folder):
     _root, _take, live = folder
     live.add("s1"); rc.pin_session_takes("sig-x", None, owner="s1")
     assert Path(ks.backing_wav_spill_path("sig-x")).name in ks._live_spill_names()
+
+
+def test_a_long_take_is_admitted_on_its_scratch_disk_estimate(monkeypatch):
+    """Takes that render from scratch disk are estimated by what they hold in memory then (12-17), not by the in-memory peak."""
+    import backing_render_guard as guard
+    import backing_take_storage as storage
+
+    take = dict(bars=165, loops=10, bar_sec=60.0 / 74 * 4, style="Pop groove")
+    monkeypatch.setattr(storage, "wanted", lambda samples: "")
+    in_memory = guard.estimate_bytes(**take)
+    monkeypatch.setattr(storage, "wanted", lambda samples: "paged")
+    paged = guard.estimate_bytes(**take)
+    assert paged < in_memory / 3
+    assert paged < 2_000 * 1024 * 1024  # New York State of Mind at 10 loops fits a 2.7 GB server beside a 0.9 GB base

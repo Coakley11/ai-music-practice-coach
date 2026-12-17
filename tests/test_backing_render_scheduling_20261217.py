@@ -495,6 +495,7 @@ def test_a_request_dropped_while_it_waits_for_memory_stops_waiting(monkeypatch):
 
 
 def test_memory_a_render_already_took_is_not_counted_twice(monkeypatch):
+    monkeypatch.setenv("MUSIC_BACKING_LONG_TAKE", "0")  # this test is about in-memory renders
     gb = 10**9
     box = {"free": int(2.6 * gb), "source": "t", "rss": int(0.2 * gb), "limit": None}
     monkeypatch.setattr(guard, "_relieve", lambda: None)

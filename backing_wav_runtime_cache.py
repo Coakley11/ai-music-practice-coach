@@ -8,6 +8,7 @@ server process lifetime.
 
 from __future__ import annotations
 
+import logging
 import hashlib
 import os
 import threading
@@ -509,10 +510,28 @@ BACKING_WAV_FUTURES: SessionRenders = SessionRenders()
 BACKING_WAV_EXECUTOR.housekeeping = BACKING_WAV_FUTURES.sweep
 
 
+def note_loops_mismatch(rendered: Any, title: Any = "") -> bool:
+    """A musician's Play renders ``rendered`` loops; the page selected another number (Tenor Madness, 2026-12-17).
+
+    Logs one line when they differ and returns True. Never raises, never changes what renders."""
+    try:
+        import streamlit as st
+
+        selected = st.session_state.get("backing_track_loops")
+        if selected not in (None, "") and rendered not in (None, "") and int(selected) != int(rendered):
+            logging.getLogger(__name__).warning("[backing_loops] MISMATCH rendered=%s selected=%s title=%s", rendered, selected, title)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def render_call(fn: Callable[..., bytes], signature: Any, args: tuple, kwargs: dict, *, prefetch: bool = False) -> RenderCall:
     """``fn(*args, **kwargs)`` as this session's request for the take of ``signature``."""
     from backing_render_guard import audio_seconds, room_beside
 
+    if not prefetch:
+        note_loops_mismatch(kwargs.get("loops"), kwargs.get("song_title"))
     return RenderCall(fn, key=signature, owner=_current_session_owner(), kind=PREFETCH if prefetch else PLAY,
                       audio_sec=audio_seconds(args, kwargs), fits=lambda: room_beside(args, kwargs))
 
