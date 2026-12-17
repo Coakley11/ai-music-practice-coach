@@ -34,6 +34,7 @@ STUDIO_PAGE_IDS: frozenset[str] = frozenset(
         "multitrack",
         "analysis",
         "log",
+        "jazz_pop_library",
         "openai",
     }
 )

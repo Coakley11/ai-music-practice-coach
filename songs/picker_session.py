@@ -12,6 +12,10 @@ CATALOG_FAVORITES_KEY = "catalog_favorite_pick_keys"
 SONG_PICKER_FAVORITES_ONLY_KEY = "song_picker_favorites_only"
 SONG_SEARCH_USER_TOUCHED_KEY = "_song_search_user_touched"
 FAVORITES_ONLY_USER_TOUCHED_KEY = "_favorites_only_user_touched"
+# Set by a handoff landing on Browse (e.g. the Jazz/Pop Library showcase) that
+# wants one particular song pinned first on arrival. Consumed once, then
+# cleared, so it never outlives the render that was meant to show it.
+SHOWCASE_PIN_PICK_KEY = "_showcase_pinned_pick_key"
 LEGACY_ALL_GENRES_VALUE = "All genres"
 # Temporary, view-only per-song exclusions (the "X" beside each Browse result). Never touches the Catalog,
 # Favorites, keys or any saved song data; cleared by Clear Filters.
@@ -107,6 +111,7 @@ def compose_browse_results(
     favorites_enabled: bool = False,
     pick_key_for_record: Callable[[Mapping[str, Any]], str] | None = None,
     excluded_pick_keys: Iterable[str] = (),
+    pin_first_pick_key: str = "",
 ) -> list[dict[str, Any]]:
     """Compose Search union Genres union Favorites with canonical pick-key deduplication.
 
@@ -118,6 +123,10 @@ def compose_browse_results(
 
     ``excluded_pick_keys`` are the user's temporary per-result X removals: they only hide rows from this
     composed view, whichever source(s) contributed them.
+
+    ``pin_first_pick_key``, when it names a row present in the composed result, moves that row to the
+    front without adding, removing, or otherwise reordering anything else - used by a handoff that lands
+    on Browse with one particular song meant to be seen first (e.g. the Jazz/Pop Library showcase).
     """
     from song_catalog.catalog import format_pick_key, search_records, song_genres
 
@@ -157,6 +166,13 @@ def compose_browse_results(
             continue
         seen.add(identity)
         result.append(row)
+    pin = str(pin_first_pick_key or "").strip()
+    if pin:
+        for index, row in enumerate(result):
+            if str(pick_key_for_record(row) or "") == pin:
+                if index != 0:
+                    result.insert(0, result.pop(index))
+                break
     return result
 
 

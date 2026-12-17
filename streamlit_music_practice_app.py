@@ -395,6 +395,7 @@ from songs.music_source import (
 )
 from songs.picker_session import (
     CATALOG_FAVORITES_KEY,
+    SHOWCASE_PIN_PICK_KEY,
     SONG_PICKER_FAVORITES_ONLY_KEY,
     WORKSPACE_GENRE_FILTERS_KEY,
     apply_picker_session_resets,
@@ -13942,6 +13943,12 @@ def _apply_picker_catalog_filters(
     query = str(st.session_state.get("song_search_text") or "")
     genres = list(st.session_state.get(WORKSPACE_GENRE_FILTERS_KEY) or [])
     favorites_only = bool(st.session_state.get(SONG_PICKER_FAVORITES_ONLY_KEY))
+    # One-shot: a handoff (e.g. the Jazz/Pop Library showcase) that wants a
+    # song pinned first sets this before navigating here; consumed and
+    # cleared on this, the modern Browse UI's only call to this helper, so
+    # it never leaks into a later render. The legacy Browse UI variant
+    # below recomputes its own `filtered` and does not see this value.
+    pin_first_pick_key = str(st.session_state.pop(SHOWCASE_PIN_PICK_KEY, "") or "")
     filtered = compose_browse_results(
         visible_song_records,
         query=query,
@@ -13949,6 +13956,7 @@ def _apply_picker_catalog_filters(
         favorite_pick_keys=st.session_state.get(CATALOG_FAVORITES_KEY) or [],
         favorites_enabled=favorites_only,
         excluded_pick_keys=browse_excluded_pick_keys(st.session_state),
+        pin_first_pick_key=pin_first_pick_key,
     )
     browse_pick_options = [
         format_pick_key(r["genre"], f"{r['title']} — {r['artist']}") for r in filtered
@@ -32818,6 +32826,21 @@ elif _studio_page == "log":
                 ):
                     if _plan.get(label):
                         st.markdown(f"{icon} **{label.title()}** — {_plan[label]}")
+
+elif _studio_page == "jazz_pop_library":
+
+    ensure_page_initialized(st.session_state, "jazz_pop_library")
+    note_page_visit(st.session_state, "jazz_pop_library")
+    _studio_page_header(
+        page_feature_icon("jazz_pop_library") or "🎷",
+        "Jazz & Pop Library",
+        "Browse by style, then open a song on Song Selection - filtered and listed first.",
+        page_id="jazz_pop_library",
+    )
+
+    from jazz_pop_library_ui import render_jazz_pop_library_page
+
+    render_jazz_pop_library_page(st, st.session_state)
 
 try:
     from studio_nav_history import flush_deferred_history_nav_save, record_nav_history_trace

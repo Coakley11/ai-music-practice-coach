@@ -49,6 +49,7 @@ def test_studio_page_order_includes_all_pages():
         "multitrack",
         "analysis",
         "log",
+        "jazz_pop_library",
         "openai",
     }
     assert expected == set(STUDIO_PAGE_IDS)
@@ -248,6 +249,7 @@ def test_simple_nav_mode_uses_plain_button_keys():
         "studio_simple_nav_btn_analysis",
         "studio_simple_nav_btn_multitrack",
         "studio_simple_nav_btn_log",
+        "studio_simple_nav_btn_jazz_pop_library",
     ]
 
 

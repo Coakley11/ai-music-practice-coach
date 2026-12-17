@@ -10658,6 +10658,7 @@ STUDIO_PAGE_META: dict[str, dict[str, str]] = {
     "analysis": {"label": "Upload Analysis", "icon": page_feature_icon("analysis"), "nav_class": "analysis"},
     "multitrack": {"label": "Multitrack", "icon": page_feature_icon("multitrack"), "nav_class": "multitrack"},
     "log": {"label": "Practice Log", "icon": page_feature_icon("log"), "nav_class": "log"},
+    "jazz_pop_library": {"label": "Jazz & Pop Library", "icon": "🎷", "nav_class": "jazz_pop_library"},
     "openai": {"label": "OpenAI", "icon": "✨", "nav_class": "openai"},
 }
 
@@ -10673,6 +10674,7 @@ STUDIO_PAGE_ACCENTS: dict[str, str] = {
     "multitrack": "#c2410c",
     "analysis": "#e11d48",
     "log": "#0d9488",
+    "jazz_pop_library": "#7c3aed",
     "openai": "#0891b2",
 }
 
@@ -10868,10 +10870,11 @@ SIMPLE_NAV_PAGE_IDS: list[str] = [
     "analysis",
     "multitrack",
     "log",
+    "jazz_pop_library",
 ]
 
 QUICK_NAV_ROW_PRIMARY: list[str] = ["home", "practice", "picker", "backing", "custom"]
-QUICK_NAV_ROW_SECONDARY: list[str] = ["composer", "creative", "analysis", "multitrack", "log"]
+QUICK_NAV_ROW_SECONDARY: list[str] = ["composer", "creative", "analysis", "multitrack", "log", "jazz_pop_library"]
 
 
 def sidebar_studio_page_items(*, ai_enabled: bool) -> list[tuple[str, str]]:
