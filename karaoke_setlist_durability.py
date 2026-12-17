@@ -399,6 +399,10 @@ def save_status_message(status: dict | None) -> tuple[str, str]:
     if where == "cloud":
         return "success", f"Setlist saved to your account ({songs})."
     if where == "server":
+        from suite_workspace_access import visitor_mode
+
+        if visitor_mode():
+            return "info", f"Setlist kept in this tab only ({songs}). It is lost when you refresh or close the tab."
         return "info", f"Setlist saved ({songs}). Cloud storage is not set up for this app, so it is kept on this server."
     reason = str(status.get("reason") or "")
     if reason == "stale_revision_conflict":

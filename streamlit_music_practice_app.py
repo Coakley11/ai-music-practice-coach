@@ -5,6 +5,10 @@
 try:
     import suite_security_module_refresh as _suite_security_module_refresh
 
+    if not hasattr(_suite_security_module_refresh, "FIX_MARKERS"):  # this module itself is from the previous release
+        import importlib
+
+        _suite_security_module_refresh = importlib.reload(_suite_security_module_refresh)
     _suite_security_module_refresh.refresh_pre_fix_modules()
 except Exception:  # never block start-up
     pass
@@ -205,6 +209,12 @@ try:
             "run_seq": st.session_state.get("_script_run_seq"),
         }
     apply_suite_auth_gate(st)
+    try:  # sign-in off: say once, at the top of every page, that work in this tab is temporary
+        from suite_workspace_access import render_temporary_work_notice
+
+        render_temporary_work_notice(st)
+    except ImportError:
+        pass
     try:  # sign-in is now resolved: re-check that developer flags stay admin-only
         from suite_workspace import sync_developer_mode_session_flags
 
@@ -217,6 +227,13 @@ try:
         pass
 except Exception:
     pass
+
+# The sign-in page stops the run above. If it could not be shown, the app still does not open without an account.
+from suite_workspace_access import signed_out
+
+if signed_out(st):
+    st.error("Sign-in could not be loaded. Please reload the page.")
+    st.stop()
 
 # Back / Forward live in the sidebar, directly above Account & Workspace. The
 # slot is reserved here and filled later in the run (see below), where the

@@ -348,8 +348,11 @@ def _render_minimal_account_workspace_body(
     email = _signed_in_email(ctx, session_state)
     if email:
         st.markdown(f"Signed in as **{email}**")
-    elif not email:
-        st.caption("Shared suite profile (no individual sign-in on this deploy).")
+    else:
+        from suite_workspace_access import visitor_mode
+
+        if not visitor_mode():  # a visitor reads the notice at the top of the page
+            st.caption("Shared suite profile (no individual sign-in on this deploy).")
 
     _render_nested_account_utilities(
         st,
