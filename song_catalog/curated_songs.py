@@ -14057,8 +14057,21 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "all bar lengths, the AABA grouping and the tier colours - "
                   "no source gave the bridge, so it is built from the song's "
                   "own diatonic material and is an arrangement decision, not a "
-                  "reading of the record. Play it as a slow ballad with room "
-                  "for long phrases."
+                  "reading of the record. **Open question, checked 2026-12-17 "
+                  "and not yet resolved:** more than one description of the "
+                  "song calls its form ABAC rather than AABA - i.e. the "
+                  "second 8 bars may carry its own melody rather than repeat "
+                  "the first, and the third 8 bars may return to the OPENING "
+                  "melody rather than introduce new material. No accessible "
+                  "source gives bar-by-bar chords for those middle sections "
+                  "either way, so this arrangement's AABA grouping (identical "
+                  "A1/A2, then an invented Bridge at bars 17-24) is not "
+                  "confirmed against the real form, and the invented Bridge "
+                  "could sit under the wrong part of the tune if the third "
+                  "phrase really does return to the opening melody. A "
+                  "verified bar-by-bar transcription of the published lead "
+                  "sheet would resolve this. Play it as a slow ballad with "
+                  "room for long phrases."
               ),
               default_bpm=90,
               default_groove="Ballad",
