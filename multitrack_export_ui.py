@@ -222,8 +222,12 @@ def render_multitrack_export_library(
                         use_container_width=True,
                     )
             with bc3:
-                if st_module.button(action_label("analyze", "Send to AI Coaching"), key=f"mt_export_analyze_{eid}"):
+                from multitrack_press import button as press_button, done as press_done
+
+                if press_button(st_module, action_label("send_to_analysis", "Send to AI Coaching"), ss=session_state,
+                                key=f"mt_export_analyze_{eid}", note="Opening your recording in Upload Analysis."):
                     ok, err = send_export_to_upload_analysis(session_state, eid, st=st_module)
+                    press_done(session_state, f"mt_export_analyze_{eid}")
                     if ok:
                         try:
                             from studio_nav_history import navigate_studio_page

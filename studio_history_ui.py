@@ -588,6 +588,9 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
         if not has_saveable:
             st_obj.caption("Record an instrument first. Then you can save your project.")
 
+        # A press made while the page is still updating is carried out, not lost (multitrack_press).
+        from multitrack_press import button as press_button, done as press_done
+
         def _commit_and_save(save_mode: str, success_label: str) -> None:
             try:
                 from multitrack_mixer_state import commit_all_multitrack_mixer_widgets
@@ -605,6 +608,8 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
                 st=st_obj,
                 save_mode=save_mode,
             )
+            for _saved_by in ("mt_history_save_changes_btn", "mt_history_save_new_btn", "mt_history_save_as_new_btn"):
+                press_done(ss, _saved_by)          # carried out once, before anything else is drawn
             if ok:
                 try:
                     from multitrack_project_audio_restore import SAVE_STATUS_KEY, project_save_message
@@ -635,8 +640,11 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
         save_cols = st_obj.columns([1, 1])
         with save_cols[0]:
             if active_catalog_id:
-                if st_obj.button(
+                if press_button(
+                    st_obj,
                     action_label("save", "Save project"),
+                    ss=ss,
+                    note="Saving your project.",
                     type="primary",
                     key="mt_history_save_changes_btn",
                     use_container_width=True,
@@ -644,8 +652,11 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
                 ):
                     _commit_and_save("update", "Saved")
             else:
-                if st_obj.button(
+                if press_button(
+                    st_obj,
                     action_label("save", "Save project"),
+                    ss=ss,
+                    note="Saving your project.",
                     type="primary",
                     key="mt_history_save_new_btn",
                     use_container_width=True,
@@ -653,8 +664,11 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
                 ):
                     _commit_and_save("new", "Saved")
         with _more_save:
-            if active_catalog_id and st_obj.button(
+            if active_catalog_id and press_button(
+                st_obj,
                 action_label("save", "Save as a new project"),
+                ss=ss,
+                note="Saving a new project.",
                 key="mt_history_save_as_new_btn",
                 use_container_width=True,
                 disabled=not has_saveable,

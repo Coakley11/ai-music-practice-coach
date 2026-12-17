@@ -32614,8 +32614,14 @@ elif _studio_page == "multitrack":
                     disabled=_mt_finish_off,
                 )
             with _mt_act_send:
-                _mt_send_clicked = st.button(
-                    action_label("analyze", "Send to AI Coaching"),
+                # multitrack_press: a press made while the page is still updating is carried out, not lost.
+                from multitrack_press import button as _mt_press_button, done as _mt_press_done
+
+                _mt_send_clicked = _mt_press_button(
+                    st,
+                    action_label("send_to_analysis", "Send to AI Coaching"),
+                    ss=st.session_state,
+                    note="Preparing your recording. Upload Analysis opens in a moment.",
                     type="primary",
                     use_container_width=True,
                     key="mt_send_coaching_btn",
@@ -32644,13 +32650,17 @@ elif _studio_page == "multitrack":
                         )
                     except Exception as _mt_send_exc:
                         _mt_send_msg = f"Your recording could not be prepared for AI Coaching: {_mt_send_exc}"
-                if _mt_sent:
-                    try:
-                        from studio_nav_history import navigate_studio_page
+                    # Still inside the spinner: once the recording is handed over, the page to open is settled
+                    # before anything else is drawn, so an update arriving now cannot undo it.
+                    if _mt_sent:
+                        try:
+                            from studio_nav_history import navigate_studio_page
 
-                        navigate_studio_page(st.session_state, "analysis")
-                    except ImportError:
-                        st.session_state["studio_page"] = "analysis"
+                            navigate_studio_page(st.session_state, "analysis")
+                        except ImportError:
+                            st.session_state["studio_page"] = "analysis"
+                    _mt_press_done(st.session_state, "mt_send_coaching_btn")
+                if _mt_sent:
                     st.rerun()
                 else:
                     st.error(_mt_send_msg or "Your recording could not be prepared for AI Coaching.")
@@ -32664,7 +32674,8 @@ elif _studio_page == "multitrack":
 
             mixed_export_wav = resolve_mixed_export_wav_bytes(st.session_state)
             with st.expander("Saved mixes", expanded=False):
-                if st.button(action_label("save", "Keep a copy of this mix in the app"), key="mt_make_copy_btn",
+                if _mt_press_button(st, action_label("save", "Keep a copy of this mix in the app"), ss=st.session_state,
+                             key="mt_make_copy_btn", note="Making your copy.",
                              disabled=(not track_items_for_mix) or (not _mt_any_inst) or bool(_mt_block),
                              use_container_width=True):
                     try:
@@ -32676,8 +32687,10 @@ elif _studio_page == "multitrack":
                         capture_mix(st.session_state, st.session_state.mixed_track_wav,
                                     track_items_for_mix, include_backing=_mt_include)
                         mixed_export_wav = st.session_state.mixed_track_wav
+                        _mt_press_done(st.session_state, "mt_make_copy_btn")
                         st.success("Copy made. Name it and press Save Export to keep it.")
                     except Exception as e:
+                        _mt_press_done(st.session_state, "mt_make_copy_btn")
                         st.error(f"The mix could not be made: {e}")
                 if mixed_export_wav:
                     st.audio(mixed_export_wav, format="audio/wav")
