@@ -42,6 +42,7 @@ from typing import Sequence
 
 import numpy as np
 
+import backing_take_storage as _ts
 from backing_sound_defaults import sound_switch as _sound_switch
 
 ROOT = pathlib.Path(__file__).resolve().parent / "assets" / "instruments"
@@ -580,7 +581,7 @@ class AcousticPart:
 
     def play(self, events: Sequence[GNote], bar_start: float, bar_seconds: float, level: float = 1.0) -> None:
         if self.bus is None:
-            self.bus = np.zeros(self.length, dtype=np.float32)
+            self.bus = _ts.zeros(self.length, np.float32)
         self.spans.append((int(bar_start * self.sr), int((bar_start + bar_seconds) * self.sr)))
         if not events:
             return
@@ -607,7 +608,7 @@ class AcousticPart:
     def finish(self) -> np.ndarray:
         """The guitar's audio (the archtop's pickup through a clean amp, span by span)."""
         if self.bus is None:
-            return np.zeros(self.length, dtype=np.float32)
+            return _ts.zeros(self.length, np.float32)
         if self.instrument != "archtop_guitar":
             return self.bus
         from backing_guitar_amp import amplify_into
@@ -631,8 +632,8 @@ class AcousticPart:
                 continue
             if a > kept:
                 out[kept:a] = 0.0
-            if out[a:b].any():
-                amplify_into(out, a, out[a:b], _ARCHTOP_TONE, self.sr, replace=True)
+            if _ts.any_in(out, a, b):
+                amplify_into(out, a, _ts.view(out, a, b), _ARCHTOP_TONE, self.sr, replace=True)
             else:
                 out[a:b] = 0.0  # a silent span: the old output was 0.0 there too
             kept = max(kept, b)

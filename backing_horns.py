@@ -42,6 +42,7 @@ from typing import Iterable, Sequence
 import numpy as np
 
 from backing_render_control import checkpoint as _checkpoint
+import backing_take_storage as _ts
 from backing_sampled_instrument import SampledInstrument
 
 HORN_PACK = pathlib.Path(__file__).resolve().parent / "assets" / "instruments" / "tenor_sax"
@@ -480,7 +481,7 @@ def render_line(
         return None
     played = breathe(notes)
     end = max((n.start_sec + n.dur_sec for n in played), default=0.0) + 0.5
-    bus = np.zeros(int((seconds if seconds is not None else end) * sr), dtype=np.float32)
+    bus = _ts.zeros(int((seconds if seconds is not None else end) * sr), np.float32)  # a long take's: on its disk
     avoid: dict = {}
     for i, n in enumerate(played):
         _checkpoint()

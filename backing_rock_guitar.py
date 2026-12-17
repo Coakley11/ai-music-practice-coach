@@ -18,6 +18,7 @@ from functools import lru_cache
 import numpy as np
 
 import backing_eq as eq
+import backing_take_storage as _ts
 from backing_guitar_amp import TONES, amplify, amplify_into  # noqa: F401 (amplify: the module's public amp)
 from backing_sampled_instrument import SampledInstrument
 
@@ -449,7 +450,9 @@ class GuitarPart:
 
     def _bus(self, tone: str) -> "_PagedBus":
         if tone not in self.buses:
-            self.buses[tone] = _PagedBus(self.length)
+            store = _ts.active()  # a long take: the tone lives on its scratch disk
+            self.buses[tone] = (store.zeros(self.length, np.float32) if store is not None
+                                else _PagedBus(self.length))
         return self.buses[tone]
 
     def _add_noise(self, bus, takes, t, gain) -> None:
@@ -511,7 +514,7 @@ class GuitarPart:
 
     def finish(self) -> np.ndarray:
         """Each tone's spans through its own amp setting. A long song's memory stays near one span's length."""
-        out = np.zeros(self.length, dtype=np.float32)
+        out = _ts.zeros(self.length, np.float32)
         tail = int(_TAIL_SEC * self.sr)
         for tone, spans in self.spans.items():
             bus = self.buses[tone]
@@ -523,9 +526,10 @@ class GuitarPart:
                     merged.append([a, b])
             for a, b in merged:
                 a, b = max(0, a), min(self.length, b + tail)
-                if b > a and bus.any_in(a, b):
+                if b > a and _ts.any_in(bus, a, b):
                     # == out[a:b] += amplify(bus[a:b], tone, self.sr), streamed (memory, 2026-12-14)
-                    amplify_into(out, a, bus.view(a, b), tone, self.sr)
+                    amplify_into(out, a, _ts.view(bus, a, b), tone, self.sr)
+            _ts.release(bus)
             self.buses[tone] = None  # this tone is in the output: its bus goes now, not after every tone
             del bus
         self.buses.clear()

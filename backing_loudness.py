@@ -411,3 +411,155 @@ def master(audio: np.ndarray, sr: int, *, owned: bool = False) -> tuple[np.ndarr
     LAST_STATS.clear()
     LAST_STATS.update(stats)
     return y, stats
+
+
+# --- A long take's master (2026-12-17, backing_take_storage) ------------------------------------------------------
+# The same values as ``np.tanh`` + :func:`master` + the 16-bit conversion, for a mix that is read a chunk at a time from
+# the disk and written to a WAV file: no full-length array, and the limiter's per-block curve is one array (a quarter
+# of a byte per sample) instead of six.
+
+
+def wav_writer(path: str, sr: int, samples: int):
+    """A mono 16-bit WAV of known length, opened for writing (its header is final from the start)."""
+    import wave
+
+    wf = wave.open(str(path), "wb")
+    wf.setnchannels(1)
+    wf.setsampwidth(2)
+    wf.setframerate(sr)
+    wf.setnframes(int(samples))
+    return wf
+
+
+class _SoftClipped:
+    """``np.tanh(mix)`` read a slice at a time (always a new float64 array)."""
+
+    def __init__(self, mix):
+        self.mix = mix
+
+    def __len__(self) -> int:
+        return len(self.mix)
+
+    def __getitem__(self, key) -> np.ndarray:
+        return np.asarray(np.tanh(self.mix[key]), dtype=np.float64)
+
+
+_PLAN_STEP = 1 << 16  # limiter blocks handled at a time
+
+
+def _block_peaks(seg: np.ndarray) -> np.ndarray:
+    """The peak of |seg| in each 32-sample block, the last one padded with zeros."""
+    k = (len(seg) + _BLOCK - 1) // _BLOCK
+    pad = np.zeros(k * _BLOCK)
+    np.abs(seg, out=pad[: len(seg)])
+    return pad.reshape(k, _BLOCK).max(axis=1)
+
+
+class _StreamedLimiterPlan(_LimiterPlan):
+    """:class:`_LimiterPlan` from the take's unscaled block peaks, its curve built in one array.
+
+    ``peaks * scale`` are the peaks of ``|x * scale|``: a multiplication by a positive number keeps the order of the
+    rounded values, so the largest sample of a block is also its largest scaled sample.
+    """
+
+    def __init__(self, peaks: np.ndarray, n: int, scale: float, sr: int, ceiling: float):
+        from scipy.ndimage import minimum_filter1d
+
+        self.n, self.scale, self.ceiling = int(n), scale, ceiling
+        nb = len(peaks)
+
+        def need(a: int, e: int) -> np.ndarray:
+            return np.minimum(1.0, ceiling / np.maximum(peaks[a:e] * scale, 1e-12))
+
+        self.identity = all(float(need(s, min(nb, s + _PLAN_STEP)).min()) >= 1.0 for s in range(0, nb, _PLAN_STEP))
+        if self.identity:
+            self.stats = {"max_gr_db": 0.0, "limited_pct": 0.0, "residual_samples": 0.0}
+            return
+        look = max(1, int(round(LOOKAHEAD_MS * 1e-3 * sr / _BLOCK)))
+        wide = look + 1  # the minimum filter's reach on both sides
+
+        def floor(a: int, e: int) -> np.ndarray:
+            """``minimum_filter1d(need, 2 * wide + 1, mode="nearest")[a:e]``, the ends held outside the take."""
+            lo, hi = max(0, a), min(nb, e)
+            ws, we = max(0, min(lo, nb - 1) - wide), min(nb, max(hi, 1) + wide)
+            g = minimum_filter1d(need(ws, we), size=2 * wide + 1, mode="nearest")
+            return g[np.clip(np.arange(a, e), 0, nb - 1) - ws]
+
+        rel = 1.0 - math.exp(-_BLOCK / (RELEASE_MS * 1e-3 * sr))
+        size = 2 * look + 1
+        curve = np.empty(nb)
+        prev, total = 1.0, None
+        for s in range(0, nb, _PLAN_STEP):
+            e = min(nb, s + _PLAN_STEP)
+            # uniform_filter1d(g, size, mode="nearest")[s:e]: scipy keeps one running sum over the whole line, so it is
+            # carried from step to step exactly as it adds it up.
+            g = floor(s - look - 1, e + look)  # g[i] is the take's block i + s - look - 1
+            steps = g[size:] - g[:-size]
+            if total is None:
+                first = 0.0
+                for v in g[1 : 1 + size].tolist():
+                    first += v
+                steps[0] = first
+            else:
+                steps[0] += total
+            run = np.cumsum(steps)
+            total = float(run[-1])
+            block = np.minimum(run / float(size), need(s, e)).tolist()
+            for i, gi in enumerate(block):  # recover slowly, fall at once
+                prev = gi if gi < prev else min(gi, prev + (1.0 - prev) * rel)
+                block[i] = prev
+            curve[s:e] = block
+        self.curve = curve
+        self.reset()
+
+    def _gain(self, s: int, e: int) -> np.ndarray:
+        a, b = max(0, s // _BLOCK - 1), min(len(self.curve), e // _BLOCK + 2)
+        centers = np.arange(a, b) * _BLOCK + _BLOCK / 2.0
+        return np.interp(np.arange(s, e), centers, self.curve[a:b])
+
+
+def master_to_wav(mix, sr: int, path: str) -> dict[str, float]:
+    """``_pcm16(master(np.tanh(mix), sr))`` written to ``path``; returns the master's stats. ``mix`` is any sliceable bus."""
+    x = _SoftClipped(mix)
+    n_total = len(x)
+    target, ceiling = target_lufs(), 10 ** (CEILING_DBFS / 20)
+    n, hop = int(0.4 * sr), int(0.1 * sr)
+    if n_total < n or hop <= 0 or n % hop:
+        raise ValueError("a long take is measured in whole 100 ms hops")
+    acc = _KWeightedRunningSum(sr, hop)
+    peaks = np.empty((n_total + _BLOCK - 1) // _BLOCK)
+    for s in range(0, n_total, _CHUNK):  # its loudness and its block peaks in one read
+        seg = x[s : s + _CHUNK]
+        acc.feed(seg)
+        pk = _block_peaks(seg)
+        peaks[s // _BLOCK : s // _BLOCK + len(pk)] = pk
+    before = _lufs_from_running_sum(acc, n_total, n)
+    LAST_STATS.clear()
+
+    def write(plan) -> tuple[float, float]:
+        acc, peak = _KWeightedRunningSum(sr, hop), 0.0
+        with wav_writer(path, sr, n_total) as wf:
+            for s in range(0, n_total, _CHUNK):
+                e = min(n_total, s + _CHUNK)
+                y = x[s:e] if plan is None else plan.chunk(x, s, e)
+                peak = max(peak, float(np.max(np.abs(y))))
+                acc.feed(y)
+                wf.writeframes(memoryview((y * 32767).astype(np.int16)).cast("B"))
+        return _lufs_from_running_sum(acc, n_total, n), peak
+
+    if not math.isfinite(before):
+        write(None)
+        return {}
+    gain_db = target - before
+    plan = _StreamedLimiterPlan(peaks, n_total, 10 ** (gain_db / 20), sr, ceiling)
+    lufs_y, peak = write(plan)
+    short = target - lufs_y
+    if short > 0.2:
+        gain_db += short
+        del plan
+        plan = _StreamedLimiterPlan(peaks, n_total, 10 ** (gain_db / 20), sr, ceiling)
+        lufs_y, peak = write(plan)
+    stats = {"lufs_in": round(before, 2), "gain_db": round(gain_db, 2), "lufs_out": round(lufs_y, 2),
+             "peak_dbfs": round(float(20 * np.log10(max(peak, 1e-12))), 2), **plan.final_stats()}
+    LAST_STATS.update(stats)
+    return stats
