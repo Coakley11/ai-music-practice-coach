@@ -350,13 +350,18 @@ def coach_signal(sig: dict[str, Any], *, level: str, bpm: float | None, meter: s
     ranked = sorted(rows, key=lambda r: -r["weight"])
     notes = focus_notes(focuses, rows, level=level, instrument=str(sig.get("instrument") or ""), kind=kind, bpm=bpm)
     in_focus = {n["note"] for n in notes}
-    good_n, work_n = {"Beginner": (1, 1), "Advanced": (3, 3)}.get(level, (2, 2))
-    well = [r["what"] for r in ranked if r["good"]][:good_n]
-    improve = [{"what": r["what"], "how": r["how"]} for r in ranked if not r["good"] and r["what"] not in in_focus][:work_n]
+    good_n, work_n = {"Beginner": (1, 1), "Advanced": (2, 2)}.get(level, (2, 1))
+    good_rows = [r for r in ranked if r["good"]][:good_n]
+    well = [r["what"] for r in good_rows]
+    work = [r for r in ranked if not r["good"] and r["what"] not in in_focus]
+    # An even volume is an idea for next time, not a problem: only when nothing else needs work.
+    work = [r for r in work if r["weight"] > 1.0 or len(work) == 1][:work_n]
+    improve = [{"key": r["key"], "what": r["what"], "how": r["how"]} for r in work]
     if not well and not improve and not any(n["note"] in {r["what"] for r in rows} for n in notes):
         well = ["Nothing stood out as a problem in this recording."] if rows or clear_time else []
     return {
         "well": well,
+        "well_keys": [r["key"] for r in good_rows],
         "improve": improve,
         "findings": well + [i["what"] for i in improve] + [n["note"] for n in notes if n["note"] in {r["what"] for r in rows}],
         "measures": measures,
