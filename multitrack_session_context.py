@@ -70,6 +70,8 @@ __all__ = [
     "detach_from_previous_project",
     "enforce_session_context",
     "bind_project",
+    "note_new_take",
+    "NEW_TAKES_KEY",
     "guard_detached_project_link",
     "guard_save_target",
     "live_key_fields",
@@ -111,6 +113,11 @@ REVERT_KEY = "_mt_session_key_revert"
 #: while the song and key are still those; otherwise the save checks the project's own song and
 #: key (``guard_save_target``).
 BOUND_KEY = "_mt_session_bound_project"
+
+#: Instruments recorded since the linked project was opened or last saved: ``{slot: {owner_keys, key}}``,
+#: the song and key each was played in. Opening another song's project on purpose is fine, and so is
+#: changing its mix; a NEW take of the song now open must not be saved into it (12-17).
+NEW_TAKES_KEY = "_mt_session_new_takes"
 
 #: Why the question is asked: Multitrack opened with another song or key, or the Practice Key
 #: was changed while staying on Multitrack (owner 2026-12-14: a fresh session too; its Cancel
@@ -355,6 +362,7 @@ def detach_from_previous_project(ss: Any) -> list[str]:
     for key in _DETACH_KEYS:
         _pop(ss, key)
     _pop(ss, BOUND_KEY)
+    _pop(ss, NEW_TAKES_KEY)
     if ids:
         fence = [m for m in _owner_keys(_get(ss, DETACHED_KEY)) if m not in ids] + ids
         _set(ss, DETACHED_KEY, fence[-20:])
@@ -410,6 +418,36 @@ def bind_project(ss: Any, mid: str, *, key_fields: Mapping[str, Any] | None = No
         return
     owners, key = _live_song_and_key(ss, key_fields)
     _set(ss, BOUND_KEY, {"mid": mid, "owner_keys": owners, "key": key})
+    _pop(ss, NEW_TAKES_KEY)
+
+
+def note_new_take(ss: Any, slot: str, key: str = "") -> None:
+    """An instrument was just recorded while a saved project is open: remember for which song and key."""
+    slot = _text(slot)
+    if not slot or not _active_link(ss):
+        return
+    owners, live_key = _live_song_and_key(ss)
+    takes = _get(ss, NEW_TAKES_KEY)
+    takes = dict(takes) if isinstance(takes, Mapping) else {}
+    takes[slot] = {"owner_keys": owners, "key": _text(key) or live_key}
+    _set(ss, NEW_TAKES_KEY, takes)
+
+
+def _foreign_take(ss: Any, row: Mapping[str, Any]) -> str:
+    """"song" / "key" when an instrument recorded since the project was opened belongs to another one."""
+    takes = _get(ss, NEW_TAKES_KEY)
+    if not isinstance(takes, Mapping) or not takes:
+        return ""
+    row_owners, row_keys = _row_song_and_keys(row)
+    for take in takes.values():
+        if not isinstance(take, Mapping):
+            continue
+        owners, key = _owner_keys(take.get("owner_keys")), _text(take.get("key"))
+        if row_owners and owners and not set(row_owners) & set(owners):
+            return "song"
+        if key and row_keys and not any(_same_key(k, key) for k in row_keys):
+            return "key"
+    return ""
 
 
 def _active_link(ss: Any) -> str:
@@ -486,7 +524,8 @@ def guard_save_target(
     if not owners:
         return ""
     bound = _get(ss, BOUND_KEY)
-    if (isinstance(bound, Mapping) and _text(bound.get("mid")) == mid
+    new_takes = bool(_get(ss, NEW_TAKES_KEY))
+    if (not new_takes and isinstance(bound, Mapping) and _text(bound.get("mid")) == mid
             and _same_owner(bound.get("owner_keys"), owners)
             and (not _text(bound.get("key")) or not key or _same_key(bound.get("key"), key))):
         return ""
@@ -495,7 +534,12 @@ def guard_save_target(
         return ""
     row_owners, row_keys = _row_song_and_keys(row)
     reason = ""
-    if row_owners and not set(row_owners) & set(owners):
+    if (isinstance(bound, Mapping) and _text(bound.get("mid")) == mid
+            and _same_owner(bound.get("owner_keys"), owners)
+            and (not _text(bound.get("key")) or not key or _same_key(bound.get("key"), key))):
+        # Opened on purpose and still where it was opened: only a new take of another song or key counts.
+        reason = _foreign_take(ss, row)
+    elif row_owners and not set(row_owners) & set(owners):
         reason = "song"
     elif key and row_keys and not any(_same_key(k, key) for k in row_keys):
         reason = "key"
@@ -505,6 +549,7 @@ def guard_save_target(
     for k in _DETACH_KEYS:
         _pop(ss, k)
     _pop(ss, BOUND_KEY)
+    _pop(ss, NEW_TAKES_KEY)
     fence = [m for m in _owner_keys(_get(ss, DETACHED_KEY)) if m != mid] + [mid]
     _set(ss, DETACHED_KEY, fence[-20:])
     _scrub_snapshots(ss)

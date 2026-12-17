@@ -1123,6 +1123,57 @@ class ASaveNeverWritesIntoAnotherSongsOrKeysProject(unittest.TestCase):
             self.assertEqual(ctx.guard_save_target(state, where="save"), "")
         self.assertEqual(state["multitrack_catalog_active_id"], "mt-let-it-be")
 
+    def _opened_on_blue_bossa(self):
+        state = self._linked_bossa_take()
+        state[ctx.BOUND_KEY] = {"mid": "mt-let-it-be", "owner_keys": [BOSSA_OWNER], "key": "F"}
+        return state
+
+    def test_a_new_take_of_the_song_now_open_never_goes_into_the_opened_project(self):
+        """Let It Be opened on purpose on Blue Bossa, then Blue Bossa recorded: a new project, not an overwrite."""
+        from multitrack_recording_identity import note_layer_recorded
+
+        state = self._opened_on_blue_bossa()
+        a, b, c = self._patches()
+        with a, b, c:
+            note_layer_recorded(state, SLOT, concert_key="F")
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "song")
+            self.assertEqual(ctx._active_link(state), "")
+            self.assertNotIn(ctx.NEW_TAKES_KEY, state)
+
+    def test_a_new_take_in_another_key_never_goes_into_the_opened_project(self):
+        state = self._opened_on_blue_bossa()
+        a, b, c = self._patches(owner=LIB_OWNER, key="D")
+        state[ctx.BOUND_KEY] = {"mid": "mt-let-it-be", "owner_keys": [LIB_OWNER], "key": "D"}
+        with a, b, c:
+            ctx.note_new_take(state, SLOT, "D")
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "key")
+
+    def test_overdubbing_the_projects_own_song_and_key_updates_it(self):
+        state = self._opened_on_blue_bossa()
+        a, b, c = self._patches(owner=LIB_OWNER, key="C")
+        state[ctx.BOUND_KEY] = {"mid": "mt-let-it-be", "owner_keys": [LIB_OWNER], "key": "C"}
+        with a, b, c:
+            ctx.note_new_take(state, SLOT, "C")
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "")
+            ctx.bind_project(state, "mt-let-it-be")
+        self.assertNotIn(ctx.NEW_TAKES_KEY, state, "saved: nothing new any more")
+        self.assertEqual(state["multitrack_catalog_active_id"], "mt-let-it-be")
+
+    def test_naming_the_key_of_an_old_take_is_not_a_new_take(self):
+        from multitrack_recording_identity import note_layer_recorded
+
+        state = self._opened_on_blue_bossa()
+        a, b, c = self._patches()
+        with a, b, c:
+            note_layer_recorded(state, SLOT, concert_key="C", new_take=False)
+            self.assertEqual(ctx.guard_save_target(state, where="save"), "")
+        self.assertNotIn(ctx.NEW_TAKES_KEY, state)
+
+    def test_a_take_with_no_project_open_is_not_tracked(self):
+        state = april_take()
+        ctx.note_new_take(state, SLOT, "G")
+        self.assertNotIn(ctx.NEW_TAKES_KEY, state)
+
     def test_opening_a_project_binds_it_in_the_song_and_key_in_front_of_the_musician(self):
         state = self._linked_bossa_take()
         state.pop(ctx.BOUND_KEY)

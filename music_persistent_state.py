@@ -758,6 +758,8 @@ _PERSIST_KEYS: tuple[str, ...] = (
     "_mt_session_detached",
     # 12-14: the project the workspace is bound to and the song + key it was bound in.
     "_mt_session_bound_project",
+    # 12-17: instruments recorded since that project was opened, with their song + key.
+    "_mt_session_new_takes",
     "guitar_capo_enabled",
     "guitar_capo_sounding_key",
     "guitar_capo_shape_key",
