@@ -14,43 +14,48 @@ from __future__ import annotations
 import html
 from typing import Any, Mapping
 
-from multitrack_stem_analysis import BLEED_NOTE_GENERAL, SECTION_BAND_TITLE, SECTION_INDIVIDUAL_TITLE
+from multitrack_stem_analysis import SECTION_BAND_TITLE, SECTION_INDIVIDUAL_TITLE
 
 _MEASURE_LABELS = {
-    "tuning_offset_cents": ("average tuning offset", " cents"),
+    "tempo_difference_pct": ("tempo against the recording", "%"),
+    "tempo_change_pct": ("tempo change through the take", "%"),
+    "on_beat_spread_ms": ("spread of notes on the beat", " ms"),
+    "tuning_offset_cents": ("average tuning", " cents"),
+    "held_note_wobble_cents": ("movement inside held notes", " cents"),
     "clear_notes": ("clear notes", ""),
-    "held_note_wobble_cents": ("held-note wobble", " cents"),
-    "volume_range_db": ("volume range", " dB"),
     "phrases": ("phrases", ""),
     "hits": ("hits", ""),
-    "drift_pct": ("tempo change", "%"),
-    "jitter_pct": ("hit spacing variation", "%"),
-    "grid_dev_ms": ("distance from the beat", " ms"),
     "hit_level_spread_db": ("accent range", " dB"),
 }
-_SCORE_LABELS = {"pitch": "Tuning", "pulse": "Pulse", "groove": "Groove"}
+_SIGNED = {"tempo_difference_pct", "tempo_change_pct", "tuning_offset_cents"}
 
 
 def _esc(value: Any) -> str:
     return html.escape(str(value if value is not None else ""))
 
 
-def _measures_line(measures: Mapping[str, Any], scores: Mapping[str, Any]) -> str:
+def _details(entry: Mapping[str, Any]) -> str:
+    """Numbers, what was not judged and the microphone note: one click away, never in the main text."""
     bits: list[str] = []
-    for key, val in (scores or {}).items():
-        label = _SCORE_LABELS.get(str(key), str(key).title())
-        bits.append(f"{label} {_esc(val)}/100")
+    measures = entry.get("measures") or {}
     for key, (label, unit) in _MEASURE_LABELS.items():
-        if key in (measures or {}) and measures[key] not in (None, ""):
-            val = measures[key]
-            if isinstance(val, float) and val.is_integer():
-                val = int(val)
-            if key == "tuning_offset_cents" and isinstance(val, (int, float)) and val > 0:
-                val = f"+{val}"
-            bits.append(f"{label} {_esc(val)}{unit}")
-    if not bits:
+        val = measures.get(key)
+        if not isinstance(val, (int, float)):
+            continue
+        val = int(val) if float(val).is_integer() else val
+        bits.append(f"{label} {'+' if key in _SIGNED and val > 0 else ''}{_esc(val)}{unit}")
+    lines = []
+    if bits:
+        lines.append("Measured: " + " · ".join(bits) + ".")
+    skipped = [str(x) for x in (entry.get("not_judged") or []) if str(x).strip()]
+    if skipped:
+        lines.append("Not judged: " + _esc("; ".join(skipped)) + ".")
+    if str(entry.get("bleed_note") or "").strip():
+        lines.append(_esc(entry["bleed_note"]))
+    if not lines:
         return ""
-    return f"<p class='ra-muted' style='font-size:0.78rem'>Details: {' · '.join(bits)}</p>"
+    return ("<details class='ra-stem-details'><summary class='ra-muted' style='font-size:0.8rem;cursor:pointer'>"
+            "Details</summary><p class='ra-muted' style='font-size:0.8rem'>" + "<br>".join(lines) + "</p></details>")
 
 
 def _instrument_card(entry: Mapping[str, Any]) -> str:
@@ -61,30 +66,25 @@ def _instrument_card(entry: Mapping[str, Any]) -> str:
     if status in ("excluded", "unavailable"):
         return (f"<div class='ra-stem-card ra-stem-{_esc(status)}'><h4 style='margin:10px 0 4px'>{heading}</h4>"
                 f"<p class='ra-muted'>{_esc(entry.get('note') or '')}</p></div>")
-    findings = "".join(f"<li>{_esc(x)}</li>" for x in (entry.get("findings") or []) if str(x).strip())
-    focus_items = []
+    items = [f"<li>{_esc(x)}</li>" for x in (entry.get("well") or []) if str(x).strip()]
+    for row in entry.get("improve") or []:
+        if isinstance(row, Mapping) and str(row.get("what") or "").strip():
+            how = str(row.get("how") or "").strip()
+            items.append(f"<li><strong>Work on:</strong> {_esc(row['what'])}" + (f" {_esc(how)}" if how else "") + "</li>")
+    for row in entry.get("harmony") or []:
+        if str(row).strip():
+            items.append(f"<li>{_esc(row)}</li>")
     for fn in entry.get("focus_notes") or []:
         if not isinstance(fn, Mapping):
             continue
-        note = str(fn.get("note") or "").strip()
-        drill = str(fn.get("drill") or "").strip()
-        if not note and not drill:
-            continue
-        text = f"<li><strong>{_esc(fn.get('focus') or 'Focus')}:</strong> {_esc(note)}"
-        if drill:
-            text += f" <span class='ra-muted'>Try: {_esc(drill)}</span>"
-        focus_items.append(text + "</li>")
-    focus_html = ("<p style='margin:6px 0 2px'><strong>Your Practice Focus</strong></p><ul>"
-                  + "".join(focus_items) + "</ul>") if focus_items else ""
-    tip = str(entry.get("tip") or "").strip()
-    tip_html = f"<p style='margin:4px 0'><strong>Practice idea:</strong> {_esc(tip)}</p>" if tip else ""
-    bleed = str(entry.get("bleed_note") or "").strip()
-    bleed_html = f"<p class='ra-muted'>{_esc(bleed)}</p>" if bleed else ""
-    return (
-        f"<div class='ra-stem-card'><h4 style='margin:10px 0 4px'>{heading}</h4>"
-        f"<ul>{findings}</ul>{focus_html}{tip_html}{bleed_html}"
-        f"{_measures_line(entry.get('measures') or {}, entry.get('scores') or {})}</div>"
-    )
+        note, drill = str(fn.get("note") or "").strip(), str(fn.get("drill") or "").strip()
+        if note or drill:
+            items.append(f"<li><strong>{_esc(fn.get('focus') or 'Focus')}:</strong> {_esc(note)}"
+                         + (f" <em>Try this:</em> {_esc(drill)}" if drill else "") + "</li>")
+    if not items:
+        items = ["<li>This recording did not give enough clear evidence for specific feedback.</li>"]
+    return (f"<div class='ra-stem-card'><h4 style='margin:10px 0 4px'>{heading}</h4>"
+            f"<ul>{''.join(items)}</ul>{_details(entry)}</div>")
 
 
 def render_stem_sections_html(stem: Mapping[str, Any] | None) -> str:
@@ -99,26 +99,19 @@ def render_stem_sections_html(stem: Mapping[str, Any] | None) -> str:
                 f"<p class='ra-muted' style='margin:0'>{_esc(reason)}</p></div>")
 
     cards = "".join(_instrument_card(e) for e in (stem.get("instruments") or []) if isinstance(e, Mapping))
-    individual = (
-        f"<div class='ra-card ra-stem-individual' style='margin-bottom:14px'>"
-        f"<h3>{_esc(SECTION_INDIVIDUAL_TITLE)}</h3>"
-        f"<p class='ra-muted'>Each instrument here was listened to on its own, from the recording you made of it "
-        f"in Multitrack - not from the finished mix. {_esc(BLEED_NOTE_GENERAL)}</p>"
-        f"{cards}</div>"
-    )
     ens = stem.get("ensemble") if isinstance(stem.get("ensemble"), Mapping) else {}
     ens_items = "".join(f"<li>{_esc(x)}</li>" for x in (ens.get("findings") or []) if str(x).strip())
-    backing = ("your finished mix includes the backing track, which is not part of these measures"
-               if stem.get("include_backing") else "your finished mix has no backing track")
-    band = (
-        f"<div class='ra-card ra-stem-band' style='margin-bottom:14px'>"
-        f"<h3>{_esc(SECTION_BAND_TITLE)}</h3>"
+    if not ens_items:
+        ens_items = "<li>The parts did not give enough clear evidence about playing together.</li>"
+    backing = " The backing track is not part of these comments." if stem.get("include_backing") else ""
+    return (
+        f"<div class='ra-card ra-stem-individual' style='margin-bottom:14px'><h3>{_esc(SECTION_INDIVIDUAL_TITLE)}</h3>"
+        f"{cards}</div>"
+        f"<div class='ra-card ra-stem-band' style='margin-bottom:14px'><h3>{_esc(SECTION_BAND_TITLE)}</h3>"
         f"<ul>{ens_items}</ul>"
-        f"<p class='ra-muted'>Shared timing, balance and space are measured from your separate recordings, placed "
-        f"and balanced exactly as in your finished mix, with muted parts left out ({_esc(backing)}). The summary, "
-        f"scores and sections below come from the finished mix itself.</p></div>"
+        f"<p class='ra-muted' style='font-size:0.8rem'>Measured from your separate recordings, placed and balanced as in "
+        f"your finished mix.{backing}</p></div>"
     )
-    return individual + band
 
 
 __all__ = ["render_stem_sections_html"]

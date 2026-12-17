@@ -3,11 +3,13 @@
 Every layer is placed on the song's timeline exactly as the finished mix placed it (the take placement
 rule) and weighted by its mixer gain, then four things are measured once for the whole band:
 
-* **shared pulse** - each melodic part's note starts against the drums (or, with no drums, against the
-  beat grid at the recording's tempo): ahead, behind or locked in, and whether it drifts apart;
-* **balance** - each part's level at its actual mixer gain: who dominates, who is hard to hear;
-* **space** - how often two lead parts sound at the same time versus taking turns;
+* **shared pulse** - every player's own time (``multitrack_time_feel``) compared with the others': who holds
+  it, who moves away and where. Playing a little behind or ahead of the beat is a feel, not a mistake;
+* **balance** - how loud each part sounds at its mixer gain (a listening-weighted level): who covers whom;
+* **space** - whether two lead lines share a rhythm, take turns, or are both busy at the same moment;
 * **dynamic shape** - whether the band builds, fades or stays at one level.
+
+The limits come from real performances and controlled recordings (docs/ENSEMBLE_COACHING_CALIBRATION.md).
 
 Also holds the small signal helpers the per-instrument analysis shares (decode, loudness envelope,
 note-start detection, activity). numpy only - no network, no paid AI, deterministic.
@@ -179,59 +181,70 @@ def place(arr: np.ndarray, placement_sec: float, hop_sec: float = HOP_SEC) -> tu
 
 
 # --------------------------------------------------------------------------- per-stem signal summary
-def stem_signal(stem: Mapping[str, Any]) -> dict[str, Any]:
-    """Decode one separate recording and summarise it on the song timeline (no audio kept)."""
+def _listening_level(y: np.ndarray, sr: int) -> float | None:
+    """How loud the part sounds while it plays (dB): the louder 400 ms moments, low rumble counted less."""
+    if y.size < sr // 2:
+        return None
+    x = y
+    try:
+        from scipy.signal import butter, sosfilt
+
+        x = sosfilt(butter(2, 110.0, "highpass", fs=sr, output="sos"), y)
+    except Exception:
+        pass
+    block = max(1, int(0.4 * sr))
+    hop = max(1, block // 2)
+    csum = np.concatenate([[0.0], np.cumsum(x * x)])
+    starts = np.arange(0, max(1, x.size - block), hop)
+    power = (csum[np.minimum(starts + block, x.size)] - csum[starts]) / block
+    top = float(np.percentile(power, 98))
+    playing = power[power > top * 1e-3]               # the part's own rests do not make it "quiet"
+    if top <= 1e-12 or playing.size == 0:
+        return None
+    return float(10.0 * np.log10(np.mean(np.sort(playing)[playing.size // 2:])))
+
+
+def stem_signal(stem: Mapping[str, Any], *, pitch: bool = True) -> dict[str, Any]:
+    """Decode one separate recording ONCE and keep everything the coaching needs from it (no audio kept).
+
+    For a lead instrument this includes its pitch track: the intonation figures Upload Analysis uses and the
+    list of notes played. Chords, drums and bass are never run through a one-note-at-a-time pitch tracker.
+    """
+    instrument = str(stem.get("instrument") or "")
+    kind = instrument_kind(instrument)
     y, sr = decode_mono(stem.get("audio_bytes") or b"", str(stem.get("filename") or "take.wav"))
     env = envelope(y, sr)
     placement = float(stem.get("placement_sec") or 0.0)
     gain = float(stem.get("gain") if stem.get("gain") is not None else 1.0)
     on = onset_times(env)
+    notes: list[dict[str, float]] = []
+    tuning: dict[str, Any] = {}
+    if pitch and kind == "lead" and y.size:
+        from multitrack_stem_notes import lead_notes
+
+        notes, tuning = lead_notes(y, sr, instrument, env, on)
+        if len(notes) >= 8:
+            on = np.asarray([n["t"] for n in notes])  # slurred notes have no attack of their own to find
     return {
-        "name": str(stem.get("name") or stem.get("instrument") or ""),
-        "instrument": str(stem.get("instrument") or ""),
-        "kind": instrument_kind(str(stem.get("instrument") or "")),
-        "env": env,
+        "name": str(stem.get("name") or instrument),
+        "instrument": instrument,
+        "kind": kind,
+        "env": env.astype(np.float32),
         "onsets": on,  # take time
         "song_onsets": on + placement,
+        "notes": notes,
+        "tuning": tuning,
         "placement_sec": placement,
         "gain": gain,
+        "level_db": _listening_level(y, sr),
         "duration": float(len(y) / sr) if sr else 0.0,
     }
 
 
 # --------------------------------------------------------------------------- ensemble measures
-def _match_offsets(onsets: np.ndarray, ref: np.ndarray, window: float) -> tuple[np.ndarray, np.ndarray]:
-    """Signed offset (onset - nearest reference) for onsets within ``window``; returns (times, offsets)."""
-    if onsets.size == 0 or ref.size == 0:
-        return np.zeros(0), np.zeros(0)
-    ref = np.sort(ref)
-    idx = np.clip(np.searchsorted(ref, onsets), 1, ref.size - 1) if ref.size > 1 else np.zeros(onsets.size, int)
-    if ref.size > 1:
-        left = ref[idx - 1]
-        right = ref[idx]
-        nearest = np.where(np.abs(onsets - left) <= np.abs(onsets - right), left, right)
-    else:
-        nearest = np.full(onsets.size, ref[0])
-    off = onsets - nearest
-    keep = np.abs(off) <= window
-    return onsets[keep], off[keep]
-
-
-def _grid(bpm: float, start: float, end: float, *, phase: float = 0.0, per_beat: int = 2) -> np.ndarray:
-    step = 60.0 / float(bpm) / per_beat
-    if step <= 0 or end <= start:
-        return np.zeros(0)
-    k0 = int(np.floor((start - phase) / step)) - 1
-    k1 = int(np.ceil((end - phase) / step)) + 1
-    return phase + step * np.arange(k0, k1 + 1)
-
-
-def _fit_phase(onsets: np.ndarray, step: float) -> float:
-    if onsets.size == 0 or step <= 0:
-        return 0.0
-    ang = 2 * np.pi * (onsets % step) / step
-    mean = np.angle(np.mean(np.exp(1j * ang)))
-    return float((mean / (2 * np.pi)) * step) % step
+def clock(seconds: float) -> str:
+    seconds = max(0, int(round(float(seconds))))
+    return f"{seconds // 60}:{seconds % 60:02d}"
 
 
 def _join(names: Sequence[str]) -> str:
@@ -241,87 +254,101 @@ def _join(names: Sequence[str]) -> str:
     return ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def shared_pulse(signals: list[dict[str, Any]], *, bpm: float | None) -> dict[str, Any]:
-    """Each non-drum part against the drums, or against the beat grid when there are no drums."""
-    drums = [s for s in signals if s["kind"] == "drums" and s["song_onsets"].size >= 6]
-    others = [s for s in signals if s["kind"] != "drums" and s["song_onsets"].size >= 4]
-    findings: list[str] = []
+def _say(level: str, beginner: str, intermediate: str, advanced: str) -> str:
+    return {"Beginner": beginner, "Advanced": advanced}.get(level, intermediate)
+
+
+def _tempo_at(feel: Any, t: float) -> float:
+    track = feel.tempo_track
+    return float(np.interp(t, [x[0] for x in track], [x[1] for x in track])) if track else 0.0
+
+
+def shared_pulse(signals: list[dict[str, Any]], *, bpm: float | None, level: str = "Intermediate") -> dict[str, Any]:
+    """Every player's own time, compared with the drums' (or, with no drums, with the recording's tempo)."""
+    from multitrack_time_feel import time_feel
+
+    findings: list[dict[str, Any]] = []
     parts: list[dict[str, Any]] = []
-    if not others:
-        return {"reference": "", "findings": findings, "parts": parts}
-    if drums:
-        ref = np.sort(np.concatenate([d["song_onsets"] for d in drums]))
-        ref_name = "the drums"
-        unit = float(np.median(np.diff(ref))) if ref.size > 2 else 0.25
-    elif bpm:
-        step = 60.0 / float(bpm) / 2
-        allon = np.concatenate([s["song_onsets"] for s in others])
-        phase = _fit_phase(allon, step)
-        ref = _grid(float(bpm), float(allon.min()), float(allon.max()), phase=phase)
-        ref_name = "the beat"
-        unit = step
-    else:
-        return {"reference": "", "findings": ["Shared timing was not measured: there are no drums and the "
-                                              "recording's tempo is not known."], "parts": parts}
-    window = min(0.12, max(0.04, 0.45 * unit))
+    for s in signals:
+        s.setdefault("feel", time_feel(s["song_onsets"], bpm))
+    clear = [s for s in signals if s["feel"].ok and s["feel"].confident]
+    drums = [s for s in clear if s["kind"] == "drums"]
+    leader = max(drums, key=lambda s: s["feel"].notes) if drums else None
+    others = [s for s in clear if s is not leader]
+    unclear = [s["name"] for s in signals if s not in clear]
+    ref_name = leader["name"] if leader else "the recording's tempo"
+    together: list[str] = []
     for s in others:
-        times, off = _match_offsets(s["song_onsets"], ref, window)
-        if off.size < 4:
-            continue
-        med_ms = float(np.median(off) * 1000.0)
-        spread_ms = float(np.median(np.abs(off - np.median(off))) * 1000.0)
-        mid = float(np.median(times))
-        first = off[times <= mid]
-        second = off[times > mid]
-        f_ms = float(np.median(np.abs(first)) * 1000.0) if first.size else 0.0
-        s_ms = float(np.median(np.abs(second)) * 1000.0) if second.size else 0.0
-        parts.append({"name": s["name"], "offset_ms": round(med_ms, 1), "spread_ms": round(spread_ms, 1),
-                      "first_half_ms": round(f_ms, 1), "second_half_ms": round(s_ms, 1), "notes": int(off.size)})
-        if s_ms - f_ms > 25.0:
-            findings.append(f"{s['name']} and {ref_name} drift apart in the second half - listen back to where "
-                            "you stop feeling the same pulse.")
-        elif med_ms < -20.0:
-            findings.append(f"{s['name']} tends to play ahead of {ref_name} (about {abs(med_ms):.0f} ms early) - "
-                            "relax into the beat.")
-        elif med_ms > 20.0:
-            findings.append(f"{s['name']} sits behind {ref_name} (about {med_ms:.0f} ms late) - fine as a "
-                            "laid-back feel if it is on purpose; otherwise lean forward.")
+        f = s["feel"]
+        times = np.asarray([t for t, _ in f.tempo_track])
+        base = np.asarray([_tempo_at(leader["feel"], t) if leader else 0.0 for t in times])
+        gap = np.asarray([v for _, v in f.tempo_track]) - base
+        limit = 2.5 if s["kind"] != "lead" else 3.5
+        apart = np.abs(gap) >= limit
+        row: dict[str, Any] = {"name": s["name"], "tempo_gap_pct": round(float(np.median(gap)), 1) if gap.size else 0.0}
+        if f.offset_ms is not None and leader is not None and leader["feel"].offset_ms is not None:
+            row["offset_ms"] = round(f.offset_ms - leader["feel"].offset_ms, 1)
+        parts.append(row)
+        if gap.size >= 3 and apart.mean() >= 0.3:
+            k = int(np.flatnonzero(apart)[0])
+            ahead = float(np.median(gap[apart])) > 0
+            where = clock(times[k])
+            findings.append({"good": False, "weight": 3.0, "text": _say(
+                level,
+                f"{s['name']} and {ref_name} come apart from about {where}. Listen to each other there.",
+                f"{s['name']} moves {'ahead of' if ahead else 'behind'} {ref_name} from about {where}. Loop that "
+                "spot together until it feels like one beat.",
+                f"From about {where}, {s['name']} runs {'faster' if ahead else 'slower'} than {ref_name} "
+                f"(about {abs(float(np.median(gap[apart]))):.0f}%). Decide who leads the time there, and follow them.")})
         else:
-            findings.append(f"{s['name']} locks in with {ref_name}.")
-    return {"reference": ref_name, "findings": findings, "parts": parts}
+            together.append(s["name"])
+            off = row.get("offset_ms")
+            if level != "Beginner" and off is not None and 80.0 <= abs(off) <= 180.0:
+                findings.append({"good": True, "weight": .8, "text": (
+                    f"{s['name']} plays a little {'behind' if off > 0 else 'ahead of'} {ref_name}. That is a feel, not "
+                    "a mistake - keep it if you meant it.")})
+    if together and (leader is not None or len(together) > 1):
+        names = _join(together + ([leader["name"]] if leader else []))
+        findings.append({"good": True, "weight": 2.5, "text": _say(
+            level, f"{names} kept the same beat.", f"{names} held the same pulse through the take.",
+            f"{names} shared one time feel from start to finish.")})
+    return {"reference": ref_name if (leader or others) else "", "findings": findings, "parts": parts,
+            "not_judged": unclear}
 
 
 def _level_db(s: dict[str, Any]) -> float | None:
-    env = s["env"]
-    if env.size == 0:
-        return None
-    mask = activity_mask(env)
-    if not mask.any():
-        return None
-    rms = float(np.sqrt(np.mean(env[mask] ** 2)))
-    g = max(float(s["gain"]), 1e-6)
-    return float(20.0 * np.log10(max(rms * g, 1e-9)))
+    v = s.get("level_db")
+    return None if v is None else float(v) + 20.0 * float(np.log10(max(float(s["gain"]), 1e-6)))
 
 
-def balance(signals: list[dict[str, Any]]) -> dict[str, Any]:
-    """Levels at the actual mixer gains (while each part is playing)."""
-    levels = [(s["name"], _level_db(s)) for s in signals]
-    levels = [(n, v) for n, v in levels if v is not None]
-    findings: list[str] = []
-    if len(levels) < 2:
-        return {"levels_db": {n: round(v, 1) for n, v in levels}, "findings": findings}
-    ranked = sorted(levels, key=lambda x: x[1], reverse=True)
-    top_name, top = ranked[0]
-    second_name, second = ranked[1]
-    if top - second > 8.0:
-        findings.append(f"{top_name} is much louder than everyone else in the finished mix (about "
-                        f"{top - second:.0f} dB above {second_name}) - bring it down or the others up.")
-    quiet = [n for n, v in ranked[1:] if top - v > 15.0]
-    if quiet:
-        findings.append(f"{_join(quiet)} {'is' if len(quiet) == 1 else 'are'} hard to hear next to {top_name}.")
-    if not findings:
-        findings.append("The instruments sit at similar levels - nobody is buried.")
-    return {"levels_db": {n: round(v - top, 1) for n, v in ranked}, "findings": findings}
+def balance(signals: list[dict[str, Any]], *, level: str = "Intermediate") -> dict[str, Any]:
+    """How loud each part sounds at its actual mixer gain. A lead may sit on top; nobody should vanish."""
+    rows = [(s["name"], _level_db(s), s["kind"]) for s in signals]
+    rows = [r for r in rows if r[1] is not None]
+    findings: list[dict[str, Any]] = []
+    ranked = sorted(rows, key=lambda x: x[1], reverse=True)
+    if len(ranked) >= 2:
+        (top_name, top, top_kind), (_, second, _) = ranked[0], ranked[1]
+        if top - second > (12.0 if top_kind == "lead" else 9.0):
+            findings.append({"good": False, "weight": 2.5, "text": _say(
+                level, f"{top_name} covers the others. Turn it down a little in the mixer.",
+                f"{top_name} is much louder than the others. Turn it down, or bring the others up.",
+                f"{top_name} sits far on top of the mix, so the detail in the other parts is lost. Bring it down "
+                "until you can follow every part.")})
+        quiet = [n for n, v, _ in ranked[1:] if top - v > 16.0]
+        if quiet:
+            names = _join(quiet)
+            be = "is" if len(quiet) == 1 else "are"
+            findings.append({"good": False, "weight": 2.0, "text": _say(
+                level, f"{names} {be} hard to hear. Turn {'it' if len(quiet) == 1 else 'them'} up a little.",
+                f"{names} {be} hard to hear next to {top_name}. Raise {'it' if len(quiet) == 1 else 'them'} in the mixer.",
+                f"{names} {be} buried under {top_name}. Raise {'it' if len(quiet) == 1 else 'them'}, or thin out "
+                f"{top_name} where they play together.")})
+        if not findings:
+            findings.append({"good": True, "weight": 1.5, "text": _say(
+                level, "You can hear everyone in the mix.", "The instruments are well balanced - nobody is buried.",
+                "The balance is clear: every part can be followed.")})
+    return {"levels_db": {n: round(v - ranked[0][1], 1) for n, v, _ in ranked}, "findings": findings}
 
 
 def _song_mask(s: dict[str, Any], length: int) -> np.ndarray:
@@ -334,87 +361,122 @@ def _song_mask(s: dict[str, Any], length: int) -> np.ndarray:
     return out
 
 
-def space(signals: list[dict[str, Any]]) -> dict[str, Any]:
-    """How often two lead parts sound at once (simultaneous activity) versus taking turns."""
+def _busy_spans(a: dict[str, Any], b: dict[str, Any], *, width: float = 4.0) -> tuple[list[float], int, int]:
+    """(starts of the spans where both lines are busy with different rhythms, spans shared, spans in step)."""
+    x, y = np.asarray(a["song_onsets"]), np.asarray(b["song_onsets"])
+    if x.size < 8 or y.size < 8:
+        return [], 0, 0
+    busy: list[float] = []
+    shared = unison = 0
+    for t in np.arange(max(x.min(), y.min()), min(x.max(), y.max()), width):
+        p, q = x[(x >= t) & (x < t + width)], y[(y >= t) & (y < t + width)]
+        if p.size < 3 or q.size < 3:
+            continue
+        shared += 1
+        few, many = (p, q) if p.size <= q.size else (q, p)
+        in_step = float(np.mean(np.min(np.abs(few[:, None] - many[None, :]), axis=1) <= .06))
+        if in_step >= .7 and few.size >= .6 * many.size:
+            unison += 1
+        elif few.size / width >= 2.5:
+            busy.append(float(t))
+    return busy, shared, unison
+
+
+def space(signals: list[dict[str, Any]], *, level: str = "Intermediate") -> dict[str, Any]:
+    """Two lead lines: playing in harmony, trading, supporting each other - or both busy at once."""
     leads = [s for s in signals if s["kind"] == "lead"]
     pairs: list[dict[str, Any]] = []
-    findings: list[str] = []
+    findings: list[dict[str, Any]] = []
     if len(leads) < 2:
         return {"pairs": pairs, "findings": findings}
-    length = max(int(round(s["placement_sec"] / HOP_SEC)) + s["env"].size for s in leads)
-    length = max(length, 1)
+    length = max(1, max(int(round(s["placement_sec"] / HOP_SEC)) + s["env"].size for s in leads))
     masks = {id(s): _song_mask(s, length) for s in leads}
     for i in range(len(leads)):
         for j in range(i + 1, len(leads)):
-            a, b = masks[id(leads[i])], masks[id(leads[j])]
-            denom = min(int(a.sum()), int(b.sum()))
+            a, b = leads[i], leads[j]
+            ma, mb = masks[id(a)], masks[id(b)]
+            denom = min(int(ma.sum()), int(mb.sum()))
             if denom <= 0:
                 continue
-            overlap = float((a & b).sum() / denom)
-            pair = {"a": leads[i]["name"], "b": leads[j]["name"], "overlap": round(overlap, 2)}
-            pairs.append(pair)
-            if overlap >= 0.6:
-                findings.append(f"{pair['a']} and {pair['b']} play at the same time for most of the take - two lead "
-                                "lines can crowd each other; try trading phrases, or one playing softly underneath.")
-            elif overlap <= 0.3:
-                findings.append(f"{pair['a']} and {pair['b']} take turns well - they leave each other space.")
-            else:
-                findings.append(f"{pair['a']} and {pair['b']} share some phrases and leave space in others.")
+            overlap = float((ma & mb).sum() / denom)
+            busy, shared, unison = _busy_spans(a, b)
+            pairs.append({"a": a["name"], "b": b["name"], "overlap": round(overlap, 2), "busy_spans": len(busy)})
+            both = f"{a['name']} and {b['name']}"
+            if shared and unison / shared >= .5:
+                findings.append({"good": True, "weight": 1.4, "text": _say(
+                    level, f"{both} play the same rhythm together.", f"{both} play together in the same rhythm, "
+                    "like one section.", f"{both} phrase as a section: the rhythms line up.")})
+            elif len(busy) >= 2 and len(busy) >= .3 * max(1, shared):
+                where = clock(busy[0])
+                findings.append({"good": False, "weight": 1.8, "text": _say(
+                    level, f"{both} both play many notes at the same time (listen at {where}). Try taking turns.",
+                    f"{both} are both busy at the same moment, for example at {where}. Trade phrases, or let one "
+                    "hold long notes.",
+                    f"Two active lines compete from about {where}. Let one carry the idea while the other answers it or "
+                    "holds long notes.")})
+            elif overlap <= 0.35:
+                findings.append({"good": True, "weight": 1.6, "text": _say(
+                    level, f"{both} take turns. That sounds clear.", f"{both} take turns well and leave each other space.",
+                    f"{both} converse: each leaves room for the other's phrases.")})
+            elif level != "Beginner":
+                findings.append({"good": True, "weight": .7, "text": f"{both} overlap without getting in each other's way."})
     return {"pairs": pairs, "findings": findings}
 
 
-def dynamic_shape(signals: list[dict[str, Any]]) -> dict[str, Any]:
-    """The band's combined loudness over the take, at the mixer gains: builds, fades or level."""
+def dynamic_shape(signals: list[dict[str, Any]], *, level: str = "Intermediate") -> dict[str, Any]:
+    """The band's combined loudness over the take, at the mixer gains. Staying level is a choice, not a fault."""
     if not signals:
         return {"findings": []}
     length = max(int(round(max(0.0, s["placement_sec"]) / HOP_SEC)) + s["env"].size for s in signals)
-    if length < 40:
+    if length * HOP_SEC < 20.0:
         return {"findings": []}
     total = np.zeros(length)
     for s in signals:
-        arr, start = place(s["env"] * float(s["gain"]), s["placement_sec"])
+        arr, start = place(np.asarray(s["env"], dtype=np.float64) * float(s["gain"]), s["placement_sec"])
         end = min(length, start + arr.size)
         total[start:end] += arr[: end - start] ** 2
-    total = np.sqrt(total)
-    active = np.flatnonzero(total > (np.max(total) * 0.03))
+    active = np.flatnonzero(total > (np.max(total) * 1e-3))
     if active.size < 40:
         return {"findings": []}
     seg = total[active[0]: active[-1] + 1]
-    quarters = [q for q in np.array_split(seg, 4) if q.size]
-    levels = [float(20 * np.log10(max(np.sqrt(np.mean(q ** 2)), 1e-9))) for q in quarters]
-    change = levels[-1] - levels[0]
-    spread = max(levels) - min(levels)
+    levels = [float(10 * np.log10(max(float(np.mean(q)), 1e-12))) for q in np.array_split(seg, 4)]
+    change, spread = levels[-1] - levels[0], max(levels) - min(levels)
+    rows: list[dict[str, Any]] = []
     if change >= 3.0:
-        line = "The band builds through the take - it ends stronger than it starts."
+        rows.append({"good": True, "weight": 1.3, "text": _say(
+            level, "The band gets stronger towards the end. That is exciting.",
+            "The band builds through the take and ends stronger than it starts.",
+            "The performance has a clear arc: it builds to the end.")})
     elif change <= -3.0:
-        line = "The band gets quieter towards the end - fine for a fade, otherwise keep the energy up."
-    elif spread < 2.0:
-        line = "The band stays at one level the whole way - plan a build or a softer section for contrast."
-    else:
-        line = "The band's level moves between sections and comes back to where it started."
-    return {"quarters_db": [round(v - max(levels), 1) for v in levels], "findings": [line]}
+        rows.append({"good": True, "weight": .6, "text": _say(
+            level, "The band gets softer towards the end.", "The band gets softer towards the end - fine for a fade.",
+            "The energy comes down towards the end. Keep it if the ending is meant to settle.")})
+    elif spread < 1.5 and level != "Beginner":
+        rows.append({"good": False, "weight": .6, "text": (
+            "The band stays at one volume the whole way. Try one softer section, so the next one has somewhere to grow.")})
+    return {"quarters_db": [round(v - max(levels), 1) for v in levels], "findings": rows}
 
 
-def ensemble_measures(signals: list[dict[str, Any]], *, bpm: float | None = None) -> dict[str, Any]:
-    """All four band measures from the per-stem signal summaries (only parts in the finished mix)."""
-    pulse = shared_pulse(signals, bpm=bpm)
-    bal = balance(signals)
-    spc = space(signals)
-    shape = dynamic_shape(signals)
-    return {
-        "shared_pulse": pulse,
-        "balance": bal,
-        "space": spc,
-        "dynamic_shape": shape,
-        "findings": list(pulse["findings"]) + list(bal["findings"]) + list(spc["findings"])
-        + list(shape["findings"]),
-    }
+def ensemble_measures(signals: list[dict[str, Any]], *, bpm: float | None = None,
+                      level: str = "Intermediate") -> dict[str, Any]:
+    """All band measures from the per-stem summaries (only parts in the finished mix), most useful first."""
+    pulse = shared_pulse(signals, bpm=bpm, level=level)
+    bal = balance(signals, level=level)
+    spc = space(signals, level=level)
+    shape = dynamic_shape(signals, level=level)
+    rows = sorted(pulse["findings"] + bal["findings"] + spc["findings"] + shape["findings"], key=lambda r: -r["weight"])
+    keep = {"Beginner": (1, 1), "Advanced": (2, 3)}.get(level, (2, 2))
+    good = [r["text"] for r in rows if r["good"]][: keep[0]]
+    work = [r["text"] for r in rows if not r["good"]][: keep[1]]
+    return {"shared_pulse": pulse, "balance": bal, "space": spc, "dynamic_shape": shape,
+            "well": good, "improve": work, "findings": good + work}
 
 
 __all__ = [
     "HOP_SEC",
     "activity_mask",
     "balance",
+    "clock",
     "decode_mono",
     "dynamic_shape",
     "ensemble_measures",

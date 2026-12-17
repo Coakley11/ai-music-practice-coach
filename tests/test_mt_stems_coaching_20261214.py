@@ -2,7 +2,7 @@
 
 Synthetic stems only (numpy -> PCM WAV bytes) with known properties:
 
-* steady drums vs drums that speed up;
+* steady, swung and busy drums vs drums that speed up, run fast or have no clear beat;
 * an in-tune flute vs a flute about 30 cents sharp; a tenor line;
 * two lead parts playing at the same time vs taking turns;
 * one part much louder at its mixer gain.
@@ -27,6 +27,7 @@ from unittest import mock
 import numpy as np
 
 import multitrack_stem_analysis as sa
+import multitrack_stem_coaching as sc
 import multitrack_stem_ensemble as se
 import multitrack_stem_manifest as sm
 
@@ -82,13 +83,32 @@ def notes(midis, *, cents: float = 0.0, starts=None, start: float = 0.2, dur: fl
 
 FLUTE_LINE = [69, 71, 73, 74, 76, 74, 73, 71, 69, 71]
 TENOR_LINE = [55, 57, 59, 60, 62, 60, 59, 57, 55, 57]
-STEADY = [0.5] * 24
-DRIFTING = list(np.linspace(0.5, 0.4, 24))
+STEADY = [0.5] * 60
+DRIFTING = list(np.linspace(0.5, 0.45, 60))          # about 10 % faster by the end
+SWING = [2 / 6, 1 / 6] * 60                          # long-short eighths at 120 BPM
+BUSY = ([0.5] * 4 + [0.25] * 8 + [0.125] * 16) * 8    # quarters, eighths and sixteenths in turn
+
+
+def steady_line(line, n=48, **kw):
+    """A melodic line in quarter notes at 120 BPM, with a rest at the end of every second bar."""
+    starts = [0.5 * i for i in range(n) if i % 8 != 7]
+    return notes([line[i % len(line)] for i in range(len(starts))], starts=starts, **kw)
 
 
 def item(slot, name, instrument, audio, *, volume=1.0, mute=False, solo=False, delay=0.0, timing=None):
     return {"slot": slot, "name": name, "instrument": instrument, "audio_bytes": audio, "filename": f"{slot}.wav",
             "volume": volume, "mute": mute, "solo": solo, "delay": delay, "timing": timing or {}}
+
+
+def drum_report(intervals, *, level="Intermediate", focuses=("Rhythm",), bpm=120):
+    sig = signal(drums(intervals), instrument="Drums")
+    return sc.coach_signal(sig, level=level, bpm=bpm, meter="4/4", focuses=list(focuses))
+
+
+def all_text(entry):
+    """Everything the musician reads about one instrument."""
+    rows = list(entry.get("well") or []) + [f"{i['what']} {i['how']}" for i in entry.get("improve") or []]
+    return " ".join(rows + [f"{n['note']} {n['drill']}" for n in entry.get("focus_notes") or []]).lower()
 
 
 def session_for(items, *, export_id="exp-1", bpm=120, changed=()):
@@ -183,34 +203,107 @@ class ManifestAtSend(unittest.TestCase):
 
 # --------------------------------------------------------------------------- drums: rhythm only
 class DrumsAreCoachedOnRhythmOnly(unittest.TestCase):
-    def _coach(self, intervals):
-        sig = signal(drums(intervals), instrument="Drums")
-        return sa.drum_coaching(sig, bpm=120, meter="4/4", focuses=["Rhythm", "Melody"])
+    def test_good_time_is_recognised_whatever_the_pattern(self):
+        for name, pattern in (("steady", STEADY), ("swing", SWING), ("quarters, eighths, sixteenths", BUSY)):
+            out = drum_report(pattern)
+            self.assertIn("steady", all_text(out), name)
+            for word in ("speed up", "slow down", "picks up", "drops", "early or late", "uneven"):
+                self.assertNotIn(word, all_text(out), name)
 
-    def test_steady_drums_hold_steady(self):
-        out = self._coach(STEADY)
-        text = " ".join(out["findings"]).lower()
-        self.assertIn("holds steady", text)
-        self.assertNotIn("speed up", text)
-        self.assertNotIn("slow down", text)
-        self.assertIn("tightly on the beat", text)
+    def test_drums_that_speed_up_are_told_where(self):
+        out = drum_report(DRIFTING)
+        self.assertIn("picks up", all_text(out))
+        self.assertRegex(all_text(out), r"from about \d:\d\d")
 
-    def test_drifting_drums_speed_up(self):
-        out = self._coach(DRIFTING)
-        text = " ".join(out["findings"]).lower()
-        self.assertIn("speed up", text)
-        self.assertGreater(out["measures"]["drift_pct"], 4.0)
+    def test_drums_faster_than_the_recording(self):
+        out = drum_report([0.5 / 1.03] * 100)
+        self.assertIn("ahead of the recording's tempo", all_text(out))
+
+    def test_hits_all_over_the_place(self):
+        rng = np.random.default_rng(5)
+        out = drum_report(list(rng.uniform(0.12, 0.6, 140)))
+        self.assertIn("do not settle on one clear beat", all_text(out))
+
+    def test_a_short_take_is_not_judged(self):
+        out = drum_report([0.5] * 8)
+        self.assertEqual(out["improve"], [])
+        self.assertTrue(any("too few clear hits" in x for x in out["not_judged"]))
 
     def test_drums_never_get_pitch(self):
         for intervals in (STEADY, DRIFTING):
-            out = self._coach(intervals)
-            self.assertNotIn("pitch", out["scores"])
+            out = drum_report(intervals, focuses=("Rhythm", "Melody"))
             for line in out["findings"]:
                 for word in PITCH_WORDS:
-                    # whole words: "accents" is not "cents"
-                    self.assertIsNone(re.search(rf"\b{word}", line.lower()), line)
+                    self.assertIsNone(re.search(rf"\b{word}", line.lower()), line)   # "accents" is not "cents"
             melody = [n for n in out["focus_notes"] if n["focus"] == "Melody"][0]
             self.assertIn("not judged from a drum recording", melody["note"])
+
+
+class LevelsChangeTheMusicNotTheEnglish(unittest.TestCase):
+    CHORD = re.compile(r"\b[A-G](?:b|#|♭|♯)?(?:maj|min|m|dim|sus)?[679]\b|ii.v|enclosure|chromatic|guide tone|altered", re.I)
+
+    def test_beginner_reads_little_and_no_theory(self):
+        from multitrack_focus_ideas import _BEGINNER_IDEAS, focus_exercise
+
+        for inst, focus in (("Tenor saxophone (Bb)", "Bebop Phrasing"), ("Flute", "Tone"), ("Piano", "Reharmonization"),
+                            ("Guitar", "Voice Leading"), ("Voice", "Vibrato"), ("Drums", "Fills"), ("Bass", "Walking Bass")):
+            what, how = focus_exercise(inst, focus, "Beginner", bpm=130)
+            self.assertTrue(what and how)
+            self.assertIsNone(self.CHORD.search(what + " " + how), (focus, what, how))
+        for what, how in _BEGINNER_IDEAS.values():
+            self.assertLess(max(len(x.split()) for x in re.split(r"[.?!:]", what + " " + how)), 19, (what, how))
+        out = drum_report(DRIFTING, level="Beginner")
+        self.assertLessEqual(len(out["well"]) + len(out["improve"]) + len(out["focus_notes"]), 3)
+
+    def test_a_chosen_focus_is_introduced_not_replaced(self):
+        from multitrack_focus_ideas import focus_exercise
+
+        what, how = focus_exercise("Tenor saxophone (Bb)", "Bebop Phrasing", "Beginner", bpm=130)
+        self.assertIn("Bebop", what)
+        self.assertIn("leave a little space", how)
+
+    def test_every_focus_has_three_different_levels(self):
+        from multitrack_focus_ideas import focus_exercise
+        from practice_setup_controls import FOCUS_OPTIONS_BY_INSTRUMENT
+
+        for inst, options in FOCUS_OPTIONS_BY_INSTRUMENT.items():
+            for focus in options:
+                texts = {focus_exercise(inst, focus, lv, bpm=120)[1] for lv in ("Beginner", "Intermediate", "Advanced")}
+                self.assertEqual(len(texts), 3, (inst, focus, texts))
+
+
+class RestsShapeAndFeelAreNotMistakes(unittest.TestCase):
+    def _lead(self, sig, level="Intermediate"):
+        return sc.coach_signal(sig, level=level, bpm=120, meter="4/4", focuses=[])
+
+    def _sig(self, levels, *, dur=0.4, gap=0.1, rest_every=8):
+        t, rows = 0.0, []
+        for i, lv in enumerate(levels):
+            rows.append({"t": t, "dur": dur, "midi": 60.0 + i % 5, "cents": 0.0, "wobble": 8.0, "level_db": float(lv)})
+            t += dur + gap + (0.5 if rest_every and i % rest_every == rest_every - 1 else 0.0)
+        on = np.asarray([r["t"] for r in rows])
+        return {"kind": "lead", "instrument": "Flute", "name": "Flute", "notes": rows, "tuning": {}, "onsets": on,
+                "song_onsets": on, "placement_sec": 0.0, "env": np.ones(10)}
+
+    def test_rests_are_phrasing(self):
+        self.assertIn("space between", all_text(self._lead(self._sig([-20] * 40))))
+
+    def test_a_crescendo_is_shape_not_unevenness(self):
+        out = self._lead(self._sig(np.linspace(-32, -14, 48)), "Advanced")
+        self.assertIn("volume follows the phrases", all_text(out))
+        self.assertNotIn("jump out", all_text(out))
+
+    def test_notes_that_jump_out_are_found(self):
+        rng = np.random.default_rng(2)
+        out = self._lead(self._sig(-22 + rng.choice([-11, 0, 11], 60)))
+        self.assertIn("jump out", all_text(out))
+        self.assertRegex(all_text(out), r"at \d:\d\d")
+
+    def test_no_place_to_breathe_only_for_wind_and_voice(self):
+        sig = self._sig([-20] * 60, rest_every=0, gap=0.05)
+        self.assertIn("without a rest", all_text(self._lead(sig)))
+        violin = dict(self._sig([-20] * 60, rest_every=0, gap=0.05), instrument="Violin")
+        self.assertNotIn("without a rest", all_text(self._lead(violin)))
 
 
 # --------------------------------------------------------------------------- the whole band, end to end
@@ -218,26 +311,30 @@ class DrumsAreCoachedOnRhythmOnly(unittest.TestCase):
 class EachInstrumentFollowsItsOwnRecording(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from recording_analysis import analyze_recording
+        cls.heard: list[tuple[str, bool]] = []
+        original = sa.stem_signal
 
-        cls.calls: list[str] = []
-
-        def counting(audio, filename, ctx):
-            cls.calls.append(ctx["instrument"])
-            assert ctx["recording_type"] == "Multitrack layer"
-            assert ctx["instruments"] == [ctx["instrument"]]
-            return analyze_recording(audio, filename, ctx)
+        def counting(layer, **kw):
+            sig = original(layer, **kw)
+            cls.heard.append((layer["instrument"], bool(sig["notes"])))
+            return sig
 
         cls.items = [
-            item("Extra layer", "Drums", "Drums", drums(STEADY), timing={"monitor_count": 1}),
-            item("Sax / winds", "Flute", "Flute", notes(FLUTE_LINE)),
-            item("Vocals", "Flute 2", "Flute", notes(FLUTE_LINE, cents=30.0, amp=0.28)),
-            item("Guitar", "Tenor", "Tenor saxophone (Bb)", notes(TENOR_LINE)),
+            item("Extra layer", "Drums", "Drums", drums(STEADY, start=0.0), timing={"monitor_count": 1}),
+            item("Sax / winds", "Flute", "Flute", steady_line(FLUTE_LINE)),
+            item("Vocals", "Flute 2", "Flute", steady_line(FLUTE_LINE, cents=30.0, amp=0.28)),
+            item("Guitar", "Tenor", "Tenor saxophone (Bb)", steady_line(TENOR_LINE)),
+            item("Other", "Guitar", "Guitar", steady_line(TENOR_LINE)),
             item("Piano / Keys", "Piano", "Piano", notes([60, 64, 67]), mute=True),
             item("Bass", "Bass", "Bass", notes([40, 43]), volume=0.9),
         ]
         cls.ss = session_for(cls.items, changed=("Bass",))
-        cls.out = sa.analyze_session_stems(cls.ss, CTX, export_id="exp-1", analyze_fn=counting)
+        cls.steps: list[tuple[float, str]] = []
+        with mock.patch.object(sa, "stem_signal", counting):
+            cls.out = sa.analyze_session_stems(cls.ss, CTX, export_id="exp-1",
+                                               progress=lambda d, t: cls.steps.append((d, t)))
+            cls.first = list(cls.heard)
+            cls.again = sa.analyze_session_stems(cls.ss, dict(CTX, level="Beginner"), export_id="exp-1")
         cls.by_name = {e["name"]: e for e in cls.out["instruments"]}
 
     def test_available_and_plain_data(self):
@@ -251,14 +348,34 @@ class EachInstrumentFollowsItsOwnRecording(unittest.TestCase):
         sharp = " ".join(self.by_name["Flute 2"]["findings"]).lower()
         self.assertIn("sharp", sharp)
         self.assertNotIn("sharp", in_tune)
-        self.assertIn("centred", in_tune)
+        self.assertIn("in tune", in_tune)
         self.assertNotIn("sharp", " ".join(self.by_name["Tenor"]["findings"]).lower())
 
-    def test_drift_never_appears_on_the_melodic_parts(self):
-        for name in ("Flute", "Flute 2", "Tenor"):
-            text = " ".join(self.by_name[name]["findings"]).lower()
-            self.assertNotIn("speed up", text)
-            self.assertNotIn("slow down", text)
+    def test_steady_parts_are_not_told_to_fix_their_time(self):
+        for name in ("Drums", "Flute", "Flute 2", "Tenor", "Guitar"):
+            text = all_text(self.by_name[name])
+            for word in ("picks up", "drops", "early or late", "ahead of the recording", "behind the recording"):
+                self.assertNotIn(word, text, name)
+
+    def test_the_same_recordings_are_not_listened_to_again(self):
+        self.assertEqual(self.heard, self.first, "a new level or focus reuses the measurements")
+        self.assertTrue(self.again["available"])
+        self.assertEqual(self.again["level"], "Beginner")
+
+    def test_progress_names_each_instrument_then_the_band(self):
+        texts = [t for _, t in self.steps]
+        self.assertIn("Listening to Drums (1 of 5)…", texts)
+        self.assertIn("Listening to Tenor (4 of 5)…", texts)
+        self.assertEqual(texts[-1], "Listening to the band together…")
+        self.assertEqual([d for d, _ in self.steps], sorted(d for d, _ in self.steps))
+
+    def test_chords_never_go_through_the_one_note_pitch_tracker(self):
+        self.assertIn(("Guitar", False), self.first)
+        self.assertIn(("Drums", False), self.first)
+        self.assertIn(("Flute", True), self.first)
+        guitar = self.by_name["Guitar"]
+        self.assertTrue(any("several notes sound at once" in x for x in guitar["not_judged"]))
+        self.assertNotIn("tune", " ".join(guitar["findings"]).lower())
 
     def test_each_instrument_uses_its_own_focus(self):
         self.assertEqual([n["focus"] for n in self.by_name["Flute"]["focus_notes"]], ["Tone"])
@@ -268,69 +385,105 @@ class EachInstrumentFollowsItsOwnRecording(unittest.TestCase):
     def test_drums_have_no_pitch_score_or_finding(self):
         drums_entry = self.by_name["Drums"]
         self.assertEqual(drums_entry["kind"], "drums")
-        self.assertNotIn("pitch", drums_entry["scores"])
+        self.assertNotIn("tuning_offset_cents", drums_entry["measures"])
         for line in drums_entry["findings"]:
             for word in PITCH_WORDS:
                 self.assertIsNone(re.search(rf"\b{word}", line.lower()), line)   # "accents" is not "cents"
-        self.assertNotIn("Drums", self.calls, "drums never go through the pitched analysis")
 
     def test_muted_layer_is_left_out(self):
         piano = self.by_name["Piano"]
         self.assertEqual(piano["status"], "excluded")
         self.assertIn("Not in your finished mix (muted)", piano["note"])
-        self.assertNotIn("Piano", self.calls)
+        self.assertNotIn("Piano", [i for i, _ in self.first])
 
     def test_changed_take_falls_back_for_that_instrument_only(self):
         bass = self.by_name["Bass"]
         self.assertEqual(bass["status"], "unavailable")
         self.assertEqual(bass["note"], sm.LAYER_UNAVAILABLE_LINE)
-        self.assertEqual(sorted(self.calls), sorted(["Flute", "Flute", "Tenor saxophone (Bb)"]))
+        self.assertNotIn("Bass", [i for i, _ in self.first])
 
-    def test_never_claims_perfect_isolation(self):
-        for name in ("Drums", "Flute", "Flute 2", "Tenor"):
-            self.assertTrue(self.by_name[name]["bleed_note"])
-        self.assertIn("1 other part played through the speakers", self.by_name["Drums"]["bleed_note"])
-
-    def test_pitch_score_only_for_lead_instruments(self):
-        self.assertIn("pitch", self.by_name["Flute"]["scores"])
-        self.assertNotIn("pitch", self.by_name["Drums"]["scores"])
+    def test_the_microphone_note_is_short_and_only_where_it_applies(self):
+        note = self.by_name["Drums"]["bleed_note"]
+        self.assertIn("Other parts were playing", note)
+        self.assertLess(len(note.split()), 20)
+        self.assertEqual(self.by_name["Flute"]["bleed_note"], "", "recorded with nothing else playing")
 
     def test_the_band_together_is_said_once(self):
         ens = self.out["ensemble"]
         self.assertTrue(ens["findings"])
-        self.assertEqual(ens["shared_pulse"]["reference"], "the drums")
-        self.assertIn("Flute locks in with the drums.", ens["findings"])
+        self.assertEqual(ens["shared_pulse"]["reference"], "Drums")
+        self.assertIn("held the same pulse", " ".join(ens["findings"]))
         self.assertNotIn("Piano", " ".join(ens["findings"]), "a muted part is not part of the band measures")
 
 
 # --------------------------------------------------------------------------- ensemble measures
 class EnsembleMeasuresFollowTheConstruction(unittest.TestCase):
-    def test_playing_at_the_same_time(self):
-        a = signal(notes(FLUTE_LINE[:8]), "Flute")
-        b = signal(notes(TENOR_LINE[:8]), "Tenor saxophone (Bb)", name="Tenor")
-        out = se.space([a, b])
-        self.assertGreaterEqual(out["pairs"][0]["overlap"], 0.6)
-        self.assertIn("play at the same time", out["findings"][0])
+    @staticmethod
+    def _part(name, on, instrument="Flute", gain=1.0, level=-20.0):
+        on = np.asarray(on, float)
+        env = np.zeros(int((on.max() + 1.0) / se.HOP_SEC))
+        for t in on:
+            a = int(t / se.HOP_SEC)
+            env[a:a + 30] = 0.2
+        return {"name": name, "instrument": instrument, "kind": se.instrument_kind(instrument), "env": env, "onsets": on,
+                "song_onsets": on, "notes": [], "tuning": {}, "placement_sec": 0.0, "gain": gain, "level_db": level,
+                "duration": float(on.max() + 1)}
+
+    def _text(self, rows):
+        return " ".join(r["text"] for r in rows["findings"])
+
+    def test_two_busy_lines_at_once_are_pointed_out(self):
+        rng = np.random.default_rng(3)
+        a = self._part("Flute", np.arange(0, 40, 0.25))
+        b = self._part("Tenor", np.sort(rng.uniform(0, 40, 150)), "Tenor saxophone (Bb)")
+        self.assertIn("both busy at the same moment", self._text(se.space([a, b])))
+
+    def test_playing_in_harmony_is_not_clutter(self):
+        a = self._part("Flute", np.arange(0, 40, 0.25))
+        b = self._part("Tenor", np.arange(0, 40, 0.25) + 0.015, "Tenor saxophone (Bb)")
+        out = self._text(se.space([a, b]))
+        self.assertIn("same rhythm", out)
+        self.assertNotIn("busy", out)
+
+    def test_a_moving_line_over_long_notes_is_not_clutter(self):
+        a = self._part("Flute", np.arange(0, 40, 0.25))
+        b = self._part("Tenor", np.arange(0, 40, 2.0), "Tenor saxophone (Bb)")
+        self.assertNotIn("busy", self._text(se.space([a, b])))
 
     def test_taking_turns(self):
-        f_starts = [0.2 + i * 0.5 for i in range(4)] + [4.2 + i * 0.5 for i in range(4)]
-        t_starts = [2.2 + i * 0.5 for i in range(4)] + [6.2 + i * 0.5 for i in range(4)]
-        a = signal(notes(FLUTE_LINE[:8], starts=f_starts, total=9.0), "Flute")
-        b = signal(notes(TENOR_LINE[:8], starts=t_starts, total=9.0), "Tenor saxophone (Bb)", name="Tenor")
-        out = se.space([a, b])
-        self.assertLessEqual(out["pairs"][0]["overlap"], 0.3)
-        self.assertIn("take turns", out["findings"][0])
+        on = np.arange(0, 40, 0.25)
+        a = self._part("Flute", on[(on % 8) < 4])
+        b = self._part("Tenor", on[(on % 8) >= 4], "Tenor saxophone (Bb)")
+        self.assertIn("take turns", self._text(se.space([a, b])))
 
     def test_balance_at_the_mixer_gains(self):
-        a = signal(notes(FLUTE_LINE), "Flute", gain=1.0)
-        b = signal(notes(TENOR_LINE), "Tenor saxophone (Bb)", name="Tenor", gain=0.08)
-        out = se.balance([a, b])
-        text = " ".join(out["findings"])
+        flute = signal(steady_line(FLUTE_LINE), "Flute", gain=1.0)
+        buried = signal(steady_line(TENOR_LINE), "Tenor saxophone (Bb)", name="Tenor", gain=0.08)
+        text = self._text(se.balance([flute, buried]))
         self.assertIn("Flute is much louder", text)
         self.assertIn("Tenor is hard to hear", text)
-        even = se.balance([signal(notes(FLUTE_LINE), "Flute"), signal(notes(TENOR_LINE), "Tenor saxophone (Bb)",
-                                                                         name="Tenor")])
-        self.assertIn("similar levels", " ".join(even["findings"]))
+        even = signal(steady_line(TENOR_LINE), "Tenor saxophone (Bb)", name="Tenor")
+        self.assertIn("well balanced", self._text(se.balance([flute, even])))
+
+    def test_a_lead_a_little_on_top_is_normal(self):
+        a = self._part("Flute", np.arange(0, 20, 0.5), level=-14.0)
+        b = self._part("Piano", np.arange(0, 20, 0.5), "Piano", level=-24.0)
+        self.assertIn("well balanced", self._text(se.balance([a, b])))
+
+    def test_one_player_leaving_the_drums_is_found_with_the_place(self):
+        grid = np.arange(0, 100, 0.5)
+        drifting = grid.copy()
+        drifting[100:] = 50 + (grid[100:] - 50) / 1.06
+        parts = [self._part("Drums", grid, "Drums"), self._part("Bass", drifting, "Bass")]
+        out = se.shared_pulse(parts, bpm=120)
+        self.assertRegex(self._text(out), r"Bass moves ahead of Drums from about 0:[45]\d")
+
+    def test_behind_the_beat_is_a_feel(self):
+        grid = np.arange(0, 60, 0.5)
+        parts = [self._part("Drums", grid, "Drums"), self._part("Tenor", grid + 0.1, "Tenor saxophone (Bb)")]
+        text = self._text(se.shared_pulse(parts, bpm=120))
+        self.assertIn("a feel, not a mistake", text)
+        self.assertIn("held the same pulse", text)
 
     def test_placement_moves_a_part_on_the_song_timeline(self):
         sig = signal(drums(STEADY), "Drums", placement=-0.2)
@@ -342,6 +495,29 @@ class EnsembleMeasuresFollowTheConstruction(unittest.TestCase):
         self.assertEqual(se.instrument_kind("Tenor saxophone (Bb)"), "lead")
         self.assertEqual(se.instrument_kind("Piano"), "chordal")
         self.assertEqual(se.instrument_kind("Bass"), "bass")
+
+
+class TheFasterPitchTrackerGivesTheSameAnswer(unittest.TestCase):
+    @unittest.skipUnless(HAS_LIBROSA, "librosa needed")
+    def test_identical_to_librosa(self):
+        import librosa
+
+        import fast_pitch_track as fast
+
+        rng = np.random.default_rng(1)
+        t = np.arange(SR * 3) / SR
+        tones = {
+            "line": np.frombuffer(notes(FLUTE_LINE[:6])[44:], "<i2") / 32768.0,
+            "glide": 0.3 * np.sin(2 * np.pi * np.cumsum(np.linspace(220, 1400, t.size)) / SR),
+            "noise": 0.1 * rng.standard_normal(t.size),
+            "tone and silence": np.concatenate([np.zeros(SR), 0.3 * np.sin(2 * np.pi * 440 * t[:SR]), np.zeros(SR)]),
+        }
+        kw = dict(fmin=float(librosa.midi_to_hz(58)), fmax=float(librosa.midi_to_hz(96)), sr=SR, frame_length=2048,
+                  hop_length=512)
+        decoder = fast._pyin_with_fast_decoder()      # the fast path itself, not the fallback
+        for name, y in tones.items():
+            for ours, theirs in zip(decoder(y, **kw), librosa.pyin(y, **kw)):
+                np.testing.assert_array_equal(ours, theirs, err_msg=name)
 
 
 # --------------------------------------------------------------------------- honest fallbacks
@@ -383,7 +559,7 @@ class FallBackHonestly(unittest.TestCase):
         ss["last_analysis_audio"] = b"RIFFmix-bytes"
         mix_result = {"ok": True, "scores": {"timing": 70}, "coach_summary": "mix", "tempo": 120.0}
         before = dict(mix_result)
-        out = sa.attach_stem_analysis(mix_result, ss, CTX, analyze_fn=lambda *a: {"ok": False})
+        out = sa.attach_stem_analysis(mix_result, ss, CTX)
         self.assertEqual(mix_result, before)
         self.assertEqual({k: v for k, v in out.items() if k != "stem_analysis"}, before)
         self.assertEqual(ss["last_analysis_audio"], b"RIFFmix-bytes")
@@ -401,9 +577,10 @@ class DashboardSections(unittest.TestCase):
         "available": True,
         "include_backing": False,
         "instruments": [
-            {"name": "Flute", "instrument": "Flute", "status": "analysed", "findings": ["Your notes sit sharp <b>"],
-             "scores": {"pitch": 61}, "measures": {"tuning_offset_cents": 30.0}, "bleed_note": "May contain bleed.",
-             "focus_notes": [{"focus": "Tone", "note": "Steady tone.", "drill": "Long tones."}], "tip": ""},
+            {"name": "Flute", "instrument": "Flute", "status": "analysed", "well": ["Your time is steady."],
+             "improve": [{"what": "Your notes sit sharp <b>", "how": "Check with a tuner."}],
+             "measures": {"tuning_offset_cents": 30.0}, "bleed_note": "May contain bleed.", "not_judged": ["the time"],
+             "focus_notes": [{"focus": "Tone", "note": "Steady tone.", "drill": "Long tones."}]},
             {"name": "Bass", "instrument": "Bass", "status": "unavailable", "note": sm.LAYER_UNAVAILABLE_LINE},
             {"name": "Piano", "instrument": "Piano", "status": "excluded",
              "note": "Not in your finished mix (muted), so it was not analysed."},
@@ -422,7 +599,8 @@ class DashboardSections(unittest.TestCase):
         self.assertIn(sm.LAYER_UNAVAILABLE_LINE.replace("'", "&#x27;"), html)
         self.assertIn("Not in your finished mix (muted)", html)
         self.assertIn("&lt;b&gt;", html, "findings are escaped")
-        self.assertIn("your finished mix has no backing track", html)
+        self.assertIn("average tuning +30 cents", html)
+        self.assertLess(html.index("ra-stem-details"), html.index("average tuning"), "numbers stay behind Details")
         self.assertLess(html.index("Individual instruments"), html.index("The band together"))
 
     def test_unavailable_is_one_line_and_no_block_renders_nothing(self):
@@ -439,7 +617,8 @@ class DashboardSections(unittest.TestCase):
         app = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
         btn = app.index('key="analysis_mt_btn"')
         region = app[btn:btn + 9000]
-        self.assertIn("attach_stem_analysis(mt_result, st.session_state, ctx)", region)
+        self.assertIn("attach_stem_analysis(mt_result,st.session_state,ctx", "".join(region.split()))
+        self.assertIn("st.progress", region)
         self.assertIn("if _mt_use_handoff and", region, "only a mix sent from Multitrack gets stems")
         self.assertLess(region.index("attach_stem_analysis"), region.index("_finalize_upload_analysis_result"))
         ui = (ROOT / "recording_analysis_ui.py").read_text(encoding="utf-8")
@@ -456,7 +635,8 @@ class NoNetworkOrPaidAI(unittest.TestCase):
 
     def test_new_modules_import_nothing_that_leaves_the_machine(self):
         for name in ("multitrack_stem_manifest.py", "multitrack_stem_ensemble.py", "multitrack_stem_analysis.py",
-                     "multitrack_stem_report_ui.py"):
+                     "multitrack_stem_report_ui.py", "multitrack_stem_coaching.py", "multitrack_stem_notes.py",
+                     "multitrack_time_feel.py", "multitrack_focus_ideas.py", "fast_pitch_track.py"):
             tree = ast.parse((ROOT / name).read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 mods: list[str] = []

@@ -30181,8 +30181,15 @@ elif _studio_page == "analysis":
                                     try:
                                         from multitrack_stem_analysis import attach_stem_analysis
 
-                                        with st.spinner("Listening to each instrument's own recording…"):
-                                            mt_result = attach_stem_analysis(mt_result, st.session_state, ctx)
+                                        # Simple progress: which instrument is being heard, then the band.
+                                        _mt_stem_bar = st.progress(0.0, text="Listening to each instrument…")
+                                        try:
+                                            mt_result = attach_stem_analysis(
+                                                mt_result, st.session_state, ctx,
+                                                progress=lambda done, text: _mt_stem_bar.progress(done, text=text),
+                                            )
+                                        finally:
+                                            _mt_stem_bar.empty()
                                     except Exception:
                                         pass
                                 mt_result = _finalize_upload_analysis_result(mt_result, ctx)
