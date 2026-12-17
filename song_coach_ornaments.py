@@ -25,8 +25,9 @@ def licensed(events, index, beats, stable):
     if e.tone_role == "passing":
         previous = events[index - 1] if index else None
         return (contiguous and previous is not None and previous.midi is not None and not previous.is_rest and not target.is_rest
-                and (e.midi - previous.midi) == (target.midi - e.midi)
-                and abs(e.midi - target.midi) == 1 and stable(previous) and stable(target))
+                and (e.midi - previous.midi) * (target.midi - e.midi) > 0          # it passes through, in one direction
+                and 1 <= abs(e.midi - previous.midi) <= 2 and 1 <= abs(target.midi - e.midi) <= 2
+                and stable(previous) and stable(target))
     return (contiguous and not target.is_rest and abs(e.midi - target.midi) <= 1
             and stable(target))
 
@@ -48,7 +49,9 @@ def add_approaches(events, *, level, groove, window, beats):
                 and e.duration_beats >= 1 and (e.measure % 2 == 1 or level == "Advanced")):
             midi = next_event.midi if anticipation else next_event.midi - 1
             if window[0] <= midi <= window[1]:
-                if jazz and level == "Advanced" and e.measure % 2 == 1 and next_event.midi + 1 <= window[1]:
+                # An enclosure replaces a one-beat note completely: not when a passing note was leading to it.
+                led_to = bool(result) and result[-1].tone_role == "passing" and e.duration_beats <= 1
+                if jazz and level == "Advanced" and e.measure % 2 == 1 and next_event.midi + 1 <= window[1] and not led_to:
                     if e.duration_beats > 1:
                         result.append(replace(e, duration_beats=e.duration_beats - 1))
                     result.append(replace(e, beat=beats - 1, duration_beats=.5,

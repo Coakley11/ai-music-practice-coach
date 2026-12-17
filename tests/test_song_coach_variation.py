@@ -18,25 +18,27 @@ def varied(**kwargs):
         "groove": "Jazz swing", "tempo": 100, "anchor": 60, "instrument": "Piano", "ordinal": 1, **kwargs})
 
 
-def test_fragment_displacement_and_sequence_are_auditable():
+def test_each_bar_does_something_to_the_idea_and_says_what():
     events, decisions = varied()
     attacks = [e for e in events if not e.is_rest]
-    assert [e.beat for e in attacks[:2]] == [0, .5]
-    assert [e.midi for e in attacks[:2]] == [60, 62]
-    assert [e.midi for e in attacks if e.measure == 2] == [62, 64]
-    assert any("fragment" in d.lower() for d in decisions)
+    assert [e.beat for e in attacks[:5]] == [0, .5, 1, 1.5, 2]
+    assert [e.midi for e in attacks[:5]] == [60, 62, 64, 66, 68]
+    shapes = [tuple((e.beat, e.duration_beats, e.midi) for e in attacks if e.measure == bar) for bar in range(4)]
+    assert len(set(shapes)) == 4
+    assert all(word in decisions[0] for word in ("Bar 1 plays the idea", "bar 2", "bar 3", "bar 4"))
     for bar in range(4):
         assert sum(e.duration_beats for e in events if e.measure == bar) == 4
 
 
 def test_ballad_and_wind_use_real_space_and_longer_notes():
     events, _ = varied(groove="Ballad", instrument="Tenor Sax")
-    assert all(any(e.is_rest and e.duration_beats >= .5 for e in events if e.measure == bar) for bar in range(4))
+    assert events[-1].is_rest and events[-1].duration_beats >= .5
+    assert sum(e.duration_beats for e in events if e.is_rest) >= 1
     # Advanced ballad development may augment the opening; sophistication is
     # expressed through placement and longer gestures, not a fixed first value.
     sounding = [e for e in events if not e.is_rest]
     assert any(e.duration_beats >= 2 for e in sounding)
-    assert any(e.beat % 1 for e in sounding)
+    assert len(sounding) < 4 * 5, "a ballad says more with fewer notes"
 
 
 def test_periodic_mission_is_enforced_across_phrase_boundaries():

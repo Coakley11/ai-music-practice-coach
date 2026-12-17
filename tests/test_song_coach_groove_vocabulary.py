@@ -30,11 +30,12 @@ def test_same_source_keeps_identity_but_has_distinct_groove_development(level):
     assert source==original
 
 
-def test_advanced_eight_bar_arc_recalls_opening_and_develops_second_half():
+def test_advanced_eight_bar_arc_climbs_in_the_second_half_and_brings_the_opening_back():
     source=tuple(MelodyEvent(0,i,1,False,midi=n) for i,n in enumerate([62,65,64,62]))
     events,_=develop_reference(source,bars=8,beats=4,role='develop',level='Advanced',groove='Jazz swing',
         tempo=120,anchor=62,instrument='Piano',ordinal=1)
     pitches=lambda bar:[e.midi for e in events if e.measure==bar and not e.is_rest]
-    assert pitches(0)==pitches(4)
-    assert max(pitches(5))>max(pitches(1))
-    assert pitches(3)==pitches(7)
+    assert max(pitches(4)+pitches(5))>max(pitches(0)+pitches(1))   # one high point, after the middle
+    assert pitches(6)==pitches(0)                                  # the opening returns before the ending
+    last=[e for e in events if e.measure==7]
+    assert max(e.duration_beats for e in last if not e.is_rest)>=1.5 and last[-1].is_rest

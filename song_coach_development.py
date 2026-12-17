@@ -687,7 +687,7 @@ def build_development(ctx: Any, *, start: int, end: int, level: str, focus: str,
             transformed, transformation_notes = develop_reference(
                 reference, bars=len(tokens), beats=bpb, role=role, level=level,
                 groove=groove, tempo=ctx.bpm or 100, anchor=prev_midi,
-                instrument=instrument, ordinal=len(out),focus=focus)
+                instrument=instrument, ordinal=len(out), focus=focus, seed=seed)
             if transformed is not None:
                 events = transformed
         if direction == "More space":
@@ -733,7 +733,19 @@ def build_development(ctx: Any, *, start: int, end: int, level: str, focus: str,
                         replace(event, beat=event.beat + .5, duration_beats=event.duration_beats - .5)] + events[i+1:]
                     break
             rhythmic_events = tuple(events)
-        events = _fit_timeline(events, tokens, ctx, window, rules, prev_midi if out else None)
+        developed = bool(reference) and level != "Beginner" and not rules and not relationship and transformation_notes
+        if developed:
+            # A developed phrase is fitted as a whole, so a run stays a run and the bass keeps its job.
+            from song_coach_line_fit import fit_bass, fit_line
+
+            low_part = "bass" in instrument.lower() and not any(w in instrument.lower() for w in ("bassoon", "bass clarinet"))
+            near = prev_midi if out else None
+            if low_part and not any(w in focus.lower() for w in ("melodic", "melody")):
+                events = fit_bass(events, tokens, meter=ctx.meter, key=ctx.concert_key, window=window, anchor=prev_midi, near=near)
+            else:
+                events = fit_line(events, tokens, meter=ctx.meter, key=ctx.concert_key, window=window, level=level, near=near)
+        else:
+            events = _fit_timeline(events, tokens, ctx, window, rules, prev_midi if out else None)
         if rules.get("rhythm_focus"):
             from song_coach_mission_rhythm import realize
             rhythm_reference=reference if has_timed_source else out[0].events if out else ()

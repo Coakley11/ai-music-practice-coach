@@ -42,6 +42,7 @@ def test_the_first_passage_is_a_real_section_not_the_intro():
     assert first_choice(song, 8) == (3, 10, "Verse 1")
     assert first_choice([(1, 2, "Intro"), (3, 6, "A"), (1, 6, "Entire Song")], 16) == (1, 6, "Entire Song")
     assert first_choice([(1, 4, "Intro")], 16) == (1, 4, "Intro")
+    assert first_choice([(1, 8, "A"), (9, 16, "B"), (1, 32, "Entire Song")], 16) == (1, 8, "A")
 
 
 def test_choices_survive_leaving_the_page_and_a_key_change():

@@ -438,7 +438,10 @@ def _render_selectors(st: Any, session: Any, ctx: Any, rec: Reconciled) -> None:
         def choose_focus():
             chosen=session.get(W_FOCUS)
             if chosen in relationship_choices:
-                session["song_coach_dev_"+ctx.fingerprint+"_focus"]=relationship_choices[chosen]
+                from song_coach_development_ui import remember_choice, song_token
+                focus_key="song_coach_dev_"+song_token(ctx.identity)+"_focus"
+                session[focus_key]=relationship_choices[chosen]
+                remember_choice(session,focus_key,relationship_choices[chosen])
                 session["song_coach_lesson_mode"]="Develop an idea through the song"
                 session[W_FOCUS]=rec.state.draft.focus
             else:

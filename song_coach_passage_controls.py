@@ -6,8 +6,13 @@ from song_coach_form import form_bars, section_passages, minimum_passage, defaul
 def first_choice(choices, minimum):
     """The section to open with: a full-length one that is not just the way in or out of the song."""
     edge=('intro','outro','ending','coda','tag','pickup')
-    body=[c for c in choices if not str(c[2]).strip().lower().startswith(edge)]
-    return next((c for c in body if c[1]-c[0]+1>=minimum),None) or max(body or choices,key=lambda c:c[1]-c[0])
+    size=lambda c:c[1]-c[0]+1
+    sections=[c for c in choices if c[2]!='Entire Song']
+    body=[c for c in sections if not str(c[2]).strip().lower().startswith(edge)]
+    return (next((c for c in body if size(c)>=minimum),None)            # a section as long as this level asks for
+            or next((c for c in body if size(c)>=8),None)               # else the first real eight bars
+            or next((c for c in choices if c[2]=='Entire Song'),None)
+            or max(choices,key=size))
 
 
 def render_passage(st, session, ctx, level, prefix, initial_range=None):

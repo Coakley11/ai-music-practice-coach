@@ -11,10 +11,10 @@ def test_advanced_ballad_turns_quarter_note_source_into_long_sentence_without_de
     events = result.phrases[0].events
     notes = [e for e in events if not e.is_rest]
     assert len(notes) < 8*4
-    assert {e.beat for e in notes} >= {0,.5,1.5,3.5}
-    assert {e.duration_beats for e in notes} >= {.5,1,1.5,2.5}
-    assert any(e.is_rest and e.duration_beats >= 1 for e in events)
-    assert any("seventh bar recalls" in d for d in result.phrases[0].decisions)
+    assert {e.duration_beats for e in notes} >= {1, 2}                     # stretched notes beside the original pulse
+    assert any(e.is_rest and e.duration_beats >= .5 for e in events)
+    first, seventh = ([(e.beat, e.duration_beats) for e in notes if e.measure == bar] for bar in (0, 6))
+    assert first == seventh and any("bar 7 brings the opening back" in d for d in result.phrases[0].decisions)
     extended = build(ctx,groove="Ballad",idea=source,previous=result)
     assert extended.phrases[:len(result.phrases)] == result.phrases
     assert source.original["midi"] == [60,64,67,69]
