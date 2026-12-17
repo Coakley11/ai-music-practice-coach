@@ -254,6 +254,15 @@ def recording_local_abs_path(workspace_id: str, rel_path: str) -> Path:
     return workspace_root(workspace_id).joinpath(*_contained_parts(rel_path))
 
 
+def _local_media_file_present(workspace_id: str, rel_path: str) -> bool:
+    """False too for a row of a workspace this session does not own (an old row without one names the default)."""
+    try:
+        path = recording_local_abs_path(workspace_id, rel_path)
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
 def workspace_contained_path(workspace_id: str, rel_path: str) -> Path | None:
     """The real file for *rel_path*, or ``None`` if it is not inside the workspace.
 
@@ -1232,10 +1241,8 @@ def mix_export_playback_status(export_row: dict[str, Any], *, st: Any | None = N
         return PLAYBACK_METADATA_ONLY
 
     ws = _mix_export_workspace(row)
-    if local_path:
-        path = recording_local_abs_path(ws, local_path)
-        if path.is_file() and path.stat().st_size > 0:
-            return PLAYBACK_PLAYABLE
+    if local_path and _local_media_file_present(ws, local_path):
+        return PLAYBACK_PLAYABLE
     if storage_ref and _cloud_storage_enabled():
         return PLAYBACK_PLAYABLE
     if storage_ref or local_path:
@@ -1271,10 +1278,8 @@ def tone_take_playback_status(tone_take: dict[str, Any], *, st: Any | None = Non
         return PLAYBACK_METADATA_ONLY
 
     ws = _tone_take_workspace(row)
-    if local_path:
-        path = recording_local_abs_path(ws, local_path)
-        if path.is_file() and path.stat().st_size > 0:
-            return PLAYBACK_PLAYABLE
+    if local_path and _local_media_file_present(ws, local_path):
+        return PLAYBACK_PLAYABLE
     if storage_ref and _cloud_storage_enabled():
         return PLAYBACK_PLAYABLE
     if storage_ref or local_path:

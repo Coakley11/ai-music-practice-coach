@@ -29,39 +29,12 @@ UPDATED_AT_KEY = "updated_at"
 SESSION_OWNED_WORKSPACE_KEY = "_suite_owned_workspace_id"
 SESSION_OWNED_WORKSPACE_LABEL_KEY = "_suite_owned_workspace_label"
 
-# Admin identities for the auth-OFF path only (local / offline runs).
-# When sign-in is enabled (hosted), is_admin_user ignores these and admits only
-# operator-listed Supabase Auth user ids (suite_access_policy.admin_user_ids).
-# Resolved suite external_id ``daniel`` is NOT an admin grant by itself; it only
-# describes the workspace/profile id inferred for daniel.cohen11@… emails.
-ADMIN_EMAIL_LOCAL_PARTS = frozenset({"coakley11", "daniel.cohen11"})
-ADMIN_ACCOUNTS = ADMIN_EMAIL_LOCAL_PARTS  # public alias used by tests/docs
-_ADMIN_EXTERNAL_IDS = ADMIN_EMAIL_LOCAL_PARTS  # backward-compatible alias
-_COAKLEY_EXTERNAL_ID = "coakley11"
-_DANIEL_RESOLVED_EXTERNAL_ID = "daniel"
 _DEMO_WORKSPACE_IDS = frozenset({"guest", "test_user"})
 _ADMIN_DEMO_WORKSPACES = ("daniel", "ariel", "guest", "test_user")
 
 
 def _normalize_identity(value: str) -> str:
     return str(value or "").strip().lower()
-
-
-def _email_local_part(email: str) -> str:
-    text = _normalize_identity(email)
-    if "@" in text:
-        return text.split("@", 1)[0]
-    return text
-
-
-def _admin_locals_from_email(email: str) -> set[str]:
-    local = _email_local_part(email)
-    return {local} if local else set()
-
-
-def _is_admin_from_verified_locals(locals_: set[str]) -> bool:
-    cleaned = {x for x in locals_ if x and x not in ("default",)}
-    return bool(cleaned & ADMIN_EMAIL_LOCAL_PARTS)
 
 
 def _is_session_mapping(session_state: Any) -> bool:
@@ -89,89 +62,21 @@ def is_admin_user(
     """
     Server-side admin authorization for developer / diagnostics / ops tools.
 
-    Sign-in enabled (hosted): admin ONLY when the session is authenticated and
-    its Supabase Auth user id is operator-listed
-    (:func:`suite_access_policy.is_admin_auth_user`). Email, external_id,
-    workspace and any other session field are ignored on this path.
-
-    Sign-in disabled (local / offline): falls back to a verified email
-    local-part of ``coakley11`` or ``daniel.cohen11``, then the configured
-    suite user. Fail-safe on both paths: returns False when identity cannot be
-    determined — never defaults to admin.
-
-    Workspace ids, display names, account slugs, query params, unsigned/demo
-    workspaces, and forged session ``external_id`` values never grant admin.
-    Bare external_id ``daniel`` is never sufficient without the daniel.cohen11 email.
+    Admin only when sign-in is on, the session is authenticated and its Supabase Auth user id is operator-listed
+    (:func:`suite_access_policy.is_admin_auth_user`). There is no admin while sign-in is off, also not on a local
+    machine: the configured suite user, its email, ``external_id`` / ``email`` arguments, workspace ids, query
+    parameters and any other session field never grant it. Fail closed.
     """
-    ss = _session_mapping(session_state)
     try:
+        from suite_access_policy import is_admin_auth_user
         from suite_auth import AUTH_USER_ID_KEY, is_auth_enabled, is_authenticated
 
-        if is_auth_enabled():
-            # Accounts exist: admin is ONLY an operator-listed Supabase Auth user id on an authenticated
-            # session. The email (local part or otherwise), external_id and workspace arguments and any
-            # session field other than the verified auth user id never grant admin. Fail closed.
-            from suite_access_policy import is_admin_auth_user
-
-            return bool(ss is not None and is_authenticated(ss) and is_admin_auth_user(ss.get(AUTH_USER_ID_KEY)))
-    except ImportError:
-        return False
-
-    verified_locals: set[str] = set()
-    auth_resolved = False
-
-    if email:
-        verified_locals |= _admin_locals_from_email(email)
-
-    if ss is not None:
-        try:
-            from suite_auth import (
-                current_auth_email,
-                is_auth_enabled,
-                is_authenticated,
-            )
-
-            if is_auth_enabled():
-                if not is_authenticated(ss):
-                    return False
-                sess_email = current_auth_email(ss)
-                if not sess_email:
-                    return False
-                # Auth path: email is authoritative. Ignore session external_id /
-                # workspace / display-name fields — those are not immutable identity.
-                verified_locals |= _admin_locals_from_email(sess_email)
-                auth_resolved = True
-        except Exception:
-            if not verified_locals:
-                return False
-
-    if auth_resolved:
-        return _is_admin_from_verified_locals(verified_locals)
-
-    if verified_locals:
-        return _is_admin_from_verified_locals(verified_locals)
-
-    # Programmatic / secrets fallback — never treat bare ``daniel`` as admin.
-    ext = _normalize_identity(external_id)
-    if ext == _COAKLEY_EXTERNAL_ID:
-        return True
-    if ext == _DANIEL_RESOLVED_EXTERNAL_ID:
-        return False
-
-    if not ext:
-        try:
-            from suite_user import get_external_user_id, get_user_email
-
-            secrets_email = get_user_email()
-            if secrets_email:
-                return _is_admin_from_verified_locals(_admin_locals_from_email(secrets_email))
-            secrets_ext = _normalize_identity(get_external_user_id())
-            # Secrets suite_user_id may be ``coakley11``; never elevate on ``daniel`` alone.
-            return secrets_ext == _COAKLEY_EXTERNAL_ID
-        except Exception:
+        if not is_auth_enabled():
             return False
-
-    return False
+        ss = _session_mapping(session_state)
+        return bool(ss is not None and is_authenticated(ss) and is_admin_auth_user(ss.get(AUTH_USER_ID_KEY)))
+    except Exception:
+        return False
 
 
 def _utc_now_iso() -> str:
@@ -255,13 +160,13 @@ def admin_allowed_workspaces(*, external_id: str = "") -> tuple[str, ...]:
 
 
 def can_switch_workspaces(*, session_state: dict[str, Any] | None = None) -> bool:
-    """True when multi-workspace picker is allowed (authorized admin only when auth is on)."""
+    """True when the workspace picker is allowed: an authorized admin, or local single-user mode."""
     try:
         from suite_auth import is_auth_enabled, is_authenticated
+        from suite_workspace_access import shared_files_allowed
 
         if not is_auth_enabled():
-            # Shared secrets / local multi-profile mode — picker stays available.
-            return True
+            return shared_files_allowed()
         ss = _session_mapping(session_state)
         if ss is None or not is_authenticated(ss):
             return False
@@ -280,20 +185,10 @@ def get_registry_record(owner_user_id: str) -> dict[str, Any] | None:
 
 
 def list_owned_workspace_ids(*, session_state: dict[str, Any] | None = None) -> tuple[str, ...]:
-    """Workspace ids this session may use."""
-    try:
-        from suite_auth import allowed_workspaces_for_session, is_auth_enabled, is_authenticated
+    """Workspace ids this session may use (none for a session that is not signed in while sign-in is on)."""
+    from suite_workspace_access import allowed_workspace_ids
 
-        if _is_session_mapping(session_state) and is_auth_enabled() and is_authenticated(session_state):
-            return allowed_workspaces_for_session(session_state)
-    except ImportError:
-        pass
-    try:
-        from suite_workspace import WORKSPACE_PRESETS
-
-        return tuple(p["id"] for p in WORKSPACE_PRESETS)
-    except ImportError:
-        return ("daniel", "ariel", "guest", "test_user")
+    return allowed_workspace_ids(session_state)
 
 
 def workspace_access_allowed(workspace_id: str, *, session_state: dict[str, Any] | None = None) -> bool:
@@ -342,7 +237,17 @@ def ensure_owned_workspace_for_session(session_state: dict[str, Any]) -> dict[st
     Auto-create or fetch the account's owned workspace on login/restore.
 
     Stores slug on session for fast access; persists registry row by owner_user_id.
+    A visitor (sign-in off) has no account: nothing is read from or written to the registry.
     """
+    from suite_workspace_access import MODE_VISITOR, access_mode, visitor_workspace_id
+
+    if access_mode() == MODE_VISITOR:
+        return {
+            OWNER_USER_ID_KEY: "",
+            OWNER_EXTERNAL_ID_KEY: "",
+            WORKSPACE_ID_KEY: visitor_workspace_id(session_state),
+            WORKSPACE_LABEL_KEY: "",
+        }
     ctx = _account_context(session_state)
     owner_user_id = ctx["owner_user_id"]
     slug = derive_workspace_slug(
@@ -409,11 +314,15 @@ def ensure_owned_workspace_for_session(session_state: dict[str, Any]) -> dict[st
 
 
 def get_owned_workspace_id(session_state: dict[str, Any] | None = None) -> str:
-    """Owned workspace slug for authenticated session; empty when auth off."""
+    """Owned workspace slug: the account's, or the visitor's own; empty in local mode and before sign-in."""
     if not _is_session_mapping(session_state):
         return ""
+    from suite_workspace_access import MODE_VISITOR, access_mode, visitor_workspace_id
+
+    if access_mode() == MODE_VISITOR:
+        return visitor_workspace_id(session_state)
     cached = str(session_state.get(SESSION_OWNED_WORKSPACE_KEY) or "").strip()
-    if cached:
+    if cached and workspace_access_allowed(cached, session_state=session_state):
         return cached
     try:
         from suite_auth import is_auth_enabled, is_authenticated
@@ -473,8 +382,8 @@ def load_persisted_workspace_for_account(*, session_state: dict[str, Any] | None
         if owned:
             return owned
 
-    # No account owner: fall back to the legacy global file directly (no callback).
-    return _load_legacy_persisted_workspace_id()
+    # No account owner: the global file in local mode, else the session's own workspace or none (no callback).
+    return _load_legacy_persisted_workspace_id(session_state)
 
 
 def persist_active_workspace_for_account(workspace_id: str, *, session_state: dict[str, Any] | None = None) -> bool:
@@ -504,4 +413,6 @@ def persist_active_workspace_for_account(workspace_id: str, *, session_state: di
     if owner_user_id:
         path = active_workspace_persist_path(owner_user_id=owner_user_id)
         return _write_json(path, payload)
-    return _write_json(_PERSISTED_FILE, payload)
+    from suite_workspace_access import shared_files_allowed
+
+    return shared_files_allowed() and _write_json(_PERSISTED_FILE, payload)

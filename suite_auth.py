@@ -1,8 +1,8 @@
 """
 Real Accounts foundation (Sprint C) — Supabase Auth email/password.
 
-Disabled by default via ``SUITE_AUTH_ENABLED``. When off, the suite uses shared
-secrets identity from ``suite_user.py`` (Workspace Profiles v1 behavior).
+Enabled via ``SUITE_AUTH_ENABLED``. When off, every browser session gets its own temporary
+workspace and no account (see ``suite_workspace_access``).
 
 C2b: refresh-safe sessions via browser cookie + per-session Supabase client.
 
@@ -101,26 +101,28 @@ def resolve_auth_external_id(session_state: dict[str, Any]) -> str:
     """Account key of the signed-in user, derived ONLY from the verified Supabase Auth user id.
 
     Never from the email and never defaulting to ``daniel``: an unresolvable identity yields ``""``
-    (fail closed). When sign-in is not enabled the legacy suite-profile behaviour is unchanged.
+    (fail closed). When sign-in is not enabled: this visitor's own temporary id (local single-user mode: the
+    legacy suite profile).
     """
     if is_auth_enabled():
         from suite_access_policy import external_id_for_auth_user
 
         return external_id_for_auth_user(session_state.get(AUTH_USER_ID_KEY))
+    from suite_workspace_access import shared_files_allowed, visitor_workspace_id
+
+    if not shared_files_allowed():
+        return visitor_workspace_id(session_state)
     ext = str(session_state.get(AUTH_EXTERNAL_ID_KEY) or "").strip().lower()
     return ext or "daniel"
 
 
 def allowed_workspaces_for_session(session_state: dict[str, Any]) -> tuple[str, ...]:
-    """Allowed workspace ids for this session: all presets when auth is off, else the account's own
-    workspace, plus the admin set only for an operator-authorised Auth user id."""
+    """Allowed workspace ids for this session: the account's own workspace, plus the admin set only for an
+    operator-authorised Auth user id. With sign-in off: this visitor's own temporary workspace only."""
     if not is_auth_enabled():
-        try:
-            from suite_workspace import WORKSPACE_PRESETS
+        from suite_workspace_access import allowed_workspace_ids
 
-            return tuple(p["id"] for p in WORKSPACE_PRESETS)
-        except ImportError:
-            return ("daniel", "ariel", "guest", "test_user")
+        return allowed_workspace_ids(session_state)
     if not is_authenticated(session_state):
         return ()
     ext = resolve_auth_external_id(session_state)
