@@ -63,6 +63,17 @@ _APPROACH = {"swing": 0.7, "blues": 0.15, "bossa": 0.12, "latin": 0.12, "samba":
 _ARPEGGIO = {"rock": 0.3, "klezmer": 0.4, "swing": 0.42, "bossa": 0.3, "ballad": 0.3, "pop": 0.3, "samba": 0.35}
 _PENTATONIC = {"rock": 0.7, "blues": 0.6, "country": 0.6, "funk": 0.5}
 _LEVEL_APPROACH = {"Beginner": 0.0, "Intermediate": 0.6, "Advanced": 1.0}
+# How often an accented note is a tension instead of a plain chord tone, and how often a target is enclosed.
+# Every accented note used to be a chord tone at every level; transcribed jazz solos do that about half the
+# time. A Beginner still gets chord tones only.
+_LEVEL_TENSION = {"Beginner": 0.0, "Intermediate": 0.24, "Advanced": 0.42}
+_TENSION = {"swing": 1.0, "ballad": 1.1, "bossa": 1.0, "samba": 0.9, "latin": 0.8, "funk": 0.8, "blues": 0.7, "pop": 0.7,
+            "rock": 0.45, "country": 0.45, "klezmer": 0.6}
+_LEVEL_ENCLOSURE = {"Beginner": 0.0, "Intermediate": 0.1, "Advanced": 0.28}
+_ENCLOSURE = {"swing": 1.0, "ballad": 0.5, "bossa": 0.5, "latin": 0.4, "samba": 0.3, "funk": 0.4, "blues": 0.5}
+_BEBOP_ENCLOSURE = {"Beginner": 0.0, "Intermediate": 0.5, "Advanced": 0.8}
+# Focuses whose whole point is the chord tones themselves (or long, settled notes).
+_PLAIN_INTENTS = frozenset({"guide_tones", "arpeggios", "walking", "pentatonics", "scales", "tone"})
 # Simpler lines outline the chord; richer ones connect it.
 _LEVEL_ARPEGGIO = {"Beginner": 0.5, "Intermediate": 0.2, "Advanced": -0.08}
 _MAX_LEAP = {"Beginner": 7, "Intermediate": 9, "Advanced": 12}
@@ -96,17 +107,16 @@ def focus_intent(focus: str) -> str:
         ("guide_tones", ("guide tone", "voice leading")),
         ("articulation", ("articulat",)),
         ("dynamics", ("dynamic",)),
+        ("bebop", ("bebop", "jazz phrasing")),
         ("phrasing", ("breath", "phrasing", "emotional", "endurance")),
         ("walking", ("walking", "root motion")),
-        ("improvisation", ("improvis", "solo", "lead guitar", "bebop", "ear training")),
+        ("improvisation", ("improvis", "solo", "lead guitar", "ear training")),
         ("arpeggios", ("triad", "arpegg", "inversion", "voicing", "barre", "double stop", "harmony", "chord")),
         ("rhythm", ("rhythm", "timing", "syncop", "strum", "groove", "pocket", "comping", "left-hand")),
         ("scales", ("scale", "technique", "range", "fingerstyle")),
         ("tone", ("tone", "vibrato", "pitch accuracy")),
     ):
         if any(w in f for w in words):
-            if intent == "phrasing" and ("bebop" in f or "jazz" in f):
-                return "improvisation"
             return intent
     return ""
 
@@ -351,15 +361,28 @@ def compose_section(
     falls = {p: rng.random() < 0.3 for p in range(len(plans) + 1)}
     gestures: dict[int, list[Any]] = {}
     approach_p = _APPROACH.get(family, 0.02) * _LEVEL_APPROACH.get(level, 0.5)
-    if intent == "improvisation" and level != "Beginner":
+    if intent in {"improvisation", "bebop"} and level != "Beginner":
         approach_p = max(approach_p, 0.3)
+    tension_p = 0.0 if intent in _PLAIN_INTENTS else _LEVEL_TENSION.get(level, 0.0) * _TENSION.get(family, 0.7)
+    enclose_p = 0.0 if intent in _PLAIN_INTENTS else _LEVEL_ENCLOSURE.get(level, 0.0) * _ENCLOSURE.get(family, 0.0)
+    if intent == "bebop":
+        enclose_p = _BEBOP_ENCLOSURE.get(level, 0.0)
     arpeggio_p = {"arpeggios": 0.9, "scales": 0.05, "walking": 0.5, "tone": 0.0}.get(intent, _ARPEGGIO.get(family, 0.3) + _LEVEL_ARPEGGIO.get(level, 0.2))
     penta_p = 1.0 if intent == "pentatonics" else 0.0 if intent in {"scales", "guide_tones"} else _PENTATONIC.get(family, 0.0)
 
     out: list[MelodyEvent] = []
     prev = min(max(int(start_midi), low), top)
-    forced: int | None = None
+    forced: list[tuple[int, str]] = []          # notes already promised: a resolution, or an enclosure and its target
     run = 1
+
+    def together(j: int | None, k: int | None) -> bool:
+        """Both notes exist and the second follows the first without a rest."""
+        return j is not None and k is not None and k == j + 1
+
+    def accented(j: int) -> bool:
+        b = attacks[j]
+        return b["pos"] == 0 or b["pos"] == half or b["len"] >= 3 or j == last_note
+
     for i, a in enumerate(attacks):
         bar, plan = a["bar"], plans[a["bar"]]
         chord = sounding_chord(bar, a["pos"])
@@ -401,8 +424,25 @@ def compose_section(
             remembered = saved[a["ordinal"]] if a["ordinal"] < len(saved) else None
 
         role = "chord_tone"
-        if forced is not None:
-            midi, forced = forced, None
+        nxt = following.get(i)
+        tension = None
+        if not forced and tension_p > 0 and (strong or first_of_chord) and not final and not plan["end"]:
+            again = remembered[1] if isinstance(remembered, tuple) and remembered[0] == "tension" else None
+            # A phrase that comes back brings its tension back with it; elsewhere tensions stay occasional.
+            if rng.random() < (0.85 if again is not None else tension_p if remembered is None else 0.5 * tension_p):
+                into = sounding_chord(attacks[nxt]["bar"], attacks[nxt]["pos"]) if together(i, nxt) else ""
+                tension = _tension(
+                    prev, target, pcs, scale, (_pcs(into)[:2] if nxt == last_note else _pcs(into)) if into else [],
+                    low, ceil_now, leap, rng, want=again,
+                    stands=level == "Advanced", held=a["len"] >= 3,
+                )
+        if forced:
+            midi, role = forced.pop(0)
+        elif tension is not None:
+            midi, resolution = tension
+            role = "tension"
+            if resolution is not None:
+                forced = [(resolution, "chord_tone")]
         elif strong or first_of_chord:
             wanted = strong_pool
             if final:
@@ -432,33 +472,102 @@ def compose_section(
                 long_run=run,
             )
         # The last note before a new chord may lean into it by a half step (and then it must arrive).
-        nxt = following.get(i)
+        second = following.get(nxt) if nxt is not None else None
+        after = following.get(second) if second is not None else None
         if (
-            forced is None and nxt is not None and not strong and not final and role != "approach"
+            not forced and enclose_p > 0 and role != "tension" and not final
+            and together(i, nxt) and together(nxt, second) and together(second, after)
+            and not accented(nxt) and not accented(second) and attacks[nxt]["len"] == 1 and attacks[second]["len"] == 1
+            and accented(after) and rng.random() < enclose_p
+        ):
+            goal_pcs = _pcs(sounding_chord(attacks[after]["bar"], attacks[after]["pos"]))
+            goal_scale = list(chord_scale_pcs(sounding_chord(attacks[after]["bar"], attacks[after]["pos"]), key_center, style=style) or goal_pcs)
+            circled = _enclosure(midi, goal_pcs[:2] if after == last_note else goal_pcs, goal_scale, low, top, leap, rng)
+            if circled:
+                forced = circled
+        if (
+            not forced and role not in {"tension", "enclosure"} and nxt is not None and not strong and not final and role != "approach"
             and attacks[nxt]["pos"] == 0 and attacks[nxt]["bar"] == bar + 1
             and nxt == i + 1 and approach_p > 0 and rng.random() < approach_p
         ):
             next_chord = sounding_chord(bar + 1, 0)
             if next_chord != chord:
-                goals = [m for m in _in_window(_pcs(next_chord), low, top) if 1 <= abs(m - prev) <= 5]
+                landing = _pcs(next_chord)[:2] if nxt == last_note else _pcs(next_chord)
+                goals = [m for m in _in_window(landing, low, top) if 1 <= abs(m - prev) <= 5]
                 rng.shuffle(goals)
                 for goal in goals:
                     side = -1 if goal > prev else 1
                     lean = goal + side
                     if low <= lean <= top and lean != prev and abs(lean - prev) <= leap:
-                        midi, role, forced = lean, "approach", goal
+                        midi, role, forced = lean, "approach", [(goal, "chord_tone")]
                         break
         if shape is not None and midi > top:
             peaks_left -= 1
         run = run + 1 if midi == prev else 1
         gestures.setdefault(bar, []).append(
-            ("degree", pcs.index(midi % 12)) if role == "chord_tone" and midi % 12 in pcs and strong
+            ("tension", (midi - pcs[0]) % 12) if role == "tension"
+            else ("degree", pcs.index(midi % 12)) if role == "chord_tone" and midi % 12 in pcs and strong
             else ("step", (midi > prev) - (midi < prev))
         )
         spelled = spell_pitch_classes_for_chord([midi % 12], chord, song_display_key=key_center)[0]
         out.append(MelodyEvent(is_rest=False, pitch=spelled, midi=int(midi), tone_role=role, **base))
         prev = int(midi)
     return out, prev
+
+
+def _tension(
+    prev: int, target: float, pcs: list[int], scale: list[int], into: list[int], low: int, high: int, leap: int,
+    rng: random.Random, *, want: int | None, stands: bool, held: bool,
+) -> tuple[int, int | None] | None:
+    """An accented note outside the chord and where it resolves, or None when nothing musical is in reach.
+
+    ``into`` is the chord under the next note ([] when a rest follows). A tension resolves by step into it. The
+    colours that belong on the chord - 9 and 13, the 11 on a minor chord, the #11 - may also simply be held when
+    ``stands`` (Advanced). A natural 11 over a major 3rd is a suspension: it only ever resolves.
+    """
+    root = pcs[0]
+    inside = {(pc - root) % 12 for pc in pcs}
+    colours = {2, 9} if 4 in inside else {2, 5} if 3 in inside and 7 in inside else set()
+    if 4 in inside and (root + 6) % 12 in scale and (root + 5) % 12 not in scale:
+        colours.add(6)
+    choices: list[tuple[float, int, int | None]] = []
+    for m in range(low, high + 1):
+        pc = m % 12
+        degree = (pc - root) % 12
+        if pc in pcs or pc not in scale or abs(m - prev) > min(leap, 7) or m == prev:
+            continue
+        steps = [r for r in (m - 1, m - 2, m + 1, m + 2) if low <= r <= high and r % 12 in into]
+        # Suspensions fall: prefer the step down, and a half step over a whole one.
+        resolution = min(steps, key=lambda r: (r > m, abs(r - m))) if steps else None
+        colour = degree in colours
+        if resolution is None and not (stands and colour):
+            continue
+        if resolution is not None and stands and colour and (held or rng.random() < 0.4):
+            resolution = None
+        cost = 0.5 * abs(m - target) + 0.8 * abs(m - prev) + rng.random() * 1.4 + (0.0 if colour else 0.8)
+        if want is not None:
+            cost += 0.0 if degree == want else 6.0
+        choices.append((cost, m, resolution))
+    if not choices:
+        return None
+    _cost, midi, resolution = min(choices, key=lambda c: c[0])
+    return midi, resolution
+
+
+def _enclosure(
+    now: int, goal_pcs: list[int], goal_scale: list[int], low: int, high: int, leap: int, rng: random.Random,
+) -> list[tuple[int, str]] | None:
+    """Two notes that circle the next accented chord tone (from above, then a half step below), and that tone."""
+    goals = [m for m in _in_window(goal_pcs, low + 1, high - 2) if 0 <= abs(m - now) <= min(leap, 6)]
+    rng.shuffle(goals)
+    for goal in goals:
+        above = next((goal + s for s in (1, 2) if (goal + s) % 12 in goal_scale), goal + 2)
+        below = goal - 1
+        first, second = (above, below) if rng.random() < 0.75 else (below, above)
+        if first == now or abs(first - now) > leap or abs(second - first) > leap:
+            continue
+        return [(first, "enclosure"), (second, "enclosure"), (goal, "chord_tone")]
+    return None
 
 
 def _before(notes: list[int], i: int) -> int:

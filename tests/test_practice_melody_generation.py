@@ -180,18 +180,22 @@ class TestLevelDifferentiation(unittest.TestCase):
 
 
 class TestMusicalCoherence(unittest.TestCase):
-    def test_downbeats_are_always_chord_tones(self) -> None:
+    def test_downbeats_are_chord_tones_or_resolving_tensions(self) -> None:
+        # Owner 2026-12-17: a Beginner's downbeats stay chord tones. Above that a downbeat may be a tension:
+        # it resolves by step into the next note, or (Advanced) it is a colour that belongs on the chord.
         for song_key in _SONGS:
             for level in VALID_LEVELS:
                 melody = generate_practice_melody(song_id=song_key, level=level, **_SONGS[song_key])
                 for section in melody.sections:
-                    for event in section.events:
-                        if event.is_rest or event.beat != 0.0:
+                    notes = [e for e in section.events if not e.is_rest]
+                    for event, after in zip(notes, notes[1:] + [None]):
+                        if event.beat != 0.0 or event.tone_role == "chord_tone":
                             continue
-                        self.assertEqual(
-                            event.tone_role, "chord_tone",
-                            f"{song_key}/{level}/{section.section_id} m{event.measure}: downbeat is {event.tone_role}",
-                        )
+                        where = f"{song_key}/{level}/{section.section_id} m{event.measure}: {event.tone_role}"
+                        self.assertNotEqual(level, "Beginner", where)
+                        self.assertEqual(event.tone_role, "tension", where)
+                        if level == "Intermediate":
+                            self.assertTrue(after and 1 <= abs(after.midi - event.midi) <= 2, where)
 
     def test_section_final_note_resolves_to_chord_tone(self) -> None:
         for song_key in _SONGS:
