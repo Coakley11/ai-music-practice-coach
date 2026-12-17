@@ -569,8 +569,8 @@ def wait_for_take(fut: Future, *, notice: Callable[[str], None] | None = None,
         try:
             return fut.result(timeout=0.25)
         except _FutureTimeout:
-            if fut.done():
-                raise  # the render's own error
+            if fut.done():  # it ended just now, or the render itself raised a timeout
+                return fut.result()
         if hasattr(fut, "touch") and (not owner or session_connected(owner)):
             fut.touch()
         if notice is not None:
