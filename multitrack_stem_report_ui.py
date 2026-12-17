@@ -71,9 +71,10 @@ def _instrument_card(entry: Mapping[str, Any]) -> str:
         if isinstance(row, Mapping) and str(row.get("what") or "").strip():
             how = str(row.get("how") or "").strip()
             items.append(f"<li><strong>Work on:</strong> {_esc(row['what'])}" + (f" {_esc(how)}" if how else "") + "</li>")
-    for row in entry.get("harmony") or []:
-        if str(row).strip():
-            items.append(f"<li>{_esc(row)}</li>")
+    items += [f"<li>{_esc(x)}</li>" for x in (entry.get("song_well") or []) if str(x).strip()]
+    for row in entry.get("song_improve") or []:
+        if isinstance(row, Mapping) and str(row.get("what") or "").strip():
+            items.append(f"<li><strong>Work on:</strong> {_esc(row['what'])} {_esc(row.get('how') or '')}</li>")
     for fn in entry.get("focus_notes") or []:
         if not isinstance(fn, Mapping):
             continue
@@ -87,8 +88,11 @@ def _instrument_card(entry: Mapping[str, Any]) -> str:
             f"<ul>{''.join(items)}</ul>{_details(entry)}</div>")
 
 
-def render_stem_sections_html(stem: Mapping[str, Any] | None) -> str:
-    """The two sections (or one honest line). Empty string when the result has no stem block at all."""
+def render_stem_sections_html(stem: Mapping[str, Any] | None, *, already_said: Any = ()) -> str:
+    """The two sections (or one honest line). Empty string when the result has no stem block at all.
+
+    ``already_said``: band lines the report's opening has used; they are not repeated here.
+    """
     if not isinstance(stem, Mapping) or not stem:
         return ""
     if not stem.get("available"):
@@ -100,7 +104,11 @@ def render_stem_sections_html(stem: Mapping[str, Any] | None) -> str:
 
     cards = "".join(_instrument_card(e) for e in (stem.get("instruments") or []) if isinstance(e, Mapping))
     ens = stem.get("ensemble") if isinstance(stem.get("ensemble"), Mapping) else {}
-    ens_items = "".join(f"<li>{_esc(x)}</li>" for x in (ens.get("findings") or []) if str(x).strip())
+    ens_items = "".join(f"<li>{_esc(x)}</li>" for x in (ens.get("findings") or [])
+                        if str(x).strip() and x not in set(already_said))
+    if not ens_items and already_said:
+        return (f"<div class='ra-card ra-stem-individual' style='margin-bottom:14px'>"
+                f"<h3>{_esc(SECTION_INDIVIDUAL_TITLE)}</h3>{cards}</div>")
     if not ens_items:
         ens_items = "<li>The parts did not give enough clear evidence about playing together.</li>"
     backing = " The backing track is not part of these comments." if stem.get("include_backing") else ""

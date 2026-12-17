@@ -491,7 +491,15 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
         from coach_report_summary import musician_report_for, render_musician_report_html
 
         _musician_report = musician_report_for(result)
-        musician_html = render_musician_report_html(_musician_report) if _musician_report else ""
+        if _musician_report and _musician_report.get("stems"):
+            # The separate recordings were heard: their sections ARE the report's instrument and band parts.
+            from multitrack_stem_report_ui import render_stem_sections_html as _stem_parts
+
+            stem_sections_html = _stem_parts(result.get("stem_analysis"), already_said=_musician_report.get("band_said") or ())
+            musician_html = render_musician_report_html(_musician_report, stems_html=stem_sections_html)
+            stem_sections_html = ""
+        else:
+            musician_html = render_musician_report_html(_musician_report) if _musician_report else ""
     except Exception:
         musician_html = ""
     detail_open = "" if musician_html else " open"

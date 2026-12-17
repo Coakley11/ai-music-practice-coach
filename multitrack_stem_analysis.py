@@ -130,6 +130,27 @@ def _measured(layer: Mapping[str, Any], store: dict[str, Any]) -> dict[str, Any]
             "gain": 1.0 if gain is None else _num(gain, 1.0), "song_onsets": np.asarray(sig["onsets"]) + placement}
 
 
+def _add_song_lines(entry: dict[str, Any], sig: Mapping[str, Any], layer: Mapping[str, Any], chart: Mapping[str, Any],
+                    *, level: str, bpm: float | None, session_state: Any) -> None:
+    """What this line does with the song's chords and its own ideas - only for single-line instruments, and only
+    with the chart it was recorded to. Never raises: without it the report is simply the report."""
+    if sig.get("kind") != "lead" or not chart.get("bars"):
+        return
+    try:
+        from multitrack_song_coaching import chart_for_player, harmony_lines, line_facts
+
+        player = chart_for_player(chart, str(entry.get("instrument") or ""), recorded_key=str(layer.get("recorded_key") or ""),
+                                  session_state=session_state)
+        facts = line_facts(sig, player, bpm)
+        well, improve = harmony_lines(facts, level=level)
+        entry["song_well"], entry["song_improve"] = well, improve
+        entry["findings"] = list(entry.get("findings") or []) + well + [i["what"] for i in improve]
+        if not facts.ok and facts.why and facts.why != "no chord chart":
+            entry["not_judged"] = list(entry.get("not_judged") or []) + [f"notes against the chords ({facts.why})"]
+    except Exception:
+        return
+
+
 # --------------------------------------------------------------------------- the session's recordings
 def analyze_session_stems(
     session_state: Any,
@@ -186,6 +207,7 @@ def analyze_session_stems(
                      "bleed_note": bleed_note(layer.get("monitor_count")),
                      "placement": str(layer.get("placement_mode") or "")}
             entry.update(coach_signal(sig, level=level, bpm=bpm, meter=meter, focuses=focuses))
+            _add_song_lines(entry, sig, layer, resolved.get("chart") or {}, level=level, bpm=bpm, session_state=session_state)
             signals.append(sig)
             instruments.append(entry)
         except Exception:
@@ -198,10 +220,18 @@ def analyze_session_stems(
     tell(total / (total + 1), "Listening to the band together…")
     if len(signals) >= 2:
         ens = ensemble_measures(signals, bpm=bpm, level=level)
+        try:
+            from multitrack_song_coaching import conversation_lines
+
+            talk = conversation_lines(signals, level=level, bpm=bpm)
+        except Exception:
+            talk = []
+        well = (talk + [x for x in ens["well"] if not talk or "take turns" not in x and "converse" not in x])
+        well = well[: {"Beginner": 1, "Advanced": 3}.get(level, 2)]
         ensemble = {
-            "well": ens["well"],
+            "well": well,
             "improve": ens["improve"],
-            "findings": ens["findings"],
+            "findings": well + ens["improve"],
             "shared_pulse": {k: v for k, v in ens["shared_pulse"].items() if k != "findings"},
             "balance_db": dict(ens["balance"]["levels_db"]),
             "overlap": list(ens["space"]["pairs"]),

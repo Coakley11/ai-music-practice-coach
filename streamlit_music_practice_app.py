@@ -31406,6 +31406,13 @@ elif _studio_page == "multitrack":
                 _mt_bar_sec = meter_timing(mt_bpm, mt_time_sig).bar_sec
                 _mt_count_in_sec = float(mt_count_in_bars) * _mt_bar_sec
                 _mt_layer_chords_ok = bool(_mt_concert_bars)
+                # What every player follows while recording: kept for the song-aware coaching of a sent mix.
+                try:
+                    from multitrack_song_coaching import remember_chart
+
+                    remember_chart(st.session_state, _mt_concert_bars, key=concert_key, loops=mt_loops, meter=mt_time_sig)
+                except Exception:
+                    pass
                 # 12-06 Voice lyrics: the part each of those bars belongs to (same order and range).
                 try:
                     from multitrack_layer_chords import concert_bar_sections

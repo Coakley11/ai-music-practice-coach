@@ -58,6 +58,13 @@ Levels are compared while each part plays, at its mixer setting, with low freque
 was no set of professionally judged mixes to check against, so only large differences are reported (9-12 dB above
 everyone else, or 16 dB below the loudest part).
 
+## Song and chords (song-aware coaching)
+
+Real soloists play a chord note on only about 53 % of strong or long notes, so a percentage is never shown and a low one is
+never criticised. "Your line follows the chords" needs the line to fit this song's chords clearly better than other bars of
+the same song: said for 61 % of real solos, never when the chords were moved by a half step or a tritone, and for 13 % when
+the chart was one bar late.
+
 ## Speed
 
 The pitch tracker's decoder was replaced by one that gives the same result (tested for equality against librosa) and skips

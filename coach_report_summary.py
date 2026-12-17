@@ -23,6 +23,7 @@ Rules it keeps:
 from __future__ import annotations
 
 import html
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Mapping, Sequence
@@ -414,10 +415,69 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
     }
 
 
+def _stem_rows(stem: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [e for e in (stem.get("instruments") or []) if isinstance(e, Mapping) and e.get("status") == "analysed"]
+
+
+_EXERCISE_NAMES = {
+    "time": "the metronome exercise", "tuning": "the tuner exercise", "held": "the long-note exercise",
+    "space": "the breathing places", "touch": "the even-volume exercise", "accents": "the accent exercise",
+    "chords": "the long notes that do not fit", "phrases": "the phrase that crosses the chord change",
+    "rhythm": "the rhythm exercise",
+}
+
+
+def build_stem_report(result: Mapping[str, Any], stem: Mapping[str, Any]) -> dict[str, Any]:
+    """The report when every instrument was heard on its own: who did what is known, so nothing is guessed.
+
+    Overall (the best thing, the first thing to work on) -> each instrument -> the band together -> next session.
+    """
+    level = normalize_level(stem.get("level") or result.get("level"))
+    t = tempo_facts(result)
+    band = stem.get("ensemble") if isinstance(stem.get("ensemble"), Mapping) else {}
+    rows = _stem_rows(stem)
+    opening = {"Beginner": "Nice work getting this recording done.", "Intermediate": "A solid take to learn from.",
+               "Advanced": "Here is what stood out musically."}[level]
+    best = next(iter(band.get("well") or []), "")
+    todo = [(str(e.get("name") or ""), dict(i)) for e in rows for i in list(e.get("improve") or []) + list(e.get("song_improve") or [])]
+    together = next(iter(band.get("improve") or []), "")
+    if together:
+        main = f"Work on this together first: {together}"
+    elif todo:
+        what = str(todo[0][1].get("what") or "")
+        main = f"The first thing to work on is for {todo[0][0]}: {what[:1].lower()}{what[1:]}"
+    else:
+        main = "Nothing big stood out as a problem in this take."
+    tempo = f"Recorded at {t.practice} BPM." if t.practice and level != "Beginner" else ""
+    # The next session points to the exercises above instead of writing them out again.
+    nxt: list[str] = []
+    if together and re.search(r"\d:\d\d", together):
+        nxt.append("Listen to your mix together, and play the place named at the top of this report until it fits.")
+    named: list[str] = []
+    for name, i in todo:
+        kind = _EXERCISE_NAMES.get(str(i.get("key") or ""), "the exercise above")
+        if name not in [n.split(":")[0] for n in named]:
+            named.append(f"{name}: start with {kind}.")
+    nxt += named[: 1 if level == "Beginner" else 2]
+    if any(n.get("drill") for e in rows for n in (e.get("focus_notes") or [])):
+        nxt.append("Each player: five minutes on your own \u201cTry this\u201d exercise.")
+    nxt.append("Record the song again and listen for one thing that got better." if level == "Beginner" else
+               "Record the same section again and compare the two takes.")
+    return {
+        "level": level, "overall": " ".join(x for x in (opening, best, main, tempo) if x),
+        "did_well": [], "improve": [], "instruments": [], "ensemble": [], "stems": True,
+        "band_said": [x for x in (best, together) if x],
+        "next_session": nxt[: 2 if level == "Beginner" else 3], "notes": [],
+        "tempo": {"practice": t.practice, "detected": t.detected, "original": t.original},
+    }
+
+
 def attach_musician_report(result: dict[str, Any]) -> dict[str, Any]:
     """Keep the report with a fresh analysis (plain text only, so it is saved and restored with it)."""
     if isinstance(result, dict) and result.get("ok"):
-        result["musician_report"] = build_musician_report(result)
+        stem = result.get("stem_analysis")
+        usable = isinstance(stem, Mapping) and stem.get("available") and _stem_rows(stem)
+        result["musician_report"] = build_stem_report(result, stem) if usable else build_musician_report(result)
     return result
 
 
@@ -453,7 +513,8 @@ def _e(x: Any) -> str:
     return html.escape(str(x or ""))
 
 
-def render_musician_report_html(report: Mapping[str, Any]) -> str:
+def render_musician_report_html(report: Mapping[str, Any], *, stems_html: str = "") -> str:
+    """``stems_html``: the instrument and band sections measured from the separate recordings (Package 4)."""
     parts = [REPORT_CSS, '<div class="ra-card ra-mr">']
     parts.append(f'<h3>Overall performance</h3><p>{_e(report.get("overall"))}</p>')
     if report.get("did_well"):
@@ -471,6 +532,8 @@ def render_musician_report_html(report: Mapping[str, Any]) -> str:
             parts.append(f'<div class="ra-mr-inst"><strong>{_e(inst.get("name"))}</strong><ul>{lines}</ul></div>')
     if report.get("ensemble"):
         parts.append("<h3>Multitrack ensemble coaching</h3><ul>" + "".join(f"<li>{_e(x)}</li>" for x in report["ensemble"]) + "</ul>")
+    if report.get("stems") and stems_html:
+        parts.append(stems_html)
     if report.get("next_session"):
         parts.append("<h3>Your next practice session</h3><ol>" + "".join(f"<li>{_e(x)}</li>" for x in report["next_session"]) + "</ol>")
     for n in report.get("notes") or []:
@@ -498,6 +561,7 @@ def report_as_text(report: Mapping[str, Any]) -> str:
 
 __all__ = [
     "attach_musician_report",
+    "build_stem_report",
     "musician_report_for",
     "build_musician_report",
     "normalize_level",
