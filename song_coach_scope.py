@@ -127,6 +127,7 @@ class CoachScope:
     rhythm: HarmonicRhythm
     scope_id: str = ""
     names: tuple[str, ...] = field(default_factory=tuple)
+    complete_form_section: bool = False
 
     @property
     def bar_count(self) -> int:
@@ -209,12 +210,27 @@ def coach_sections(ctx: SongCoachContext) -> list[CoachSection]:
 
 
 def find_section(ctx: SongCoachContext, section_id: str) -> CoachSection | None:
+    if section_id == "song-form":
+        from song_coach_form import form_bars
+        bars=form_bars(ctx)
+        return CoachSection("song-form","Song",tuple(dict.fromkeys(b.section for b in bars)),tuple(b.chord for b in bars),0)
     return next((s for s in coach_sections(ctx) if s.section_id == section_id), None)
 
 
-def suggested_ranges(section: CoachSection, *, phrase_bars: int = DEFAULT_PHRASE_BARS) -> list[tuple[int, int]]:
+def suggested_ranges(section: CoachSection, *, phrase_bars: int = DEFAULT_PHRASE_BARS, level: str = "") -> list[tuple[int, int]]:
     """Whole section when it is short; otherwise phrase-aligned chunks of ``phrase_bars``."""
     n = section.bar_count
+    if level:
+        from song_coach_form import minimum_passage
+        minimum = min(minimum_passage(level), n) if level == "Advanced" else minimum_passage(level)
+        if n < minimum:
+            return []
+        size = minimum_passage(level)
+        ranges = [(a, min(a + size - 1, n)) for a in range(1, n + 1, size)]
+        if ranges[-1][1] - ranges[-1][0] + 1 < minimum:
+            previous = ranges[-2]
+            ranges[-2:] = [(previous[0], n)]
+        return ranges
     size = max(1, min(int(phrase_bars or DEFAULT_PHRASE_BARS), MAX_SCOPE_BARS))
     if n <= size:
         return [(1, n)] if n else []
@@ -454,10 +470,6 @@ def build_scope(
     end = n if end_bar is None else int(end_bar)
     if start < 1 or end > n or start > end:
         raise ScopeError(ERROR_BAD_RANGE, f"{section.label} has bars 1–{n}; {start}–{end} is not inside it.")
-    if end - start + 1 > MAX_SCOPE_BARS:
-        raise ScopeError(
-            ERROR_TOO_LONG, f"Choose at most {MAX_SCOPE_BARS} bars at a time ({section.label} has {n})."
-        )
     bars = section.bars[start - 1 : end]
     events = harmony_events(bars, meter=ctx.meter, first_bar=start)
     if not any(not e.no_chord for e in events):
@@ -470,6 +482,7 @@ def build_scope(
         label=section.label,
         source_id=_slug(ctx.identity),
     )
+    from song_coach_form import section_passages
     return CoachScope(
         context_fingerprint=ctx.fingerprint,
         section_id=section.section_id,
@@ -486,6 +499,7 @@ def build_scope(
         rhythm=harmonic_rhythm(events, bars),
         scope_id=f"{ctx.fingerprint}:{section.section_id}:{start}-{end}",
         names=section.names,
+        complete_form_section=any((p.start,p.end)==(start,end) for p in section_passages(ctx)) if section.section_id=="song-form" else start==1 and end==n,
     )
 
 

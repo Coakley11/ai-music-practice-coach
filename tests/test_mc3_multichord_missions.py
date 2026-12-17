@@ -433,7 +433,7 @@ class TestSpanMissionState(unittest.TestCase):
         self.assertEqual(ss[SPAN_MISSION_STATE_KEY]["bucket"], "harder")
         st = run(level="Advanced")  # Level change: back to Normal, no stale example
         self.assertNotIn("example", ss[SPAN_MISSION_STATE_KEY])
-        self.assertTrue(any("Generate example" in t for t in st.text))
+        self.assertTrue(any("Generate Sheet Music" in t for t in st.text))
         self.assertEqual(ss["improv_mission_example"], single)  # single-chord Mission state untouched
 
 

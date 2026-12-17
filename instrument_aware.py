@@ -135,7 +135,8 @@ def instrument_practice_mode_hint(
 
         line = str(format_practice_focus_coaching_line(session_state) or "").strip()
         if line:
-            return line
+            from instrument_language import instrument_instruction
+            return instrument_instruction(line, instrument)
     except Exception:
         pass
     return default

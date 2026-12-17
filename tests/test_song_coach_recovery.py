@@ -143,14 +143,16 @@ class TestParsing(unittest.TestCase):
 class TestRecovery(unittest.TestCase):
     def test_a_saved_lesson_is_restored_after_a_refresh(self) -> None:
         ctx, plan, _scope_, state = _lesson()
-        rec = reconcile(_session(state), ctx, level="Beginner", focus=FOCUS_RHYTHMIC)
+        # Refresh restores the canonical level too. A genuinely changed global
+        # level must invalidate incompatible coaching rather than be overridden.
+        rec = reconcile(_session(state), ctx, level="Intermediate", focus=FOCUS_RHYTHMIC)
         self.assertEqual(rec.notice, "")
         self.assertIsNotNone(rec.plan)
         self.assertEqual(rec.plan.plan_id, plan.plan_id, "rebuilt deterministically, id verified")
         self.assertEqual((rec.state.stage, rec.state.checks, rec.state.examples, rec.state.example_nonce),
                          (1, {"1": (0,)}, (1,), 1))
         self.assertEqual((rec.state.loop_bpm, rec.state.loop_range), (70, LOOP_RANGE_SELECTION))
-        self.assertEqual(rec.state.draft, state.draft, "the draft is not replaced by the global level / focus")
+        self.assertEqual(rec.state.draft, state.draft, "unchanged canonical level retains the saved lesson and local focus")
 
     def test_damaged_and_unreadable_records_recover_with_a_message(self) -> None:
         ctx, _plan, _scope_, state = _lesson()

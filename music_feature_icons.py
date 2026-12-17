@@ -137,6 +137,8 @@ SEMANTIC_FIELD_ICONS: dict[str, str] = {
     "shape_key": INSTRUMENT_ICONS["Guitar"],
     # "Charts in E major": the chart icon (user, 2026-11-26), not the written-key memo.
     "charts": FEATURE_ICONS["chord_chart"],
+    "repeats": "\U0001f501",
+    "volume": "\U0001f50a",
     "bpm": "⏱",
     "meter": "🥁",
     "section": FEATURE_ICONS["section_focus"],
@@ -296,6 +298,24 @@ def instrument_icon(instrument: str) -> str:
     if family in INSTRUMENT_ICONS:
         return INSTRUMENT_ICONS[family]
     return INSTRUMENT_ICONS["Other"]
+
+
+def instrument_option_label(instrument: str) -> str:
+    """Native dropdown text; stored instrument values remain unchanged.
+
+    Native selects use a font glyph derived from the existing clarinet SVG.
+    """
+    icon=instrument_icon(instrument)
+    return f"\ue000 {instrument}" if icon_is_markup(icon) else f"{icon} {instrument}"
+
+
+def render_instrument_option_font(st):
+    """Embed the one-glyph font so both native select text and portal options work."""
+    import base64
+    from pathlib import Path
+    data=base64.b64encode((Path(__file__).resolve().parent/"static/instrument_icons/clarinet.ttf").read_bytes()).decode()
+    st.html("<style>@font-face{font-family:MPCInstrumentIcons;src:url(data:font/ttf;base64,"+data+") format('truetype');unicode-range:U+E000;}"
+        "[data-baseweb='select'],[data-baseweb='select'] span,[role='option'],[role='option'] *{font-family:MPCInstrumentIcons,var(--font,'Source Sans Pro'),sans-serif;}</style>")
 
 
 def icon_is_markup(icon: str) -> bool:

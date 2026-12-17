@@ -645,6 +645,7 @@ def render_sidebar_transposing_widgets(
         pass
     apply_pending_transposing_instrument(st.session_state, instrument)
     if instrument == "Saxophone":
+        from music_feature_icons import instrument_option_label
         sax_kwargs: dict[str, Any] = {
             "help": "Applies to charts, backing chord view, and notation on every page.",
         }
@@ -653,7 +654,7 @@ def render_sidebar_transposing_widgets(
         st.sidebar.selectbox(
             "Saxophone type",
             list(SAXOPHONE_TYPES),
-            format_func=lambda t: instrument_display_name(str(t), "Saxophone"),
+            format_func=lambda t: instrument_option_label(instrument_display_name(str(t), "Saxophone")),
             key=SELECTED_TRANSPOSING_INSTRUMENT_KEY,
             **sax_kwargs,
         )

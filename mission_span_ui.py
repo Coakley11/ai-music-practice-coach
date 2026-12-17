@@ -211,7 +211,7 @@ def render_span_missions(
         # "new" is shown as an idea, and keeping them separate means changing one never
         # silently changes the other.
         for col, label, key, kind, value, verb in (
-            (g1, "Generate example", "improv_span_mission_gen", "primary", "generate", "generate"),
+            (g1, "Generate Sheet Music", "improv_span_mission_gen", "primary", "generate", "generate"),
             (g2, "Easier example", "improv_span_mission_easier", "secondary", "easier", "easier"),
             (g3, "Harder example", "improv_span_mission_harder", "secondary", "harder", "harder"),
             (g4, "New idea", "improv_span_mission_new", "secondary", "new", "idea"),
@@ -239,7 +239,7 @@ def render_span_missions(
         example=example if isinstance(example, dict) else None,
     )
     if not isinstance(example, dict):
-        st.info("Click **Generate example** to hear one way to carry this Mission through the changes.")
+        st.info("Click **Generate Sheet Music** to hear one way to carry this Mission through the changes.")
     else:
         _render_span_mission_example(
             st, session_state=session_state, span=span, example=example, project=project, concert_key=concert_key,
@@ -341,6 +341,7 @@ def _render_span_mission_example(
     )
     from improvisation_motif import build_motif_abc, build_motif_guitar_tab, notation_clef_for_instrument
     from mission_span_engine import validate_mission_line
+
     from span_choice_display import span_heading
 
     motif = example["motif"]
@@ -391,6 +392,12 @@ def _render_span_mission_example(
     if expression_note:
         st.caption(expression_note)
     _render_motif_sheet_music(st, abc)
+    if report.valid:
+        from song_coach_idea import render_send_button
+        render_send_button(st,session_state,example,source="mission",
+            title=str(example.get("mission_label") or example.get("mission_id") or "Mission"),
+            objective=str(example.get("mission_label") or example.get("mission_id") or ""),
+            key=concert_key,instrument=instrument,widget_key="span_mission_send_song_coach",notation_abc=abc)
     if "guitar" in str(instrument or "").lower():
         st.markdown("**Guitar TAB**")
         st.code(build_motif_guitar_tab(shown), language=None)

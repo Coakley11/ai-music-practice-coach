@@ -214,9 +214,11 @@ def _syncopated_entries(info: CellInfo, meter: str = "4/4") -> int:
 
 def choose_cell(
     meter: str, level: str, *, style: str, focus_pref: str, want: int, rng: random.Random, minimum: int = 3,
-    tail_short: bool = False, require_syncopation: bool = False, plain: bool = False, rhythmic: bool = False,
+    tail_short: bool = False, require_syncopation: bool = False, plain: bool = False, rhythmic: bool = False, maximum: int | None = None,
 ) -> CellInfo:
-    pool = [c for c in cell_pool(meter, level) if c.notes >= minimum]
+    pool = [c for c in cell_pool(meter, level) if c.notes >= minimum and (maximum is None or c.notes <= maximum)]
+    if not pool:
+        raise ValueError("No rhythm cell fits this meter and note budget.")
     if rhythmic:
         # A rhythm Mission: the cell itself must be the interesting part — no plain quarter /
         # half bars. The style weights below still choose *which* rhythmic idea (dotted for a
@@ -400,6 +402,7 @@ def plan_seed_rhythm(
     require_syncopation: bool = False,
     plain_rhythm: bool = False,
     rhythmic: bool = False,
+    maximum_notes: int | None = None,
 ) -> RhythmPlan:
     """The seed's rhythm: one cell stated, repeated / varied through the span, then a cadence.
 
@@ -408,9 +411,16 @@ def plan_seed_rhythm(
     """
     rng = random.Random(zlib.crc32(f"rhythm|{seed}|{level}|{style}|{focus_pref}|{tier}".encode()) & 0x7FFFFFFF)
     want = desired_count(level, style=style, family_density=family_density, tier=tier)
+    if maximum_notes is not None:
+        if isinstance(maximum_notes,bool) or not 1 <= maximum_notes <= 6:
+            raise ValueError("Choose a rhythm note budget between one and six.")
+        want = min(want, maximum_notes)
     a = choose_cell(meter, level, style=style, focus_pref=focus_pref, want=want, rng=rng, tail_short=tail_short,
-                    require_syncopation=require_syncopation, plain=plain_rhythm, rhythmic=rhythmic)
+                    require_syncopation=require_syncopation, plain=plain_rhythm, rhythmic=rhythmic, maximum=maximum_notes,
+                    minimum=min(3,maximum_notes) if maximum_notes is not None else 3)
     a2 = a if plain_rhythm else vary_cell(a, meter, level, style=style, focus_pref=focus_pref, rng=rng)
+    if maximum_notes is not None and a2.notes > maximum_notes:
+        a2 = a
     if require_syncopation and a.kind == "syncopated":
         a2 = a  # keep the syncopated cell exact: it is the Mission
     if tail_short and not _short_tail(a2, meter):

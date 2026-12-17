@@ -140,7 +140,7 @@ class TestSpanSelection(unittest.TestCase):
         self.assertTrue(all("|" not in label and "#" not in label for label in labels))
         selected = ss[MOTIF_SPAN_SELECTION_STATE_KEY]["span3"]
         self.assertEqual(ss["improv_motif_span_pick_3"], selected)
-        self.assertTrue(any("Generate span motif" in t for t in st.text))
+        self.assertTrue(any("Generate Sheet Music" in t for t in st.text))
 
     def test_user_pick_is_kept_and_survives_a_practice_key_change(self) -> None:
         from harmonic_span_analyzer import analyze_harmonic_spans

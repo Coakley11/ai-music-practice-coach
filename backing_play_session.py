@@ -711,6 +711,10 @@ def effective_backing_play_overrides(session: dict[str, Any]) -> dict[str, Any]:
     for key in _OVERRIDE_FIELDS:
         if key in overrides and overrides[key] not in (None, ""):
             out[key] = copy.deepcopy(overrides[key])
+    from song_visit_groove import backing_groove
+    visit = backing_groove(session)
+    if visit:
+        out["groove"] = visit
     return out
 
 
@@ -1122,6 +1126,8 @@ def capture_backing_play_session_overrides(
     explicit_groove = groove is not None and bool(str(groove).strip())
     if explicit_groove:
         groove = str(groove).strip()
+        from song_visit_groove import note_groove
+        note_groove(session, groove)
     else:
         groove = str(session.get("backing_groove_style") or "").strip()
         try:

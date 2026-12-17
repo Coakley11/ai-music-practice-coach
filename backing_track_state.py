@@ -1399,6 +1399,8 @@ def canonical_backing_filters(session: dict[str, Any]) -> dict[str, Any] | None:
     if not backing_state_owner_matches(session, meta.get(BACKING_STATE_OWNER_FIELD)):
         return None
     filters = _normalize_filters(meta)
+    from song_visit_groove import project_filters
+    filters = project_filters(session, filters)
     if _filters_have_content(filters):
         return filters
     reason = str(meta.get("last_write_reason") or "")
@@ -1712,6 +1714,11 @@ def commit_backing_transport_from_session(session: dict[str, Any], *, reason: st
 
 
 def coerce_backing_groove_for_widget(session: dict[str, Any], *, default_groove: str = "") -> str:
+    from song_visit_groove import backing_groove
+    visit = backing_groove(session)
+    if visit:
+        session["backing_groove_style"] = visit
+        return visit
     # Pending Play: committed canonical Feel wins over a sticky play-session
     # override left by the prior arrangement (Blues override after Pop commit).
     try:
@@ -2007,7 +2014,10 @@ def own_settings_record(session: Any) -> dict[str, Any] | None:
             return None
         owner = str(backing_state_owner(session) or "")
         # An unknown owner never "owns" anything: an ownerless (legacy) record is nobody's own (v2).
-        return rec if owner and str(rec.get(BACKING_STATE_OWNER_FIELD) or "") == owner else None
+        if owner and str(rec.get(BACKING_STATE_OWNER_FIELD) or "") == owner:
+            from song_visit_groove import project_filters
+            return project_filters(session, rec)
+        return None
     except Exception:  # noqa: BLE001
         return None
 
@@ -2071,8 +2081,14 @@ def write_canonical_backing_state(
     owner: str | None = None,
 ) -> dict[str, Any]:
     normalized = _normalize_filters(filters)
+    from song_visit_groove import note_groove, project_filters
+    named = session.get(BACKING_EDIT_FIELDS_KEY) or ()
+    if reason == "backing_edit" and "backing_groove_style" in named:
+        note_groove(session, normalized.get("backing_groove_style"))
+    normalized = project_filters(session, normalized)
     owner_now = backing_state_owner(session) if owner is None else str(owner or "")
     allowed, normalized = settings_write_policy(session, normalized, reason=reason, owner=owner_now)
+    normalized = project_filters(session, normalized)
     if not allowed:
         existing = session.get(BACKING_STATE_KEY)
         return _normalize_filters(existing) if isinstance(existing, dict) else normalized
@@ -2155,8 +2171,13 @@ def commit_backing_canonical_blob_only(
     """
     filters = gather_backing_filters(session)
     normalized = _normalize_filters(filters)
+    from song_visit_groove import note_groove, project_filters
+    named = session.get(BACKING_EDIT_FIELDS_KEY) or ()
+    if reason == "backing_edit" and "backing_groove_style" in named:
+        note_groove(session, normalized.get("backing_groove_style"))
     owner_now = backing_state_owner(session)
     allowed, normalized = settings_write_policy(session, normalized, reason=reason, owner=owner_now)
+    normalized = project_filters(session, normalized)
     if not allowed:
         session.pop(BACKING_PENDING_SYNC_KEY, None)
         existing = session.get(BACKING_STATE_KEY)

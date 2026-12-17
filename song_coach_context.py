@@ -219,6 +219,8 @@ class SongCoachContext:
     projection_fingerprint: str = ""
     composition_melody_notes: tuple[tuple[str, tuple[int, ...]], ...] = field(default_factory=tuple)
     composition_lyrics_text: tuple[tuple[str, str], ...] = field(default_factory=tuple)
+    # Occurrence order for long-form development; the legacy grouped view stays intact.
+    form_sections: tuple[tuple[str, tuple[str, ...]], ...] = field(default_factory=tuple)
 
     @property
     def chart_label(self) -> str:
@@ -364,11 +366,15 @@ def build_song_coach_context(
             return unavailable(REASON_KEY_OUT_OF_SYNC, **known)
         structure_verified = True
     ordered = tuple(ordered_section_items(sections, section_order))
+    form_order = [n for n in (section_order or []) if n in sections]
+    form_order += [n for n in sections if n not in form_order]
+    form_sections = tuple((n, tuple(sections[n])) for n in form_order) if form_order else ordered
     musical = musical_fingerprint(identity, source_kind, concert_key, meter, ordered)
     return SongCoachContext(
         available=True,
         chart_structure_verified=structure_verified,
         sections=ordered,
+        form_sections=form_sections,
         fingerprint=musical,
         projection_fingerprint=projection_fingerprint(
             musical, chart_key=known["chart_key"], written_key=known["written_key"], instrument=known["instrument"]

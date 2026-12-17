@@ -39,13 +39,24 @@ def backing_plays_the_active_song(session: Mapping[str, Any]) -> bool:
     return fam in {"song", "custom"}
 
 
-def note_song_visit_bpm(session: Any, bpm: Any) -> bool:
+def note_song_visit_bpm(session: Any, bpm: Any, *, active_song_edit: bool = False) -> bool:
     """Record an explicit tempo choice for the active song's visit. Returns True when recorded."""
     try:
         val = int(bpm or 0)
     except (TypeError, ValueError):
         return False
-    if val <= 0 or not backing_plays_the_active_song(session):
+    if val <= 0:
+        return False
+    if active_song_edit:
+        # An active-song editor (such as Coaching) can change the song's visit
+        # tempo while Backing holds a separate Mission/Jam session. It must not
+        # rewrite that workflow's transport. Existing Backing callers keep the
+        # stricter source check below.
+        from active_song_state import canonical_active_song_context
+        active = canonical_active_song_context(session)
+        if not active or not active.get("pick_key"):
+            return False
+    elif not backing_plays_the_active_song(session):
         return False
     session[SONG_VISIT_BPM_KEY] = {"epoch": _epoch(session), "bpm": val}
     return True
@@ -143,6 +154,17 @@ def practice_tempo(session: Mapping[str, Any], default: int) -> int:
     v = song_visit_bpm(session)
     if v > 0:
         return v
+    # Between song activation and the next Backing render, its transport may
+    # still hold the PREVIOUS visit's tempo. A song-family identity alone is
+    # not proof those live keys belong to this activation.
+    backing_epoch = session.get("_backing_settings_activation_epoch")
+    if backing_epoch is not None:
+        try:
+            stale = int(backing_epoch) != _epoch(session)
+        except (TypeError, ValueError):
+            stale = True
+        if stale:
+            return active_song_own_bpm(session) or int(default or 0)
     if backing_plays_the_active_song(session):
         try:
             live = int(session.get("backing_track_bpm") or 0)

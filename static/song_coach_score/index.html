@@ -1,0 +1,55 @@
+﻿<!doctype html><html><head><meta charset="utf-8"></head><body><script>
+(function(){
+ let latest="", library=null, ready=false, renderSource="", follow={}, followTag="", pageStart=null;
+ let bus=null, lastPosition=null, activePlayer=null;
+ function highlight(m){
+  document.querySelectorAll(".song-coach-active-chord").forEach(e=>{e.classList.remove("song-coach-active-chord");e.style.removeProperty("fill");});
+  if(m.audible===false||!["playing","paused"].includes(m.state))return;
+  const local=m.bar-(pageStart ?? follow.start);
+  const changes=(follow.changes||[]).filter(c=>c.bar===m.bar);
+  let index=0;changes.forEach((c,i)=>{if(c.fraction<=(m.fraction||0)+0.00001)index=i;});
+  const symbols=document.querySelectorAll(".abcjs-chord.abcjs-mm"+local);
+  const symbol=symbols[index];
+  if(symbol){symbol.classList.add("song-coach-active-chord");symbol.style.fill="#167dba";}
+ }
+ function send(type,data){parent.postMessage({isStreamlitMessage:true,type,...data},"*");}
+ function size(){requestAnimationFrame(()=>send("streamlit:setFrameHeight",{height:Math.ceil(document.body.getBoundingClientRect().height)+8}));}
+ function render(){if(ready&&renderSource){(new Function(renderSource))();if(lastPosition)highlight(lastPosition);size();}}
+ function selectPage(bar){
+  const page=(follow.pages||[]).find(p=>bar>=p.start&&bar<=p.end);
+  if(!page||page.start===pageStart)return;
+  pageStart=page.start; window.__songCoachScoreABC=page.abc;
+  const title=document.querySelector('.abc-title');if(title)title.textContent=page.title;
+  render();
+ }
+ try{bus=new BroadcastChannel('song-coach-loop');bus.onmessage=event=>{
+  const m=event.data||{};
+  if(m.type==='play'&&m.followId===follow.id)activePlayer=m.id;
+  if(m.type==='position'&&(!activePlayer||!m.id||m.id===activePlayer)&&follow.id&&m.followId===follow.id&&Number.isFinite(m.bar)){lastPosition=m;selectPage(m.bar);highlight(m);}
+ };}catch(e){}
+ addEventListener("message",async function(event){
+  if(event.source!==parent||event.data.type!=="streamlit:render")return;
+  const html=event.data.args.document, nextFollow=event.data.args.follow||{}, tag=JSON.stringify(nextFollow);
+  if(html===latest&&tag===followTag){size();return;}
+  const changed=html!==latest;if(follow.id!==nextFollow.id){activePlayer=null;lastPosition=null;}latest=html;followTag=tag;follow=nextFollow;pageStart=null;
+  delete window.__songCoachScoreABC;
+  if(changed){
+   const doc=new DOMParser().parseFromString(html,"text/html");
+   document.head.querySelectorAll("style").forEach(s=>s.remove());
+   document.head.appendChild(doc.querySelector("style").cloneNode(true));
+   document.body.querySelectorAll(".abc-title,#paper").forEach(e=>e.remove());
+   doc.body.querySelectorAll(".abc-title,#paper").forEach(e=>document.body.appendChild(e.cloneNode(true)));
+   const scripts=[...doc.querySelectorAll("script")];renderSource=scripts.find(s=>!s.src).textContent;
+   if(!library)library=new Promise((resolve,reject)=>{const s=document.createElement("script");
+    s.src=scripts.find(s=>s.src).src;s.onload=resolve;s.onerror=reject;document.head.appendChild(s);});
+  }
+  selectPage(follow.initialStart);
+  try{await library;ready=true;render();
+   if(bus&&follow.id)bus.postMessage({type:'score-ready',id:'score-view',followId:follow.id});
+  }catch(e){document.querySelector("#paper").textContent="Sheet music could not load. Please reload the page.";size();}
+ });
+ let previousWidth=innerWidth;
+ addEventListener("resize",()=>{if(innerWidth!==previousWidth){previousWidth=innerWidth;render();}});
+ send("streamlit:componentReady",{apiVersion:1});send("streamlit:setFrameHeight",{height:250});
+})();
+</script></body></html>

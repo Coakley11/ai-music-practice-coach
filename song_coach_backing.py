@@ -110,6 +110,7 @@ class LoopRequest:
     level: str = "Intermediate"
     song_title: str = ""
     artist: str = ""
+    form_layout: tuple[tuple[str, int, int], ...] = ()  # optional played-section metadata, one row per bar
 
     @property
     def bar_count(self) -> int:
@@ -122,8 +123,11 @@ class LoopRequest:
     def range_key(self) -> str:
         """Identity of *what* is looped, independent of tempo (the player resumes across a
         tempo change, never across a change of song, chart, key or bars)."""
-        payload = json.dumps([self.identity, self.fingerprint, self.concert_key, self.meter,
-                              self.start_bar, self.end_bar, list(self.bars)], ensure_ascii=False)
+        context = [self.identity, self.fingerprint, self.concert_key, self.meter,
+                   self.start_bar, self.end_bar, list(self.bars)]
+        if self.form_layout:
+            context.append(self.form_layout)
+        payload = json.dumps(context, ensure_ascii=False)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
@@ -386,6 +390,12 @@ def render_loop(request: LoopRequest) -> PracticeLoop:
         {"chord": token, "section": request.section_label, "bar_in_section": i, "section_bars": n}
         for i, token in enumerate(request.bars)
     ]
+    if request.form_layout:
+        if len(request.form_layout) != n:
+            raise ValueError("The backing section layout must match the selected bars.")
+        events = [{"chord": token, "section": name, "bar_in_section": local,
+                   "section_bars": size}
+                  for token, (name, local, size) in zip(request.bars, request.form_layout)]
     sr = LOOP_SAMPLE_RATE
     audio, sr = synthesize_chords_to_numpy(
         events, bpm=request.bpm, loops=passes, sr=sr, style=request.style, level=request.level,

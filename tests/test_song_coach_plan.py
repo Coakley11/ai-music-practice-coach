@@ -69,9 +69,9 @@ VAMP = {"Vamp": ["Dm7"] * 8}
 
 # (name, context factory, section id, start, end)
 CASES = {
-    "perfect": (lambda: _catalog("Perfect", style="ballad"), "verse-1", 1, 8),
+    "perfect": (lambda: _catalog("Perfect", style="ballad"), "verse-1", None, None),
     "ipanema": (lambda: _catalog("The Girl from Ipanema", style="bossa"), "a-section", None, None),
-    "hotel": (lambda: _catalog("Hotel California", style="rock"), "verse-1a", 1, 8),
+    "hotel": (lambda: _catalog("Hotel California", style="rock"), "verse-1a", None, None),
     "autumn": (lambda: _catalog("Autumn Leaves", style="jazz"), "a-section", None, None),
     "blues": (lambda: _custom(BLUES, "C", style="blues"), "blues", None, None),
     "vamp": (lambda: _custom(VAMP, "Dm", style="funk"), "vamp", None, None),
@@ -300,7 +300,10 @@ class TestMaterial(unittest.TestCase):
         for i, rec in enumerate(curated_song_records()[:40]):
             ctx = _catalog(rec["title"])
             sec = coach_sections(ctx)[min(1, len(coach_sections(ctx)) - 1)]
-            start, end = suggested_ranges(sec)[0]
+            ranges = suggested_ranges(sec, level="Intermediate")
+            if not ranges:
+                continue
+            start, end = ranges[0]
             scope = build_scope(ctx, sec.section_id, start, end)
             names.add(build_coaching_plan(ctx, scope, level="Intermediate", focus=FOCUS_MELODIC).material.name)
         self.assertTrue(any("pentatonic" not in n for n in names), names)
@@ -406,7 +409,7 @@ class TestExamplesAgainstTheChart(unittest.TestCase):
     """The three reported examples, checked against the raw catalog bars (not the S1 scope)."""
 
     EXAMPLES = (
-        ("Perfect", "Verse 1", 1, 8, "perfect", "Beginner", FOCUS_MELODIC, "open_on_dominant"),
+        ("Perfect", "Verse 1", 1, 16, "perfect", "Beginner", FOCUS_MELODIC, "open_on_dominant"),
         # "open" -> "leads_into_next": see test_endings_follow_the_chart above. Every
         # other expectation in this row is derived from the catalog bars rather than
         # written down, and all of them still hold - the A section's harmony is
@@ -533,12 +536,19 @@ class TestCatalogSample(unittest.TestCase):
             if not ctx.available:
                 continue
             for j, sec in enumerate(coach_sections(ctx)):
-                start, end = suggested_ranges(sec)[0]
+                level, focus = combos[(i + j) % len(combos)]
+                ranges = suggested_ranges(sec, level=level)
+                if not ranges:
+                    # Short sections remain available in Beginner; higher levels
+                    # explicitly refuse them instead of presenting tiny units.
+                    from song_coach_form import minimum_passage
+                    self.assertLess(sec.bar_count, minimum_passage(level))
+                    continue
+                start, end = ranges[0]
                 try:
                     scope = build_scope(ctx, sec.section_id, start, end)
                 except Exception:
                     continue
-                level, focus = combos[(i + j) % len(combos)]
                 plan = build_coaching_plan(ctx, scope, level=level, focus=focus)
                 self.assertEqual(validate_plan(plan, scope), [], (rec["title"], sec.label, level, focus))
                 checked += 1
