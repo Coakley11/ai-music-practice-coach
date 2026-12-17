@@ -436,15 +436,44 @@ def test_an_old_workspace_opens_on_the_songs_own_tempo(song):
 
 
 @pytest.mark.parametrize("fields,feel", [
+    ({"progression_style": "Pop", "groove_style": "Ballad"}, "Ballad"),  # a new song's Style is Pop: its own Groove wins
+    ({"progression_style": "Jazz", "groove_style": "Bossa nova"}, "Bossa nova"),
+    ({"progression_style": "Blues", "groove_style": "Auto"}, "Blues groove"),
     ({"progression_style": "Blues"}, "Blues groove"),
-    ({"progression_style": "Bossa Nova", "groove_style": "Funk groove"}, "Bossa nova"),
-    ({"groove_style": "Funk groove"}, "Funk groove"),
-    ({"name": "Blues in F minor"}, "Blues groove"),
+    ({"progression_style": "Custom", "groove_style": "Auto", "name": "Blues in F minor"}, "Blues groove"),
 ])
-def test_a_custom_songs_feel_comes_from_the_fields_it_is_saved_with(fields, feel):
+def test_a_custom_songs_feel_is_its_saved_groove_then_its_style(fields, feel):
     s = open_song(TRIAL)
     s["cpl_active_progression"] = {"id": "trial", "name": "Trial", "bpm": 104, **fields}
     assert svg.original_groove(s) == feel
+
+
+@pytest.mark.parametrize("style,groove,feel", [
+    ("Pop", "Ballad", "Ballad"), ("Jazz", "Bossa nova", "Bossa nova"), ("Jazz", "Auto", "Jazz swing")])
+def test_a_compositions_feel_is_its_saved_groove_then_its_style(monkeypatch, style, groove, feel):
+    from composition_document import playback_globals
+
+    saved = playback_globals({"global": {"progression_style": style, "groove_style": groove}})
+    monkeypatch.setattr(bc, "_composition_style_groove_for_pick", lambda s, pick: (saved["style"], saved["groove"]))
+    assert svg.original_groove(open_song(JAZZ)) == feel
+
+
+def test_an_edit_before_the_first_stamp_still_counts_after_it():
+    """A first-ever session that starts on Creative, which never stamps the active song."""
+    from active_song_transition import note_active_song_activation
+
+    s = open_song(SAY)
+    s["active_song_state"] = {"pick_key": SAY}
+    for key in (IDENT, EPOCH):
+        s.pop(key)
+    s["studio_page"] = "creative"
+    note_active_song_activation(s)
+    assert IDENT not in s
+    assert svb.note_song_visit_bpm(s, 110, active_song_edit=True) and svg.note_groove(s, "Ballad", active_song_edit=True)
+    assert svb.practice_tempo(s, 82) == 110 and svg.active_groove(s) == "Ballad"
+    s["studio_page"] = "practice"
+    note_active_song_activation(s)
+    assert s[IDENT] and svb.practice_tempo(s, 82) == 110 and svg.active_groove(s) == "Ballad"
 
 
 def test_a_song_without_a_tempo_of_its_own_uses_its_cards_tempo(monkeypatch):

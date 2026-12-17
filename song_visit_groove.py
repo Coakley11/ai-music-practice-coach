@@ -36,7 +36,7 @@ def note_groove(session: Any, value: Any, *, active_song_edit: bool = False) -> 
     """Record an explicit Feel choice (see ``note_song_visit_bpm``). Returns True when recorded."""
     from songs.playback_defaults import GROOVE_STYLE_CHOICES
 
-    if value not in GROOVE_STYLE_CHOICES or not enabled(session):
+    if value not in GROOVE_STYLE_CHOICES:
         return False
     if not (active_song_is_editable(session) if active_song_edit else backing_plays_the_active_song(session)):
         return False
@@ -53,17 +53,17 @@ def original_groove(session: Mapping[str, Any]) -> str:
     )
 
     pick = active_song_pick(session)
-    # Backing names a Custom song's / Composition's Feel by its style first, then its groove, then its title.
+    # Both editors save a Style and a Groove. The saved Groove is the song's Feel; "Auto" leaves it to the Style.
     if pick.startswith("composition::"):
         style, groove = _composition_style_groove_for_pick(session, pick)  # type: ignore[arg-type]
-        return source_owned_default_groove(groove=style, style=groove) if style or groove else ""
+        return source_owned_default_groove(groove=groove, style=style) if style or groove else ""
     if pick.startswith("custom::"):
         song = active_custom_song(session, pick)
         if not song:
             return ""
-        return source_owned_default_groove(
-            groove=song.get("progression_style"), style=song.get("groove_style"), title=song.get("name")
-        )
+        from custom_progression_lab import cpl_default_groove_for_active
+
+        return source_owned_default_groove(groove=cpl_default_groove_for_active(song), title=song.get("name"))
     return _canonical_active_song_groove(session) if pick else ""  # type: ignore[arg-type]
 
 

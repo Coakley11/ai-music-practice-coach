@@ -45,15 +45,32 @@ def visit_is_known(session: Mapping[str, Any]) -> bool:
     return bool(_song(session))
 
 
+def _song_to_match(session: Mapping[str, Any]) -> str:
+    """The visit's song; before the very first stamp (a first session that starts on Creative), the song that stamp
+    will name, so an edit made there still counts once it is stamped."""
+    song = _song(session)
+    if song:
+        return song
+    try:
+        from songs.music_source import resolve_active_song_identity
+
+        return str(resolve_active_song_identity(session) or "").strip()  # type: ignore[arg-type]
+    except Exception:
+        return ""
+
+
 def visit_record(session: Mapping[str, Any], field: str, value: Any) -> dict[str, Any]:
     """A choice for this visit: both the song and the epoch, since another tab or device can reach the same epoch."""
-    return {"song": _song(session), "epoch": _epoch(session), field: value}
+    return {"song": _song_to_match(session), "epoch": _epoch(session), field: value}
 
 
 def visit_value(session: Mapping[str, Any], key: str, field: str) -> Any:
     """The choice saved under ``key`` when it was made in this visit to this song, else None."""
     rec = session.get(key)
-    if not isinstance(rec, Mapping) or str(rec.get("song") or "") != _song(session):
+    if not isinstance(rec, Mapping):
+        return None
+    song = str(rec.get("song") or "")
+    if song != _song_to_match(session) and (song or visit_is_known(session)):
         return None
     try:
         return rec.get(field) if int(rec.get("epoch", -1)) == _epoch(session) else None
