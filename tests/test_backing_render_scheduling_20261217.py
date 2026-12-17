@@ -142,6 +142,7 @@ def test_two_sessions_wanting_the_same_take_share_one_render_and_keep_their_requ
     assert app.as_session("a", lambda: rc.BACKING_WAV_FUTURES[sig("x")]._backing_take_request) == ("r", "a", sig("x"))
     assert until(lambda: app.studio.finished == ["x"], 5)
     assert app.ask("a", sig("x")) == (b"wav-x", "ready") and app.ask("b", sig("x")) == (b"wav-x", "ready")
+    assert rc.BACKING_WAV_FUTURES.total() == 0
     assert app.studio.started == ["x"]
 
 

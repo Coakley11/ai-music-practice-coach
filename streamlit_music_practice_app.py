@@ -5223,8 +5223,11 @@ def _cached_backing_wav_nonblocking(
         _old, fut = fut, None
     cached = _BACKING_WAV_CACHE.get(signature)
     if cached is not None:
-        if _old is not None:
-            _old.cancel()
+        if fut is not None:  # the take is here (another session's render of it may have brought it)
+            _BACKING_WAV_FUTURES.pop(signature, None)
+        for _done in (fut, _old):
+            if _done is not None:
+                _done.cancel()
         _supersede_session_renders(signature, take_request, prefetch=_prefetch)
         return cached, "ready"
     if fut is None:
