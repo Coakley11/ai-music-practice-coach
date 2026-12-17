@@ -159,6 +159,8 @@ SEMANTIC_FIELD_ICONS["source"] = SEMANTIC_FIELD_ICONS["source_other"]
 # One icon per *action*, so the same verb looks the same everywhere (Multitrack export, the
 # Composition melody editor, and anywhere else that needs a save / delete / add button).
 ACTION_ICONS: dict[str, str] = {
+    # Hands a recording to the Upload Analysis page: that page's own icon, not the Practice target.
+    "send_to_analysis": FEATURE_ICONS["upload_analysis"],
     "save": "💾",        # floppy disk
     "download": "⬇️",
     "upload": "⬆️",

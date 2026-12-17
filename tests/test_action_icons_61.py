@@ -126,7 +126,7 @@ class ExportLibraryButtonsUseTheSharedMap(unittest.TestCase):
         for verb, label in (
             ("play", "Play"),
             ("download", "Download"),
-            ("analyze", "Send to AI Coaching"),
+            ("send_to_analysis", "Send to AI Coaching"),
             ("delete", "Delete"),
         ):
             self.assertIn(f'action_label("{verb}", "{label}")', self.src)
