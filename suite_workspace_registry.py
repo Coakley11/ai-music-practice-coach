@@ -274,7 +274,7 @@ def ensure_owned_workspace_for_session(session_state: dict[str, Any]) -> dict[st
                 session_state[SESSION_OWNED_WORKSPACE_LABEL_KEY] = label
                 from suite_workspace import workspace_dir
 
-                workspace_dir(_policy_slug).mkdir(parents=True, exist_ok=True)
+                workspace_dir(_policy_slug, session_state=session_state).mkdir(parents=True, exist_ok=True)
                 return {
                     OWNER_USER_ID_KEY: owner_user_id,
                     OWNER_EXTERNAL_ID_KEY: ctx["owner_external_id"],
@@ -302,7 +302,7 @@ def ensure_owned_workspace_for_session(session_state: dict[str, Any]) -> dict[st
         _write_registry(reg)
         from suite_workspace import workspace_dir
 
-        workspace_dir(slug).mkdir(parents=True, exist_ok=True)
+        workspace_dir(slug, session_state=session_state).mkdir(parents=True, exist_ok=True)
     session_state[SESSION_OWNED_WORKSPACE_KEY] = slug
     session_state[SESSION_OWNED_WORKSPACE_LABEL_KEY] = label
     return {

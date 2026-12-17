@@ -86,14 +86,15 @@ def workspace_label(workspace_id: str) -> str:
     return wid.replace("_", " ").title()
 
 
-def workspace_dir(workspace_id: str | None = None) -> Path:
+def workspace_dir(workspace_id: str | None = None, *, session_state: Any = None) -> Path:
     """The folder of a workspace THIS session may use (``suite_workspace_access.authorize_workspace_id``).
 
-    Raises ``WorkspaceAccessDenied`` (a ``PermissionError``) for any other one.
+    Raises ``WorkspaceAccessDenied`` (a ``PermissionError``) for any other one. ``session_state`` matters only outside a
+    script run; inside one the run's own session decides.
     """
     from suite_workspace_access import authorize_workspace_id, touch_visitor_folder
 
-    ws = authorize_workspace_id(workspace_id)
+    ws = authorize_workspace_id(workspace_id, session_state=session_state)
     touch_visitor_folder(ws)
     return DATA_DIR / "workspaces" / ws
 
