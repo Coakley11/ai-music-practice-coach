@@ -48,7 +48,7 @@ except ImportError:  # pragma: no cover - defensive fallback if practice_studio'
 
 
 # gen-3 (2026-11-30): instrument comfortable-register profiles shape the line (practice_melody_register_profiles).
-GENERATOR_VERSION = "practice-melody-gen-3"
+GENERATOR_VERSION = "practice-melody-gen-4"
 
 # Comfortable register per level (MIDI). Advanced gets a wider window but all
 # three stay in a singable range — this is a *practice* melody, not an
