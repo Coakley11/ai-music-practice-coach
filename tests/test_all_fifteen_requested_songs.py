@@ -101,8 +101,10 @@ class TestAllFifteenArePresent:
 
     def test_the_growth_since_the_baseline_is_fully_accounted_for(self, recs):
         """Every record beyond the 125-song baseline belongs to a recorded
-        expansion: 15 from this suite's batch, 30 from Batches D-I."""
-        assert len(recs) - BASELINE_SONG_COUNT == 15 + 30, (
+        expansion: 15 from this suite's batch, 30 from Batches D-I, 2 from
+        the Holiday backlog (Santa Claus Is Comin' to Town and It's
+        Beginning to Look a Lot Like Christmas, 2026-12-17)."""
+        assert len(recs) - BASELINE_SONG_COUNT == 15 + 30 + 2, (
             "catalog grew by %d since the baseline; if that is intentional, raise "
             "EXPECTED_RECORD_COUNT and this figure together, in the commit that "
             "adds the records" % (len(recs) - BASELINE_SONG_COUNT)

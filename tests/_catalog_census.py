@@ -21,4 +21,6 @@ from __future__ import annotations
 # 170 : Batch I, three reggae + one rock               (2026-12-08)
 #       -> the 35-title expansion complete: 30 new records,
 #          5 genre additions, which is what the audit predicted.
-EXPECTED_RECORD_COUNT = 170
+# 171 : Santa Claus Is Comin' to Town, Holiday backlog item 1 of 2 (2026-12-17)
+# 172 : It's Beginning to Look a Lot Like Christmas, backlog item 2 of 2 (2026-12-17)
+EXPECTED_RECORD_COUNT = 172

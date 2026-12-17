@@ -14262,6 +14262,205 @@ def curated_song_records() -> list[dict[str, Any]]:
               repertoire_tags=["Christmas", "Rock and Roll", "Shuffle",
                                "Saxophone Friendly", "Practice Arrangement"],
           )),
+        _s("Santa Claus Is Comin' to Town", "Frank Sinatra", "Jazz", "Bb", {
+            "Verse": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+            "Verse 2": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+            "Bridge": ["Bb7", "Ebmaj7", "Edim7", "Bb7", "Ebmaj7", "C7", "Gm7", "C7|F7"],
+            "Final Verse": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+            "Solo": [
+                "Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7",
+                "Bb7", "Ebmaj7", "Edim7", "Bb7", "Ebmaj7", "C7", "Gm7", "C7|F7",
+            ],
+        }, composer="J. Fred Coots & Haven Gillespie",
+          section_order=["Verse", "Verse 2", "Bridge", "Final Verse", "Solo"],
+          chart_versions=_levels(
+              beginner={
+                  "Verse": ["Bb", "Eb", "Eb", "Bb", "Eb", "Ab", "Gm", "Cm|F7"],
+                  "Verse 2": ["Bb", "Eb", "Eb", "Bb", "Eb", "Ab", "Gm", "Cm|F7"],
+                  "Bridge": ["Bb7", "Eb", "Eb", "Bb7", "Eb", "C7", "Gm", "C7|F7"],
+                  "Final Verse": ["Bb", "Eb", "Eb", "Bb", "Eb", "Ab", "Gm", "Cm|F7"],
+                  "Solo": [
+                      "Bb", "Eb", "Eb", "Bb", "Eb", "Ab", "Gm", "Cm|F7",
+                      "Bb7", "Eb", "Eb", "Bb7", "Eb", "C7", "Gm", "C7|F7",
+                  ],
+              },
+              intermediate={
+                  "Verse": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+                  "Verse 2": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+                  "Bridge": ["Bb7", "Ebmaj7", "Edim7", "Bb7", "Ebmaj7", "C7", "Gm7", "C7|F7"],
+                  "Final Verse": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+                  "Solo": [
+                      "Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7",
+                      "Bb7", "Ebmaj7", "Edim7", "Bb7", "Ebmaj7", "C7", "Gm7", "C7|F7",
+                  ],
+              },
+              advanced={
+                  "Verse": ["Bb6", "Eb6", "Edim7", "Bb6", "Eb6", "Ab7", "Gm7", "Cm9|F13"],
+                  "Verse 2": ["Bb6", "Eb6", "Edim7", "Bb6", "Eb6", "Ab7", "Gm7", "Cm9|F13"],
+                  "Bridge": ["Bb7", "Eb6", "Edim7", "Bb7", "Eb6", "C13", "Gm7", "C13|F13"],
+                  "Final Verse": ["Bb6", "Eb6", "Edim7", "Bb6", "Eb6", "Ab7", "Gm7", "Cm9|F13"],
+                  "Solo": [
+                      "Bb6", "Eb6", "Edim7", "Bb6", "Eb6", "Ab7", "Gm7", "Cm9|F13",
+                      "Bb7", "Eb6", "Edim7", "Bb7", "Eb6", "C13", "Gm7", "C13|F13",
+                  ],
+              },
+          ),
+          lyric_cues={
+              "Verse": ["Vocal entrance - 'You better watch out...', ending on the title hook"],
+              "Verse 2": ["'He's making a list...' - same shape as the first verse"],
+              "Bridge": ["'He sees you when you're sleeping...' - the color lifts to the dominant"],
+              "Final Verse": ["Reprise of the verse to close"],
+              "Solo": ["16-bar solo chorus (Verse + Bridge shape) - loop for more"],
+          },
+          extensions=_ext(
+              additional_genres=["Holiday"],
+              arrangement_notes=(
+                  "**A practice arrangement, not a transcription.** "
+                  "**Chord shape sourced** from two independent chord-analysis "
+                  "sites covering different recordings: the **Sinatra** "
+                  "arrangement (**B flat major**, **120 BPM**, 4/4) gives a "
+                  "verse built on **I - IV - #ivdim (passing) - I - IV - "
+                  "bVII7 (backdoor dominant) - ii - V**, and a bridge that "
+                  "moves the same I-IV-#ivdim shape onto the dominant before "
+                  "resolving; a second analysis (the **Burl Ives** recording) "
+                  "independently confirms a borrowed **minor iv** color "
+                  "appears somewhere in this song's bridge/chorus passage, "
+                  "though its own chart places it in a different-sounding "
+                  "section than Sinatra's bridge - the two recordings clearly "
+                  "reharmonize this spot differently, and nothing here claims "
+                  "one is more correct than the other. **Ours:** the exact "
+                  "chord-to-bar placement - the Sinatra source's verse runs "
+                  "longer than 8 bars with denser harmonic rhythm (two chords "
+                  "per bar in places) for a full lyric verse, which is "
+                  "condensed to a standard 8-bar practice phrase here, keeping "
+                  "the distinctive passing-diminished and backdoor-dominant "
+                  "color rather than the exact beat-by-beat voicings. The "
+                  "recording also modulates up a half step for its final "
+                  "chorus; that modulation is not reproduced. **Credited to "
+                  "Frank Sinatra** because his reading is the one this chart's "
+                  "structure is sourced from; the song was written in 1934 by "
+                  "J. Fred Coots (music) and Haven Gillespie (lyrics)."
+              ),
+              default_bpm=120,
+              default_groove="Jazz swing",
+              time_signature="4/4",
+              form="AABA 8+8+8+8 (verse condensed from a longer source phrase; bar grouping arranged)",
+              full_form_levels=["Beginner", "Intermediate", "Advanced"],
+              chart_confidence={
+                  "chords": "sourced-shape",
+                  "timing": "arrangement",
+                  "tempo": "source-figure",
+                  "form": "arrangement",
+              },
+              repertoire_tags=["Christmas", "Jazz Standard", "Medium Swing",
+                               "Saxophone Friendly", "Practice Arrangement"],
+          )),
+        _s("It's Beginning to Look a Lot Like Christmas", "Perry Como", "Jazz", "G", {
+            "Verse": [
+                "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+            ],
+            "Verse 2": [
+                "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+            ],
+            "Outro": ["G", "Em", "Am7", "D7", "G"],
+            "Solo": [
+                "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+            ],
+        }, composer="Meredith Willson",
+          section_order=["Verse", "Verse 2", "Outro", "Solo"],
+          chart_versions=_levels(
+              beginner={
+                  "Verse": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am",
+                      "D7", "Bm", "Em", "D", "D#dim", "A7", "Am", "D7",
+                  ],
+                  "Verse 2": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am",
+                      "D7", "Bm", "Em", "D", "D#dim", "A7", "Am", "D7",
+                  ],
+                  "Outro": ["G", "Em", "Am", "D7", "G"],
+                  "Solo": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am",
+                      "D7", "Bm", "Em", "D", "D#dim", "A7", "Am", "D7",
+                  ],
+              },
+              intermediate={
+                  "Verse": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                      "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+                  ],
+                  "Verse 2": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                      "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+                  ],
+                  "Outro": ["G", "Em", "Am7", "D7", "G"],
+                  "Solo": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                      "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+                  ],
+              },
+              advanced={
+                  "Verse": [
+                      "D9", "Gmaj9", "Cmaj9", "Gmaj9", "B7b9", "Cmaj9", "E7b9", "Am9",
+                      "D13", "Bm9", "Em9", "D9", "D#dim7", "A13", "Am9", "D13",
+                  ],
+                  "Verse 2": [
+                      "D9", "Gmaj9", "Cmaj9", "Gmaj9", "B7b9", "Cmaj9", "E7b9", "Am9",
+                      "D13", "Bm9", "Em9", "D9", "D#dim7", "A13", "Am9", "D13",
+                  ],
+                  "Outro": ["Gmaj9", "Em9", "Am9", "D13", "Gmaj9"],
+                  "Solo": [
+                      "D9", "Gmaj9", "Cmaj9", "Gmaj9", "B7b9", "Cmaj9", "E7b9", "Am9",
+                      "D13", "Bm9", "Em9", "D9", "D#dim7", "A13", "Am9", "D13",
+                  ],
+              },
+          ),
+          lyric_cues={
+              "Verse": ["Vocal entrance - 'It's beginning to look a lot like Christmas...'"],
+              "Verse 2": ["'A pair of hop-a-long boots...' - same shape as the first verse"],
+              "Outro": ["Closing turnaround and cadence"],
+              "Solo": ["16-bar solo chorus (verse shape) - loop for more"],
+          },
+          extensions=_ext(
+              additional_genres=["Holiday"],
+              arrangement_notes=(
+                  "**A practice arrangement, not a transcription.** "
+                  "**Chord shape sourced** from an independent chord-analysis "
+                  "of the **Perry Como** recording: **G major**, **112 BPM**, "
+                  "4/4, a 16-chord verse walking **V - I - IV - I - V7/vi - IV "
+                  "- V7/ii - ii7 - V7 - iii7 - vi - V - passing #ivdim - V7/V "
+                  "- ii7 - V7**. A second analysis (the Michael Buble "
+                  "recording) gives a short, differently-harmonized fragment "
+                  "in a different key (E) for what it labels a 'chorus lead-"
+                  "out' - the two readings do not share a comparable section, "
+                  "so nothing from that second source is used here; it is "
+                  "recorded as a disagreement, not resolved. **Ours:** the "
+                  "repeat of the sourced 16-bar verse for 'Verse 2' (the real "
+                  "second verse's lyric follows the same pattern), the 5-bar "
+                  "outro turnaround, and the tier colours. **No bridge is "
+                  "charted:** this song may have a distinct middle section in "
+                  "the original sheet music, but no reliable source for its "
+                  "harmony was found, and inventing one was avoided rather "
+                  "than risk a section that does not fit the real tune - the "
+                  "sourced verse is repeated instead."
+              ),
+              default_bpm=112,
+              default_groove="Jazz swing",
+              time_signature="4/4",
+              form="Verse 16 + Verse 2 16 + Outro 5 (repeat and outro arranged)",
+              full_form_levels=["Beginner", "Intermediate", "Advanced"],
+              chart_confidence={
+                  "chords": "sourced-shape",
+                  "timing": "arrangement",
+                  "tempo": "source-figure",
+                  "form": "partial-sourced-no-bridge",
+              },
+              repertoire_tags=["Christmas", "Jazz Standard", "Medium Swing",
+                               "Saxophone Friendly", "Flute Friendly", "Practice Arrangement"],
+          )),
         _s("White Christmas", "Bing Crosby", "Jazz", "A", {
             "A1": ["Amaj7", "D/A", "Amaj7", "Bm7", "D#dim7", "E7", "Amaj7", "E7"],
             "A2": ["Amaj7", "D/A", "Amaj7", "Bm7", "D#dim7", "E7", "Amaj7", "E7"],

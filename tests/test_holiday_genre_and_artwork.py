@@ -40,7 +40,10 @@ from song_catalog.catalog import (
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
-# The seven Christmas songs and the genre each one keeps beside Holiday.
+# The Christmas songs and the genre each one keeps beside Holiday. Nine as
+# of 2026-12-17: the original seven plus the two backlogged Holiday
+# additions (Santa Claus Is Comin' to Town, It's Beginning to Look a Lot
+# Like Christmas).
 CHRISTMAS: dict[str, str] = {
     "White Christmas": "Jazz",
     "Have Yourself a Merry Little Christmas": "Jazz",
@@ -49,6 +52,8 @@ CHRISTMAS: dict[str, str] = {
     "Winter Wonderland": "Jazz",
     "Jingle Bell Rock": "Rock",
     "Rockin' Around the Christmas Tree": "Rock",
+    "Santa Claus Is Comin' to Town": "Jazz",
+    "It's Beginning to Look a Lot Like Christmas": "Jazz",
 }
 
 # Kenny G (5) and the pop ballads (3): Pop, and no Kenny G genre.
@@ -72,6 +77,8 @@ GROOVES = {
     "Let It Snow! Let It Snow! Let It Snow!": "Jazz swing",
     "Winter Wonderland": "Jazz swing",
     "Jingle Bell Rock": "Jazz swing",
+    "Santa Claus Is Comin' to Town": "Jazz swing",
+    "It's Beginning to Look a Lot Like Christmas": "Jazz swing",
     "Forever in Love": "Ballad",
     "Songbird": "Ballad",
     "Silhouette": "Ballad",
