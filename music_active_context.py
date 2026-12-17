@@ -192,8 +192,15 @@ def active_context_enabled() -> bool:
 
 
 def get_store() -> ActiveContextStore | None:
-    """The configured store, or None (feature dark). Cloud store: not implemented."""
+    """The configured store, or None (feature dark). Cloud store: not implemented.
+
+    Also None for a visitor: their work is temporary and this store lives outside their folder.
+    """
     if not active_context_enabled():
+        return None
+    from suite_workspace_access import visitor_mode
+
+    if visitor_mode():
         return None
     root = os.environ.get(ENV_DIR) or os.path.join(
         os.environ.get("MUSIC_APP_DATA_DIR") or "data", "active_context")

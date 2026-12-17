@@ -622,7 +622,7 @@ def render_chart_editor_panel(
             section_order=list(cleaned.keys()),
         )
 
-        from song_catalog.user_overrides import OVERRIDES_PATH
+        from song_catalog.user_overrides import overrides_path
 
         if save_verified:
             saved_entry = save_verified_chart(
@@ -731,7 +731,7 @@ def render_chart_editor_panel(
         override_debug = {
             "saved_line": saved_line,
             "loaded_line": loaded_line,
-            "disk_path": str(OVERRIDES_PATH),
+            "disk_path": str(overrides_path()),
         }
         st.session_state[CHART_OVERRIDE_DEBUG_KEY] = {
             "title": title,

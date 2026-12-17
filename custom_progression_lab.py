@@ -45,6 +45,7 @@ except ImportError:
         "Cm", "Dbm", "C#m", "Dm", "D#m", "Ebm", "Em", "Fm", "Gbm", "F#m", "Gm", "G#m", "Abm", "Am", "A#m", "Bbm", "Bm",
     ]
 
+from session_scoped import SessionDict
 from creative_lab_text import (
     chord_quality,
     chord_root,
@@ -3681,8 +3682,10 @@ def lab_context_for_coaching(sections, key_center, instrument, level, focus):
 
 
 # ``state``: durable | failed | not_configured | identity_unavailable (None before any save).
-LAST_CLOUD_SAVE_RESULT: dict = {"configured": False, "ok": None, "error": "", "state": None}
-LAST_CLOUD_DELETE_RESULT: dict = {"ok": None, "error": ""}
+LAST_CLOUD_SAVE_RESULT = SessionDict(
+    "_cpl_last_cloud_save_result", {"configured": False, "ok": None, "error": "", "state": None}
+)
+LAST_CLOUD_DELETE_RESULT = SessionDict("_cpl_last_cloud_delete_result", {"ok": None, "error": ""})
 
 
 def _unique_library_name(store, name, song_id):

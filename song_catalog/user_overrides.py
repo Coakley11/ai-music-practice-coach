@@ -19,8 +19,11 @@ def overrides_path(workspace_id: str | None = None) -> Path:
     return music_data_path("user_chart_overrides", workspace_id)
 
 
-# Backward compat for tests/tools that monkeypatch this name.
-OVERRIDES_PATH = overrides_path()
+def __getattr__(name: str) -> Any:
+    # ``OVERRIDES_PATH`` used to be computed once, for whoever imported this module first.
+    if name == "OVERRIDES_PATH":
+        return overrides_path()
+    raise AttributeError(name)
 
 
 def override_storage_key(title: str, artist: str) -> str:
@@ -41,7 +44,10 @@ def overrides_disk_revision() -> str:
 
 
 def load_overrides_document() -> dict[str, Any]:
-    path = overrides_path()
+    try:
+        path = overrides_path()
+    except PermissionError:  # no workspace (not signed in yet): the plain catalog
+        return {"version": 1, "overrides": {}}
     if not path.is_file():
         return {"version": 1, "overrides": {}}
     try:

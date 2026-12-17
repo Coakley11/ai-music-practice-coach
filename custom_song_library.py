@@ -7,6 +7,7 @@ import json
 from datetime import datetime, timezone
 from typing import Any
 
+from session_scoped import SessionDict, SessionSet
 from studio_history_cloud import active_workspace_id, cloud_block_reason, cloud_enabled, widget_key_suffix
 
 APP_ID = "music"
@@ -15,7 +16,9 @@ FLASH_KEY = "custom_song_library_flash"
 
 
 # What the last cloud read found (shown in the library so a missing song is explainable).
-LAST_CLOUD_MERGE: dict[str, Any] = {"error": "", "found": 0, "other_workspace": 0, "truncated": False}
+LAST_CLOUD_MERGE = SessionDict(
+    "_custom_song_last_cloud_merge", {"error": "", "found": 0, "other_workspace": 0, "truncated": False}
+)
 
 # Upper bound on rows read for one listing. Reached only by an unusually large library, in
 # which case the listing says so (``truncated``) instead of silently hiding songs.
@@ -24,7 +27,20 @@ _PAGE_SIZE_CAP = 200
 
 # Song ids seen in the last cloud listing regardless of workspace tag; a re-upload must never
 # write over a row that exists under a mismatched tag.
-LAST_CLOUD_ALL_IDS: set[str] = set()
+LAST_CLOUD_ALL_IDS = SessionSet("_custom_song_last_cloud_ids")
+
+
+TEMPORARY_TEXT = "Kept in this tab only: it is lost when you refresh or close the tab, or when the app restarts."
+
+
+def _temporary_session() -> bool:
+    """Sign-in is off: this visitor's work is not kept after the browser session."""
+    try:
+        from suite_workspace_access import visitor_mode
+
+        return visitor_mode()
+    except ImportError:
+        return False
 
 
 def cloud_storage_status() -> dict[str, Any]:
@@ -35,6 +51,8 @@ def cloud_storage_status() -> dict[str, Any]:
     resolved, so writes would fail).
     """
     if not cloud_enabled():
+        if _temporary_session():
+            return {"state": "not_configured", "durable": False, "message": TEMPORARY_TEXT}
         return {
             "state": "not_configured",
             "durable": False,
@@ -81,6 +99,8 @@ def describe_save_status(state: str, error: str = "") -> tuple[str, str]:
             "Saved on this server only: cloud storage is configured but your account could not be "
             "reached, so this song is not durable yet.",
         )
+    if state == "not_configured" and _temporary_session():
+        return "warning", TEMPORARY_TEXT
     if state == "not_configured":
         return (
             "warning",

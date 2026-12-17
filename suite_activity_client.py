@@ -87,7 +87,29 @@ def _record_via_cloud(
         return False
 
 
+def _shared_files_allowed() -> bool:
+    from suite_workspace_access import shared_files_allowed
+
+    return shared_files_allowed()
+
+
+def _app_state_path() -> Path:
+    """One shared file in local single-user mode, else a file in the session's own workspace folder."""
+    if _shared_files_allowed():
+        return LOCAL_FALLBACK_DIR / "app_state.json"
+    from suite_workspace import workspace_dir
+
+    return workspace_dir() / "app_state.json"
+
+
 def _fallback_path(app: str, metrics: dict[str, Any] | None = None) -> Path:
+    if not _shared_files_allowed():
+        from suite_workspace import workspace_dir
+
+        folder = workspace_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(app or "app"))
+        return folder / f"{safe}_activity_fallback.json"
     LOCAL_FALLBACK_DIR.mkdir(parents=True, exist_ok=True)
     try:
         from suite_workspace import normalize_workspace_id, scoped_cloud_app_id
@@ -130,8 +152,8 @@ def _fallback_append(app: str, event: str, page: str, metrics: dict[str, Any], s
 
 def save_local_app_state(app: str, state: dict[str, Any]) -> None:
     """Per-app JSON snapshot for reload persistence within a single deployment."""
-    LOCAL_FALLBACK_DIR.mkdir(parents=True, exist_ok=True)
-    path = LOCAL_FALLBACK_DIR / "app_state.json"
+    path = _app_state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, Any] = {}
     if path.is_file():
         try:
@@ -148,7 +170,10 @@ def save_local_app_state(app: str, state: dict[str, Any]) -> None:
 
 
 def load_local_app_state(app: str) -> dict[str, Any]:
-    path = LOCAL_FALLBACK_DIR / "app_state.json"
+    try:
+        path = _app_state_path()
+    except PermissionError:
+        return {}
     if not path.is_file():
         return {}
     try:

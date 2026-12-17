@@ -17,7 +17,12 @@ def user_content_path(workspace_id: str | None = None) -> Path:
     return music_data_path("user_song_content", workspace_id)
 
 
-USER_CONTENT_PATH = user_content_path()
+def __getattr__(name: str) -> Any:
+    # ``USER_CONTENT_PATH`` used to be computed once, for whoever imported this module first.
+    if name == "USER_CONTENT_PATH":
+        return user_content_path()
+    raise AttributeError(name)
+
 
 CONTENT_MY_VERSION = "my_version"
 CONTENT_USER_VERIFIED = "user_verified"
@@ -29,7 +34,10 @@ def _utc_now_iso() -> str:
 
 
 def load_content_document() -> dict[str, Any]:
-    path = user_content_path()
+    try:
+        path = user_content_path()
+    except PermissionError:  # no workspace (not signed in yet)
+        return {"version": 1, "songs": {}}
     if not path.is_file():
         return {"version": 1, "songs": {}}
     try:
