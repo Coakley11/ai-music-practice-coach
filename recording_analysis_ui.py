@@ -477,9 +477,10 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
     # timeline stays available, one click away, in Detailed analysis.
     musician_html = ""
     try:
-        from coach_report_summary import build_musician_report, render_musician_report_html
+        from coach_report_summary import musician_report_for, render_musician_report_html
 
-        musician_html = render_musician_report_html(build_musician_report(result))
+        _musician_report = musician_report_for(result)
+        musician_html = render_musician_report_html(_musician_report) if _musician_report else ""
     except Exception:
         musician_html = ""
     detail_open = "" if musician_html else " open"

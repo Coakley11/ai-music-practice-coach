@@ -124,14 +124,36 @@ class RealPipelineTests(unittest.TestCase):
             self.assertTrue(any("Tone" in ln for ln in rep["instruments"][0]["lines"]))
             self.assertTrue(any("Rhythm" in ln for ln in rep["instruments"][1]["lines"]))
             # The limitation of one blended recording is said once.
-            self.assertEqual(sum("cannot tell exactly which instrument" in n for n in rep["notes"]), 1)
+            self.assertEqual(sum("one recording of the whole band" in n for n in rep["notes"]), 1)
             self.assertTrue(rep["ensemble"], "the band together is assessed once")
-            self.assertTrue(any("original tempo is 160" in n for n in rep["notes"]))
+            # Catalog tempo: information for those who want it, not for a Beginner.
+            self.assertEqual(any("original tempo is 160" in n for n in rep["notes"]), level != "Beginner")
 
     def test_main_report_stays_short(self):
         for level in ("Beginner", "Intermediate", "Advanced"):
             words = len(report_as_text(build_musician_report(self.result, level=level)).split())
-            self.assertLess(words, 420, level)   # about one to two minutes of reading
+            self.assertLess(words, {"Beginner": 260, "Intermediate": 360, "Advanced": 360}[level], level)
+
+    def test_beginner_report_has_no_theory_or_chord_symbols(self):
+        rep = build_musician_report(self.result, level="Beginner")
+        text = report_as_text(rep)
+        self.assertIsNone(re.search(r"\b[A-G](?:b|#)?(?:maj|m|dim)?7\b|chromatic|enclosure|guide tone|root or 3rd", text, re.I), text)
+        tenor = " ".join(rep["instruments"][2]["lines"])
+        self.assertIn("Bebop", tenor)                      # the chosen focus is introduced ...
+        self.assertIn("leave a little space", tenor)       # ... with an exercise a beginner can do
+        self.assertLessEqual(len(rep["next_session"]), 2)
+
+    def test_drums_get_drum_exercises_at_every_level(self):
+        for level in ("Beginner", "Intermediate", "Advanced"):
+            drums = " ".join(build_musician_report(self.result, level=level)["instruments"][1]["lines"]).lower()
+            self.assertNotIn("phrase on a different beat", drums)
+            self.assertTrue(any(w in drums for w in ("beat", "groove", "click")), drums)
+
+    def test_nothing_is_said_twice(self):
+        for level in ("Beginner", "Intermediate", "Advanced"):
+            lines = [x.strip(" -.0123456789") for x in report_as_text(build_musician_report(self.result, level=level)).splitlines()]
+            lines = [x for x in lines if len(x.split()) > 5]
+            self.assertEqual(len(lines), len(set(lines)), level)
 
     def test_beginner_gets_fewer_items(self):
         b = build_musician_report(self.result, level="Beginner")
@@ -172,6 +194,52 @@ class SteadyVsDriftTests(unittest.TestCase):
         res = analyse("Intermediate", drift=0.25, seed=3)
         keys = {o.key for o in observations(res)}
         self.assertTrue(keys & {"unsteady", "rushing", "dragging", "loose"}, keys)
+
+
+class SavedAnalysisTests(unittest.TestCase):
+    def test_the_report_survives_saving_and_reloading(self):
+        import json
+
+        from analysis_session_persistence import sanitize_analysis_result_for_persist
+        from coach_report_summary import attach_musician_report, musician_report_for
+        from recording_analysis_ui import render_analysis_dashboard
+
+        fresh = attach_musician_report(dict(analyse("Beginner")))
+        saved = json.loads(json.dumps(sanitize_analysis_result_for_persist(fresh)))
+        self.assertEqual(musician_report_for(saved), json.loads(json.dumps(fresh["musician_report"])))
+        self.assertIn("What you did well", render_analysis_dashboard(saved))
+
+    def test_an_older_saved_analysis_shows_its_details_not_an_empty_report(self):
+        from recording_analysis_ui import render_analysis_dashboard
+
+        h = render_analysis_dashboard({"ok": True, "scores": {"timing": 70}, "categories": {}, "instruments": ["Flute"],
+                                       "features": {"waveform_peaks": [0.1], "waveform_times": [0.0]}})
+        self.assertNotIn("Overall performance", h)
+        self.assertIn('<details class="ra-detail" open>', h)
+
+
+class GoodTimeIsNotAGridTests(unittest.TestCase):
+    """Swing, syncopation, fills and rests are not timing mistakes; real rushing is."""
+
+    @staticmethod
+    def _keys(onsets, instrument="Drums", bpm=120):
+        res = {"ok": True, "instruments": [instrument], "instrument": instrument, "level": "Intermediate", "reference_bpm": bpm,
+               "features": {"duration": float(onsets[-1]) + 1, "onset_times": np.asarray(onsets), "dyn_range": 0.03}}
+        return {o.key for o in observations(res)}
+
+    def test_swing_fills_and_rests(self):
+        beat = np.arange(0, 120) * 0.5
+        swing = np.sort(np.concatenate([beat, beat + 1 / 3]))
+        busy = np.sort(np.concatenate([beat, beat[60:] + 0.125, beat[60:] + 0.25, beat[60:] + 0.375]))
+        rests = beat[(np.arange(120) % 8) < 5]
+        for name, on in (("swing", swing), ("busier later", busy), ("rests", rests)):
+            self.assertIn("steady", self._keys(on), name)
+            self.assertFalse(self._keys(on) & {"unsteady", "rushing", "dragging", "loose"}, name)
+
+    def test_real_rushing(self):
+        t = np.arange(0, 160) * 0.5
+        self.assertIn("rushing", self._keys(t / 1.04))
+        self.assertIn("rushing", self._keys(t - 0.06 * t ** 2 / (2 * t[-1])))
 
 
 class UnitTests(unittest.TestCase):

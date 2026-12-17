@@ -123,78 +123,79 @@ def observations(result: Mapping[str, Any]) -> list[Observation]:
     f = result.get("features")
     out: list[Observation] = []
     duration = _num(_feat(f, "duration")) or _num(result.get("duration")) or 0.0
-    _bt = _feat(f, "beat_times", None) if f is not None else None
-    beats = len(_bt) if _bt is not None else int(result.get("beat_count") or 0)
-    if f is None or duration < 6.0 or beats < 6:
+    if f is None or duration < 6.0:
         return out
     insts = report_instruments(result)
     blended = is_blended_mix(result)
     ensemble = len(insts) > 1
     scope = "ensemble" if ensemble else "player"
     t = tempo_facts(result)
-    cv = _num(_feat(f, "beat_interval_cv")) or 0.0
-    drift = abs(_num(_feat(f, "tempo_drift_pct")) or 0.0)
-    groove = _num(_feat(f, "groove_tightness"))
     we = "the band" if ensemble else "you"
     We = "The band" if ensemble else "You"
 
-    # Steady time.
-    if cv <= 0.06 and drift <= 3.0:
+    # Time. The notes are compared with the player's own beat at the recorded tempo, never with a rigid grid:
+    # swing, syncopation, rests and fills are not mistakes (multitrack_time_feel; calibrated on real players).
+    # When the beat cannot be followed clearly in this recording, nothing is said about it.
+    from multitrack_time_feel import moment_of_change, time_feel, time_verdict
+
+    onsets: list[float] = []
+    for x in sorted(float(v) for v in (_feat(f, "onset_times", None) if _feat(f, "onset_times", None) is not None else [])):
+        # In a blended mix one chord or drum hit is often heard as two attacks: the first one counts.
+        if not onsets or x - onsets[-1] >= (0.1 if ensemble else 0.045):
+            onsets.append(x)
+    feel = time_feel(onsets, t.practice or t.detected)
+    single_line = not ensemble and not _has_drums(insts)
+    verdict = time_verdict(feel, lead=single_line)
+    moment = moment_of_change(feel, lead=single_line)
+    near = f" from about {int(moment) // 60}:{int(moment) % 60:02d}" if moment is not None else ""
+    if verdict == "steady":
         out.append(Observation("steady", True, 3.0, _say(
             f"{We} kept a steady beat.",
             f"{We} kept a steady pulse from start to finish.",
-            f"{We} held the time steady, with very little drift across the take.",
+            f"{We} held the time steady from start to finish.",
         ), {}, scope))
-    elif cv >= 0.10 or drift >= 5.0:
-        out.append(Observation("unsteady", False, 3.0, _say(
-            "The beat was not always steady.",
-            "The pulse moved around in places.",
-            f"The time drifted (about {drift:.0f} % across the take), so the groove lost some stability.",
+    elif verdict in ("speeds_up", "slows_down"):
+        up = verdict == "speeds_up"
+        out.append(Observation("rushing" if up else "dragging", False, 3.0, _say(
+            f"{We} {'got a little faster' if up else 'got a little slower'}{near}.",
+            f"The tempo {'picks up' if up else 'drops'}{near}.",
+            f"The tempo {'climbs' if up else 'sinks'}{near}, about {abs(feel.end_pct - feel.start_pct):.0f}% by the end.",
         ), _say(
-            "Play along with the metronome, slowly, and keep each note even. Practice four bars at a time.",
-            "Loop four bars with the click on beats 2 and 4. Stay relaxed and let the click line up with you.",
+            "Play that part again with the metronome. Play softly, and listen for the click.",
+            "Loop that part with the click on beats 2 and 4 until it stays relaxed.",
+            "Set the click to beat 1 of every second bar, and play through that spot without pushing.",
+        ), scope))
+    elif verdict in ("fast", "slow") and t.practice:
+        fast = verdict == "fast"
+        out.append(Observation("rushing" if fast else "dragging", False, 2.8, _say(
+            f"{We} played a little {'faster' if fast else 'slower'} than the beat you set.",
+            f"{We} played slightly {'faster' if fast else 'slower'} than {t.practice} BPM all the way through.",
+            f"The tempo settled about {abs(feel.tempo_pct):.0f}% {'above' if fast else 'below'} the {t.practice} BPM you set.",
+        ), _say(
+            f"Turn on the metronome at {t.practice} BPM and play the first part of the song with it.",
+            f"Play the first eight bars with the click at {t.practice} BPM, then once without it, and compare.",
+            "Count two bars in your head before you start, and check the tempo again at each new section.",
+        ), scope))
+    elif verdict == "moves":
+        out.append(Observation("unsteady", False, 2.4, _say(
+            "The beat moved around a little.",
+            "The tempo moved back and forth between phrases.",
+            "The tempo moved back and forth, so the groove lost some stability.",
+        ), _say(
+            "Clap the beat with the metronome, then play four bars at a time.",
+            "Loop four bars with the click on beats 2 and 4, and count through the rests.",
             "Record four bars with the click only on beat 1 of each bar, then check where the time moves.",
         ), scope))
-
-    # Tempo against what they practiced to (never against the song's original tempo).
-    if t.practice and t.delta is not None:
-        rel = abs(t.delta) / float(t.practice)
-        if rel <= 0.03:
-            out.append(Observation("on_tempo", True, 2.0, _say(
-                f"{We} stayed close to {t.practice} BPM.",
-                f"{We} stayed close to your practice tempo of {t.practice} BPM.",
-                f"The tempo sat right on {t.practice} BPM.",
-            ), {}, scope))
-        elif rel >= 0.05:
-            faster = t.delta > 0
-            out.append(Observation("rushing" if faster else "dragging", False, 2.5, _say(
-                f"{We} played a little {'faster' if faster else 'slower'} than {t.practice} BPM.",
-                f"The tempo moved {'ahead of' if faster else 'behind'} {t.practice} BPM (about {t.detected} BPM).",
-                f"The pulse settled near {t.detected} BPM, {'ahead of' if faster else 'behind'} the {t.practice} BPM you set.",
-            ), _say(
-                f"Turn on the metronome at {t.practice} BPM and play one chorus with it.",
-                f"Play the first eight bars with the click at {t.practice} BPM, then once without it, and compare.",
-                f"Practice the phrase starts at {t.practice} BPM: they are where the tempo moves first.",
-            ), scope))
-
-    # Locked to the beat (rhythm feel).
-    if groove is not None:
-        if groove >= 0.65:
-            out.append(Observation("groove", True, 2.5, _say(
-                f"{We} played together with the beat.",
-                f"The notes lined up well with the beat, so the groove felt settled.",
-                f"Attacks sat consistently in the pocket.",
-            ), {}, scope))
-        elif groove <= 0.35:
-            out.append(Observation("loose", False, 2.0, _say(
-                "Some notes came a little early or late.",
-                "Some notes landed between the beats rather than on them.",
-                "The attacks were spread around the beat, so the pocket felt loose in places.",
-            ), _say(
-                "Clap the rhythm with the backing first, then play it.",
-                "Practice the rhythm of one phrase on a single note until it locks with the backing.",
-                "Isolate two bars, play only the attacks on one note, and place each one deliberately.",
-            ), scope))
+    elif verdict == "loose":
+        out.append(Observation("loose", False, 2.0, _say(
+            "Some notes came a little early or late.",
+            "Some notes on the beat landed early or late.",
+            "The notes on the beat were not all in the same place, so the groove felt a little loose.",
+        ), _say(
+            "Clap the rhythm with the backing first, then play it.",
+            "Play the rhythm of one phrase on a single note until it locks with the click.",
+            "Play only the notes that fall on the beat, then add the others around them.",
+        ), scope))
 
     # Dynamics: contrast is good; an even level is a suggestion, never a fault in itself.
     dyn_range = _num(_feat(f, "dyn_range")) or 0.0
@@ -277,6 +278,11 @@ def focus_idea(result: Mapping[str, Any], instrument: str, focus: str, level: st
     """``(what to work on, a concrete challenge)`` for this song, instrument, focus and level."""
     rec = _song_record(result)
     t = tempo_facts(result)
+    from multitrack_focus_ideas import _idea_kind, _is_drums, focus_exercise
+
+    level = normalize_level(level)
+    if level == "Beginner" or _is_drums(instrument) or (level == "Advanced" and _idea_kind(focus) == "bebop"):
+        return focus_exercise(instrument, focus, level, bpm=t.practice)
     if rec is not None:
         try:
             from practice_focus_policy import canonical_instrument_label
@@ -293,9 +299,7 @@ def focus_idea(result: Mapping[str, Any], instrument: str, focus: str, level: st
                 return str(card.get("focus") or ""), str(card.get("challenge") or "")
         except Exception:
             pass
-    bpm = f" at {t.practice} BPM" if t.practice else ""
-    return (f"Keep {focus.lower()} in mind through the song.",
-            f"Loop the first eight bars{bpm} and listen only for {focus.lower()}.")
+    return focus_exercise(instrument, focus, level, bpm=t.practice)
 
 
 # --------------------------------------------------------------------------------------------- the report
@@ -328,11 +332,8 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
     # Overall: one short paragraph.
     who = " + ".join(insts) if insts else "your recording"
     tempo_bit = ""
-    if t.practice:
-        tempo_bit = f"Recorded at {t.practice} BPM"
-        if t.detected and t.delta is not None and abs(t.delta) >= 2:
-            tempo_bit += f" (the audio measured about {t.detected} BPM)"
-        tempo_bit += "."
+    if t.practice and level != "Beginner":
+        tempo_bit = f"Recorded at {t.practice} BPM."
     opening = {
         "Beginner": "Nice work getting this recording done.",
         "Intermediate": "A solid take to learn from.",
@@ -356,6 +357,9 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
         lines: list[str] = []
         for foc in focs[: (1 if level == "Beginner" else 2)]:
             what, challenge = focus_idea(result, inst, foc, level)
+            if level == "Beginner" and challenge:
+                lines += [f"{foc}: {what}", f"Try this: {challenge}"]
+                continue
             if what:
                 lines.append(f"{foc}: {what}")
             if challenge:
@@ -372,31 +376,29 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
         ens = [o for o in obs if o.scope == "ensemble" and o.says[level] not in shown]
         ensemble_lines = [o.says[level] for o in sorted(ens, key=lambda o: -o.weight)[:2]]
         if not ensemble_lines:
-            ensemble_lines = ["Everything measured above is about the band playing together: one recording of "
-                              "the whole band shows the shared time and groove, not each part on its own."
-                              if blended else "The points above are about how the instruments played together."]
+            ensemble_lines = ["The points above are about how the instruments played together."]
 
-    # Next practice session: a few concrete steps, at the tempo they practice.
-    nxt: list[str] = [i["how"] for i in improve if i.get("how")][: (2 if level == "Beginner" else 2)]
-    if insts:
-        primary = insts[0]
-        focs = _focuses_for(result, primary)
-        if focs:
-            _what, challenge = focus_idea(result, primary, focs[0], level)
-            if challenge and challenge not in nxt:
-                nxt.append(f"{primary}: {challenge}")
-    steady = any(o.key in ("steady", "on_tempo") for o in goods) and not any(o.key in ("unsteady", "rushing", "dragging", "loose") for o in bads)
+    # Next practice session: a few concrete steps. An exercise already written above is pointed to, not repeated.
+    nxt: list[str] = [i["how"] for i in improve if i.get("how")][:2]
+    with_ideas = [i["name"] for i in instruments if i.get("focuses")]
+    if with_ideas:
+        nxt.append(("Do the \u201cTry this\u201d exercise for your instrument" if len(with_ideas) == 1 else
+                    "Each player: do your own \u201cTry this\u201d exercise") + " for five minutes.")
+    if not improve:
+        nxt.append("Record the song again and listen for one thing that got better." if level == "Beginner" else
+                   "Record the same section again and compare the two takes.")
+    steady = any(o.key == "steady" for o in goods) and not any(o.key in ("unsteady", "rushing", "dragging", "loose") for o in bads)
     if steady and t.practice and level != "Beginner":
         nxt.append(f"When this feels easy at {t.practice} BPM, try it 5 to 10 BPM faster.")
-    nxt = nxt[:3]
+    nxt = nxt[: (2 if level == "Beginner" else 3)]
 
     notes: list[str] = []
     if blended and ensemble:
-        notes.append("This is one recording of the whole band, so the coach cannot tell exactly which instrument "
-                     "made each sound. Comments about the band are measured; the instrument sections are practice ideas.")
+        notes.append("This is one recording of the whole band, so the comments above are about the band. The "
+                     "instrument sections are practice ideas.")
     if not obs:
         notes.append("The recording was short or quiet, so there was little to measure.")
-    if t.original and t.practice and t.original != t.practice:
+    if t.original and t.practice and t.original != t.practice and level != "Beginner":
         notes.append(f"The song's original tempo is {t.original} BPM. This recording is coached at your {t.practice} BPM.")
 
     return {
@@ -410,6 +412,24 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
         "notes": notes,
         "tempo": {"practice": t.practice, "detected": t.detected, "original": t.original},
     }
+
+
+def attach_musician_report(result: dict[str, Any]) -> dict[str, Any]:
+    """Keep the report with a fresh analysis (plain text only, so it is saved and restored with it)."""
+    if isinstance(result, dict) and result.get("ok"):
+        result["musician_report"] = build_musician_report(result)
+    return result
+
+
+def musician_report_for(result: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The report kept with the result; written now for a fresh one; None for an older saved analysis whose
+    measurements are gone (its detailed sections are shown instead of a report with nothing in it)."""
+    kept = result.get("musician_report")
+    if isinstance(kept, Mapping) and kept.get("overall"):
+        return dict(kept)
+    if _feat(result.get("features"), "onset_times") is None:
+        return None
+    return build_musician_report(result)
 
 
 # --------------------------------------------------------------------------------------------- HTML
@@ -477,6 +497,8 @@ def report_as_text(report: Mapping[str, Any]) -> str:
 
 
 __all__ = [
+    "attach_musician_report",
+    "musician_report_for",
     "build_musician_report",
     "normalize_level",
     "observations",
