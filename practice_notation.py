@@ -890,6 +890,7 @@ def _build_piano_voicings(
     for sec_name, sec_chords in section_chord_pairs:
         use = list(sec_chords) or ["C"]
         bars: list[list[list[int]]] = []
+        hit_lengths: list[list[float]] = []      # filled when the hits have their own rhythm (Auto comping)
 
         if mode in ("scales", "arpeggios"):
             # Both read their pitches from the shared exercise engine, so the harmony is
@@ -922,9 +923,13 @@ def _build_piano_voicings(
                     from notation_exercise_patterns import scale_pcs as _scale_pcs
 
                     _chord = use[bar_i] if bar_i < len(use) else use[-1]
+                    # Two chords in the bar: the left hand follows the right in octaves, because one
+                    # scale walked the other way would run through the first chord under the second.
+                    _split = "|" in str(_chord)
                     bars.append(
                         hands_for_scale(
-                            line, motion=motion, octaves_apart=apart,
+                            line, motion="parallel" if _split and motion == "contrary" else motion,
+                            octaves_apart=apart,
                             scale_pcs=_scale_pcs(_chord, display_key or "C"),
                         )
                     )
@@ -959,19 +964,22 @@ def _build_piano_voicings(
                 use, level=level, focus=focus, groove_style=groove_style
             )
             by_measure: dict[int, list[list[int]]] = {}
+            lengths: dict[int, list[float]] = {}
             for v in voicings:
+                lengths.setdefault(v.measure, []).append(float(v.duration_beats))
                 # Keep the hands as assigned; merging them would hand the re-split at
                 # middle C back the decision the roles just made.
                 hands = hands_for_voicing(list(v.midis), v.chord, level=level, focus=focus)
                 by_measure.setdefault(v.measure, []).append(hands)
             bars = [by_measure.get(i, [[]]) for i in range(len(use))]
+            hit_lengths = [lengths.get(i, []) for i in range(len(use))]
             all_staff_lines.extend(
                 f"Bar {v.measure + 1}  {v.chord}:  {' '.join(v.pitches)}" for v in voicings
             )
 
         abc = grand_staff_abc(
             bars, key=display_key, meter=NOTATION_METER, bpm=bpm,
-            title=sec_name, chords=use,
+            title=sec_name, chords=use, durations=hit_lengths,
         )
         sections_out.append({"name": sec_name, "abc": abc.strip(), "chord_labels": " | ".join(use)})
         all_chords.extend(use)

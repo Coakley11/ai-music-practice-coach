@@ -15,11 +15,12 @@ from __future__ import annotations
 import math
 import random
 from dataclasses import replace
+from functools import lru_cache
 from typing import Any, Callable, Sequence
 
 from chord_scale_selection import blue_note_pcs, chord_scale_pcs
 from harmonic_spelling import spell_pitch_classes_for_chord
-from music_theory import classify_chord_quality, pitch_class_from_spelled_note, spell_chord_tones
+from music_theory import pitch_class_from_spelled_note, spell_chord_tones
 from practice_melody_model import MelodyEvent
 
 # --- vocabulary -------------------------------------------------------------------------------------
@@ -248,19 +249,24 @@ def _section_rhythm(
 # --- pitch ------------------------------------------------------------------------------------------
 
 
+@lru_cache(maxsize=1024)
+def _chord_tones(chord: str) -> tuple[int, ...]:
+    # The speller answers every altered dominant with the plain seventh chord, so G7alt and G7#5 came out
+    # with a natural 5th the symbol denies (about 3 notes in 10 on G7alt). The notation exercises already
+    # correct that from the symbol; the melody now uses the same answer.
+    from notation_exercise_patterns import chord_tone_pcs
+
+    return tuple(chord_tone_pcs(chord))
+
+
 def _pcs(chord: str) -> list[int]:
-    out: list[int] = []
-    for tone in spell_chord_tones(chord):
-        pc = pitch_class_from_spelled_note(tone) % 12
-        if pc not in out:
-            out.append(pc)
-    return out or [0]
+    return list(_chord_tones(str(chord or "")))
 
 
 def pentatonic_pcs(chord: str) -> list[int]:
-    root = _pcs(chord)[0]
-    minor = classify_chord_quality(chord) in ("minor", "m7", "half-dim", "dim")
-    return [(root + s) % 12 for s in ((0, 3, 5, 7, 10) if minor else (0, 2, 4, 7, 9))]
+    from notation_exercise_patterns import pentatonic_pcs as fitting_pentatonic
+
+    return fitting_pentatonic(chord)
 
 
 def _guide_pcs(chord: str, pcs: list[int]) -> list[int]:

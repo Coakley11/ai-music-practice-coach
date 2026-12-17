@@ -385,9 +385,26 @@ def _nearest_octave_in_range(pc: int, near_midi: int, lo: int, hi: int) -> int:
 
 
 def chord_tone_pool(chord: str) -> list[str]:
-    """Letter-spelled root/3rd/5th/7th for *chord* (reuses music_theory)."""
+    """Letter-spelled root/3rd/5th/7th for *chord* (reuses music_theory).
+
+    An altered dominant loses the natural 5th its symbol denies (G7alt, G7#5), as in the exercises."""
     tones = spell_chord_tones(chord)
-    return tones if tones else ["C"]
+    if not tones:
+        return ["C"]
+    try:
+        from chord_scale_selection import _alterations
+        from notation_exercise_patterns import chord_tone_pcs
+
+        if _alterations(chord):
+            by_pc = {_pc_of(t): t for t in tones}
+            pcs = sorted(chord_tone_pcs(chord), key=lambda pc: (pc - _pc_of(tones[0])) % 12)
+            missing = [pc for pc in pcs if pc not in by_pc]
+            if missing:
+                by_pc.update(zip(missing, spell_pitch_classes_for_chord(missing, chord, song_display_key="")))
+            return [by_pc[pc] for pc in pcs]
+    except Exception:
+        pass
+    return tones
 
 
 def _pc_of(name: str) -> int:
@@ -665,6 +682,35 @@ def bass_groove_style(groove_style: str) -> str:
     return "straight"
 
 
+def _bass_plan_over_split_bar(plan, parts, realize, beats: float):
+    """The bar's bass rhythm with each chord's own notes: every new chord starts on its root.
+
+    The line used to keep playing the first chord under the second one's symbol. When the rhythm has no note
+    where a chord begins, the bar becomes one root per chord. A final approach note (no name) is kept.
+    """
+    onsets = {round(p[2], 3) for p in plan if not p[4]}
+    if any(round(start, 3) not in onsets for start, _name in parts):
+        ends = [start for start, _name in parts[1:]] + [beats]
+        out, near = [], plan[0][1]
+        for (start, name), end in zip(parts, ends):
+            root = chord_tone_pool(name)[0]
+            near = realize(root, near)
+            out.append((root, near, start, end - start, False))
+        return out
+    out, near, used = [], plan[0][1], {}
+    for i, (hint, midi, beat, dur, is_rest) in enumerate(plan):
+        k = max(j for j, (start, _name) in enumerate(parts) if start <= beat + 1e-6)
+        starts_chord = abs(parts[k][0] - beat) < 1e-6
+        if not (is_rest or k == 0 or (not hint and i == len(plan) - 1 and not starts_chord)):
+            tones = chord_tone_pool(parts[k][1])
+            hint = tones[min(used.get(k, 0) * 2, len(tones) - 1)]          # root, then the 5th, then the 7th
+            used[k] = used.get(k, 0) + 1
+            midi = realize(hint, near)
+        near = midi if not is_rest else near
+        out.append((hint, midi, beat, dur, is_rest))
+    return out
+
+
 def build_bass_line(
     chords: list[str],
     *,
@@ -689,6 +735,8 @@ def build_bass_line(
     chord-aware pentatonic passing step for the plain 3rd; Dynamics stamps
     a phrase-level dynamic arc onto each measure's downbeat. Unrecognized/
     empty focus reproduces the original root/3rd/5th/7th plan exactly."""
+    from notation_exercise_patterns import bar_chords, chord_index_at
+
     style = bass_groove_style(groove_style)
     lvl = _normalize_level(level)
     focus_key = normalize_generation_focus(focus)
@@ -812,7 +860,14 @@ def build_bass_line(
                 ]
                 cursor = fifth_midi
 
+        parts = bar_chords(chord, beats_per_measure)
+        if len(parts) > 1:
+            plan = _bass_plan_over_split_bar(plan, parts, realize, float(beats_per_measure))
+            cursor = plan[-1][1]
+        bar_token = chord
         for name_hint, midi_val, beat, dur, is_rest in plan:
+            if len(parts) > 1:
+                chord = parts[chord_index_at(parts, beat)][1]
             if is_rest:
                 events.append(
                     ArpeggioEvent(
@@ -835,6 +890,7 @@ def build_bass_line(
                     dynamic=dynamic_by_measure.get(m_idx, "") if beat == 0.0 else "",
                 )
             )
+        chord = bar_token
         prev_midi = cursor
     validate_events_in_register(events, reg_lo, reg_hi)
     return events
@@ -952,7 +1008,18 @@ def build_connected_piano_voicings(
     lo, hi = lo - expand, hi + expand
     events: list[VoicingEvent] = []
     prev_midis: list[int] = []
-    for m_idx, chord in enumerate(chords):
+    from notation_exercise_patterns import bar_chords
+
+    # A split bar (Dm7|G7) is voiced chord by chord, each struck where the chart changes.
+    hits: list[tuple[int, str, list[float], float]] = []
+    for m_idx, token in enumerate(chords):
+        parts = bar_chords(token, 4)
+        if len(parts) == 1:
+            hits.append((m_idx, parts[0][1], [4.0] if sparse_groove else _comp_pattern(level_name, m_idx, 4), 0.0))
+            continue
+        ends = [start for start, _name in parts[1:]] + [4.0]
+        hits += [(m_idx, name, [end - start], start) for (start, name), end in zip(parts, ends)]
+    for m_idx, chord, pattern, beat_cursor in hits:
         if focus_key == _FOCUS_GUIDE_TONES:
             tones = _guide_tone_pool(chord)
         else:
@@ -984,8 +1051,6 @@ def build_connected_piano_voicings(
         # comping pattern rather than struck once and held -- the harmonic
         # content stays clean (no ad hoc passing dissonance stacked into a
         # vertical sonority), the rhythm is what varies by level.
-        pattern = [4.0] if sparse_groove else _comp_pattern(level_name, m_idx, 4)
-        beat_cursor = 0.0
         for dur in pattern:
             events.append(
                 VoicingEvent(

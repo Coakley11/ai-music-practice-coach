@@ -407,7 +407,9 @@ def _header(key: str, meter: str, bpm: int, title: str) -> list[str]:
 CHORD_LABEL_SEPARATOR = " → "
 
 
-def _bar_chord_labels(token: object, hits: int, beats_per_bar: float) -> list[str]:
+def _bar_chord_labels(
+    token: object, hits: int, beats_per_bar: float, onsets: Sequence[float] | None = None
+) -> list[str]:
     """One chord annotation per printed note, each above the note its harmony starts on.
 
     A chart cell is not a chord symbol. ``"Em:3.5|G:0.5p"`` is two harmonies and their
@@ -450,7 +452,10 @@ def _bar_chord_labels(token: object, hits: int, beats_per_bar: float) -> list[st
         if name:
             # Floor, so a harmony is never announced after the note it starts on, and
             # clamped, so a push landing on the bar line still gets printed.
-            j = min(slots - 1, max(0, int(cursor / per_hit + 1e-6)) if per_hit > 0 else 0)
+            if onsets is not None and len(onsets) == slots:
+                j = max((k for k, at in enumerate(onsets) if at <= cursor + 1e-6), default=0)
+            else:
+                j = min(slots - 1, max(0, int(cursor / per_hit + 1e-6)) if per_hit > 0 else 0)
             labels[j] = f"{labels[j]}{CHORD_LABEL_SEPARATOR}{name}" if labels[j] else name
         cursor += float(getattr(sub, "weight", 0.0) or 0.0)
     return labels
@@ -465,8 +470,12 @@ def grand_staff_abc(
     title: str = "Piano exercise",
     chords: Sequence[str] = (),
     beats_per_bar: int = 4,
+    durations: Sequence[Sequence[float]] = (),
 ) -> str:
     """Two-staff ABC from ``bars`` of chord voicings.
+
+    ``durations[i]`` is the length in beats of each hit in ``bars[i]``. Without it the bar is shared out by
+    ``bar_rhythm``, so it always adds up to its meter.
 
     ``bars[i]`` is one measure: a sequence of voicings, each a sequence of MIDI notes.
     Every voicing is split into hands, so one call renders a whole exercise.
@@ -479,10 +488,14 @@ def grand_staff_abc(
         hits = [h for h in (bar or []) if h or isinstance(h, tuple)]
         if not hits:
             hits = [[]]
-        # Eighths per hit, so the bar always adds up to its meter.
-        eighths = max(1, (int(beats_per_bar) * 2) // max(1, len(hits)))
+        # Eighths per hit, so the bar always adds up to its meter (three or six equal hits did not: 3 beats).
+        from notation_exercise_patterns import _onsets, bar_rhythm
+
+        lengths = list(durations[i]) if i < len(durations) else []
+        if len(lengths) != len(hits) or abs(sum(lengths) - float(beats_per_bar)) > 1e-6:
+            lengths = bar_rhythm(len(hits), beats_per_bar)
         slot_labels = _bar_chord_labels(
-            chords[i] if i < len(chords) else "", len(hits), beats_per_bar
+            chords[i] if i < len(chords) else "", len(hits), beats_per_bar, _onsets(lengths)
         )
         t_toks, b_toks = [], []
         for j, hit in enumerate(hits):
@@ -500,8 +513,9 @@ def grand_staff_abc(
             # The chord symbol belongs above the top staff only; printing it over both
             # would have abcjs draw the same label twice, once per stave.
             prefix = f'"{slot_labels[j]}"' if j < len(slot_labels) and slot_labels[j] else ""
-            t_toks.append(prefix + _chord_token(right, key, str(eighths)))
-            b_toks.append(_chord_token(left, key, str(eighths)))
+            eighths = str(max(1, int(round(lengths[j] * 2))))
+            t_toks.append(prefix + _chord_token(right, key, eighths))
+            b_toks.append(_chord_token(left, key, eighths))
         treble.append(" ".join(t_toks))
         bass.append(" ".join(b_toks))
 

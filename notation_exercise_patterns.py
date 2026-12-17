@@ -290,6 +290,84 @@ def scale_pcs(chord: str, key_center: str = "C") -> list[int]:
     return sorted(set(chord_tone_pcs(chord)))
 
 
+def pentatonic_pcs(chord: str, key_center: str = "C") -> list[int]:
+    """The five-note scale that fits this chord, root first.
+
+    Minor chords take the minor pentatonic, major and dominant chords the major one. A chord whose symbol
+    changes the fifth (m7b5, dim, 7b5, 7#5, alt) never gets a pentatonic that plays the natural one.
+    """
+    tones = chord_tone_pcs(chord, key_center)
+    root = tones[0]
+    has = {(pc - root) % 12 for pc in tones}
+    try:
+        from chord_scale_selection import _alterations
+
+        alts = _alterations(chord)
+    except Exception:
+        alts = set()
+    if 4 in has:
+        if "alt" in alts or {"b9", "#9"} <= alts:
+            steps = (0, 1, 4, 8, 10)
+        elif "b5" in alts:
+            steps = (0, 2, 4, 6, 10)
+        elif "#5" in alts or 8 in has:
+            steps = (0, 2, 4, 8, 10) if 10 in has else (0, 2, 4, 8, 9)
+        elif "b9" in alts:
+            steps = (0, 1, 4, 7, 10)
+        else:
+            steps = (0, 2, 4, 7, 9)
+    elif 3 in has:
+        if 6 in has and 7 not in has:
+            steps = (0, 3, 5, 6, 9) if 9 in has else (0, 3, 5, 6, 10)
+        else:
+            steps = (0, 3, 5, 7, 10)
+    else:                                            # sus and power chords: no third to contradict
+        steps = (0, 2, 5, 7, 9)
+    return [(root + s) % 12 for s in steps]
+
+
+def bar_rhythm(count: int, beats_per_measure: float = 4) -> list[float]:
+    """Durations for ``count`` notes that fill the bar exactly and can be written in eighths.
+
+    Six notes in 4/4 used to be six equal 2/3-beat values; each was printed as an eighth, so the bar held
+    three beats. They are now eighth-eighth-quarter twice, the rhythm the guitar TAB already used.
+    """
+    count = max(1, int(count))
+    units = int(round(float(beats_per_measure) * 2))
+    if count > units:
+        return [float(beats_per_measure) / count] * count
+    each, extra = divmod(units, count)
+    longer = {(i + 1) * count // extra - 1 for i in range(extra)} if extra else set()
+    return [(each + (1 if i in longer else 0)) / 2 for i in range(count)]
+
+
+def bar_chords(token: str, beats_per_measure: float = 4) -> list[tuple[float, str]]:
+    """``(beat the chord starts on, chord)`` for one chart bar: "Dm7|G7" is Dm7 on beat 1 and G7 on beat 3.
+
+    Starts sit on the eighth-note grid the staff is written in (three chords in 4/4 start at 0, 1.5 and 2.5)."""
+    text = str(token or "").strip() or "C"
+    try:
+        from chord_subdivisions import hit_underlying_chord, is_hit_token, parse_subdivisions
+
+        out: list[tuple[float, str]] = []
+        cursor = 0.0
+        for sub in parse_subdivisions(text, beats_per_bar=float(beats_per_measure)):
+            name = str(sub.chord)
+            if is_hit_token(name):
+                name = hit_underlying_chord(name) or name
+            if cursor < float(beats_per_measure) - 1e-6:
+                out.append((round(cursor * 2) / 2, name))
+            cursor += float(sub.weight)
+        return out or [(0.0, text)]
+    except Exception:
+        return [(0.0, text)]
+
+
+def chord_index_at(starts: Sequence[tuple[float, str]], beat: float) -> int:
+    """Which of ``bar_chords``'s chords sounds at ``beat``."""
+    return max((i for i, (start, _c) in enumerate(starts) if start <= beat + 1e-6), default=0)
+
+
 def _ladder(pcs: Sequence[int], low: int, high: int) -> list[int]:
     """Every pitch of ``pcs`` inside [low, high], ascending."""
     allowed = {int(p) % 12 for p in pcs}
@@ -382,11 +460,17 @@ def exercise_measure_midis(
     high: int = 79,
     start_midi: int | None = None,
     count: int = 4,
+    pentatonic: bool = False,
 ) -> list[int]:
-    """The written pitches for one bar of ``pattern`` on ``chord``, inside [low, high]."""
+    """The written pitches for one bar of ``pattern`` on ``chord``, inside [low, high].
+
+    ``pentatonic`` (the Pentatonics focus): scale patterns run the chord's pentatonic, not its seven-note scale.
+    """
     count = max(1, int(count))
     tones = _ladder(chord_tone_pcs(chord, key_center), low, high)
-    scale = _ladder(scale_pcs(chord, key_center), low, high)
+    scale = _ladder(
+        pentatonic_pcs(chord, key_center) if pentatonic else scale_pcs(chord, key_center), low, high
+    )
     anchor = int(start_midi) if start_midi is not None else (low + high) // 2
 
     if pattern in (
@@ -464,14 +548,32 @@ def build_exercise_midis(
     plan = pattern_plan(lvl, len(chords), seed=seed, focus=focus, mode=mode)
     out: list[list[int]] = []
     cursor: int | None = None
+    pentatonic = "pentatonic" in str(focus or "").lower()
+    onsets = _onsets(bar_rhythm(per_bar))
     for chord, pattern in zip(chords, plan):
-        bar = exercise_measure_midis(
-            chord, pattern=pattern, key_center=key_center,
-            low=lo, high=hi, start_midi=cursor, count=per_bar,
-        )
+        # A split bar (Dm7|G7) changes chord where the chart does, so its notes do too.
+        parts = bar_chords(chord)
+        which = [chord_index_at(parts, beat) for beat in onsets]
+        bar: list[int] = []
+        for i, (_start, name) in enumerate(parts):
+            n = which.count(i)
+            if not n:
+                continue
+            bar += exercise_measure_midis(
+                name, pattern=pattern, key_center=key_center,
+                low=lo, high=hi, start_midi=cursor, count=n, pentatonic=pentatonic,
+            )
+            cursor = bar[-1]
         out.append(bar)
-        cursor = bar[-1] if bar else cursor
     return out, plan
+
+
+def _onsets(durations: Sequence[float]) -> list[float]:
+    out, at = [], 0.0
+    for d in durations:
+        out.append(at)
+        at += float(d)
+    return out
 
 
 def _known_register_name(name: str) -> str:
@@ -488,6 +590,20 @@ def _known_register_name(name: str) -> str:
 
 
 def _register(instrument: str, level: str) -> tuple[int, int]:
+    # A voice, or an instrument the app does not know, has no notation register of its own: the fallback put
+    # their treble-clef exercises around C3 or lower (measured C3-D4 for Voice, B1-D4 for Other). They use
+    # the singer's register Practice Melody already uses, and a plain treble-staff range.
+    family = str(instrument or "").strip().lower()
+    if any(w in family for w in ("voice", "vocal", "sing")):
+        try:
+            from practice_melody_register_profiles import written_level_register
+
+            low, high = written_level_register("Voice", level).comfortable
+            return int(low), int(high)
+        except Exception:
+            return 59, 76
+    if family in ("", "other"):
+        return {"Beginner": (60, 74), "Advanced": (57, 81)}.get(_level(level), (60, 79))
     try:
         from chord_navigation_notation import instrument_register
 
@@ -559,8 +675,9 @@ def build_exercise_events(
     for measure, (chord, midis) in enumerate(zip(chords, bars)):
         if not midis:
             continue
-        dur = float(beats_per_measure) / len(midis)
-        for i, midi in enumerate(midis):
+        durations = bar_rhythm(len(midis), beats_per_measure)
+        parts = bar_chords(chord, beats_per_measure)
+        for i, (midi, beat, dur) in enumerate(zip(midis, _onsets(durations), durations)):
             # Articulation rises with the level: Beginner plain, Intermediate accents the downbeat,
             # Advanced also detaches the off-beats.
             articulation = ""
@@ -570,9 +687,9 @@ def build_exercise_events(
                 articulation = "staccato"
             events.append(
                 ArpeggioEvent(
-                    chord=str(chord),
+                    chord=parts[chord_index_at(parts, beat)][1],
                     measure=measure,
-                    beat=i * dur,
+                    beat=beat,
                     duration_beats=dur,
                     is_rest=False,
                     pitch=spell_note_in_key(int(midi) % 12, key_center or "C"),
@@ -590,6 +707,10 @@ __all__ = [
     "normalize_exercise_mode",
     "EXERCISE_PATTERNS",
     "NOTES_PER_BAR",
+    "bar_chords",
+    "bar_rhythm",
+    "chord_index_at",
+    "pentatonic_pcs",
     "mode_plan_for_focus",
     "build_exercise_events",
     "build_exercise_midis",
