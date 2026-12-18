@@ -29,9 +29,10 @@ def _context(session_state: Any) -> str:
 
 
 def emptied_by_user(session_state: Any) -> bool:
-    """True when the musician removed every instrument of THIS project (so none is suggested again)."""
-    mark = session_state.get(EMPTIED_KEY)
-    return bool(mark) and mark == _context(session_state)
+    """True when the musician removed every instrument of the working project (none is suggested again).
+
+    Cleared when they add one, and with the project itself (multitrack_session_persistence's reset)."""
+    return bool(session_state.get(EMPTIED_KEY))
 
 
 def remove_layer(session_state: MutableMapping[str, Any], slot: str, slots: Sequence[str]) -> dict[str, Any]:
@@ -53,7 +54,7 @@ def remove_layer(session_state: MutableMapping[str, Any], slot: str, slots: Sequ
         if isinstance(value, dict):
             value.pop(slot, None)
     if not added_slots(session_state, slots):
-        session_state[EMPTIED_KEY] = _context(session_state)
+        session_state[EMPTIED_KEY] = True
     try:  # the working project keeps the removal across a refresh
         import streamlit as st
         from music_persistent_state import force_save_music_state

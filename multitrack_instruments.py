@@ -117,6 +117,7 @@ def add_instrument(session_state: MutableMapping[str, Any], instrument: str, slo
     session_state[f"{INSTRUMENT_PREFIX}{slot}"] = instrument
     session_state[ADDED_KEY] = order + [slot]
     session_state[ACTIVE_KEY] = slot
+    session_state.pop("_mt_emptied_by_user", None)
     return slot
 
 

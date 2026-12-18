@@ -254,6 +254,7 @@ _PAGE_LOCAL_KEYS: dict[str, frozenset[str]] = {
             "mt_mix_reverb_on",
             "mt_mix_reverb_amount",
             "mt_added_slots",
+            "_mt_emptied_by_user",
             "mt_active_slot",
             "mt_backing_scope",
             "mt_backing_duration",
