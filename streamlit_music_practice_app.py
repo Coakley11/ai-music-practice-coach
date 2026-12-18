@@ -31594,9 +31594,12 @@ elif _studio_page == "multitrack":
                     f'color:{_mt_chip[1]};background:{_mt_chip[2]}">{_mt_chip[0]}</span></p>'
                 )
                 with st.container(key=f"mt_inst_{_mt_css_slot(slot)}", border=True):
+                    from multitrack_remove_ui import confirm_block as _mt_trash_confirm, trash_button as _mt_trash_button
+
                     if not _mt_is_active:
-                        _hd_a, _hd_b = st.columns([3, 1.2], vertical_alignment="center")
+                        _hd_a, _hd_b, _hd_t = st.columns([3, 1.2, 0.55], vertical_alignment="center")
                         _hd_a.markdown(_mt_head_html, unsafe_allow_html=True)
+                        _mt_trash_button(_hd_t, st.session_state, slot, layer_name, MT_SLOTS)
                         _hd_b.button(
                             "\U0001F399 Record again" if _slot_ready else "\U0001F399 Record",
                             key=f"mt_open_{slot}",
@@ -31605,7 +31608,10 @@ elif _studio_page == "multitrack":
                             args=(st.session_state, slot),
                         )
                     else:
-                        st.markdown(_mt_head_html, unsafe_allow_html=True)
+                        _hd_a, _hd_t = st.columns([5, 0.7], vertical_alignment="center")
+                        _hd_a.markdown(_mt_head_html, unsafe_allow_html=True)
+                        _mt_trash_button(_hd_t, st.session_state, slot, layer_name, MT_SLOTS)
+                    _mt_trash_confirm(st, st.session_state, slot, layer_name, MT_SLOTS)
                     if _mt_is_active:
                         c1 = st.container()
                         c2 = st.expander(f"More options for {layer_name}", expanded=False)
@@ -32431,6 +32437,44 @@ elif _studio_page == "multitrack":
             # The backing the mixer plays: the one these layers were recorded with (MT-2), and none at all
             # when the session records without a backing track.
             _mt_mix_backing = None if _free_layering else (_mt_play_backing or None)
+            # 12-17 owner: WITHOUT BACKING TRACK means the mix played here, saved, downloaded and sent to AI
+            # Coaching holds only the recorded instruments. The backing is then not loaded into the mixer at
+            # all (so Mute can never be the only thing between you and it) and the length is the takes' own.
+            if _mt_mix_backing and not include_backing_in_mix:
+                _mt_mix_backing = None
+                st.caption("Without backing track is selected, so this mix plays only your recorded instruments. "
+                           "Choose With backing track under Your Finished Recording to hear it here too.")
+            # 12-17 owner: Mute / Solo / Without backing only control what THIS app mixes in. A take recorded
+            # with the backing coming out of speakers already holds it (the microphone is deliberately left
+            # unfiltered for music), so say so instead of letting it look like a broken Mute.
+            try:
+                from multitrack_backing_bleed import backing_in_take
+                import hashlib as _bl_hash
+
+                _bl_cache = st.session_state.setdefault("_mt_bleed_checks", {})
+                _bl_backing = _mt_play_backing or None
+                _bl_names = []
+                if _bl_backing and not _free_layering:
+                    _bl_y = None
+                    _bl_fp = _bl_hash.sha1(bytes(_bl_backing)).hexdigest()[:12]
+                    for _it in track_items_for_mix:
+                        _k = f"{_bl_fp}:{_bl_hash.sha1(bytes(_it['audio_bytes'])).hexdigest()[:12]}"
+                        if _k not in _bl_cache:
+                            if _bl_y is None:
+                                _bl_y = _load_audio_mono_bytes(_bl_backing, "backing.wav", 22050)
+                            _bl_cache[_k] = bool(backing_in_take(
+                                _load_audio_mono_bytes(_it["audio_bytes"], _it["filename"], 22050), _bl_y, 22050
+                            )["likely"])
+                        if _bl_cache[_k]:
+                            _bl_names.append(str(_it.get("name") or _it.get("slot")))
+                if _bl_names:
+                    st.warning(
+                        "The backing track can be heard inside the recording of " + ", ".join(_bl_names)
+                        + " (the microphone picked it up from your speakers). Mute and Without backing track "
+                        "cannot remove it. Record with headphones to keep the backing separate."
+                    )
+            except Exception:
+                pass
             try:
                 from multitrack_mixer import render_multitrack_mixer
 

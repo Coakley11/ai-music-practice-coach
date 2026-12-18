@@ -148,6 +148,13 @@ def ensure_first_instrument(session_state: MutableMapping[str, Any], slots: Sequ
     """A new project starts with the musician's own instrument ready to record."""
     if added_slots(session_state, slots):
         return
+    try:
+        from multitrack_remove_ui import emptied_by_user
+
+        if emptied_by_user(session_state):
+            return   # the musician removed them all on purpose; never put one back
+    except ImportError:
+        pass
     add_instrument(session_state, instrument_for_practice(practice_instrument, session_state), slots)
 
 
