@@ -59,6 +59,24 @@ def request_clear_browse_filters(session_state: MutableMapping[str, object]) -> 
     _save_picker_page_snapshot(session_state)
 
 
+def add_genre_filter(session_state: MutableMapping[str, object], genre: str) -> None:
+    """Add one genre to the active Browse genre filters, keeping any already selected.
+
+    Used by a handoff (e.g. the Jazz/Pop Library showcase's "Return to Songs") that
+    wants its own genre ticked without discarding genres the musician already had
+    active - unlike :func:`request_clear_browse_filters`, which replaces the set.
+    """
+    genre_name = str(genre or "").strip()
+    if not genre_name:
+        return
+    current = [str(g) for g in (session_state.get(WORKSPACE_GENRE_FILTERS_KEY) or []) if g]
+    if genre_name not in current:
+        current.append(genre_name)
+    session_state[WORKSPACE_GENRE_FILTERS_KEY] = current
+    session_state["_genre_filters_user_touched"] = True
+    _save_picker_page_snapshot(session_state)
+
+
 def exclude_browse_pick_key(session_state: MutableMapping[str, object], pick_key: str) -> None:
     """Hide one song from the current Browse results (view-only; Favorites and the Catalog are untouched)."""
     key = str(pick_key or "").strip()
@@ -292,5 +310,25 @@ def apply_home_catalog_request(session_state, available_genres):
     session_state[WORKSPACE_GENRE_FILTERS_KEY] = (
         list(available_genres) if requested == "all" else [requested]
     )
+    _save_picker_page_snapshot(session_state)
+    return True
+
+
+HOME_SELECT_ALL_GENRES_KEY = "_home_select_all_genres"
+
+
+def apply_home_select_all_genres(session_state: MutableMapping[str, object], available_genres) -> bool:
+    """Browse Entire Catalog's one-shot request: tick every genre and touch
+    nothing else - unlike apply_home_catalog_request, this never resets
+    search, favorites, exclusions, or enters any special browsing-only state.
+    The ordinary Songs page, in its ordinary active-song mode, just happens
+    to start with every genre already selected.
+    """
+    if not session_state.pop(HOME_SELECT_ALL_GENRES_KEY, False):
+        return False
+    current = [str(g) for g in (session_state.get(WORKSPACE_GENRE_FILTERS_KEY) or []) if g]
+    merged = list(dict.fromkeys(current + [str(g) for g in available_genres if g]))
+    session_state[WORKSPACE_GENRE_FILTERS_KEY] = merged
+    session_state["_genre_filters_user_touched"] = True
     _save_picker_page_snapshot(session_state)
     return True

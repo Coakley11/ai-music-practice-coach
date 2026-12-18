@@ -10837,9 +10837,16 @@ try:
 except ImportError:  # pragma: no cover - studio_nav_state always ships with app_ui
     _DEFAULT_STUDIO_PAGE = "home"
 
+# Reachable only via Home > Explore Jazz/Pop Songs - never a standalone
+# top-nav destination (sidebar list, quick-nav row, or simple-nav fallback).
+# Its own metadata, icon and accent colour stay registered in
+# STUDIO_PAGE_META for the page's own header and history breadcrumbs.
+_HOME_ONLY_PAGE_IDS: frozenset[str] = frozenset({"jazz_pop_library"})
+
 STUDIO_PAGES: list[tuple[str, str]] = [
     (page_id, f"{meta['icon']} {meta['label']}")
     for page_id, meta in STUDIO_PAGE_META.items()
+    if page_id not in _HOME_ONLY_PAGE_IDS
 ]
 
 # Top quick nav — core workspaces only (OpenAI lives in the sidebar when configured).
@@ -10870,11 +10877,10 @@ SIMPLE_NAV_PAGE_IDS: list[str] = [
     "analysis",
     "multitrack",
     "log",
-    "jazz_pop_library",
 ]
 
 QUICK_NAV_ROW_PRIMARY: list[str] = ["home", "practice", "picker", "backing", "custom"]
-QUICK_NAV_ROW_SECONDARY: list[str] = ["composer", "creative", "analysis", "multitrack", "log", "jazz_pop_library"]
+QUICK_NAV_ROW_SECONDARY: list[str] = ["composer", "creative", "analysis", "multitrack", "log"]
 
 
 def sidebar_studio_page_items(*, ai_enabled: bool) -> list[tuple[str, str]]:
@@ -12062,6 +12068,10 @@ _DECORATIVE_HEADER_SCRIPT: dict[str, str] = {
     "multitrack": "Multitrack",
     "log": "Log",
     "openai": "Coach",
+    # Jazz & Pop Library showcase - the script word follows whichever genre
+    # is selected, not the page's own static title.
+    "jazz_pop_library_jazz": "Jazz",
+    "jazz_pop_library_pop": "Pop",
 }
 
 _DECORATIVE_HEADER_KICKER: dict[str, str] = {
@@ -12075,6 +12085,8 @@ _DECORATIVE_HEADER_KICKER: dict[str, str] = {
     "multitrack": "Layer studio",
     "log": "Session history",
     "openai": "AI coaching",
+    "jazz_pop_library_jazz": "Jazz library",
+    "jazz_pop_library_pop": "Pop library",
 }
 
 

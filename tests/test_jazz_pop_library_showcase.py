@@ -16,21 +16,32 @@ from types import SimpleNamespace
 from unittest import mock
 
 from jazz_pop_library_ui import (
+    ACTIVE_GENRE_KEY,
+    HOME_GENRE_REQUEST_KEY,
+    SELECTED_PICK_KEY,
     SHOWCASE_GENRES,
+    apply_home_genre_request,
     card_thumbnail_src,
     card_visual_identity,
     difficulty_badge,
+    genre_logo,
     group_by_subgenre,
     harmonic_characteristics,
+    header_page_id,
+    is_selected,
     musical_description,
     open_showcase_song_in_songs,
     pick_key_for_showcase_record,
     practice_benefits,
     practice_levels,
+    resolve_active_genre_for_header,
+    return_to_songs_from_showcase,
+    selected_pick_key,
     showcase_card,
     showcase_records,
     subgenre_accent,
     subgenre_for_record,
+    toggle_card_selection,
 )
 from song_catalog.catalog import curated_song_records, format_pick_key
 from songs.picker_session import (
@@ -266,6 +277,149 @@ class TestOpenShowcaseSongInSongs(unittest.TestCase):
         self.assertEqual(session[SHOWCASE_PIN_PICK_KEY], expected_key)
 
         fake_navigate.assert_called_once_with(session, "picker")
+
+    def test_handoff_adds_its_genre_without_dropping_genres_already_selected(self):
+        """A musician who already had Reggae ticked, then opens a Jazz song from
+        the showcase, must land with BOTH Reggae and Jazz selected - never a
+        replace that silently drops Reggae."""
+        rec = {"title": "Song for My Father", "artist": "Horace Silver", "genre": "Jazz"}
+        session = {WORKSPACE_GENRE_FILTERS_KEY: ["Reggae"]}
+        st_like = SimpleNamespace(session_state=session)
+
+        with mock.patch("songs.music_source.activate_catalog_song_for_backing"), mock.patch(
+            "studio_nav_history.navigate_studio_page"
+        ):
+            open_showcase_song_in_songs(st_like, rec)
+
+        self.assertEqual(set(session[WORKSPACE_GENRE_FILTERS_KEY]), {"Reggae", "Jazz"})
+
+
+class TestHomeGenreRequest(unittest.TestCase):
+    def test_a_pending_request_preselects_that_genre_and_is_consumed_once(self):
+        session = {HOME_GENRE_REQUEST_KEY: "Pop"}
+        apply_home_genre_request(session)
+        self.assertEqual(session[ACTIVE_GENRE_KEY], "Pop")
+        self.assertNotIn(HOME_GENRE_REQUEST_KEY, session)
+
+    def test_an_unrecognised_request_is_ignored(self):
+        session = {HOME_GENRE_REQUEST_KEY: "Reggae"}
+        apply_home_genre_request(session)
+        self.assertNotIn(ACTIVE_GENRE_KEY, session)
+
+    def test_no_request_leaves_any_existing_active_genre_untouched(self):
+        session = {ACTIVE_GENRE_KEY: "Pop"}
+        apply_home_genre_request(session)
+        self.assertEqual(session[ACTIVE_GENRE_KEY], "Pop")
+
+
+class TestCardSelectionIsNotActivation(unittest.TestCase):
+    def test_selecting_a_card_only_records_its_pick_key(self):
+        session = {}
+        toggle_card_selection(session, "Jazz::Blue Bossa")
+        self.assertEqual(selected_pick_key(session), "Jazz::Blue Bossa")
+        self.assertTrue(is_selected(session, "Jazz::Blue Bossa"))
+
+    def test_selecting_the_same_card_again_deselects_it(self):
+        session = {}
+        toggle_card_selection(session, "Jazz::Blue Bossa")
+        toggle_card_selection(session, "Jazz::Blue Bossa")
+        self.assertEqual(selected_pick_key(session), "")
+
+    def test_selecting_a_different_card_replaces_the_selection(self):
+        session = {}
+        toggle_card_selection(session, "Jazz::Blue Bossa")
+        toggle_card_selection(session, "Pop::Perfect")
+        self.assertEqual(selected_pick_key(session), "Pop::Perfect")
+
+    def test_toggle_card_selection_takes_no_st_parameter(self):
+        """Selecting/deselecting a card is pure session-state bookkeeping - it
+        cannot itself call activate_catalog_song_for_backing."""
+        import inspect
+
+        self.assertNotIn("st", inspect.signature(toggle_card_selection).parameters)
+
+
+class TestReturnToSongsFromShowcase(unittest.TestCase):
+    def test_with_a_selection_it_activates_merges_pins_and_clears_selection(self):
+        rec = next(r for r in RECORDS if r["title"] == "Autumn Leaves")
+        pick_key = pick_key_for_showcase_record(rec)
+        session = {SELECTED_PICK_KEY: pick_key, WORKSPACE_GENRE_FILTERS_KEY: ["Reggae"]}
+        st_like = SimpleNamespace(session_state=session)
+
+        with mock.patch("songs.music_source.activate_catalog_song_for_backing") as fake_activate, \
+                mock.patch("studio_nav_history.navigate_studio_page") as fake_navigate:
+            return_to_songs_from_showcase(st_like, session, "Jazz")
+
+        fake_activate.assert_called_once()
+        self.assertEqual(set(session[WORKSPACE_GENRE_FILTERS_KEY]), {"Reggae", "Jazz"})
+        self.assertEqual(session[SHOWCASE_PIN_PICK_KEY], pick_key)
+        self.assertEqual(session[SELECTED_PICK_KEY], "")
+        fake_navigate.assert_called_once_with(session, "picker")
+
+    def test_with_no_selection_it_never_activates_only_merges_the_genre(self):
+        """A musician who browses a showcase and leaves without selecting a
+        song keeps whatever song - catalog, Custom or Composition - was
+        already active; this is the mechanism that guarantees it, because it
+        never calls activate_catalog_song_for_backing at all."""
+        session = {WORKSPACE_GENRE_FILTERS_KEY: ["Reggae"], "selected_song": {"title": "My Custom Tune"}}
+        st_like = SimpleNamespace(session_state=session)
+
+        with mock.patch("songs.music_source.activate_catalog_song_for_backing") as fake_activate, \
+                mock.patch("studio_nav_history.navigate_studio_page") as fake_navigate:
+            return_to_songs_from_showcase(st_like, session, "Pop")
+
+        fake_activate.assert_not_called()
+        self.assertEqual(set(session[WORKSPACE_GENRE_FILTERS_KEY]), {"Reggae", "Pop"})
+        self.assertEqual(session["selected_song"], {"title": "My Custom Tune"})
+        fake_navigate.assert_called_once_with(session, "picker")
+
+    def test_with_no_selection_and_no_prior_filters_only_this_genre_is_set(self):
+        session = {}
+        st_like = SimpleNamespace(session_state=session)
+        with mock.patch("songs.music_source.activate_catalog_song_for_backing"), \
+                mock.patch("studio_nav_history.navigate_studio_page"):
+            return_to_songs_from_showcase(st_like, session, "Jazz")
+        self.assertEqual(session[WORKSPACE_GENRE_FILTERS_KEY], ["Jazz"])
+
+
+class TestDynamicHeaderMatchesTheActiveGenre(unittest.TestCase):
+    """The decorative header (icon, script word, kicker) must follow whichever
+    library is selected - reusing the app's own existing genre logos, never a
+    new icon design."""
+
+    def test_jazz_gets_the_existing_saxophone_logo(self):
+        self.assertEqual(genre_logo("Jazz"), "\U0001F3B7")  # saxophone
+
+    def test_pop_gets_the_existing_microphone_logo(self):
+        self.assertEqual(genre_logo("Pop"), "\U0001F3A4")  # microphone
+
+    def test_header_page_id_is_distinct_per_genre(self):
+        self.assertEqual(header_page_id("Jazz"), "jazz_pop_library_jazz")
+        self.assertEqual(header_page_id("Pop"), "jazz_pop_library_pop")
+
+    def test_an_unrecognised_genre_falls_back_to_the_plain_page_id(self):
+        self.assertEqual(header_page_id("Reggae"), "jazz_pop_library")
+
+    def test_a_pending_home_request_resolves_the_header_to_that_genre(self):
+        session = {HOME_GENRE_REQUEST_KEY: "Pop"}
+        self.assertEqual(resolve_active_genre_for_header(session), "Pop")
+        # Consumed once - the pill widget's own resolution a moment later
+        # must see the same already-settled value, not a second request.
+        self.assertNotIn(HOME_GENRE_REQUEST_KEY, session)
+        self.assertEqual(session[ACTIVE_GENRE_KEY], "Pop")
+
+    def test_with_no_pending_request_it_reads_the_last_active_genre(self):
+        session = {f"{ACTIVE_GENRE_KEY}__last": "Pop", ACTIVE_GENRE_KEY: "Pop"}
+        self.assertEqual(resolve_active_genre_for_header(session), "Pop")
+
+    def test_with_nothing_set_at_all_it_defaults_to_the_first_showcase_genre(self):
+        self.assertEqual(resolve_active_genre_for_header({}), SHOWCASE_GENRES[0])
+
+    def test_genre_logo_and_header_functions_take_no_st_parameter(self):
+        import inspect
+
+        for fn in (genre_logo, header_page_id):
+            self.assertNotIn("st", inspect.signature(fn).parameters)
 
 
 if __name__ == "__main__":

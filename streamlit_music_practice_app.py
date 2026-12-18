@@ -14930,8 +14930,9 @@ def _render_catalog_song_picker_block(
     available_genres = sorted(
         {g for r in visible_song_records for g in song_genres(r)}
     )
-    from songs.picker_session import apply_home_catalog_request
+    from songs.picker_session import apply_home_catalog_request, apply_home_select_all_genres
     apply_home_catalog_request(st.session_state, available_genres)
+    apply_home_select_all_genres(st.session_state, available_genres)
     _migrate_workspace_genre_filters(set(available_genres))
     apply_picker_session_resets(st.session_state)
 
@@ -32831,14 +32832,25 @@ elif _studio_page == "jazz_pop_library":
 
     ensure_page_initialized(st.session_state, "jazz_pop_library")
     note_page_visit(st.session_state, "jazz_pop_library")
-    _studio_page_header(
-        page_feature_icon("jazz_pop_library") or "🎷",
-        "Jazz & Pop Library",
-        "Browse by style, then open a song on Song Selection - filtered and listed first.",
-        page_id="jazz_pop_library",
+
+    from jazz_pop_library_ui import (
+        genre_logo,
+        header_page_id,
+        render_jazz_pop_library_page,
+        resolve_active_genre_for_header,
     )
 
-    from jazz_pop_library_ui import render_jazz_pop_library_page
+    # Resolved once, here, before the header draws - the pill widget inside
+    # render_jazz_pop_library_page resolves the same value a moment later
+    # (Home's one-shot request is already consumed by then), so the header
+    # and the pill can never show two different libraries.
+    _jpl_active_genre = resolve_active_genre_for_header(st.session_state)
+    _studio_page_header(
+        genre_logo(_jpl_active_genre) or page_feature_icon("jazz_pop_library") or "🎷",
+        "Jazz & Pop Library",
+        "Browse by style, then open a song on Song Selection - filtered and listed first.",
+        page_id=header_page_id(_jpl_active_genre),
+    )
 
     render_jazz_pop_library_page(st, st.session_state)
 

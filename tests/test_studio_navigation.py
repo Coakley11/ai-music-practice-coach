@@ -249,7 +249,6 @@ def test_simple_nav_mode_uses_plain_button_keys():
         "studio_simple_nav_btn_analysis",
         "studio_simple_nav_btn_multitrack",
         "studio_simple_nav_btn_log",
-        "studio_simple_nav_btn_jazz_pop_library",
     ]
 
 
@@ -257,6 +256,31 @@ def test_quick_nav_rows_cover_all_top_nav_pages():
     from app_ui import QUICK_NAV_ROW_PRIMARY, QUICK_NAV_ROW_SECONDARY, TOP_NAV_PAGE_IDS
 
     assert set(QUICK_NAV_ROW_PRIMARY + QUICK_NAV_ROW_SECONDARY) == set(TOP_NAV_PAGE_IDS)
+
+
+def test_jazz_pop_library_is_reachable_but_not_a_standalone_nav_destination():
+    """Home > Explore Jazz/Pop Songs are the only entry points - the page
+    itself, and its own metadata (icon/colour), still exist and work."""
+    from app_ui import (
+        QUICK_NAV_ROW_PRIMARY,
+        QUICK_NAV_ROW_SECONDARY,
+        SIMPLE_NAV_PAGE_IDS,
+        STUDIO_PAGE_META,
+        TOP_NAV_PAGE_IDS,
+        sidebar_studio_page_items,
+        studio_page_accent,
+    )
+
+    assert "jazz_pop_library" not in QUICK_NAV_ROW_PRIMARY + QUICK_NAV_ROW_SECONDARY
+    assert "jazz_pop_library" not in SIMPLE_NAV_PAGE_IDS
+    assert "jazz_pop_library" not in TOP_NAV_PAGE_IDS
+    assert "jazz_pop_library" not in [pid for pid, _ in sidebar_studio_page_items(ai_enabled=False)]
+    assert "jazz_pop_library" not in [pid for pid, _ in sidebar_studio_page_items(ai_enabled=True)]
+
+    # Still a real, fully-registered page - navigating to it must keep working.
+    assert "jazz_pop_library" in STUDIO_PAGE_IDS
+    assert STUDIO_PAGE_META["jazz_pop_library"]["label"] == "Jazz & Pop Library"
+    assert studio_page_accent("jazz_pop_library").startswith("#")
 
 
 def test_floating_nav_history_renders_side_buttons():
