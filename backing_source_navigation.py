@@ -2949,16 +2949,19 @@ def restore_last_valid_backing_on_ordinary_nav(session: dict[str, Any], *, st_li
                         set_backing_context(session, restored)
                 except Exception:
                     pass
-                # Persist sticky Practice Key so browser refresh cannot revive Original Key.
+                # Persist sticky Practice Key so browser refresh cannot revive Original Key. Only when this restore
+                # changed it: on every Backing rerun (twice a run) the same value was written and force-saved again,
+                # a third of a rerun's time (profiled 2026-12-18); the run's own autosave keeps the rest.
+                _key_changed = bool(sticky_before != keep_pk or live_before != keep_pk)
                 try:
-                    if st_like is not None:
+                    if st_like is not None and _key_changed:
                         from songs.state import persist_music_local_state
 
                         persist_music_local_state(st_like)
                 except Exception:
                     pass
                 try:
-                    if st_like is not None:
+                    if st_like is not None and _key_changed:
                         from music_persistent_state import force_save_music_state
 
                         force_save_music_state(st_like, reason="backing_restore_keep_practice_key")
