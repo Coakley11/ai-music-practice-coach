@@ -670,6 +670,8 @@ _PERSIST_KEYS: tuple[str, ...] = (
     "backing_lead_sheet_on_play",
     # Strings layer on/off (arrangement choice; default on when absent).
     "_backing_strings_on",
+    # Backing instruments (backing_instruments): this song activation's Off / Always choices; Auto when absent.
+    "_backing_instruments",
     # Chord Tone Hints on the chord grids (display only; off when absent).
     "chord_tone_hints_on",
     "backing_track_bpm",
@@ -5744,6 +5746,7 @@ def apply_music_session_defaults(st: Any) -> None:
         "_backing_play_session",
         "_backing_play_session_expired",
         "_backing_current_bpm_lock",
+        "_backing_instruments",  # Reset to Default: every instrument back to Auto
         "karaoke_countdown_enabled",
         "karaoke_auto_advance",
         "active_music_source",

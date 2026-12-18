@@ -263,6 +263,16 @@ _STRUM_3 = (
 )
 
 
+def beside_electric(texture: str, electric_part: str) -> str:
+    """The acoustic-style guitar's texture when the electric guitar plays too (owner 2026-12-12: complementary parts,
+    not the same accompaniment twice): open strummed chords under the electric's palm mutes, riffs, stabs or boogie;
+    fingerpicking under its strum. A rest stays a rest."""
+    t = str(texture or "")
+    if t in ("", "rest"):
+        return t
+    return "fingerpick" if str(electric_part or "") in ("strum", "arena") else "strum"
+
+
 def _texture_pattern(texture: str, instrument: str) -> str:
     t = str(texture or "")
     if t in ("strum", "chug"):

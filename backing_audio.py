@@ -2380,6 +2380,7 @@ def synthesize_chords_to_numpy(
     strings: bool = False,
     performance=None,
     horns=None,
+    instruments: str = "",
 ):
     """Render the backing track.
 
@@ -2391,6 +2392,8 @@ def synthesize_chords_to_numpy(
     no performance plan, e.g. ``("trumpet", "tenor")``. ``None`` / empty renders exactly as before.
 
     ``strings`` adds the optional string section (arrangement setting).
+    ``instruments``: the musician's Backing instruments (backing_instruments.spec; "" = every instrument on Auto,
+    exactly as before): Off instruments never play, Always winds / guitars are seated where the groove can use them.
     ``layers`` (diagnostics / tests) limits the mix to some of ``"rhythm"``
     (bass + drums), ``"keys"`` (piano comp) and ``"strings"``; ``None``
     renders every layer that is switched on.
@@ -2414,13 +2417,18 @@ def synthesize_chords_to_numpy(
     # half a take buffer, turned down in place to the style's level before it joins the mix.
     if drum_bus is None and _dv.enabled():
         drum_bus = _ts.zeros(len(audio), np.float32)
+    import backing_instruments as _bi
+
+    # The electric guitar's seat in the band (the Rock groove's part); Off leaves its part out but keeps the seat, so
+    # the band's plan does not hand it to another guitar (owner 2026-12-12: no stand-in).
+    _electric_seat = bool(style == "Rock groove" and _rg.enabled() and (plan is None or plan.plays("guitar")))
     guitar_part = (
         _rg.start_part(
             len(audio), sr,
             [str(e.get("chord") or "") for e in chord_list if not is_no_chord_token(str(e.get("chord") or ""))],
             chord_notes_for_guitar, bpm, str(song_groove_seed(song_title, song_artist) if song_title else 0),
         )
-        if style == "Rock groove" and _rg.enabled() and (plan is None or plan.plays("guitar"))
+        if _electric_seat and _bi.plays(instruments, "electric_guitar")
         else None
     )
     pianist = (
@@ -2540,8 +2548,8 @@ def synthesize_chords_to_numpy(
             take_instrumentation = _ch.take_instrumentation(
                 horns if _horn_stage else (), chord_list, cycle_len, style=str(style), seed=_inst_seed,
                 # + the recorded acoustic / archtop guitars whose packs are here (none: the plan is made as before).
-                extra_available=(("electric_guitar",) if guitar_part is not None else ())
-                + (_ag.available_instruments() if _sec_on else ()),
+                extra_available=_bi.guitars_available(instruments, (("electric_guitar",) if _electric_seat else ())
+                                                      + (_ag.available_instruments() if _sec_on else ())),
             )
         except Exception:
             take_instrumentation = None  # never let the planner break a take: the band plays as before
@@ -2557,7 +2565,7 @@ def synthesize_chords_to_numpy(
     _acoustic_error = ""
     if sec_bars is not None and take_instrumentation is not None and (plan is None or plan.plays("guitar")):
         _ag_name = str(getattr(take_instrumentation[0], "band_guitar", "") or "")
-        if _ag_name in _ag.PACKS and _ag.plays(_ag_name):
+        if _ag_name in _ag.PACKS and _ag.plays(_ag_name) and _bi.plays(instruments, _ag_name):
             acoustic_part = _ag.start_part(
                 _ag_name, len(audio), sr, str(song_groove_seed(song_title, song_artist) if song_title else _kit_song_seed or 0))
 
@@ -2647,7 +2655,7 @@ def synthesize_chords_to_numpy(
         # The recorded Latin percussionist (MUSIC_LATIN_GROOVES): its parts replace the kit's stand-ins.
         perc_hits = None
         samba_strokes = None
-        if pulses_per_bar == 4 and style == _lg.SAMBA and _se.enabled():
+        if pulses_per_bar == 4 and style == _lg.SAMBA and _se.enabled() and _bi.plays(instruments, "latin_percussion"):
             # MUSIC_SAMBA_ENSEMBLE: a recorded Samba section; its surdos, ganza and tamborim replace the kit's kick,
             # shaker hat and rim, so the drum kit lays out under the bateria.
             samba_strokes = _se.bar_strokes(
@@ -2661,7 +2669,7 @@ def synthesize_chords_to_numpy(
             bar_patterns = dict(bar_patterns)
             for part in ("kick_beats", "hat_beats", "cross_stick"):
                 bar_patterns[part] = []
-        elif pulses_per_bar == 4 and _lp.plays(style):
+        elif pulses_per_bar == 4 and _lp.plays(style) and _bi.plays(instruments, "latin_percussion"):
             perc_hits = _lp.bar_hits(
                 style, idx, intensity=(_arr_bar.perc_intensity if _arr_bar is not None else plan.intensity if plan is not None else "Medium"),
                 bar_in_section=int(event.get("bar_in_section", -1)) if isinstance(event, dict) else None,
@@ -2764,8 +2772,13 @@ def synthesize_chords_to_numpy(
                     _ag_nc = _sub_primary_chord(next_chord) if _sub_is_subdivided_bar(next_chord) else next_chord
                     _ag_nc = _sub_hit_underlying_chord(_ag_nc) if _sub_is_hit_token(_ag_nc) else _ag_nc
                     _ag_next = (str(_ag_nc), tuple(chord_notes_for_guitar(_ag_nc)))
+                _ag_tex = _sbar.guitar_texture
+                if guitar_part is not None:
+                    # Beside the electric guitar (a guitar on Always in the Rock groove): a complementary part.
+                    _ag_tex = _ag.beside_electric(_ag_tex, (_arr_bar.guitar_part if _arr_bar is not None and _arr_bar.guitar_part
+                                                            else (_sbar.guitar_part or guitar_part.plan.part)))
                 _ag.add_bar(
-                    acoustic_part, texture=_sbar.guitar_texture, role=_sbar.role, repeat_index=_sbar.repeat_index,
+                    acoustic_part, texture=_ag_tex, role=_sbar.role, repeat_index=_sbar.repeat_index,
                     segments=_ag_segs, next_chord=_ag_next, bar_start=bar_start, pulse=pulse,
                     beats_per_bar=pulses_per_bar, bar_index=idx, intensity=intensity, is_hit=bar_is_hit,
                     swing=0.5 + swing_amt, section_level=_sbar.guitar_level,
@@ -3849,12 +3862,36 @@ def synthesize_chords_to_numpy(
             repr((song_title, song_artist, style, [e.get("chord") for e in chord_list[:cycle_len]])).encode("utf-8", "replace")),
             instrumentation=take_instrumentation,  # the take's one plan (made before the band rendered)
             song_title=song_title,  # the song arranger picks a curated song's band by its title
-            song_artist=song_artist)  # ... and a catalog song's genre rules by title + artist
+            song_artist=song_artist,  # ... and a catalog song's genre rules by title + artist
+            instruments=instruments)  # the musician's Backing instruments (Off / Always winds)
         if _cat is not None:
             _horn_plan, _horn_arr = _cat
+    elif plan is not None and instruments and getattr(plan, "horns", ()):
+        # A jam's band: its Off winds' parts are left out (owner 2026-12-12: no stand-in; the other horn plays its own
+        # part exactly as written; none left = no horns).
+        if not any(_bi.plays(instruments, h) for h in plan.horns):
+            _horn_plan = None
+    _silenced_winds = _bi.silenced(instruments) if instruments else frozenset()
     horns_bus = _horn_background(_horn_plan, chord_list, bar, pulse, pulses_per_bar, sr, len(audio), _rhythm_rms,
                                  style=style, swing=swing_amt, seed=_kit_song_seed, arrangement=_horn_arr,
-                                 band_parts=(audio, keys_bus, guitar_bus, strings_bus))
+                                 band_parts=(audio, keys_bus, guitar_bus, strings_bus), silenced=_silenced_winds)
+    try:  # what this take played, for the Backing instruments block's "playing" marks (backing_instruments)
+        _played: set[str] = set()
+        if horns_bus is not None:
+            _arr_w = [w for _b, ws in (getattr(_horn_arr, "winds", ()) or ()) for w in (ws or ())]
+            _played.update(_arr_w or (getattr(_horn_plan, "horns", ()) or ()))
+        if guitar_part is not None:
+            _played.add("electric_guitar")
+        if acoustic_part is not None:
+            _played.add(str(getattr(take_instrumentation[0], "band_guitar", "") or ""))
+        if strings_bus is not None:
+            _played.add("strings")
+        if pulses_per_bar == 4 and _bi.plays(instruments, "latin_percussion") and (
+                (style == _lg.SAMBA and _se.enabled()) or _lp.plays(style)):
+            _played.add("latin_percussion")
+        _bi.record_playing(song_title, style, instruments, _played)
+    except Exception:
+        pass
     _ts.stage("horns")
     _balance_stats = None
     _checkpoint()
@@ -4084,7 +4121,7 @@ def _sounding_rms(x: np.ndarray, sr: int, within_db: float = 40.0) -> float:
 
 
 def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rhythm_rms, *, style, swing, seed, arrangement=None,
-                         band_parts=None):
+                         band_parts=None, silenced=frozenset()):
     """The quintet's two horns (``plan.horns``, top first) arranged phrase by phrase (backing_horn_arranger)."""
     import backing_horn_arranger as _arr
     import backing_horns as _bh
@@ -4121,6 +4158,8 @@ def _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rh
         _names, _env_phrases = (top, bottom), list(arr.phrases)
     bus = _ts.zeros(n, _mix_dtype())
     for name in _names:
+        if name in silenced or name not in arr.notes:
+            continue  # switched Off (backing_instruments): its part is left out, the others play theirs as written
         line = _bh.render_line(arr.notes[name], sr, gain=1.0, seconds=n / sr, seed=f"quintet-{name}", instrument=name)
         if line is None:
             continue
@@ -4309,7 +4348,7 @@ LAST_MIX_STATS_PENDING: dict = {}
 
 
 def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm_rms, *, style="", swing=0.0, seed=0, arrangement=None,
-                     band_parts=None):
+                     band_parts=None, silenced=frozenset()):
     """The horn background for a plan that plays horns (``MUSIC_HORNS``), else None.
 
     One horn (the Jazz quartet's tenor): a guide-tone pad. Two horns (the Jazz quintet's trumpet and
@@ -4326,7 +4365,10 @@ def _horn_background(plan, chord_list, bar, pulse, pulses_per_bar, sr, n, rhythm
         return None
     if len(getattr(plan, "horns", ()) or ()) > 1:
         return _two_horn_background(plan, chord_list, bar, pulses_per_bar, pulse, sr, n, rhythm_rms,
-                                    style=style, swing=swing, seed=seed, arrangement=arrangement, band_parts=band_parts)
+                                    style=style, swing=swing, seed=seed, arrangement=arrangement, band_parts=band_parts,
+                                    silenced=silenced)
+    if any(h in silenced for h in (getattr(plan, "horns", ()) or ())):
+        return None  # the quartet's one horn is switched Off (backing_instruments)
     spans = []
     for idx, event in enumerate(chord_list):
         for s0, e0, ch in _sounding_segments(str(event.get("chord") or ""), pulses_per_bar):
@@ -4408,6 +4450,7 @@ def _generate_take(
     strings: bool = False,
     performance=None,
     horns=None,
+    instruments: str = "",
 ):
     """The take as (samples, rate), or a :class:`backing_take_storage.StoredTake` for a long one."""
 
@@ -4440,6 +4483,8 @@ def _generate_take(
         **({"performance": performance} if performance is not None else {}),
         # A song's Horn section (backing_catalog_horns); without one the call is exactly as before.
         **({"horns": tuple(horns)} if horns else {}),
+        # The musician's Backing instruments (backing_instruments); "" = exactly as before.
+        **({"instruments": str(instruments)} if instruments else {}),
     )
     return out[0] if isinstance(out[0], _ts.StoredTake) else out
 
@@ -4460,11 +4505,13 @@ def generate_backing_track(
     strings: bool = False,
     performance=None,
     horns=None,
+    instruments: str = "",
 ):
 
     audio = _generate_take(
         chords, bpm, loops, style, level, song_title, song_artist, time_signature, mood=mood, intensity=intensity,
         musical_profile=musical_profile, strings=strings, performance=performance, horns=horns,
+        instruments=instruments,
     )
     if isinstance(audio, _ts.StoredTake):
         try:
@@ -4504,8 +4551,16 @@ def backing_bytes_to_float(
     style="Pop groove",
     level="Intermediate",
     time_signature: str = "4/4",
+    *,
+    song_title: str = "",
+    song_artist: str = "",
+    strings: bool = False,
+    horns=None,
+    instruments: str = "",
 ):
-
+    """One pass of the backing as float audio (Multitrack's monitor backing, exports). With the song's identity,
+    strings, horns and Backing instruments (owner 2026-12-12: Multitrack creates the same band as the Backing page);
+    without them, exactly as before."""
     y, _sr = synthesize_chords_to_numpy(
         chords,
         bpm=bpm,
@@ -4513,6 +4568,11 @@ def backing_bytes_to_float(
         style=style,
         level=level,
         time_signature=time_signature,
+        **({"song_title": str(song_title)} if song_title else {}),
+        **({"song_artist": str(song_artist)} if song_artist else {}),
+        **({"strings": True} if strings else {}),
+        **({"horns": tuple(horns)} if horns else {}),
+        **({"instruments": str(instruments)} if instruments else {}),
     )
     return y
 

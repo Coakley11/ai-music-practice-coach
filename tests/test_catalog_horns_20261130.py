@@ -282,7 +282,7 @@ def test_the_horn_stage_is_untouched_without_horns():
 def _arrangement_tag_fn():
     tree = ast.parse(APP.read_text(encoding="utf-8"))
     node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_backing_arrangement_tag")
-    ns = {"_BACKING_RENDERER_TAG": "arr_v5", "_backing_strings_on": lambda: True}
+    ns = {"_BACKING_RENDERER_TAG": "arr_v5", "_backing_strings_on": lambda: True, "_backing_instruments_spec": lambda: ""}
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(APP), "exec"), ns)
     return ns["_backing_arrangement_tag"]
 
@@ -302,6 +302,11 @@ def test_the_take_tag_is_unchanged_off_and_changes_on():
     on = tag(True, None, ("trumpet", "tenor"))
     assert on != before and on.startswith(before) and on.endswith(ch.take_tag(("trumpet", "tenor")))
     assert ch.take_tag(()) == "" and ch.take_tag(("tenor",)) == ""
+    # Backing instruments (2026-12-12): every instrument on Auto adds nothing; a customised band is its own take.
+    import backing_instruments as _bi
+
+    assert tag(True, None, (), "") == before
+    assert tag(True, None, (), "off:alto") == before + _bi.tag("off:alto") != before
     # Version 2 (2026-11-30): the phrases are written as horn-section phrases; a take made before is not replayed.
     # Version 3 (BE2 batch 2, 2026-12-07): who plays each section comes from the song's instrumentation plan.
     # Version 4 (2026-12-12): the owner's rebalance (denser policies, the wind player's room, Latin / Pop / Rock).
@@ -314,11 +319,12 @@ def test_the_app_passes_horns_only_when_they_play():
     assert '**({"horns": _backing_catalog_horns} if _backing_catalog_horns else {}),' in src
     assert '**({"horns": tuple(snap.get("horns"))} if snap.get("horns") else {}),' in src
     assert src.count('_backing_arrangement_tag(bool(snap.get("strings")), snap.get("performance"), '
-                     'tuple(snap.get("horns") or ()))') == 2
+                     'tuple(snap.get("horns") or ()), str(snap.get("instruments") or ""))') == 2
     assert "_backing_arrangement_tag(performance=_backing_performance, horns=_backing_catalog_horns)" in src
     # BE2 batch 2: offered for every song source (Catalog, Custom, Composition); not a jam, not a Karaoke Set.
     assert 'if str(card_kind or "") not in ("song", "custom", "composition"):' in src
-    assert "_render_backing_horn_section_toggle(sync_id=" in src
+    # 2026-12-12: the per-song Backing instruments block replaced the Horn section switch (its winds rows).
+    assert "_render_backing_instruments_block(song_title=" in src
 
 
 def test_the_choice_lasts_for_one_song_visit():
