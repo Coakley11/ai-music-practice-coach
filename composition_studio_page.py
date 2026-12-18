@@ -2669,6 +2669,15 @@ def _render_welcome_entry(session_state: dict) -> None:
             load_library_document(session_state, str(lib[0].get("id") or ""))
             st.rerun()
 
+        # Every saved composition can be browsed and reopened from here: a musician must not have to start another
+        # composition to reach existing work (owner 2026-12-17).
+        if lib:
+            with st.expander("📁 My compositions", expanded=True):
+                from composition_library_ui import render_library_rows
+
+                if render_library_rows(st, session_state, _global_active_composition_id(session_state)):
+                    st.rerun()
+
     with side:
         _render_coach_panel(
             {},

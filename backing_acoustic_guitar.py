@@ -42,6 +42,7 @@ from typing import Sequence
 
 import numpy as np
 
+import backing_take_storage as _ts
 from backing_sound_defaults import sound_switch as _sound_switch
 
 ROOT = pathlib.Path(__file__).resolve().parent / "assets" / "instruments"
@@ -580,7 +581,7 @@ class AcousticPart:
 
     def play(self, events: Sequence[GNote], bar_start: float, bar_seconds: float, level: float = 1.0) -> None:
         if self.bus is None:
-            self.bus = np.zeros(self.length, dtype=np.float32)
+            self.bus = _ts.zeros(self.length, np.float32)
         self.spans.append((int(bar_start * self.sr), int((bar_start + bar_seconds) * self.sr)))
         if not events:
             return
@@ -607,12 +608,11 @@ class AcousticPart:
     def finish(self) -> np.ndarray:
         """The guitar's audio (the archtop's pickup through a clean amp, span by span)."""
         if self.bus is None:
-            return np.zeros(self.length, dtype=np.float32)
+            return _ts.zeros(self.length, np.float32)
         if self.instrument != "archtop_guitar":
             return self.bus
-        from backing_guitar_amp import amplify
+        from backing_guitar_amp import amplify_into
 
-        out = np.zeros(self.length, dtype=np.float32)
         tail = int(_TAIL_SEC * self.sr)
         merged: list[list[int]] = []
         for a, b in sorted(self.spans):
@@ -620,11 +620,24 @@ class AcousticPart:
                 merged[-1][1] = max(merged[-1][1], b)
             else:
                 merged.append([a, b])
+        # Memory (2026-12-14): the amp writes each span back into the bus itself (it reads every sample before it
+        # writes there) and the bus becomes the output: the same values as a new zeroed array with each span's
+        # amplified audio added, without that second take-length array or the amp's span-length scratch arrays.
+        out = self.bus
+        self.bus = None
+        kept = 0  # out[kept:] not yet decided: zeroed unless a span below writes it
         for a, b in merged:
             a, b = max(0, a), min(self.length, b + tail)
-            if b > a and self.bus[a:b].any():
-                out[a:b] += amplify(self.bus[a:b], _ARCHTOP_TONE, self.sr)
-        self.bus = None
+            if b <= a:
+                continue
+            if a > kept:
+                out[kept:a] = 0.0
+            if _ts.any_in(out, a, b):
+                amplify_into(out, a, _ts.view(out, a, b), _ARCHTOP_TONE, self.sr, replace=True)
+            else:
+                out[a:b] = 0.0  # a silent span: the old output was 0.0 there too
+            kept = max(kept, b)
+        out[kept:] = 0.0
         return out
 
 

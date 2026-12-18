@@ -4650,11 +4650,42 @@ from backing_wav_runtime_cache import (
     BACKING_TIMELINE_CACHE as _BACKING_TIMELINE_CACHE,
     BACKING_WAV_CACHE as _BACKING_WAV_CACHE,
     BACKING_WAV_EXECUTOR as _BACKING_WAV_EXECUTOR,
+    BACKING_WAV_ERRORS as _BACKING_WAV_ERRORS,
     BACKING_WAV_FUTURES as _BACKING_WAV_FUTURES,
+    note_render_error as _note_render_error,
     backing_chord_digest as _backing_chord_digest,
     evict_oldest as _evict_oldest,
     install_when_done as _install_wav_when_done,
+    pin_session_takes as _pin_session_backing_takes,
+    release_session_renders as _release_session_renders,
+    render_call as _backing_render_call,
+    renders_ahead as _backing_renders_ahead,
+    supersede_session_renders as _supersede_session_renders,
+    wait_for_take as _wait_for_backing_take,
+    waiting_text as _backing_waiting_text,
 )
+
+
+def _spill_cached_backing_wav(session: Any, signature: Any, wav: bytes | None = None) -> str:
+    """Spill path of a cached neighbour take without re-reading it when it is already on disk.
+
+    The prefetch used to pass ``_BACKING_WAV_CACHE.get(sig) or b""``: a read that is now a disk
+    load when the byte bound has moved the take out of memory, and an empty payload when an
+    eviction raced it. The spill is the same file either way."""
+    try:
+        from songs.key_state import backing_wav_spill_path
+
+        size = len(wav) if wav else _BACKING_WAV_CACHE.size_of(signature)
+        path = backing_wav_spill_path(signature)
+        if size and path.is_file() and path.stat().st_size == size:
+            return str(path)
+    except Exception:
+        pass
+    payload = wav or _BACKING_WAV_CACHE.get(signature) or b""
+    if not payload:
+        # Never publish an empty take; the prefetch prepares this key again.
+        return ""
+    return spill_backing_wav_to_disk(session, payload, signature, update_session=False)
 
 
 # Last element of every backing WAV signature. Bump when the renderer's sound
@@ -4949,6 +4980,9 @@ def _render_backing_wav_building_poller(st: Any) -> None:
 
         with pinned_cycle_owner(_poll_owner):
             if backing_wav_is_building(st.session_state):
+                _ahead = _backing_queue_text(st.session_state)
+                if _ahead:
+                    st.caption(_ahead)
                 return
             if backing_wav_build_ready(st.session_state):
                 # Keep the marker until the full app run consumes the completed
@@ -4996,6 +5030,11 @@ def _backing_clear_wav_building(session: dict) -> None:
     session.pop(BACKING_WAV_BUILDING_KEY, None)
 
 
+def _backing_queue_text(session: dict) -> str:
+    """Other musicians' takes that come before the one this session is waiting for ('' = none)."""
+    return _backing_waiting_text(_backing_renders_ahead(session.get(BACKING_WAV_BUILDING_KEY)))
+
+
 def backing_wav_is_building(session: dict) -> bool:
     """True while the background executor still owes us this backing WAV."""
     sig = session.get(BACKING_WAV_BUILDING_KEY)
@@ -5036,11 +5075,15 @@ def backing_wav_build_ready(session: dict) -> bool:
             return False
     try:
         produced = bool(fut.result())
-    except Exception:
+    except Exception as exc:
+        _note_render_error(sig, exc)
         produced = False
     if not produced:
         session.pop(BACKING_WAV_BUILDING_KEY, None)
         _BACKING_WAV_FUTURES.pop(sig, None)
+        if fut.cancelled():
+            # Dropped while nobody looked (a phone asleep for minutes): build the current selection once more.
+            _rearm_refused_take(session, sig)
         return False
     return True
 
@@ -5170,18 +5213,29 @@ def _cached_backing_wav_nonblocking(
     """
     # A Future outlives this script run. Never relabel an old pending job with
     # a fresh request merely because its arrangement signature is identical.
+    # The old request is cancelled only after the new one is in: the render they
+    # share goes on (a Key Cycle neighbour becomes the key that is played next).
+    _prefetch = bool(install_when_done or getattr(take_request, "prefetch", False))
     fut = _BACKING_WAV_FUTURES.get(signature)
-    if take_request is not None and fut is not None and getattr(fut, "_backing_take_request", None) != take_request:
+    _old = None
+    if fut is not None and (
+        fut.cancelled()
+        or (take_request is not None and getattr(fut, "_backing_take_request", None) != take_request)
+    ):
         _BACKING_WAV_FUTURES.pop(signature, None)
-        fut.cancel()
-        fut = None
+        _old, fut = fut, None
     cached = _BACKING_WAV_CACHE.get(signature)
     if cached is not None:
+        if fut is not None:  # the take is here (another session's render of it may have brought it)
+            _BACKING_WAV_FUTURES.pop(signature, None)
+        for _done in (fut, _old):
+            if _done is not None:
+                _done.cancel()
+        _supersede_session_renders(signature, take_request, prefetch=_prefetch)
         return cached, "ready"
     if fut is None:
-        fut = _BACKING_WAV_EXECUTOR.submit(
-            generate_backing_track,
-            backing_events,
+        _args = (backing_events,)
+        _kwargs = dict(
             bpm=bpm,
             loops=loops,
             style=style,
@@ -5196,6 +5250,15 @@ def _cached_backing_wav_nonblocking(
             performance=performance,
             **({"horns": tuple(horns)} if horns else {}),
         )
+        fut = _BACKING_WAV_EXECUTOR.submit(
+            _backing_render_call(generate_backing_track, signature, _args, _kwargs, prefetch=_prefetch),
+            *_args,
+            **_kwargs,
+        )
+        if _old is not None:
+            _old.cancel()
+        # What this session asked for before and no longer needs stops rendering at its next bar.
+        _supersede_session_renders(signature, take_request, prefetch=_prefetch)
         fut._backing_take_request = take_request
         _BACKING_WAV_FUTURES[signature] = fut
         if install_when_done:
@@ -5211,7 +5274,8 @@ def _cached_backing_wav_nonblocking(
     _BACKING_WAV_FUTURES.pop(signature, None)
     try:
         wav = fut.result()
-    except Exception:
+    except Exception as exc:
+        _note_render_error(signature, exc)
         return None, "error"
     _BACKING_WAV_CACHE[signature] = wav
     _evict_oldest(_BACKING_WAV_CACHE)
@@ -11552,8 +11616,10 @@ def _stop_backing_playback(*, karaoke_index_before: int | None = None) -> bool:
     st.session_state[BACKING_PLAY_FEEDBACK_KEY] = "Playback stopped"
     st.session_state.pop("playback_start_time", None)
     # A render still in flight belongs to the stopped session: finishing later
-    # it counted as a Play and started the take.
+    # it counted as a Play and started the take. It no longer holds up anybody's
+    # render either, and stops by itself unless Play is pressed again at once.
     st.session_state.pop(BACKING_WAV_BUILDING_KEY, None)
+    _release_session_renders()
     try:
         from backing_key_cycle import (
             hard_stop_key_cycle_audio,
@@ -16841,7 +16907,18 @@ def _render_backing_step2_playback_action(
 
         if backing_ready:
             _scope_bit = section_scope_label.replace(" ", "_").replace("/", "_")
-            _dl_wav = load_backing_wav_bytes(st.session_state) or b""
+            # The take is read when the button is pressed (a deferred download), not on every run:
+            # passing the bytes stored a full copy of the take in Streamlit's in-memory media
+            # storage for as long as the session showed the button, and re-read it from disk on
+            # every rerun. Without a file on disk the bytes are passed as before.
+            from functools import partial as _dl_partial
+            from pathlib import Path as _DlPath
+
+            _dl_path = str(st.session_state.get("_last_backing_wav_path") or "").strip()
+            if _dl_path and _DlPath(_dl_path).is_file():
+                _dl_wav = _dl_partial(_DlPath(_dl_path).read_bytes)
+            else:
+                _dl_wav = load_backing_wav_bytes(st.session_state) or b""
             st.download_button(
                 "⬇ Download WAV",
                 _dl_wav,
@@ -21199,6 +21276,10 @@ try:  # saved audio that cannot be downloaded right now is named as temporarily 
 except Exception:
     pass
 
+if _studio_page != "backing":
+    # Nobody waits for a backing take on another page: it must not hold up another musician's.
+    _release_session_renders()
+
 if _monetization_surface_rendered:
     pass
 
@@ -24981,6 +25062,12 @@ elif _studio_page == "backing":
             st.caption(f"Developer · backing status fill: {_backing_status_fill_err}")
     _render_pending_sidebar_practice_key()
     _current_backing_signature = _backing_signature_for_bpm(bpm)
+    # The take this session plays, and the one it builds, leave the memory cache last.
+    _pin_session_backing_takes(
+        _current_backing_signature,
+        st.session_state.get("_last_backing_signature"),
+        st.session_state.get(BACKING_WAV_BUILDING_KEY),
+    )
     # Ordinary backing settings (BPM/loops/feel/scope) must keep cycle position.
     # Invalidate prepared neighbors when the arrangement fingerprint changes —
     # not when only the temporary sounding key advances.
@@ -26118,7 +26205,19 @@ elif _studio_page == "backing":
                         elif _wav_status in ("started", "pending"):
                             _backing_clear_wav_building(st.session_state)
                             _fut = _BACKING_WAV_FUTURES.get(_current_backing_signature)
-                            wav = _fut.result() if _fut is not None else b""
+                            # A finished neighbour job may have installed itself and left
+                            # the futures map between the poll above and this read.
+                            _queue_note = st.empty()
+                            wav = (
+                                _wait_for_backing_take(
+                                    _fut,
+                                    notice=_queue_note.caption,
+                                    # Any session read is a point where Streamlit may end this run.
+                                    may_stop=lambda: st.session_state.get(BACKING_TRANSPORT_STATUS),
+                                )
+                                if _fut is not None
+                                else (_BACKING_WAV_CACHE.get(_current_backing_signature) or b"")
+                            )
                             if wav:
                                 _BACKING_WAV_CACHE[_current_backing_signature] = wav
                                 _evict_oldest(_BACKING_WAV_CACHE)
@@ -26139,6 +26238,9 @@ elif _studio_page == "backing":
                         _gen_profile.synthesis_ms = profile_elapsed_ms(_syn_t0)
                         _gen_profile.cache_hit_wav = _wav_hit
                     except Exception as _wav_exc:
+                        _note_render_error(_current_backing_signature, _wav_exc)
+                        # A failed job must not stay registered: the next Play starts a new one.
+                        _BACKING_WAV_FUTURES.pop(_current_backing_signature, None)
                         st.session_state["_backing_play_last_error"] = (
                             f"{type(_wav_exc).__name__}: {_wav_exc}"
                         )
@@ -26600,7 +26702,8 @@ elif _studio_page == "backing":
                 _backing_clear_wav_building(st.session_state)
                 st.session_state[BACKING_TRANSPORT_STATUS] = "error"
                 st.session_state[BACKING_PLAY_FEEDBACK_KEY] = (
-                    "Backing track generation failed - press Play Backing Track to try again."
+                    _BACKING_WAV_ERRORS.pop(_current_backing_signature, "")
+                    or "Backing track generation failed - press Play Backing Track to try again."
                 )
                 st.session_state[BACKING_AUTOPLAY] = False
                 st.session_state.pop("_backing_play_request", None)
@@ -27032,9 +27135,7 @@ elif _studio_page == "backing":
                                     if tgt not in _await_tl:
                                         _await_tl.append(tgt)
                                     continue
-                                _pf_path = spill_backing_wav_to_disk(
-                                    ss, _BACKING_WAV_CACHE.get(_hit_sig) or b"", _hit_sig, update_session=False
-                                )
+                                _pf_path = _spill_cached_backing_wav(ss, _hit_sig)
                                 store_prepared_cycle_audio(
                                     ss,
                                     take_request=snap.get("take_request"),
@@ -27307,9 +27408,7 @@ elif _studio_page == "backing":
                         # Cache hit — still publish static URL into the prepared bag
                         # so the dual-buffer player can preload without remount.
                         try:
-                            _pf_path = spill_backing_wav_to_disk(
-                                ss, _BACKING_WAV_CACHE.get(_sig) or b"", _sig, update_session=False
-                            )
+                            _pf_path = _spill_cached_backing_wav(ss, _sig)
                             from backing_key_cycle import store_prepared_cycle_audio
 
                             try:
@@ -27419,9 +27518,7 @@ elif _studio_page == "backing":
                         _ok = True
                         _err = ""
                         # Pre-spill so CONTINUE_PLAY does not rewrite 70MB at switch time.
-                        _pf_path = spill_backing_wav_to_disk(
-                            ss, _BACKING_WAV_CACHE.get(_sig) or b"", _sig, update_session=False
-                        )
+                        _pf_path = _spill_cached_backing_wav(ss, _sig, _wav_ready)
                         try:
                             from backing_key_cycle import store_prepared_cycle_audio
 
@@ -27708,8 +27805,14 @@ elif _studio_page == "backing":
                         from pathlib import Path as _WavPath
 
                         if _WavPath(_wav_path).is_file():
+                            # Played from a per-session static URL: st.audio(<path>) loaded the
+                            # whole take into Streamlit's in-memory media storage (one copy per
+                            # session). Falls back to the path when static serving is off.
+                            from backing_static_audio import backing_page_audio_url
+
+                            _page_src = backing_page_audio_url(st.session_state, _wav_path) or _wav_path
                             st.audio(
-                                _wav_path,
+                                _page_src,
                                 format="audio/wav",
                                 autoplay=_page_autoplay,
                             )

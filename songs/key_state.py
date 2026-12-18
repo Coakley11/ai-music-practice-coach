@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import re
+import threading
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -655,6 +659,115 @@ def _backing_wav_cache_dir() -> "Path":
     return cache
 
 
+def backing_wav_spill_path(signature: Any) -> "Path":
+    """Disk spill file of the backing WAV rendered for ``signature`` (one per signature)."""
+    import hashlib
+
+    digest = hashlib.sha1(repr(signature).encode("utf-8", errors="replace")).hexdigest()[:20]
+    return _backing_wav_cache_dir() / f"{digest}.wav"
+
+
+# -- size limit of the spill folder (2026-12-17) -----------------------------------------------------------------
+# Every rendered take leaves one file here and nothing removed them. Only rendered takes are ever removed: the folder
+# and the exact file-name pattern are both checked, so recordings, songs, projects and saved state are out of reach.
+BACKING_SPILL_MAX_MB = 1024
+BACKING_SPILL_GRACE_SEC = 15 * 60
+BACKING_SPILL_PER_SESSION = 6
+BACKING_SPILL_CHECK_SEC = 20.0
+_SPILL_NAME = re.compile(r"^[0-9a-f]{20}\.wav$")
+_spill_lock = threading.RLock()
+_spill_used: dict[str, float] = {}
+_spill_owned: dict[str, list[str]] = {}
+_spill_checked = [0.0]
+
+
+def note_backing_spill_used(path: Any, owner: str = "") -> None:
+    """A take's file was just written, read or handed to a player; ``owner`` is the session it belongs to."""
+    name = os.path.basename(str(path or ""))
+    if not _SPILL_NAME.match(name):
+        return
+    with _spill_lock:
+        _spill_used[name] = time.time()
+        if owner:
+            mine = [n for n in _spill_owned.get(owner, []) if n != name]
+            _spill_owned[owner] = (mine + [name])[-BACKING_SPILL_PER_SESSION:]
+
+
+def _live_spill_names() -> set[str]:
+    from backing_static_audio import _session_active
+
+    for owner in [o for o in _spill_owned if not _session_active(o)]:
+        _spill_owned.pop(owner, None)
+    return {name for names in _spill_owned.values() for name in names}
+
+
+def prune_backing_spills(*, force: bool = False, now: float | None = None) -> int:
+    """Bring the folder under its limit, oldest takes first. Returns the bytes freed; never raises.
+
+    Never removed: a take of a session that is still open, and any take written or read in the last 15 minutes (a
+    render, a prefetch or a player may be about to use it). Those may keep the folder above the limit for a while.
+    """
+    stamp = time.time() if now is None else float(now)
+    with _spill_lock:
+        if not force and stamp - _spill_checked[0] < BACKING_SPILL_CHECK_SEC:
+            return 0
+        _spill_checked[0] = stamp
+        freed = 0
+        try:
+            limit = int(float(os.environ.get("BACKING_WAV_SPILL_MAX_MB") or BACKING_SPILL_MAX_MB) * 1024 * 1024)
+            files = []
+            for entry in os.scandir(_backing_wav_cache_dir()):
+                if _SPILL_NAME.match(entry.name) and entry.is_file(follow_symlinks=False):
+                    st = entry.stat(follow_symlinks=False)
+                    files.append((max(st.st_mtime, _spill_used.get(entry.name, 0.0)), entry.name, entry.path, st.st_size))
+            total = sum(f[3] for f in files)
+            if total <= limit:
+                return 0
+            live = _live_spill_names()
+            for used, name, path, size in sorted(files):
+                if total <= limit:
+                    break
+                if name in live or stamp - used < BACKING_SPILL_GRACE_SEC:
+                    continue
+                try:
+                    os.unlink(path)
+                except OSError:
+                    continue
+                _spill_used.pop(name, None)
+                total -= size
+                freed += size
+        except Exception:
+            pass
+        return freed
+
+
+def write_backing_wav_file(path: Any, payload: bytes) -> None:
+    """Write ``payload`` to ``path`` through a temporary file and an atomic rename.
+
+    A published page-player file can be a hard link of the spill (backing_static_audio): an
+    in-place rewrite would change the bytes a browser is streaming. The rename gives the spill
+    a new file and leaves a linked copy as it was. Falls back to a direct write when the rename
+    is refused (Windows, destination open elsewhere).
+    """
+    import os
+    import secrets
+    from pathlib import Path
+
+    path = Path(path)
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        tmp.write_bytes(payload)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        path.write_bytes(payload)
+    note_backing_spill_used(path)
+    prune_backing_spills()
+
+
 def spill_backing_wav_to_disk(
     session: Any, wav: bytes, signature: Any, *, update_session: bool = True
 ) -> str:
@@ -664,20 +777,26 @@ def spill_backing_wav_to_disk(
     the file. ``_last_backing_wav_path`` names the AUDIBLE/Play WAV, and the Backing
     page treats any change of it as a new explicit Play to adopt — a neighbor's path
     there replaced the sounding key's current WAV and swallowed the next handoff.
-    """
-    import hashlib
-    from pathlib import Path
 
+    An empty payload never overwrites a non-empty spill of the same signature (the WAV for a
+    signature is always the same audio): a cache read that lost a race with an eviction used to
+    hand ``b""`` here and truncate the take a player was streaming.
+    """
     session = _session_from_st_like(session)
-    digest = hashlib.sha1(repr(signature).encode("utf-8", errors="replace")).hexdigest()[:20]
-    path = _backing_wav_cache_dir() / f"{digest}.wav"
+    path = backing_wav_spill_path(signature)
+    note_backing_spill_used(path)  # before the checks below: a take about to be reused is never pruned
     payload = wav or b""
+    if not payload and path.is_file() and path.stat().st_size > 0:
+        if update_session:
+            session["_last_backing_wav_path"] = str(path)
+            session.pop("_last_backing_wav", None)
+        return str(path)
     if path.is_file() and path.stat().st_size == len(payload):
         if update_session:
             session["_last_backing_wav_path"] = str(path)
             session.pop("_last_backing_wav", None)
         return str(path)
-    path.write_bytes(payload)
+    write_backing_wav_file(path, payload)
     if update_session:
         session["_last_backing_wav_path"] = str(path)
         # Keep session lean: raw WAV can be 50–80MB and blocks the post-Play rerun

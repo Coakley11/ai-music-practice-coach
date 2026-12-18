@@ -24,6 +24,8 @@ from functools import lru_cache
 
 import numpy as np
 
+from backing_render_control import checkpoint as _checkpoint
+
 from backing_sampled_instrument import SampledInstrument
 
 DOUBLE_BASS_PACK = pathlib.Path(__file__).resolve().parent / "assets" / "instruments" / "double_bass"
@@ -179,6 +181,11 @@ def _shelf(x: np.ndarray, sr: int, f0: float, gain_db: float, high: bool) -> np.
         return x
     from scipy.signal import lfilter
 
+    return lfilter(*_shelf_ba(sr, f0, gain_db, high), x)
+
+
+def _shelf_ba(sr: int, f0: float, gain_db: float, high: bool) -> tuple[np.ndarray, np.ndarray]:
+    """The shelf's normalised (b, a), as :func:`_shelf` designs them."""
     a_ = 10.0 ** (gain_db / 40.0)
     w0 = 2.0 * np.pi * f0 / sr
     cw, sw = np.cos(w0), np.sin(w0)
@@ -190,7 +197,7 @@ def _shelf(x: np.ndarray, sr: int, f0: float, gain_db: float, high: bool) -> np.
     else:
         b = [a_ * ((a_ + 1) - (a_ - 1) * cw + k), 2 * a_ * ((a_ - 1) - (a_ + 1) * cw), a_ * ((a_ + 1) - (a_ - 1) * cw - k)]
         a = [(a_ + 1) + (a_ - 1) * cw + k, -2 * ((a_ - 1) + (a_ + 1) * cw), (a_ + 1) + (a_ - 1) * cw - k]
-    return lfilter(np.array(b) / a[0], np.array(a) / a[0], x)
+    return np.array(b) / a[0], np.array(a) / a[0]
 
 
 def uses_own_bus() -> bool:
@@ -202,6 +209,24 @@ def finish_upright_bus(bus: np.ndarray, sr: int) -> np.ndarray:
     out = _shelf(bus.astype(np.float64), sr, LOW_SHELF_HZ, LOW_SHELF_DB, high=False)
     out = _shelf(out, sr, HIGH_SHELF_HZ, HIGH_SHELF_DB, high=True)
     return out * BUS_TRIM
+
+
+def add_finished_upright_bus(dest: np.ndarray, bus: np.ndarray, sr: int, *, chunk: int = 1 << 18) -> None:
+    """``dest += finish_upright_bus(bus, sr)``, bit-identical, a chunk at a time (memory, 2026-12-14): the two shelves
+    run with their filter state carried across chunks (the same IIR run as one pass), so no full-length copies."""
+    from scipy.signal import lfilter
+
+    stages = [_shelf_ba(sr, f0, db, high) for f0, db, high in
+              ((LOW_SHELF_HZ, LOW_SHELF_DB, False), (HIGH_SHELF_HZ, HIGH_SHELF_DB, True)) if abs(db) >= 1e-6]
+    zs = [np.zeros(max(len(a), len(b)) - 1) for b, a in stages]
+    n = min(len(dest), len(bus))
+    for s in range(0, n, chunk):
+        _checkpoint()
+        y = np.array(bus[s : s + chunk], dtype=np.float64)
+        for i, (b, a) in enumerate(stages):
+            y, zs[i] = lfilter(b, a, y, zi=zs[i])
+        y *= BUS_TRIM
+        dest[s : s + len(y)] += y
 
 
 def add_upright_note(

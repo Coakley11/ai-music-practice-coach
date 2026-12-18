@@ -97,6 +97,64 @@ def _high_shelf(x: np.ndarray, sr: int, hz: float, db: float) -> np.ndarray:
     return signal.lfilter(b / den[0], den / den[0], x)
 
 
+def _lean_ext(x: np.ndarray, ntaps: int):
+    """scipy's own padding for filtfilt / sosfiltfilt (padtype "odd", padlen None): (edge, a new extended array)."""
+    from scipy.signal import _signaltools as _st
+
+    edge, ext = _st._validate_pad("odd", None, x, -1, ntaps=ntaps)
+    if ext is x:
+        ext = np.array(x, dtype=np.float64)
+    return edge, ext
+
+
+def _filtfilt_lean(b, a, x: np.ndarray, *, chunk: int = 1 << 18) -> np.ndarray:
+    """``signal.filtfilt(b, a, x)`` (1-D, default padding), bit-identical, in one array (memory, 2026-12-14).
+
+    The forward and backward passes run a chunk at a time with the filter state carried (the same IIR run as one
+    pass), each written back into the padded copy, instead of a new array per pass and per reversal.
+    """
+    from scipy.signal import _signaltools as _st
+
+    if not hasattr(_st, "_validate_pad"):
+        return signal.filtfilt(b, a, x)
+    b = np.atleast_1d(np.asarray(b))
+    a = np.atleast_1d(np.asarray(a))
+    edge, ext = _lean_ext(np.asarray(x), max(len(a), len(b)))
+    zi = signal.lfilter_zi(b, a)
+    z = zi * ext[:1]
+    for s0 in range(0, len(ext), chunk):
+        ext[s0 : s0 + chunk], z = signal.lfilter(b, a, ext[s0 : s0 + chunk], zi=z)
+    z = zi * ext[-1:]
+    for e0 in range(len(ext), 0, -chunk):
+        s0 = max(0, e0 - chunk)
+        y, z = signal.lfilter(b, a, ext[s0:e0][::-1], zi=z)
+        ext[s0:e0] = y[::-1]
+    return ext[edge:-edge] if edge > 0 else ext
+
+
+def _sosfiltfilt_lean(sos: np.ndarray, x: np.ndarray, *, chunk: int = 1 << 18) -> np.ndarray:
+    """``signal.sosfiltfilt(sos, x)`` (1-D, default padding), bit-identical, in one array (as :func:`_filtfilt_lean`)."""
+    from scipy.signal import _signaltools as _st
+
+    if not hasattr(_st, "_validate_pad"):
+        return signal.sosfiltfilt(sos, x)
+    sos = np.asarray(sos)
+    n_sections = sos.shape[0]
+    ntaps = 2 * n_sections + 1
+    ntaps -= min((sos[:, 2] == 0).sum(), (sos[:, 5] == 0).sum())
+    edge, ext = _lean_ext(np.asarray(x), int(ntaps))
+    zi = signal.sosfilt_zi(sos).reshape([n_sections, 2])
+    z = zi * ext[:1]
+    for s0 in range(0, len(ext), chunk):
+        ext[s0 : s0 + chunk], z = signal.sosfilt(sos, ext[s0 : s0 + chunk], zi=z)
+    z = zi * ext[-1:]
+    for e0 in range(len(ext), 0, -chunk):
+        s0 = max(0, e0 - chunk)
+        y, z = signal.sosfilt(sos, ext[s0:e0][::-1], zi=z)
+        ext[s0:e0] = y[::-1]
+    return ext[edge:-edge] if edge > 0 else ext
+
+
 def soften_spikes(x: np.ndarray, sr: int, *, threshold_db: float = SPIKE_THRESHOLD_DB, ratio: float = SPIKE_RATIO) -> np.ndarray:
     """Pull in high-band attacks that stand far above the high band's own level; leave the rest alone.
 
@@ -106,8 +164,10 @@ def soften_spikes(x: np.ndarray, sr: int, *, threshold_db: float = SPIKE_THRESHO
     output is bit-identical; the peak falls from about nine copies of the take to about six.
     """
     sos = signal.butter(2, SPLIT_HZ, "highpass", fs=sr, output="sos")
-    hf = signal.sosfiltfilt(sos, x)
-    rms = float(np.sqrt(np.mean(hf ** 2)))
+    hf = _sosfiltfilt_lean(sos, x)  # == signal.sosfiltfilt(sos, x), in one array (2026-12-14)
+    import backing_loudness as _bl
+
+    rms = float(np.sqrt(_bl.mean_square(hf)))  # == np.sqrt(np.mean(hf ** 2)), no squared copy
     if rms <= 1e-12:
         return x
     from scipy.ndimage import maximum_filter1d
@@ -126,7 +186,7 @@ def soften_spikes(x: np.ndarray, sr: int, *, threshold_db: float = SPIKE_THRESHO
     gain[over] = (thr / env[over]) ** (1.0 - 1.0 / ratio)
     del env, over
     a_s = np.exp(-1.0 / (_ATTACK_SEC * sr))
-    gain = signal.filtfilt([1 - a_s], [1, -a_s], gain)  # smooth without lag: no zipper, no late attack
+    gain = _filtfilt_lean([1 - a_s], [1, -a_s], gain)  # smooth without lag: no zipper, no late attack
     np.minimum(gain, 1.0, out=gain)
     np.multiply(hf, gain, out=gain)  # hf * min(gain, 1)
     out = x - hf  # the low band
