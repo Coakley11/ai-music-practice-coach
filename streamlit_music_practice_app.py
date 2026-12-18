@@ -19784,7 +19784,6 @@ _working_sidebar.selectbox(
     _instrument_options,
     format_func=instrument_option_label,
     key="instrument",
-    format_func=instrument_option_label,
     on_change=_on_global_instrument_change,
     help="Applies on every page — Practice, Backing Track, Song Selection.",
 )
