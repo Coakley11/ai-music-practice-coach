@@ -497,14 +497,14 @@ def test_a_request_dropped_while_it_waits_for_memory_stops_waiting(monkeypatch):
 def test_memory_a_render_already_took_is_not_counted_twice(monkeypatch):
     monkeypatch.setenv("MUSIC_BACKING_LONG_TAKE", "0")  # this test is about in-memory renders
     gb = 10**9
-    box = {"free": int(2.6 * gb), "source": "t", "rss": int(0.2 * gb), "limit": None}
-    monkeypatch.setattr(guard, "_relieve", lambda: None)
-    monkeypatch.setattr(guard, "memory_now", lambda: dict(box))
     long = dict(bars=60, loops=10, bar_sec=2.0, style="Pop groove", strings=False)
     events = [{"chord": "C"}] * 16
     short = ((events,), dict(bpm=120, loops=1, style="Pop groove"))
     need = guard.estimate_bytes(**long)
-    assert 1.2 * gb < need < 1.6 * gb
+    assert 1.2 * gb < need < 2.2 * gb  # (with the 30 % reserve of 12-17)
+    box = {"free": int(need + 0.65 * gb), "source": "t", "rss": int(0.2 * gb), "limit": None}  # room for it and a little more
+    monkeypatch.setattr(guard, "_relieve", lambda: None)
+    monkeypatch.setattr(guard, "memory_now", lambda: dict(box))
     ticket = guard._admit(long)
     try:
         assert guard.room_beside(*short)  # nothing allocated yet: kept for the long one, and still enough
