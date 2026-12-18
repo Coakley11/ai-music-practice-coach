@@ -17256,8 +17256,12 @@ try:
     from home_practice_resume import finalize_recent_practice
     _entry_finalized = finalize_recent_practice(st, SONG_PICKER_CATALOG, SONG_LIBRARY) or _entry_finalized
     # Opening a saved Multitrack project opens its song too, at this same boundary (owner 2026-12-17).
-    from multitrack_open_song import activate_opened_project_song
-    _ctx_refresh = bool(activate_opened_project_song(st, SONG_PICKER_CATALOG, SONG_LIBRARY) or _entry_finalized)
+    from multitrack_open_song import activate_opened_project_song, restore_returned_song
+    _ctx_refresh = bool(
+        activate_opened_project_song(st, SONG_PICKER_CATALOG, SONG_LIBRARY)
+        or restore_returned_song(st, SONG_PICKER_CATALOG, SONG_LIBRARY)
+        or _entry_finalized
+    )
     if _entry_finalized:
         _studio_page = str(st.session_state.get("studio_page") or _studio_page)
     # Account-level active Music context (dark unless MUSIC_ACTIVE_CONTEXT=local).

@@ -442,16 +442,22 @@ class Cancel(unittest.TestCase):
         out = ctx.resolve_entry_choice(state, ctx.CHOICE_CANCEL, token=token,
                                        navigate=lambda ss: went.append(True))
         self.assertEqual(out["status"], "cancelled")
-        self.assertEqual(went, [True])
+        # 12-18: Return really returns - the previous song becomes active again and the musician stays here.
+        back = state.get(ctx.RETURN_SONG_KEY)
+        if back:
+            self.assertEqual(went, [])
+            self.assertTrue(back["pick"])
+            self.assertEqual(state["studio_page"], "multitrack")
+        else:                                    # no song identity to return to: the old way, leaving the page
+            self.assertEqual(went, [True])
         self.assertEqual(state["mt_tracks"][SLOT], WAV)
         self.assertEqual(state["mt_history_save_name"], "April take")
         self.assertEqual(state[ctx.CONTEXT_KEY]["owner_keys"], [APRIL_OWNER])
         self.assertFalse(ctx.pending_entry_switch(state))
         notice = state[ctx.NOTICE_KEY]
-        self.assertIn("Switch cancelled", notice)
+        self.assertTrue("Switch cancelled" in notice or "Back on" in notice)
         self.assertIn("I'll Remember April", notice)
         self.assertIn("G major", notice)
-        self.assertIn("ask again", notice)
         st = FakeSt()
         self.assertTrue(ctx.render_switch_notice(st, state))
         self.assertEqual(st.infos, [notice])

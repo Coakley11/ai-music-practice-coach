@@ -104,6 +104,44 @@ def activate_opened_project_song(st: Any, catalog: Any, library: Any = None) -> 
         return False
 
 
+def restore_returned_song(st: Any, catalog: Any, library: Any = None) -> bool:
+    """"Return to <project>" on the switch question: make the previous song (and its Practice Key) active again.
+
+    Runs at the same pre-widget boundary as opening a saved project. True when something changed."""
+    ss = st.session_state
+    try:
+        from multitrack_session_context import RETURN_SONG_KEY
+
+        req = ss.pop(RETURN_SONG_KEY, None)
+        if not isinstance(req, dict) or not _text(req.get("pick")):
+            return False
+        pick, key = _text(req.get("pick")), _text(req.get("key"))
+        try:
+            from backing_transport_intent import stop_playback
+
+            stop_playback(ss, reason="multitrack_return_to_project")
+        except Exception:
+            pass
+        if pick != _text(ss.get("active_catalog_pick_key")):
+            if not pick.startswith(("custom::", "composition::")):
+                from songs.music_source import begin_explicit_catalog_selection
+
+                begin_explicit_catalog_selection(ss)
+            from songs.state import activate_active_song_by_pick_key
+
+            activate_active_song_by_pick_key(st, pick, catalog or {}, song_library=library, origin="user")
+        if key:
+            try:
+                from multitrack_project_key_restore import commit_project_practice_key
+
+                commit_project_practice_key(ss, pick_key=pick, key=key)
+            except Exception:
+                pass
+        return True
+    except Exception:
+        return False
+
+
 def opened_song_note(ss: Any) -> str:
     """The sentence to add to the "opened" line. Read once."""
     try:

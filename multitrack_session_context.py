@@ -138,6 +138,7 @@ _DETACH_KEYS = _PROJECT_LINK_KEYS + (
 CHOICE_SAVE_AND_START_NEW = "Save and start new"
 CHOICE_START_NEW_WITHOUT_SAVING = "Start new without saving"
 CHOICE_CANCEL = "Cancel"
+RETURN_SONG_KEY = "_mt_return_song"
 CHOICES = (CHOICE_SAVE_AND_START_NEW, CHOICE_START_NEW_WITHOUT_SAVING, CHOICE_CANCEL)
 
 _KEY_FIELD_NAMES = ("original_key", "display_key", "practice_concert_key", "written_key",
@@ -1226,6 +1227,17 @@ def resolve_entry_choice(
         song = _text(previous.get("song")) or "previous"
         key_words = _text(previous.get("key_words"))
         kept = f"your {song} recording in {key_words}" if key_words else f"your {song} recording"
+        back_pick = _text(previous.get("pick"))
+        if back_pick:
+            # Owner 12-18: "Return to <project>" must really return: the previous song and key become active again
+            # (done at the next page boundary, where the song catalog is available) and the musician stays on
+            # Multitrack with every recording and unsaved change. It used to leave for another page with the new
+            # song still active.
+            _set(ss, RETURN_SONG_KEY, {"pick": back_pick, "key": _text(previous.get("context_key")) or _text(previous.get("key"))})
+            _set(ss, NOTICE_KEY, f"Back on {song}{(' in ' + key_words) if key_words else ''}: {kept} is kept, with everything you recorded.")
+            _pop(ss, ON_PAGE_KEY)
+            _set(ss, "studio_page", "multitrack")
+            return {"status": "cancelled", "returned_to": back_pick}
         _set(ss, NOTICE_KEY, f"Switch cancelled — {kept} is kept. Multitrack will ask again "
                              "when you open it with a different song or key.")
         _pop(ss, ON_PAGE_KEY)
