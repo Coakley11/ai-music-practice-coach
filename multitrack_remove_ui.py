@@ -23,12 +23,9 @@ def has_recording(session_state: Any, slot: str) -> bool:
 
 
 def _context(session_state: Any) -> str:
-    try:
-        from multitrack_take_removal import position_context
-
-        return str(position_context(session_state))
-    except Exception:
-        return ""
+    """Song + saved project: stable across reruns (position_context carries a lazily made token that is not)."""
+    get = session_state.get
+    return "|".join(str(get(k) or "") for k in ("active_song_title", "multitrack_catalog_active_id", "_last_catalog_multitrack_id"))
 
 
 def emptied_by_user(session_state: Any) -> bool:
