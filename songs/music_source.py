@@ -5532,7 +5532,7 @@ def display_key_context(
 
         ensure_custom_active_song_identity(session_state, cpl_active_key=cpl_active_key)
         active = ensure_original_structure(
-            session_state.get(cpl_active_key) or default_active_progression()
+            active_custom_progression(session_state, cpl_active_key) or default_active_progression()
         )
         home = custom_original_key(active)
         title = active.get("name", "Custom Progression")
@@ -5564,6 +5564,26 @@ def display_key_context(
         str(original),
         pick_key=pick_key,
     )
+
+
+ACTIVE_CUSTOM_SNAPSHOT_KEY = "_active_custom_song_snapshot"
+
+
+def active_custom_progression(session_state: dict[str, Any], cpl_active_key: str = "cpl_active_progression") -> Any:
+    """The Custom song that is ACTIVE, which is not always the song in the Custom editor.
+
+    Loading or editing another saved song in the editor replaces ``cpl_active_progression`` (the editor draft) but never the
+    active song (owner 2026-12-17). ``commit_custom_active_song`` (Set as Active, a Songs pick) keeps a copy of the song it
+    activated; while the editor holds a different song, every reader of the active song gets that copy. Editing the active song
+    itself still reads the live draft, and without a copy (an older session) the draft is used as before.
+    """
+    editor = session_state.get(cpl_active_key)
+    snap = session_state.get(ACTIVE_CUSTOM_SNAPSHOT_KEY)
+    if not isinstance(snap, dict) or not snap:
+        return editor
+    if isinstance(editor, dict) and editor and custom_pick_key_for(editor) == custom_pick_key_for(snap):
+        return editor
+    return snap
 
 
 def custom_pick_key_for(active: dict[str, Any]) -> str:
@@ -5606,7 +5626,7 @@ def custom_progression_for_pick_key(
     suffix = _custom_pick_key_suffix(pk)
     if not suffix:
         return None
-    active = session_state.get(cpl_active_key)
+    active = active_custom_progression(session_state, cpl_active_key)
     if isinstance(active, dict) and custom_pick_key_for(active) == pk:
         return copy.deepcopy(active)
     saved = session_state.get(cpl_saved_key) or {}
@@ -5646,7 +5666,7 @@ def custom_display_title_for_pick_key(
             return title
 
     active = ensure_original_structure(
-        session_state.get(cpl_active_key) or default_active_progression()
+        active_custom_progression(session_state, cpl_active_key) or default_active_progression()
     )
     active_id = str(active.get("id") or "").strip()
     active_name = str(active.get("name") or "").strip()
@@ -5694,7 +5714,7 @@ def custom_display_artist_for_pick_key(
     suffix = _custom_pick_key_suffix(pk)
 
     active = ensure_original_structure(
-        session_state.get(cpl_active_key) or default_active_progression()
+        active_custom_progression(session_state, cpl_active_key) or default_active_progression()
     )
     active_id = str(active.get("id") or "").strip()
     if active_id and suffix == active_id:
@@ -5779,7 +5799,7 @@ def custom_song_context_from_session(
     from custom_progression_lab import default_active_progression, ensure_original_structure
 
     active = ensure_original_structure(
-        session_state.get(cpl_active_key) or default_active_progression()
+        active_custom_progression(session_state, cpl_active_key) or default_active_progression()
     )
     song_data = custom_song_data_from_active(active)
     return "Custom", str(song_data.get("title") or "My Progression"), song_data
@@ -5865,7 +5885,7 @@ def ensure_custom_active_song_identity(
     except ImportError:
         return None
 
-    active_raw = session_state.get(cpl_active_key)
+    active_raw = active_custom_progression(session_state, cpl_active_key)
     if active_raw is None:
         selected = session_state.get(SELECTED_SONG_STATE_KEY)
         if isinstance(selected, dict) and str(selected.get("pick_key") or "").strip():
@@ -6207,6 +6227,7 @@ def commit_custom_active_song(
     active["original_sections"] = ensure_all_cpl_sections(active.get("original_sections"))
     active["user_locked_home_key"] = True
     session[cpl_active_key] = active
+    session[ACTIVE_CUSTOM_SNAPSHOT_KEY] = copy.deepcopy(active)
     # Explicit Set-as-Active / Use Custom outranks post-Use-Catalog guard.
     session.pop("_catalog_owns_until_custom_click", None)
     retire_catalog_transition_intents(session)
@@ -6769,10 +6790,14 @@ def build_active_chart_bundle(
         )
 
         active = ensure_original_structure(
-            karaoke_custom or session_state.get(cpl_active_key) or default_active_progression()
+            karaoke_custom or active_custom_progression(session_state, cpl_active_key) or default_active_progression()
         )
         active["original_sections"] = ensure_all_cpl_sections(active.get("original_sections"))
-        if karaoke_custom is None:
+        # Only the song the editor holds is written back to the editor; the active song must not overwrite the draft.
+        _editor_now = session_state.get(cpl_active_key)
+        if karaoke_custom is None and not (
+            isinstance(_editor_now, dict) and _editor_now and custom_pick_key_for(_editor_now) != custom_pick_key_for(active)
+        ):
             session_state[cpl_active_key] = active
         home_key = custom_original_key(active)
         if not str(home_key or "").strip():

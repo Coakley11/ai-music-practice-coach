@@ -641,10 +641,10 @@ def gather_active_song_context(session: dict[str, Any]) -> dict[str, Any]:
             ensure_original_structure,
             cpl_draft_written_key,
         )
-        from songs.music_source import custom_pick_key_for, custom_selected_song_record
+        from songs.music_source import active_custom_progression, custom_pick_key_for, custom_selected_song_record
 
         active = ensure_original_structure(
-            session.get("cpl_active_progression") or default_active_progression()
+            active_custom_progression(session) or default_active_progression()
         )
         selected = custom_selected_song_record(active)
         home_key = cpl_draft_written_key(active)

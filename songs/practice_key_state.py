@@ -662,7 +662,7 @@ def _custom_sbi_settings_pick(session: dict[str, Any]) -> str:
         from custom_progression_lab import CPL_ACTIVE_KEY
         from songs.music_source import custom_pick_key_for
 
-        active = session.get(CPL_ACTIVE_KEY)
+        active = _active_custom(session, CPL_ACTIVE_KEY)
         if isinstance(active, dict):
             pk = str(custom_pick_key_for(active) or "").strip()
             if pk.startswith("custom::"):
@@ -670,6 +670,13 @@ def _custom_sbi_settings_pick(session: dict[str, Any]) -> str:
     except ImportError:
         pass
     return ""
+
+
+def _active_custom(session, key):
+    """The ACTIVE Custom song (not the editor draft that may hold another song)."""
+    from songs.music_source import active_custom_progression
+
+    return active_custom_progression(session, key)
 
 
 def resolve_practice_source_pick(session: dict[str, Any]) -> str:
@@ -708,7 +715,7 @@ def resolve_practice_source_pick(session: dict[str, Any]) -> str:
                 from songs.music_source import custom_pick_key_for, ensure_custom_active_song_identity
 
                 ensure_custom_active_song_identity(session, cpl_active_key=CPL_ACTIVE_KEY)
-                active = session.get(CPL_ACTIVE_KEY)
+                active = _active_custom(session, CPL_ACTIVE_KEY)
                 if isinstance(active, dict):
                     custom_pick = str(custom_pick_key_for(active) or "").strip()
             except ImportError:
@@ -775,7 +782,7 @@ def resolve_practice_source_pick(session: dict[str, Any]) -> str:
             from songs.music_source import custom_pick_key_for, ensure_custom_active_song_identity
 
             ensure_custom_active_song_identity(session, cpl_active_key=CPL_ACTIVE_KEY)
-            active = session.get(CPL_ACTIVE_KEY)
+            active = _active_custom(session, CPL_ACTIVE_KEY)
             if isinstance(active, dict):
                 canonical = str(custom_pick_key_for(active) or "").strip()
                 if canonical:
@@ -797,7 +804,7 @@ def resolve_practice_source_pick(session: dict[str, Any]) -> str:
         pick = str(session.get(ACTIVE_CATALOG_PICK_KEY) or "").strip()
         if pick:
             return pick
-        active = session.get(CPL_ACTIVE_KEY)
+        active = _active_custom(session, CPL_ACTIVE_KEY)
         if isinstance(active, dict):
             return custom_pick_key_for(active)
     except ImportError:

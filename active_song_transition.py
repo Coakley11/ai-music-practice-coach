@@ -85,9 +85,10 @@ def classify_active_song_transition(session: dict[str, Any], *, surface: str = "
 # stamp (another tab switched it) is.
 ACTIVE_SONG_ACTIVATION_ID_KEY = "_active_song_activation_identity"
 ACTIVE_SONG_ACTIVATION_EPOCH_KEY = "_active_song_activation_epoch"
-# Editing / exploring surfaces: a song shown there is not (yet) the Global Active song. A real
-# switch made there is picked up on the next run of any other page.
-_ACTIVATION_SKIP_PAGES: frozenset[str] = frozenset({"custom", "composer", "creative"})
+# Composition editing: a composition shown there is not (yet) the Global Active song. The Custom editor and Creative are NOT
+# skipped any more: the Custom editor's song is kept apart from the active one (``active_custom_progression``), so an explicit
+# Set as Active is recognised at once, whatever page comes next (owner 2026-12-17).
+_ACTIVATION_SKIP_PAGES: frozenset[str] = frozenset({"composer"})
 
 
 def note_active_song_activation(session: dict[str, Any]) -> bool:

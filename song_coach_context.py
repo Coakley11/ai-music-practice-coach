@@ -416,7 +416,12 @@ def _is_composition_pick(pick: str) -> bool:
 
 def _active_custom(session: Mapping[str, Any]) -> dict[str, Any]:
     """A private copy of the live Custom progression (its helpers mutate what they get)."""
-    active = session.get("cpl_active_progression")
+    try:
+        from songs.music_source import active_custom_progression  # the ACTIVE song, not the editor's other loaded one
+
+        active = active_custom_progression(session)  # type: ignore[arg-type]
+    except ImportError:
+        active = session.get("cpl_active_progression")
     return copy.deepcopy(dict(active)) if isinstance(active, Mapping) and active else {}
 
 

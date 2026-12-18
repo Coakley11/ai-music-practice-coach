@@ -955,7 +955,12 @@ def _canonical_active_song_bpm(session: dict[str, Any]) -> int:
                 return bpm
         except (ImportError, TypeError, ValueError):
             pass
-    active = session.get("cpl_active_progression")
+    try:
+        from songs.music_source import active_custom_progression
+
+        active = active_custom_progression(session)
+    except ImportError:
+        active = session.get("cpl_active_progression")
     if isinstance(active, dict):
         try:
             bpm = int(active.get("bpm") or 0)

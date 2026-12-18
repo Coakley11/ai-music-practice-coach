@@ -789,8 +789,15 @@ def seed_cpl_presets_key_widget(session_state: dict, practice_key: str, *, song_
 
 def _custom_workspace_may_project_global_key(session: dict) -> bool:
     """Only the active Custom song (or an unowned workspace) owns global keys."""
-    from songs.music_source import custom_progression_is_active, is_custom_progression
+    from songs.music_source import (
+        ACTIVE_CUSTOM_SNAPSHOT_KEY, custom_pick_key_for, custom_progression_is_active, is_custom_progression)
 
+    # The editor may hold ANOTHER saved song than the active Custom one: that draft keeps to its own widget and never
+    # moves the active song's Practice Key (owner 2026-12-17).
+    _snap, _draft = session.get(ACTIVE_CUSTOM_SNAPSHOT_KEY), session.get(CPL_ACTIVE_KEY)
+    if (isinstance(_snap, dict) and _snap and isinstance(_draft, dict) and _draft
+            and custom_pick_key_for(_draft) != custom_pick_key_for(_snap)):
+        return False
     if custom_progression_is_active(session) or is_custom_progression(session):
         return True
     # Standalone/new workspaces have no external song to preserve. A Custom
