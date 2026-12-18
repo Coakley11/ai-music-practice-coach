@@ -749,6 +749,8 @@ _PERSIST_KEYS: tuple[str, ...] = (
     "mt_track_filenames",
     "mt_tracks",
     "mixed_track_wav",
+    # Whether that kept copy was made with the backing track (multitrack_session_persistence).
+    "_mt_copy_include_backing",
     # Issue 64: the fingerprint of the last save/load travels with the layers it
     # describes. Without it, a refresh leaves a saved project looking changed, and the
     # musician is asked to save on every song or key change for no reason.

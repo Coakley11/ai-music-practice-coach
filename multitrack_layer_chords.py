@@ -343,14 +343,30 @@ def layer_chord_strip_html(
     key_label: str,
     instrument: str,
     clock_key: str = "__mtClock",
+    follow_page: bool = False,
 ) -> str:
     """Compact, scrollable chord strip that follows the Multitrack transport clock.
+
+    ``follow_page`` (the layer being recorded; owner 2026-12-13): while a take records, keep this strip on
+    screen. The strip registers with the app's one page-follow controller (lead_sheet_page_follow), which
+    never fights the musician: it holds while they scroll and for three seconds after their last scroll,
+    then brings the chords back -- only when they are off screen (a strip already visible is never
+    nudged). It reads the recorder's clock only (``src == "rec"``), so Play mix never moves the page,
+    and it stops the moment recording stops. It never touches focus, audio or the highlight.
 
     The transport component publishes ``window.parent[clock_key]`` ( ``{t, playing}`` , seconds from the
     count-in start). This strip only *reads* that clock, so it never advances while playback is stopped
     or paused, and it follows count-in, loops and restarts exactly as the transport does.
     """
     cells_json = json.dumps([{"c": c["chord"], "s": c["start"], "e": c["end"], "b": c["bar"]} for c in cells])
+    follow_js = ""
+    if follow_page:
+        try:
+            from lead_sheet_page_follow import page_follow_controller_js
+
+            follow_js = page_follow_controller_js()
+        except Exception:  # pragma: no cover - the strip still works, it just does not follow
+            follow_js = ""
     safe_id = "".join(ch if ch.isalnum() else "_" for ch in str(layer_id))[:60] or "layer"
     chips = "".join(
         f'<span class="mtc-cell" data-i="{i}" title="Bar {html.escape(str(c["bar"]))}">'
@@ -437,6 +453,34 @@ def layer_chord_strip_html(
         requestAnimationFrame(paint);
       }}
       requestAnimationFrame(paint);
+      if ({json.dumps(bool(follow_page and follow_js))}) {{
+        // Keep the active instrument's chords on screen while it records (see the docstring).
+        {follow_js}
+        const wrap = document.getElementById("mtc-{safe_id}");
+        function recording() {{
+          const c = clock();
+          return !!(c && c.playing && c.src === "rec");
+        }}
+        function follow() {{
+          try {{
+            const ctl = window.top.__lsFollow, fe = window.frameElement;
+            if (!ctl || !ctl.register || !fe) return false;
+            ctl.register({{
+              id: "mt-record-chords", priority: 40, frame: fe, transport: false,
+              playing: recording,
+              // Only a strip that is off screen is handed over to be followed: a visible one is left alone.
+              current: () => {{
+                try {{ if (ctl.notVisible && !ctl.notVisible(wrap)) return null; }} catch (eNv) {{}}
+                return wrap;
+              }},
+              hasCurrent: recording,
+            }});
+            return true;
+          }} catch (eReg) {{ return false; }}
+        }}
+        let tries = 0;
+        (function attempt() {{ if (!follow() && ++tries < 40) window.setTimeout(attempt, 150); }})();
+      }}
     }})();
   </script>
 </div>

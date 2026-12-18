@@ -391,3 +391,9 @@ def merge_mt_track_controls(
         if isinstance(val, dict):
             merged[str(key)] = _normalize_control(val)
     return merged
+
+
+# Owner 2026-12-13/14: the mixer and the export leave the separate backing track out completely (measured by
+# sound on the cloud VM). Sound the microphone picked up from the speakers is part of a recording; the page
+# says one short sentence about headphones and never suggests that Mute can remove it.
+BLEED_NOTE = "For a cleaner recording, use headphones so your microphone doesn't pick up the backing track."

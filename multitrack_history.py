@@ -386,6 +386,8 @@ def apply_multitrack_history(session_state: dict[str, Any], payload: dict[str, A
     mixed = decode_audio_b64(payload.get("mixed_preview_b64"))
     if mixed:
         session_state["mixed_track_wav"] = mixed
+        # A copy restored from a saved project: what it was made with is unknown here.
+        session_state.pop("_mt_copy_include_backing", None)
         info["mixed_restored"] = True
 
     if payload.get("notes"):

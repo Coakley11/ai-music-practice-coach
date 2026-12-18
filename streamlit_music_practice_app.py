@@ -31265,8 +31265,10 @@ elif _studio_page == "multitrack":
                 '<p class="ui-multitrack-step-kicker">Step 2 · Record Your Instruments</p>',
                 unsafe_allow_html=True,
             )
+            from multitrack_mixer_state import BLEED_NOTE as _MT_BLEED_NOTE_REC
+
             st.caption("Press Record, count in, and play along. You hear the instruments you already recorded. "
-                       "Use headphones so the microphone only picks up you.")
+                       + _MT_BLEED_NOTE_REC)
             # 2026-12-03: "Hear backing" is a recording choice, so it sits with the recorders. It is the same
             # setting as before (mt_use_backing_monitor): each recorder below plays the backing only when on.
             try:
@@ -31498,6 +31500,9 @@ elif _studio_page == "multitrack":
                                         layer_id=slot,
                                         key_label=layer_key_label(concert_key, _layer_inst, st.session_state),
                                         instrument=_layer_inst,
+                                        # Owner 2026-12-13: while this layer records, its chords come
+                                        # back on screen 3 s after the musician stops scrolling.
+                                        follow_page=True,
                                     ),
                                     height=108,
                                     scrolling=False,
@@ -32269,6 +32274,11 @@ elif _studio_page == "multitrack":
             except Exception as _mt_mixer_err:
                 st.warning("The mixer could not be shown just now. Reload the page to try again.")
                 st.session_state["_mt_mixer_error"] = str(_mt_mixer_err)[:300]
+            # Owner 2026-12-14: one short headphones sentence (the mixer itself silences the backing completely).
+            if not _free_layering and track_items_for_mix:
+                from multitrack_mixer_state import BLEED_NOTE as _MT_BLEED_NOTE
+
+                st.caption(_MT_BLEED_NOTE)
 
         # 2026-12-03: Step 4 - Save Your Project, before the download. Saving keeps the recordings and settings to
         # come back to; downloading gives an audio file. The pill says what is ACTUALLY saved.
@@ -32571,6 +32581,8 @@ elif _studio_page == "multitrack":
             )
             from multitrack_session_persistence import resolve_mixed_export_wav_bytes
 
+            from multitrack_session_persistence import MT_COPY_INCLUDE_BACKING_KEY
+
             mixed_export_wav = resolve_mixed_export_wav_bytes(st.session_state)
             with st.expander("Saved mixes", expanded=False):
                 if st.button(action_label("save", "Keep a copy of this mix in the app"), key="mt_make_copy_btn",
@@ -32580,6 +32592,10 @@ elif _studio_page == "multitrack":
                         _mt_mixed = _mt_build_mix(**_mt_frozen)
                         warn_if_backing_loop_degraded()
                         st.session_state.mixed_track_wav = wav_bytes_from_float(_mt_mixed)
+                        # What this copy was made WITH: it is labelled and saved by that, not by the
+                        # With/Without choice made later (a copy made with the backing was once saved
+                        # as "without backing track").
+                        st.session_state[MT_COPY_INCLUDE_BACKING_KEY] = bool(_mt_include)
                         from multitrack_activity import capture_mix
 
                         capture_mix(st.session_state, st.session_state.mixed_track_wav,
@@ -32589,13 +32605,20 @@ elif _studio_page == "multitrack":
                     except Exception as e:
                         st.error(f"The mix could not be made: {e}")
                 if mixed_export_wav:
+                    _mt_copy_inc = st.session_state.get(MT_COPY_INCLUDE_BACKING_KEY)
+                    _mt_copy_inc = _mt_copy_inc if isinstance(_mt_copy_inc, bool) else _mt_include
+                    if _mt_copy_inc != _mt_include:
+                        st.caption(
+                            "This copy was made " + ("with" if _mt_copy_inc else "without")
+                            + " the backing track. Press Keep a copy again to use your current choice."
+                        )
                     st.audio(mixed_export_wav, format="audio/wav")
                     render_step4_save_export_panel(
                         st,
                         st.session_state,
                         song_title=str(song or ""),
                         track_items_for_mix=track_items_for_mix,
-                        include_backing=_mt_include,
+                        include_backing=_mt_copy_inc,
                         backing_volume=float(st.session_state.get("mt_backing_volume", 0.75)),
                         mixed_wav=mixed_export_wav,
                     )

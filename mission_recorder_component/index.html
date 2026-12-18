@@ -154,7 +154,8 @@
       function publishClock(t, playing) {
         const key = String(args.publish_clock || "");
         if (!key) return;
-        try { window.parent[key] = { t: Number(t) || 0, playing: !!playing, at: Date.now() }; } catch (e) {}
+        // src "rec": the active layer's chords follow the page only while a take records (not during Play mix).
+        try { window.parent[key] = { t: Number(t) || 0, playing: !!playing, at: Date.now(), src: "rec" }; } catch (e) {}
       }
 
       function countInSeconds() {
