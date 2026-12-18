@@ -490,6 +490,13 @@ _PROJECT_TEXT_KEY = "_mt_project_text_choices"
 
 def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> None:
     ss = st_obj.session_state
+    # 12-14: never mark (or save into) a project a new song / key workspace was detached from.
+    try:
+        from multitrack_session_context import guard_detached_project_link
+
+        guard_detached_project_link(ss, where="library")
+    except ImportError:
+        pass
     # Issue 64: a held move is asked about outside the expander, so the question cannot
     # be missed by the Project Library being collapsed.
     try:
@@ -541,6 +548,10 @@ def render_multitrack_history_panel(st_obj: Any, *, song_title: str = "") -> Non
         # this panel (a landed take, Save Layer, Discard). Bring back what the musician typed for THIS
         # project; otherwise an open saved project keeps its own name; only a new project gets an
         # automatic one.
+        if str(ss.get("_mt_project_name_next") or "").strip():
+            # 12-17: the last save became a new project of its own; the box shows that project's name.
+            ss["mt_history_save_name"] = str(ss.pop("_mt_project_name_next"))
+            ss.pop(_PROJECT_TEXT_KEY, None)
         _typed = ss.get(_PROJECT_TEXT_KEY) if isinstance(ss.get(_PROJECT_TEXT_KEY), dict) else {}
         if str(_typed.get("project") or "") == active_catalog_id:
             if "mt_history_save_name" not in ss and str(_typed.get("name") or "").strip():

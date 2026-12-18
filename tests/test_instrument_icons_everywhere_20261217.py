@@ -70,7 +70,7 @@ class FontTests(unittest.TestCase):
         sent = []
         render_instrument_option_font(type("S", (), {"html": staticmethod(sent.append)}))
         self.assertEqual(len(sent), 1)
-        self.assertIn("unicode-range:U+E000", sent[0])
+        self.assertIn("unicode-range:U+266A", sent[0])
         self.assertIn("'Source Sans'", sent[0])          # the app's own font still draws every name
         self.assertNotIn("http", sent[0])                # nothing is downloaded
 
@@ -82,7 +82,7 @@ class FontTests(unittest.TestCase):
             self.skipTest("fontTools not installed")
         import io
 
-        self.assertIn(0xE000, TTFont(io.BytesIO(raw)).getBestCmap())
+        self.assertIn(0x266A, TTFont(io.BytesIO(raw)).getBestCmap())
 
     def test_the_app_renders_it_before_the_first_instrument_dropdown(self):
         src = (ROOT / "streamlit_music_practice_app.py").read_text(encoding="utf-8")
@@ -118,3 +118,16 @@ class StoredValueTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SendToCoachingIconTests(unittest.TestCase):
+    """Owner 2026-12-17: Send to AI Coaching opens Upload Analysis, so it wears that page's icon, not the Practice target."""
+
+    def test_every_send_button_uses_the_upload_icon(self):
+        from music_feature_icons import FEATURE_ICONS, action_label
+
+        self.assertEqual(action_label("send_to_analysis", "Send to AI Coaching"), f"{FEATURE_ICONS['upload_analysis']} Send to AI Coaching")
+        for name in ("streamlit_music_practice_app.py", "multitrack_export_ui.py"):
+            src = (ROOT / name).read_text(encoding="utf-8")
+            self.assertIn('action_label("send_to_analysis", "Send to AI Coaching")', src, name)
+            self.assertNotIn('action_label("analyze", "Send to AI Coaching")', src, name)

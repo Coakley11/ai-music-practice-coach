@@ -238,7 +238,9 @@ class GoodTimeIsNotAGridTests(unittest.TestCase):
 
     def test_real_rushing(self):
         t = np.arange(0, 160) * 0.5
-        self.assertIn("rushing", self._keys(t / 1.04))
+        # an even 4 % off may be a different tempo setting: unsure, not "rushing"; a speed-up through the take is rushing
+        self.assertEqual(self._keys(t / 1.04) & {"rushing", "dragging"}, set())
+        self.assertIn("tempo_unsure", self._keys(t / 1.04))
         self.assertIn("rushing", self._keys(t - 0.06 * t ** 2 / (2 * t[-1])))
 
 

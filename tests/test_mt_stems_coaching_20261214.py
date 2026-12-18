@@ -216,8 +216,10 @@ class DrumsAreCoachedOnRhythmOnly(unittest.TestCase):
         self.assertRegex(all_text(out), r"from about \d:\d\d")
 
     def test_drums_faster_than_the_recording(self):
+        # 3 % off, perfectly even: a faster player or a project set a little slow. The report does not claim to know.
         out = drum_report([0.5 / 1.03] * 100)
-        self.assertIn("ahead of the recording's tempo", all_text(out))
+        self.assertNotIn("ahead of the recording's tempo", all_text(out))
+        self.assertTrue(any("tempo is close to the project's but not on it" in x for x in out["not_judged"]), out["not_judged"])
 
     def test_hits_all_over_the_place(self):
         rng = np.random.default_rng(5)
@@ -263,7 +265,9 @@ class ARecordingAtAnotherTempoIsNotCompared(unittest.TestCase):
 
         for swing in (True, False):
             self.assertEqual(time_verdict(time_feel(self._onsets(160, swing=swing), 160)), "steady")
-            self.assertEqual(time_verdict(time_feel(self._onsets(165, swing=swing), 160)), "fast")
+            # 3 % off cannot be told from a slightly different tempo setting: said as unsure, never as a fault
+            self.assertEqual(time_verdict(time_feel(self._onsets(165, swing=swing), 160)), "tempo_unsure")
+            self.assertEqual(time_verdict(time_feel(self._onsets(150, swing=swing), 160)), "tempo_unsure")
 
     def test_the_report_says_it_once_and_blames_nobody(self):
         state = {}
@@ -279,6 +283,41 @@ class ARecordingAtAnotherTempoIsNotCompared(unittest.TestCase):
         text = " ".join(out["instruments"][0]["findings"]).lower()
         for word in ("ahead", "behind", "steady beat", "clear beat", "bar "):
             self.assertNotIn(word, text)
+
+
+class ATempoThatCannotBeToldApartIsSaidHonestly(unittest.TestCase):
+    """2026-12-17 (owner): when a tempo mismatch cannot be told from rushing or dragging, say so."""
+
+    def test_a_real_slowing_down_is_still_a_fault(self):
+        from multitrack_time_feel import time_feel, time_verdict
+
+        on = ARecordingAtAnotherTempoIsNotCompared._onsets(160, beats=120, swing=False)
+        slow = on + .12 * on ** 2 / (2 * on[-1])
+        self.assertEqual(time_verdict(time_feel(slow, 160)), "slows_down")
+
+    def test_in_tempo_is_not_unsure(self):
+        from multitrack_time_feel import time_feel
+
+        for swing in (True, False):
+            self.assertLessEqual(time_feel(ARecordingAtAnotherTempoIsNotCompared._onsets(160, swing=swing), 160).peak_off, .02)
+
+    def test_the_report_says_it_cannot_tell_and_blames_nobody(self):
+        state = {}
+        take = drums([60 / 154] * 90)
+        items = [{"slot": "Extra layer", "name": "Drums", "instrument": "Drums", "audio_bytes": take, "filename": "d.wav",
+                  "volume": 1.0, "timing": {}}]
+        state["mt_tracks"] = {"Extra layer": take}
+        sm.record_stem_manifest(state, sm.build_stem_manifest(items, state, export_id="e", mix_wav=b"x", bpm=160, meter="4/4"))
+        for level in ("Beginner", "Intermediate", "Advanced"):
+            out = sa.analyze_session_stems(state, {"level": level, "instruments": ["Drums"]}, export_id="e")
+            self.assertEqual(out["tempo_unsure"], ["Drums"], level)
+            self.assertEqual(out["other_tempo"], [], level)
+            said = " ".join(out["ensemble"]["findings"])
+            self.assertIn("160 BPM", said)
+            self.assertRegex(said, r"not judged|no rush or drag is claimed")
+            text = " ".join(out["instruments"][0]["findings"]).lower()
+            for word in ("ahead", "behind", "faster", "slower", "bar "):
+                self.assertNotIn(word, text, level)
 
 
 class LevelsChangeTheMusicNotTheEnglish(unittest.TestCase):

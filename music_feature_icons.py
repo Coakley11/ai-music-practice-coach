@@ -343,7 +343,8 @@ def instrument_icon_text(instrument: str) -> str:
 
 # The clarinet has no emoji, and a dropdown cannot draw the SVG: a one-glyph font made from that SVG does
 # (static/instrument_icons, same approach and glyph as the Song-Aware Coaching preview's sidebar).
-CLARINET_OPTION_GLYPH = chr(0xE000)
+# The note sign: where the font is missing or blocked, the browser draws a music note, never an empty box.
+CLARINET_OPTION_GLYPH = chr(0x266A)
 
 
 def instrument_option_label(instrument: object) -> str:
@@ -364,6 +365,19 @@ def instrument_option_label(instrument: object) -> str:
     return f"{icon} {name}"
 
 
+CLARINET_TEXT_GLYPH = chr(0xE266)
+
+
+def instrument_text_label(instrument: object) -> str:
+    """"<icon> Name" for plain text outside dropdowns: the clarinet's own glyph, never a generic note."""
+    name = str(instrument or "").strip()
+    if not name:
+        return ""
+    if _normalize_instrument_family(name) == "Clarinet":
+        return f"{CLARINET_TEXT_GLYPH} {name}"
+    return instrument_option_label(name)
+
+
 def render_instrument_option_font(st) -> None:
     """Make the clarinet glyph available to every dropdown (closed value, chips and the open list).
 
@@ -379,10 +393,18 @@ def render_instrument_option_font(st) -> None:
     st.html(
         "<style>@font-face{font-family:MPCInstrumentIcons;src:url(data:font/ttf;base64,"
         + base64.b64encode(raw).decode("ascii")
-        + ") format('truetype');unicode-range:U+E000;}"
-        "[data-baseweb='select'],[data-baseweb='select'] :not([data-testid='stIconMaterial']),"
-        "[role='option'],[role='option'] :not([data-testid='stIconMaterial'])"
-        "{font-family:MPCInstrumentIcons,'Source Sans','Source Sans Pro',sans-serif;}</style>"
+        + ") format('truetype');unicode-range:U+266A,U+E266;}"
+        # The same glyph at a private code point, for plain text OUTSIDE dropdowns (saved-project summaries,
+        # project lists, captions): the app's own text face gains that one character, nothing else changes.
+        + "@font-face{font-family:'Source Sans';src:url(data:font/ttf;base64," + base64.b64encode(raw).decode("ascii")
+        + ") format('truetype');unicode-range:U+E266;}"
+        + "@font-face{font-family:'Source Sans Pro';src:url(data:font/ttf;base64," + base64.b64encode(raw).decode("ascii")
+        + ") format('truetype');unicode-range:U+E266;}"
+        # The selected value is a text input and chips are tags: each needs the rule, and !important, because
+        # Streamlit sets the font on those elements itself (the first version missed the closed value).
+        "[data-testid='stSelectbox'] input,[data-testid='stSelectbox'] *,[data-testid='stMultiSelect'] *,"
+        "[data-baseweb='popover'] *,[role='option'] *,ul[role='listbox'] *"
+        "{font-family:MPCInstrumentIcons,'Source Sans','Source Sans Pro',sans-serif !important;}</style>"
     )
 
 

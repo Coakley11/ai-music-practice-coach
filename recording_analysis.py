@@ -939,7 +939,13 @@ def _chord_tone_coaching_hint(chords: list[str]) -> str:
     for raw in chords[:4]:
         tones = spell_chord_tones(raw)
         quality = classify_chord_quality(raw)
-        if len(tones) >= 4 or quality in {"dom", "maj7", "m7", "half-dim", "dim"}:
+        low = str(raw).lower()
+        if quality == "sus" or "sus" in low:
+            # A suspended chord has no third: the 2nd or 4th takes its place.
+            step = "2nd" if "sus2" in low else "4th"
+            seventh = "/7th" if any(x in low for x in ("7sus", "9sus", "11sus", "13sus")) else ""
+            hints.append(f"{raw}: root/{step}/5th{seventh} (no 3rd)")
+        elif len(tones) >= 4 or quality in {"dom", "maj7", "m7", "half-dim", "dim"}:
             hints.append(f"{raw}: 3rd+7th")
         elif len(tones) >= 3:
             hints.append(f"{raw}: root/3rd/5th")
@@ -1563,6 +1569,27 @@ def build_coach_summary(
     return summary, biggest, improved, focus
 
 
+
+def _trim_trailing_silence(y: np.ndarray, sr: int, *, min_trim_sec: float = 5.0, keep_sec: float = 1.0):
+    """``(y, seconds_removed)``: drop silence after the last sound, only when at least ``min_trim_sec`` of it."""
+    try:
+        win = max(1, int(sr * 0.5))
+        n = len(y) // win
+        if n < 4:
+            return y, 0.0
+        rms = np.sqrt(np.mean(np.reshape(np.asarray(y[: n * win], dtype=float), (n, win)) ** 2, axis=1))
+        thr = max(0.002, 0.04 * float(np.percentile(rms, 95)))
+        loud = np.nonzero(rms > thr)[0]
+        if not len(loud):
+            return y, 0.0
+        end = int(min(len(y), (loud[-1] + 1) * win + keep_sec * sr))
+        removed = (len(y) - end) / float(sr)
+        if removed < min_trim_sec:
+            return y, 0.0
+        return y[:end], float(removed)
+    except Exception:
+        return y, 0.0
+
 def analyze_recording(
     audio_bytes: bytes,
     filename: str,
@@ -1577,6 +1604,10 @@ def analyze_recording(
 
     try:
         y, sr, _ = _load_audio(audio_bytes, filename)
+        # Owner 12-18: the duration shown must be the audio that was analysed. A mix file can carry minutes of
+        # silence after the last note (a 4:03 file held 1:30 of playing); that tail is not analysed or counted.
+        file_seconds = float(len(y)) / float(sr) if sr else 0.0
+        y, trimmed_silence = _trim_trailing_silence(y, sr)
         instrument = str(ctx.get("instrument") or "Piano")
         # Owner 2026-12-13: one blended recording of several instruments is analysed as the ENSEMBLE,
         # never as its first instrument (a Flute + Drums + Tenor mix was read in the flute's range and
@@ -1639,6 +1670,23 @@ def analyze_recording(
             },
         }
         categories = _apply_context_emphasis_to_categories(categories, ctx)
+        # A score is given only where this recording can support it (recording_evidence.py).
+        from recording_evidence import score_evidence, unscored_note
+
+        scores_withheld = score_evidence(features, ctx, analysis_instrument)
+        for _k, _why in scores_withheld.items():
+            if _k in categories:
+                categories[_k] = {**categories[_k], "score": None, "withheld": _why, "findings": [_why], "tips": []}
+        scores = {k: v for k, v in scores.items() if k not in scores_withheld}
+        try:
+            from recording_evidence import tempo_relation_note
+
+            _ref_for_note = next((ctx.get(k) for k in ("mission_tempo_bpm", "practice_bpm", "reference_bpm") if ctx.get(k) not in (None, "", 0)), None)
+            _rel = tempo_relation_note(getattr(features, "tempo", None), _ref_for_note)
+            if _rel and "timing" in categories and "timing" not in scores_withheld:
+                categories["timing"] = {**categories["timing"], "findings": [_rel] + list(categories["timing"].get("findings") or [])}
+        except Exception:
+            pass
         if _specific:
             import librosa as _lr
 
@@ -1648,7 +1696,17 @@ def analyze_recording(
             ]
 
         practice_plan = build_practice_plan(scores, ctx, features)
-        summary, biggest, improved, next_focus = build_coach_summary(scores, categories, ctx)
+        if scores:
+            summary, biggest, improved, next_focus = build_coach_summary(scores, categories, ctx)
+            if scores_withheld:
+                summary = f"{summary} {unscored_note(scores_withheld)}"
+        else:
+            _why = unscored_note(scores_withheld)
+            summary = (f"There is not enough in this recording to score it. {_why} Record a longer take of actual playing "
+                       "(about 30 seconds or more) and send it again.")
+            biggest = next(iter(scores_withheld.values()), "Not enough playing to assess.")
+            improved = ""
+            next_focus = "Record a longer take of actual playing, then analyse it again."
 
         # Selected-song authority in the summary (Single + Layer/Mix via this path).
         song_ctx = ctx.get("selected_song_analysis_context")
@@ -1746,6 +1804,8 @@ def analyze_recording(
             "recording_type": ctx.get("recording_type", "practice"),
             "filename": filename,
             "duration": features.duration,
+            "file_seconds": round(file_seconds, 1),
+            "trimmed_silence_seconds": round(trimmed_silence, 1),
             "tempo": features.tempo,
             "detected_tempo": features.tempo,
             "reference_bpm": ctx.get("reference_bpm")
@@ -1755,6 +1815,7 @@ def analyze_recording(
             "beat_count": int(len(features.beat_times)),
             "features": features,
             "scores": scores,
+            "scores_withheld": dict(scores_withheld),
             "categories": categories,
             "practice_plan": practice_plan,
             "coach_summary": summary,

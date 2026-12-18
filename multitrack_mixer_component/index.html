@@ -356,7 +356,9 @@
           src.connect(g); g.connect(masterGain); gains.backing = g;
           src.start(musicStart);
           const cycle = src.loop && src.loopEnd > 0 ? src.loopEnd : backingBuf.duration;
-          maxEnd = Math.max(maxEnd, musicStart + cycle * (src.loop ? 4 : 1));
+          // The length counts the backing only while it is heard: a muted backing must not stretch the mix
+          // (a 2-minute take once showed 4:02 because the looped backing was counted while muted).
+          if (targetGain("backing") > 0) maxEnd = Math.max(maxEnd, musicStart + cycle * (src.loop ? 4 : 1));
           sources.push(src);
         }
         for (const entry of layerBufs) {

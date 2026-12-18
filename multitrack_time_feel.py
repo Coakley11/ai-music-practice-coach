@@ -43,6 +43,7 @@ class TimeFeel:
     swing: float | None = None      # where the off-beat falls: 0.50 straight, about 0.67 triplet swing
     tempo_track: tuple[tuple[float, float], ...] = ()   # (seconds, % against the recording's tempo)
     other_tempo: bool = False       # clearly played to some other tempo: nothing may be compared with this one
+    peak_off: float = 0.0           # how far the take's strongest pulse sits from a whole multiple of the project's beat
 
 
 def _template() -> np.ndarray:
@@ -104,12 +105,8 @@ _OWN_TICKS = np.any(np.abs(_TICKS[:, None] / np.array([1.0, 2.0, 3.0, 4.0]) - 1.
 _OWN_BEATS = np.any(np.abs(_TICKS[:, None] / np.array([1.0, 2.0]) - 1.0) <= .06, axis=1)
 
 
-def _follows_other_tempo(pos: np.ndarray, centres: np.ndarray, width: float) -> bool:
-    """True when the notes clearly follow an even pulse that this tempo cannot produce.
-
-    A file recorded at 130 BPM in a project set to 160 is not "slightly ahead": it has nothing to do with the
-    project's beat. Beats, eighths, triplets and sixteenths at (or near) the project's tempo all count as its own.
-    """
+def _pulse_scan(pos: np.ndarray, centres: np.ndarray, width: float) -> np.ndarray | None:
+    """How evenly the notes follow a pulse at every tempo in ``_TICKS`` (0 by chance, 1 when every note is on it)."""
     total = np.zeros(_TICKS.size)
     used = 0
     for c in centres:
@@ -119,16 +116,44 @@ def _follows_other_tempo(pos: np.ndarray, centres: np.ndarray, width: float) -> 
         together = np.abs(np.exp(2j * np.pi * np.outer(_TICKS, x - c)).sum(axis=1)) ** 2
         total += (together / x.size - 1.0) / (x.size - 1.0)          # 0 by chance, 1 when every note is on the pulse
         used += 1
-    if not used:
+    return total / used if used else None
+
+
+def _follows_other_tempo(pos: np.ndarray, centres: np.ndarray, width: float, total: np.ndarray | None = None) -> bool:
+    """True when the notes clearly follow an even pulse that this tempo cannot produce.
+
+    A file recorded at 130 BPM in a project set to 160 is not "slightly ahead": it has nothing to do with the
+    project's beat. Beats, eighths, triplets and sixteenths at (or near) the project's tempo all count as its own.
+    """
+    if total is None:
+        total = _pulse_scan(pos, centres, width)
+    if total is None:
         return False
-    total /= used
     # Chosen on 372 real drummers and 431 jazz solos: 1 of those 803 performances in tempo is mistaken
     # (docs/ENSEMBLE_COACHING_CALIBRATION.md, "A recording at another tempo").
     other = float(total[~_OWN_TICKS].max())
     if other >= .13 and other >= 2.0 * max(float(total[_OWN_TICKS].max()), 0.0):
         return True
     # Its sixteenths can look like this tempo's triplets; then no beat or eighth of this tempo is heard at all.
-    return other >= .25 and other >= 3.0 * max(float(total[_OWN_BEATS].max()), 0.0)
+    # ... and only when this tempo's own pulse is not the stronger one: a drummer who slows down or rushes through
+    # a swung pattern also smears the beat (a 7 % change over the second half of 46 s was mistaken for another tempo).
+    return (other >= .25 and other >= 3.0 * max(float(total[_OWN_BEATS].max()), 0.0)
+            and other >= max(float(total[_OWN_TICKS].max()), 0.0))
+
+
+_WHOLE = np.array([1.0, 2.0, 3.0, 4.0])
+#: A player who really is in the project's tempo keeps the strongest pulse within this share of one of its beats
+#: (every one of 124 real drummers did; 83 % of 108 jazz soloists). Further off, a steady tempo that is a little
+#: fast or slow cannot be told from a recording made at a slightly different tempo.
+SURE_PEAK = 0.02
+
+
+def _peak_offset(total: np.ndarray | None) -> float:
+    """How far (as a share) the strongest pulse sits from the nearest whole multiple of the project's beat."""
+    if total is None:
+        return 0.0
+    peak = float(_TICKS[int(np.argmax(total))])
+    return float(np.min(np.abs(peak / _WHOLE - 1.0)))
 
 
 def _one_long_change(pos: np.ndarray) -> float | None:
@@ -171,8 +196,10 @@ def time_feel(onsets: Any, bpm: float | None) -> TimeFeel:
     width = 12.0 if span < 40 else 16.0
     count = max(2, int((span - width) // 4) + 1) if span > width else 1
     centres = pos[0] + width / 2 + 4.0 * np.arange(count)
-    if _follows_other_tempo(pos, centres, width):
+    scan = _pulse_scan(pos, centres, width)
+    if _follows_other_tempo(pos, centres, width, scan):
         return TimeFeel(True, notes=int(on.size), beats=round(span, 1), other_tempo=True)
+    peak_off = _peak_offset(scan)
     template = _T0
     rates = np.zeros(centres.size)
     warped = pos
@@ -244,7 +271,7 @@ def time_feel(onsets: Any, bpm: float | None) -> TimeFeel:
         tempo_range_pct=round(float(np.percentile(rates, 90) - np.percentile(rates, 10)) * 100, 1),
         drift_beats=round(drift, 2), offset_ms=offset, beat_spread_ms=round(spread * beat * 1000.0, 1),
         on_beat_share=round(float(near.mean()), 2), clarity=round(clarity, 3), swing=round(swing, 2) if swing else None,
-        confident=confident,
+        confident=confident, peak_off=round(peak_off, 3),
         tempo_track=tuple((round(float(c) * beat, 1), round(float(r) * 100, 1)) for c, r in zip(centres, rates)),
     )
 
@@ -273,7 +300,11 @@ _LIMITS = {"rhythm": {"change": 2.0, "tempo": 1.5, "range": 3.0, "spread": 42.0}
 
 def time_verdict(feel: TimeFeel, *, lead: bool = False) -> str:
     """One word for the player's time: ``steady``, ``speeds_up``, ``slows_down``, ``fast``, ``slow``,
-    ``moves``, ``loose`` or ``unclear`` (nothing may be said about it)."""
+    ``moves``, ``loose``, ``tempo_unsure`` or ``unclear`` (nothing may be said about it).
+
+    ``tempo_unsure``: the take sits a little above or below the project's tempo all the way through, but its pulse is
+    not close enough to the project's beat to tell "played at a slightly different tempo" from "rushed or dragged".
+    Said honestly instead of as a timing fault (real performances: docs/ENSEMBLE_COACHING_CALIBRATION.md)."""
     if not feel.ok or not feel.confident:
         return "unclear"
     lim = _LIMITS["lead" if lead else "rhythm"]
@@ -281,10 +312,13 @@ def time_verdict(feel: TimeFeel, *, lead: bool = False) -> str:
     if abs(change) >= lim["change"] and feel.tempo_range_pct >= 0.8 * lim["change"]:
         return "speeds_up" if change > 0 else "slows_down"
     if abs(feel.tempo_pct) >= lim["tempo"] and feel.start_pct * feel.tempo_pct > 0 and feel.end_pct * feel.tempo_pct > 0:
-        return "fast" if feel.tempo_pct > 0 else "slow"
+        return "tempo_unsure" if feel.peak_off > SURE_PEAK else ("fast" if feel.tempo_pct > 0 else "slow")
+    off = feel.peak_off > 3 * SURE_PEAK                      # a pulse this far from the beat: the beat cannot be judged
     if feel.tempo_range_pct >= lim["range"]:
-        return "moves"
-    return "loose" if feel.beat_spread_ms >= lim["spread"] else "steady"
+        return "unclear" if off else "moves"
+    if feel.beat_spread_ms >= lim["spread"]:
+        return "unclear" if off else "loose"
+    return "steady"
 
 
 def moment_of_change(feel: TimeFeel, *, lead: bool = False) -> float | None:
@@ -296,4 +330,12 @@ def moment_of_change(feel: TimeFeel, *, lead: bool = False) -> float | None:
     return next((t for t, v in feel.tempo_track if abs(v - first) >= limit), None)
 
 
-__all__ = ["TimeFeel", "moment_of_change", "settle_shared_tempo", "time_feel", "time_verdict"]
+def unsure_tempo_names(signals: Any, bpm: float | None) -> list[str]:
+    """Names of the recordings whose tempo cannot be told from the project's (see ``time_verdict``)."""
+    for s in signals:
+        s.setdefault("feel", time_feel(s["song_onsets"], bpm))
+    return [str(s.get("name") or "") for s in signals
+            if not s["feel"].other_tempo and time_verdict(s["feel"], lead=s.get("kind") == "lead") == "tempo_unsure"]
+
+
+__all__ = ["SURE_PEAK", "TimeFeel", "moment_of_change", "settle_shared_tempo", "time_feel", "time_verdict", "unsure_tempo_names"]

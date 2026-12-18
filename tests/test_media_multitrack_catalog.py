@@ -461,7 +461,7 @@ class TestMediaMultitrackCatalog(unittest.TestCase):
             with patch("media_storage._cloud_storage_enabled", lambda: True):
                 summary = catalog_multitrack_row_summary({"payload": session})
         self.assertIn("0 recorded layers", summary)
-        self.assertIn("backing ready", summary)
+        self.assertIn("backing track available", summary)
 
     def test_summary_two_layers_and_backing(self) -> None:
         session = {
@@ -494,7 +494,7 @@ class TestMediaMultitrackCatalog(unittest.TestCase):
                 with patch("media_storage._track_local_exists", lambda ws, rel: True):
                     summary = catalog_multitrack_row_summary({"payload": session})
         self.assertIn("2 playable", summary)
-        self.assertIn("backing ready", summary)
+        self.assertIn("backing track available", summary)
 
     def test_summary_storage_ref_counts_playable_without_local_file(self) -> None:
         session = {
@@ -523,7 +523,7 @@ class TestMediaMultitrackCatalog(unittest.TestCase):
         with patch("media_storage._cloud_storage_enabled", lambda: False):
             summary = catalog_multitrack_row_summary({"payload": session, "title": "Project A backing"})
         self.assertIn("2 playable", summary)
-        self.assertIn("backing ready", summary)
+        self.assertIn("backing track available", summary)
         self.assertNotIn("audio missing", summary)
 
     def test_save_resolves_layer_audio_from_page_snapshot(self) -> None:

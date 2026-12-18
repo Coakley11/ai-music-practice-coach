@@ -627,6 +627,17 @@ def build_target_layer_focus_analysis(
         drill = ""
         assessment = ""
 
+        if _is_drum_target(target) and any(w in fl for w in _MELODIC_FOCUS_WORDS):
+            # A drum kit has no melody, harmony or pitch: never invent a melodic drill or score for it.
+            blocks.append({
+                "focus": focus, "target_layer": target, "score": None,
+                "assessment": "Not assessed - this focus is about pitch or harmony, which a drum recording does not carry",
+                "findings": [], "went_well": "",
+                "improve_to": "Choose Rhythm, Groove, Dynamics, Coordination, Fills, Consistency or Musical Interaction for drums.",
+                "drill": "",
+            })
+            continue
+
         if "scale" in fl:
             block = _scales_focus_block(
                 target=target,
@@ -1042,6 +1053,15 @@ def build_target_layer_focus_analysis(
             block["findings"] = findings
 
     return blocks
+
+
+_MELODIC_FOCUS_WORDS = ("melody", "harmony", "scale", "pentatonic", "tone", "intonation", "pitch", "chord", "guide", "ear train",
+                        "bebop")
+
+
+def _is_drum_target(target: Any) -> bool:
+    low = str(target or "").lower()
+    return any(w in low for w in ("drum", "percussion", "cajon", "conga", "bongo"))
 
 
 def enrich_layer_analysis_result(
@@ -1933,6 +1953,12 @@ def enrich_mix_analysis_result(
                 f"{out['coach_summary']} Biggest growth edge: {issue}"
             ).strip()
 
+    try:
+        from recording_evidence import reconcile_withheld
+
+        reconcile_withheld(out)
+    except Exception:
+        pass
     return out
 
 

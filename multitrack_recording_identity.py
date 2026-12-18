@@ -351,6 +351,7 @@ def note_layer_recorded(
     slot: str,
     *,
     concert_key: str = "",
+    new_take: bool = True,
 ) -> str:
     """Stamp the Concert Key one layer was just recorded in, and return it.
 
@@ -386,6 +387,15 @@ def note_layer_recorded(
         session_state[MT_LAYER_RECORDING_KEYS_KEY] = keys
     # The first layer still seeds the project-level facts (level, song, focus).
     freeze_recording_identity(session_state)
+    # 12-17: which song and key this take is for, when a saved project is open (never saved into another's).
+    # ``new_take=False``: the musician only named the key of a take that was already there.
+    if new_take:
+        try:
+            from multitrack_session_context import note_new_take
+
+            note_new_take(session_state, slot, key)
+        except Exception:
+            pass
     return key
 
 
@@ -401,9 +411,21 @@ def layer_recording_keys(
     ss = session_state or {}
     stamped = ss.get(MT_LAYER_RECORDING_KEYS_KEY)
     stamped = stamped if isinstance(stamped, Mapping) else {}
+    try:
+        instruments = recorded_slot_instruments(ss)
+    except Exception:
+        instruments = {}
     if slots is None:
-        slots = list(recorded_slot_instruments(ss).keys())
-    return {_text(s): _text(stamped.get(s)) for s in slots if _text(s)}
+        slots = list(instruments.keys())
+
+    def _key(slot: Any) -> str:
+        # A drum kit is not pitched: it has no key, so it never carries one (and never conflicts with the others').
+        name = str(instruments.get(slot) or instruments.get(_text(slot)) or "").lower()
+        if any(w in name for w in ("drum", "percussion", "cajon", "conga", "bongo")):
+            return ""
+        return _text(stamped.get(slot))
+
+    return {_text(s): _key(s) for s in slots if _text(s)}
 
 
 def key_conflict_warning(

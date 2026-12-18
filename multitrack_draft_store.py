@@ -276,6 +276,40 @@ def discard_draft(session: Any, slot: str, *, st: Any = None) -> bool:
     return _remove(paths, tombstone=sha)
 
 
+def discard_drafts_for_identity(identity: Mapping[str, str], slots: Iterable[str], *,
+                                unsaved_only: bool = False, st: Any = None) -> int:
+    """Discard the drafts filed under ``identity`` (not the session's identity now).
+
+    2026-12-13: a workspace left for another song or key is thrown away AFTER the active song has
+    changed, so ``draft_identity(session)`` already names the new song; the previous workspace's
+    identity is captured beforehand and passed here. Only a draft whose sidecar names exactly this
+    identity is removed, and it is tombstoned like any discard. Returns how many were removed.
+
+    ``unsaved_only``: keep a draft marked saved. Under a saved project such a file can be that
+    project's own copy of a layer (``refile_drafts_after_save`` keeps it there on purpose), and a
+    saved project's audio is never deleted on the way to a new recording.
+    """
+    if not isinstance(identity, Mapping) or not identity:
+        return 0
+    wanted = {str(k): str(v) for k, v in identity.items()}
+    removed = 0
+    for slot in slots or ():
+        paths = _paths_for(wanted, slot, st=st)
+        if paths is None or not paths[1].exists():
+            continue
+        try:
+            meta = json.loads(paths[1].read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if meta.get("identity") != wanted or str(meta.get("slot")) != str(slot):
+            continue
+        if unsaved_only and meta.get("saved"):
+            continue
+        if _remove(paths, tombstone=str(meta.get("sha256") or "")):
+            removed += 1
+    return removed
+
+
 def mark_draft_saved(session: Any, slot: str, *, st: Any = None) -> bool:
     """Save layer was pressed: the file becomes this layer's kept copy rather than a draft.
 
@@ -495,6 +529,7 @@ __all__ = [
     "RESTORED_FLAG_PREFIX",
     "mark_draft_saved",
     "discard_draft",
+    "discard_drafts_for_identity",
     "draft_identity",
     "read_draft",
     "refile_drafts_after_save",

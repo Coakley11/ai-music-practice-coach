@@ -193,10 +193,16 @@ class TestReportSurface(unittest.TestCase):
         import recording_analysis as ra
 
         sr = 22050
-        y = np.zeros(int(8 * sr), np.float32)
-        for k in range(int(8 * 136 / 60)):                                  # a click track at 136 BPM
+        # 20 s of notes at 136 BPM: the report only scores a take with enough playing in it (12-17), and a
+        # click track of 8 s is too little evidence to score at all.
+        y = np.zeros(int(20 * sr), np.float32)
+        n = int(0.3 * sr)
+        for k in range(int(20 * 136 / 60)):
             i = int(k * 60 / 136 * sr)
-            y[i:i + 400] += np.hanning(400).astype(np.float32) * 0.8
+            seg = min(n, len(y) - i)
+            tt = np.arange(seg) / sr
+            note = np.sin(2 * np.pi * 440 * tt) + 0.5 * np.sin(2 * np.pi * 880 * tt) + 0.3 * np.random.default_rng(k).standard_normal(seg)
+            y[i:i + seg] += (note * np.exp(-tt * 9) * 0.5).astype(np.float32)
         buf = io.BytesIO()
         with wave.open(buf, "wb") as w:
             w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr); w.writeframes((y * 32767).astype(np.int16).tobytes())

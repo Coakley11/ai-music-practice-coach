@@ -268,7 +268,7 @@ def reset_multitrack_working_session(session_state: dict[str, Any]) -> None:
             session_state.pop(key, None)
     # 2026-12-03: which instruments are on the page, which one is open, and the backing's own Mute / Solo
     # belong to the project being replaced (a loaded project brings its own back).
-    for key in ("mt_added_slots", "mt_active_slot", "mt_backing_mute", "mt_backing_solo"):
+    for key in ("mt_added_slots", "mt_active_slot", "mt_backing_mute", "mt_backing_solo", "_mt_emptied_by_user"):
         session_state.pop(key, None)
     # Step 5 reverb belongs to the project too (12-06); a loaded one brings its own. Set, not
     # removed: a removed checkbox value comes back from the browser on the next run.
@@ -522,7 +522,7 @@ def _discard_workspace_drafts(session_state: dict[str, Any], slots: Any) -> None
             pass
 
 
-def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
+def clear_multitrack_persisted_state(session_state: dict[str, Any], *, discard_drafts: bool = True) -> None:
     """Clear live multitrack layers and persisted blobs so stale audio cannot restore.
 
     MT-2: Clear All empties the WORKSPACE only. It also drops every source a cleared layer used to come
@@ -530,6 +530,10 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
     page snapshot) - and records that the workspace is deliberately empty, so the automatic restore
     and the workspace save respect it. It never deletes a saved project or its stored audio: the
     project stays in the Library and can be loaded again.
+
+    ``discard_drafts=False`` (2026-12-13, a new song / key workspace): the caller has already dealt
+    with the drafts under the identity they were filed under; looking them up here would use the
+    song open NOW.
     """
     try:
         from multitrack_history import clear_multitrack_widget_keys
@@ -545,7 +549,8 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
         )
         clear_multitrack_widget_keys = lambda _ss: None  # type: ignore[misc, assignment]
 
-    _discard_workspace_drafts(session_state, MULTITRACK_SLOTS)
+    if discard_drafts:
+        _discard_workspace_drafts(session_state, MULTITRACK_SLOTS)
     clear_multitrack_widget_keys(session_state)
     session_state["mt_tracks"] = {slot: None for slot in MULTITRACK_SLOTS}
     session_state["mt_track_filenames"] = {

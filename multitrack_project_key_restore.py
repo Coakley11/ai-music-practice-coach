@@ -556,7 +556,7 @@ def confirm_project_recording_key(session_state: Any, key: str) -> dict[str, Any
                 continue
             if _text(existing.get(slot)):
                 continue                      # that layer's key is already known
-            note_layer_recorded(session_state, slot, concert_key=token)
+            note_layer_recorded(session_state, slot, concert_key=token, new_take=False)
             stamped.append(slot)
     except Exception:
         pass

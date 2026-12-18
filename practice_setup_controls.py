@@ -131,6 +131,8 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
         "Fills",
         "Pocket",
         "Syncopation",
+        "Consistency",
+        "Musical Interaction",
     ],
     "Violin": [
         "Intonation",
@@ -146,7 +148,9 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
 }
 
 # Shared coaching focuses that make no sense for an unpitched instrument.
-_UNPITCHED_SKIP_FOCUSES: frozenset[str] = frozenset({"Melody", "Harmony"})
+_UNPITCHED_SKIP_FOCUSES: frozenset[str] = frozenset({
+    "Melody", "Harmony", "Pentatonics", "Tone", "Intonation", "Ear Training", "Guide Tones", "Scales", "Pitch Accuracy",
+})
 
 
 def focus_family(instrument: str) -> str:
@@ -181,6 +185,22 @@ def focus_family(instrument: str) -> str:
     return ""
 
 GLOBAL_CONTROL_TRACE_KEY = "_global_control_widget_trace"
+
+
+DRUM_FOCUS_OPTIONS: tuple[str, ...] = (
+    "Rhythm",
+    "Groove",
+    "Dynamics",
+    "Coordination",
+    "Fills",
+    "Consistency",
+    "Musical Interaction",
+)
+
+
+def _is_drum_instrument(name: str) -> bool:
+    low = str(name or "").strip().lower()
+    return any(w in low for w in ("drum", "percussion", "cajon", "conga", "bongo"))
 
 
 def focus_options_for_instrument(instrument: str) -> list[str]:

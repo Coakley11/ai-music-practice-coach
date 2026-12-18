@@ -23,6 +23,7 @@ Rules it keeps:
 from __future__ import annotations
 
 import html
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Mapping, Sequence
@@ -175,6 +176,17 @@ def observations(result: Mapping[str, Any]) -> list[Observation]:
             f"Turn on the metronome at {t.practice} BPM and play the first part of the song with it.",
             f"Play the first eight bars with the click at {t.practice} BPM, then once without it, and compare.",
             "Count two bars in your head before you start, and check the tempo again at each new section.",
+        ), scope))
+    elif verdict == "tempo_unsure":
+        out.append(Observation("tempo_unsure", False, 1.5, _say(
+            f"{We} did not sit exactly on the speed you set, so the timing is not judged.",
+            f"{We} sat a little off the {t.practice} BPM you set. That cannot be told from a different tempo, so timing is not judged.",
+            f"The pulse sits off the {t.practice} BPM you set by a margin that fits a different tempo as well as rushing or "
+            "dragging, so none is claimed.",
+        ), _say(
+            "Play along with the metronome once more. If you chose another speed, set it and send again.",
+            f"Check the take against the click at {t.practice} BPM, or set the tempo you played and send again.",
+            f"Record against the click at {t.practice} BPM, or set your actual tempo, and send again.",
         ), scope))
     elif verdict == "moves":
         out.append(Observation("unsteady", False, 2.4, _say(
@@ -340,7 +352,8 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
         "Advanced": "Here is what stood out musically.",
     }[level]
     if goods and bads:
-        middle = f"{goods[0].says[level]} The main thing to work on next: {bads[0].says[level][0].lower()}{bads[0].says[level][1:]}"
+        # What to improve is listed below with its exercise: the overall points to it instead of saying it twice.
+        middle = f"{goods[0].says[level]} The most important thing to work on is listed below."
     elif goods:
         middle = f"{goods[0].says[level]} Nothing big stood out as a problem in this take."
     elif bads:
@@ -349,6 +362,8 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
         middle = "This recording did not give enough clear evidence for detailed feedback, so the ideas below are general."
     overall = " ".join(p for p in (opening, middle, tempo_bit) if p)
     del who
+    if goods and (middle.startswith(goods[0].says[level])):
+        did_well = did_well[1:]          # said in the overall; not said again in the list
 
     # Each instrument: its own Practice Focus ideas (labelled as ideas on a blended recording).
     instruments: list[dict[str, Any]] = []
@@ -358,10 +373,10 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
         for foc in focs[: (1 if level == "Beginner" else 2)]:
             what, challenge = focus_idea(result, inst, foc, level)
             if level == "Beginner" and challenge:
-                lines += [f"{foc}: {what}", f"Try this: {challenge}"]
+                lines += [f"General exercise for your {foc} focus: {what}", f"Try this: {challenge}"]
                 continue
             if what:
-                lines.append(f"{foc}: {what}")
+                lines.append(f"General exercise for your {foc} focus: {what}")
             if challenge:
                 lines.append(f"Try this: {challenge}")
         if not focs:
@@ -414,10 +429,77 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
     }
 
 
+def _stem_rows(stem: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    return [e for e in (stem.get("instruments") or []) if isinstance(e, Mapping) and e.get("status") == "analysed"]
+
+
+_EXERCISE_NAMES = {
+    "time": "the metronome exercise", "tuning": "the tuner exercise", "held": "the long-note exercise",
+    "space": "the breathing places", "touch": "the even-volume exercise", "accents": "the accent exercise",
+    "chords": "the long notes that do not fit", "phrases": "the phrase that crosses the chord change",
+    "rhythm": "the rhythm exercise",
+}
+
+
+def build_stem_report(result: Mapping[str, Any], stem: Mapping[str, Any]) -> dict[str, Any]:
+    """The report when every instrument was heard on its own: who did what is known, so nothing is guessed.
+
+    Overall (the best thing, the first thing to work on) -> each instrument -> the band together -> next session.
+    """
+    level = normalize_level(stem.get("level") or result.get("level"))
+    t = tempo_facts(result)
+    band = stem.get("ensemble") if isinstance(stem.get("ensemble"), Mapping) else {}
+    rows = _stem_rows(stem)
+    opening = {"Beginner": "Nice work getting this recording done.", "Intermediate": "A solid take to learn from.",
+               "Advanced": "Here is what stood out musically."}[level]
+    best = next(iter(band.get("well") or []), "")
+    todo = [(str(e.get("name") or ""), dict(i)) for e in rows for i in list(e.get("improve") or []) + list(e.get("song_improve") or [])]
+    together = next(iter(band.get("improve") or []), "")
+    if together and (stem.get("other_tempo") or stem.get("tempo_unsure")):
+        main = together                                  # what could not be compared, and what to do about it
+    elif together:
+        main = f"Work on this together first: {together}"
+    elif any(not i.get("idea") for _, i in todo):
+        todo = [x for x in todo if not x[1].get("idea")] + [x for x in todo if x[1].get("idea")]
+        what = str(todo[0][1].get("what") or "")
+        main = f"The first thing to work on is for {todo[0][0]}: {what[:1].lower()}{what[1:]}"
+    else:
+        main = "Nothing big stood out as a problem in this take."
+    tempo = f"Recorded at {t.practice} BPM." if t.practice and level != "Beginner" and not stem.get("other_tempo") and not stem.get("tempo_unsure") else ""
+    # The next session points to the exercises above instead of writing them out again.
+    nxt: list[str] = []
+    if together and re.search(r"\d:\d\d", together):
+        nxt.append("Listen to your mix together, and play the place named at the top of this report until it fits.")
+    named: list[str] = []
+    for name, i in todo:
+        if i.get("idea"):
+            continue
+        kind = _EXERCISE_NAMES.get(str(i.get("key") or ""), "the exercise above")
+        if name not in [n.split(":")[0] for n in named]:
+            named.append(f"{name}: start with {kind}.")
+    nxt += named[: 1 if level == "Beginner" else 2]
+    # Owner 12-17: three useful lines at most, never filler. The re-record line closes the list only when
+    # there is room (a report with two specific exercises does not also need it).
+    if len(nxt) < 2 and any(n.get("drill") for e in rows for n in (e.get("focus_notes") or [])):
+        nxt.append("Each player: five minutes on the practice exercise above.")
+    if len(nxt) < 2:
+        nxt.append("Record the song again and listen for one thing that got better." if level == "Beginner" else
+                   "Record the same section again and compare the two takes.")
+    return {
+        "level": level, "overall": " ".join(x for x in (opening, best, main, tempo) if x),
+        "did_well": [], "improve": [], "instruments": [], "ensemble": [], "stems": True,
+        "band_said": [x for x in (best, together) if x],
+        "next_session": nxt[: 2 if level == "Beginner" else 3], "notes": [],
+        "tempo": {"practice": t.practice, "detected": t.detected, "original": t.original},
+    }
+
+
 def attach_musician_report(result: dict[str, Any]) -> dict[str, Any]:
     """Keep the report with a fresh analysis (plain text only, so it is saved and restored with it)."""
     if isinstance(result, dict) and result.get("ok"):
-        result["musician_report"] = build_musician_report(result)
+        stem = result.get("stem_analysis")
+        usable = isinstance(stem, Mapping) and stem.get("available") and _stem_rows(stem)
+        result["musician_report"] = build_stem_report(result, stem) if usable else build_musician_report(result)
     return result
 
 
@@ -453,7 +535,8 @@ def _e(x: Any) -> str:
     return html.escape(str(x or ""))
 
 
-def render_musician_report_html(report: Mapping[str, Any]) -> str:
+def render_musician_report_html(report: Mapping[str, Any], *, stems_html: str = "") -> str:
+    """``stems_html``: the instrument and band sections measured from the separate recordings (Package 4)."""
     parts = [REPORT_CSS, '<div class="ra-card ra-mr">']
     parts.append(f'<h3>Overall performance</h3><p>{_e(report.get("overall"))}</p>')
     if report.get("did_well"):
@@ -471,6 +554,8 @@ def render_musician_report_html(report: Mapping[str, Any]) -> str:
             parts.append(f'<div class="ra-mr-inst"><strong>{_e(inst.get("name"))}</strong><ul>{lines}</ul></div>')
     if report.get("ensemble"):
         parts.append("<h3>Multitrack ensemble coaching</h3><ul>" + "".join(f"<li>{_e(x)}</li>" for x in report["ensemble"]) + "</ul>")
+    if report.get("stems") and stems_html:
+        parts.append(stems_html)
     if report.get("next_session"):
         parts.append("<h3>Your next practice session</h3><ol>" + "".join(f"<li>{_e(x)}</li>" for x in report["next_session"]) + "</ol>")
     for n in report.get("notes") or []:
@@ -498,6 +583,7 @@ def report_as_text(report: Mapping[str, Any]) -> str:
 
 __all__ = [
     "attach_musician_report",
+    "build_stem_report",
     "musician_report_for",
     "build_musician_report",
     "normalize_level",

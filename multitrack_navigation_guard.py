@@ -1,5 +1,10 @@
 """Issue 64 slice 4: which song commits are navigation, and which are the app breathing.
 
+**2026-12-13 (owner): song commits are no longer held.** ``hold_song_commit_if_needed`` now always
+lets the commit through; Multitrack settles the previous recording when it next opens with another
+song or key (``multitrack_session_context``). The classification below is kept for reference and
+for any caller that still asks whether a commit is a deliberate selection.
+
 `commit_catalog_active_song` is called for two completely different things. One is a
 musician choosing a song. The other is the app re-establishing the song it already had -
 on a refresh, a page change, a restore from the canonical blob, a Creative visit coming
@@ -123,29 +128,13 @@ def hold_song_commit_if_needed(
     song_title: str = "",
     replay: Mapping[str, Any] | None = None,
 ) -> bool:
-    """Decide whether this song commit may proceed.
+    """Decide whether this song commit may proceed. Since 2026-12-13: always.
 
-    Returns ``True`` when the caller must **return without committing** - the request is
-    now held and the prompt will render on the next rerun. ``False`` means carry on, and
-    is what every restore, remount and clean-workspace selection gets.
+    Owner refinement (2026-12-13): changing songs on Backing, Practice, Catalog or any other
+    page never asks about Multitrack. Each song + Practice Key is its own recording, and the
+    previous one is settled when Multitrack next opens (``multitrack_session_context``), not
+    by holding a song pick elsewhere. Kept, returning ``False``, so a caller left anywhere
+    still commits normally; a one-shot approval left behind is consumed rather than leaked.
     """
-    if not song_commit_is_user_selection(session_state, pick_key=pick_key, reason=reason):
-        return False
-    if _consume_approval(session_state, pick_key):
-        return False
-    try:
-        from multitrack_switch_intent import KIND_SONG, request_switch, switch_is_pending
-    except Exception:
-        return False                      # never break navigation over a missing guard
-    if switch_is_pending(session_state):
-        # A prompt is already open. Do not stack a second destination behind it, and do
-        # not commit this one either.
-        return True
-    asked = request_switch(
-        session_state,
-        kind=KIND_SONG,
-        target=_text(song_title) or _text(pick_key),
-        reason=_text(reason),
-        payload={"pick_key": _text(pick_key), "replay": dict(replay or {})},
-    )
-    return not asked.get("allowed", True)
+    _consume_approval(session_state, pick_key)
+    return False

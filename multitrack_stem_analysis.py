@@ -24,9 +24,10 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping
 
+import re
 import numpy as np
 
-from multitrack_stem_coaching import coach_signal, other_tempo_line
+from multitrack_stem_coaching import coach_signal, other_tempo_line, unsure_tempo_line
 from multitrack_time_feel import settle_shared_tempo
 from multitrack_stem_ensemble import ensemble_measures, stem_signal
 from multitrack_stem_manifest import (
@@ -131,6 +132,30 @@ def _measured(layer: Mapping[str, Any], store: dict[str, Any]) -> dict[str, Any]
             "gain": 1.0 if gain is None else _num(gain, 1.0), "song_onsets": np.asarray(sig["onsets"]) + placement}
 
 
+def _add_song_lines(entry: dict[str, Any], sig: Mapping[str, Any], layer: Mapping[str, Any], chart: Mapping[str, Any],
+                    *, level: str, bpm: float | None, session_state: Any) -> None:
+    """What this line does with the song's chords and its own ideas - only for single-line instruments, and only
+    with the chart it was recorded to. Never raises: without it the report is simply the report."""
+    if sig.get("kind") != "lead" or not chart.get("bars"):
+        return
+    try:
+        from multitrack_song_coaching import chart_for_player, harmony_lines, line_facts
+
+        player = chart_for_player(chart, str(entry.get("instrument") or ""), recorded_key=str(layer.get("recorded_key") or ""),
+                                  session_state=session_state)
+        facts = line_facts(sig, player, bpm)
+        well, improve = harmony_lines(facts, level=level)
+        if level == "Beginner" and (entry.get("improve") or any(
+                n.get("note") and n["note"] in (entry.get("findings") or []) for n in entry.get("focus_notes") or [])):
+            improve = []                                     # one thing to work on is enough for a Beginner
+        entry["song_well"], entry["song_improve"] = well, improve
+        entry["findings"] = list(entry.get("findings") or []) + well + [i["what"] for i in improve]
+        if not facts.ok and facts.why and facts.why != "no chord chart":
+            entry["not_judged"] = list(entry.get("not_judged") or []) + [f"notes against the chords ({facts.why})"]
+    except Exception:
+        return
+
+
 # --------------------------------------------------------------------------- the session's recordings
 def analyze_session_stems(
     session_state: Any,
@@ -194,9 +219,16 @@ def analyze_session_stems(
             instruments.append({**base, "status": "unavailable", "note": _COULD_NOT_READ})
     # Coached together: recordings made at another tempo than the project's are recognised first.
     other_tempo = settle_shared_tempo(signals, bpm)
+    try:
+        from multitrack_time_feel import unsure_tempo_names
+
+        unsure = [] if other_tempo else unsure_tempo_names(signals, bpm)
+    except Exception:
+        unsure = []
     for entry, sig, layer in heard:
         try:
             entry.update(coach_signal(sig, level=level, bpm=bpm, meter=meter, focuses=entry["focuses"]))
+            _add_song_lines(entry, sig, layer, resolved.get("chart") or {}, level=level, bpm=bpm, session_state=session_state)
         except Exception:
             entry.update(status="unavailable", note=_COULD_NOT_READ)
     try:
@@ -207,12 +239,20 @@ def analyze_session_stems(
     tell(total / (total + 1), "Listening to the band together…")
     if len(signals) >= 2:
         ens = ensemble_measures(signals, bpm=bpm, level=level)
+        try:
+            from multitrack_song_coaching import conversation_lines
+
+            talk = [] if (other_tempo or unsure) else conversation_lines(signals, level=level, bpm=bpm)
+        except Exception:
+            talk = []
+        well = (talk + [x for x in ens["well"] if not talk or "take turns" not in x and "converse" not in x])
+        well = well[: {"Beginner": 1, "Advanced": 3}.get(level, 2)]
         ensemble = {
-            "well": ens["well"],
+            "well": well,
             "improve": ens["improve"],
             "ideas": ens["ideas"],
-            "findings": ens["findings"],
-            "same_pulse": ens["same_pulse"],
+            "findings": well + ens["improve"] + ens["ideas"],
+            "same_pulse": ens["same_pulse"] if any("same beat" in w or "same pulse" in w or "one time feel" in w for w in well) else [],
             "shared_pulse": {k: v for k, v in ens["shared_pulse"].items() if k != "findings"},
             "balance_db": dict(ens["balance"]["levels_db"]),
             "overlap": list(ens["space"]["pairs"]),
@@ -221,6 +261,8 @@ def analyze_session_stems(
     else:
         ensemble = {"well": [], "improve": [], "findings": [_ONLY_ONE]}
     tempo_line = other_tempo_line(other_tempo, level=level, bpm=bpm, everyone=len(other_tempo) == len(signals))
+    if not tempo_line and unsure:
+        tempo_line = unsure_tempo_line(unsure, level=level, bpm=bpm, everyone=len(unsure) == len(signals))
     if tempo_line:
         ensemble["improve"] = [tempo_line] + list(ensemble["improve"])
         ensemble["findings"] = [tempo_line] + [x for x in ensemble["findings"] if x != _ONLY_ONE]
@@ -237,6 +279,7 @@ def analyze_session_stems(
         "reason": "",
         "source": "separate_recordings",
         "other_tempo": list(other_tempo),
+        "tempo_unsure": list(unsure),
         "level": level,
         "bpm": bpm,
         "meter": meter,
@@ -273,7 +316,40 @@ def attach_stem_analysis(
             "(this summary is about the finished mix; each instrument is coached from its own recording "
             "in \u201cIndividual instruments\u201d).",
         )
+        # Owner 2026-12-17: never "individual recordings analysed" in one section and "no isolated stems" in another.
+        # Every mix-level sentence says it is about the finished mix, and where the instruments' own coaching is.
+        for key in list(out):
+            if key != "stem_analysis":
+                out[key] = _mix_scope(out[key])
+    try:
+        from recording_evidence import explain_mix_tempo_with_stems
+
+        explain_mix_tempo_with_stems(out)
+    except Exception:
+        pass
     return out
+
+
+_MIX_SCOPE = (
+    (re.compile(r"\(no isolated stems?(?: for this part)?\)"),
+     "(finished mix only; each instrument's own recording is coached under \u201cIndividual instruments\u201d)"),
+    (re.compile(r"\bwithout isolated stems?\b"), "from the finished mix alone"),
+    (re.compile(r"\bunless an isolated stem is (?:available|used)\b"), "from the finished mix alone"),
+    (re.compile(r"\bno isolated stems?\b"), "the finished mix alone"),
+)
+
+
+def _mix_scope(value: Any) -> Any:
+    """Reword 'no isolated stems' wherever the finished-mix analysis says it, once separate recordings were analysed."""
+    if isinstance(value, str):
+        for rx, text in _MIX_SCOPE:
+            value = rx.sub(text, value)
+        return value
+    if isinstance(value, list):
+        return [_mix_scope(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _mix_scope(v) for k, v in value.items()}
+    return value
 
 
 __all__ = [

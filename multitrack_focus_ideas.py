@@ -104,13 +104,13 @@ _DRUM_IDEAS: dict[str, dict[str, tuple[str, str]]] = {
         "Intermediate": ("Use fills to announce the next phrase, and keep them in time.",
                          "Play a fill every eighth bar, then record it and check that beat 1 is never late."),
         "Advanced": ("Let a fill grow out of what the band has just played.",
-                     "Take one rhythm from the melody and turn it into a fill at the end of each section."),
+                     "Take one rhythm from the song and turn it into a fill at the end of each section."),
     },
     "coordination": {
         "Beginner": ("Teach one hand or foot at a time.",
                      "Play the cymbal alone, then add the snare, then the bass drum, all very slowly."),
         "Intermediate": ("Keep one limb steady while another one plays freely.",
-                         "Keep the ride pattern going and play the rhythm of the melody on the snare."),
+                         "Keep the ride pattern going and play one rhythm from the song on the snare."),
         "Advanced": ("Keep the time flowing while the other limbs hold a conversation.",
                      "Keep the ride and hi-hat going and trade two-bar ideas between the snare and the bass drum."),
     },
@@ -142,7 +142,7 @@ def _is_drums(instrument: str) -> bool:
 
 def _drum_idea(focus: str, level: str, slow: int) -> tuple[str, str]:
     low = str(focus or "").lower()
-    kind = ("dynamics" if "dynamic" in low else "fills" if any(w in low for w in ("fill", "solo", "improv")) else
+    kind = ("dynamics" if "dynamic" in low else "fills" if any(w in low for w in ("fill", "solo", "improv", "transition")) else
             "coordination" if any(w in low for w in ("coordination", "technique")) else "time")
     what, how = _DRUM_IDEAS[kind][level]
     return what, how.format(slow=slow)

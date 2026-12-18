@@ -17118,7 +17118,13 @@ try:
     # Home requests commit at the same post-hydration, pre-widget owner boundary.
     from home_practice_resume import finalize_recent_practice
     _entry_finalized = finalize_recent_practice(st, SONG_PICKER_CATALOG, SONG_LIBRARY) or _entry_finalized
-    _ctx_refresh = bool(_entry_finalized)
+    # Opening a saved Multitrack project opens its song too, at this same boundary (owner 2026-12-17).
+    from multitrack_open_song import activate_opened_project_song, restore_returned_song
+    _ctx_refresh = bool(
+        activate_opened_project_song(st, SONG_PICKER_CATALOG, SONG_LIBRARY)
+        or restore_returned_song(st, SONG_PICKER_CATALOG, SONG_LIBRARY)
+        or _entry_finalized
+    )
     if _entry_finalized:
         _studio_page = str(st.session_state.get("studio_page") or _studio_page)
     # Account-level active Music context (dark unless MUSIC_ACTIVE_CONTEXT=local).
@@ -17250,6 +17256,14 @@ try:  # "Open in Backing" opens the chosen uploaded panels for that one Backing 
     from backing_melody_modes import note_studio_page as _bmm_note_studio_page
 
     _bmm_note_studio_page(st.session_state, _studio_page)
+except Exception:
+    pass
+try:
+    # 2026-12-13: any other page ends a Multitrack visit, so the next Multitrack run checks the
+    # song and Practice Key it opens with (multitrack_session_context). Never asks anything here.
+    from multitrack_session_context import note_studio_page_run as _mt_note_page_run
+
+    _mt_note_page_run(st.session_state, _studio_page)
 except Exception:
     pass
 
@@ -17445,6 +17459,15 @@ try:
             where="sidebar",
         )
 except ImportError:
+    pass
+# 2026-12-13: after Cancel on Multitrack's "new song or key" question, one line on the page the
+# musician went back to says the previous recording was kept.
+try:
+    from multitrack_session_context import render_switch_notice as _mt_render_switch_notice
+
+    with _working_sidebar:
+        _mt_render_switch_notice(st, st.session_state)
+except Exception:
     pass
 
 
@@ -31362,6 +31385,41 @@ elif _studio_page == "multitrack":
             mark_page_snapshot_hydrated(st.session_state, "multitrack")
     except Exception:
         pass
+    # 2026-12-13 / 12-14 (owner): each song + Practice Key is its own recording. Opened with another
+    # song or key - or with the Practice Key changed in the sidebar while on this page - Multitrack
+    # starts clean, asking first when the previous recording has unsaved work.
+    # Settled HERE: after the workspace came back, before any Multitrack widget is drawn (the reset
+    # clears widget keys) and before layers, drafts or project audio are restored into it. While
+    # the question is open nothing else of the page is drawn.
+    _mt_ctx_action = ""
+    try:
+        from multitrack_session_context import enforce_session_context as _mt_enforce_ctx
+        from multitrack_session_context import live_key_fields as _mt_live_key_fields
+
+        _mt_ctx_action = str(
+            _mt_enforce_ctx(
+                st.session_state,
+                song_title=str(song or ""),
+                current_key=str(concert_key or ""),
+                # Resolved only when the song or key changed since the last run (the fields a
+                # later "Save and start new" files the previous project under).
+                key_fields=lambda: _mt_live_key_fields(st.session_state),
+                st=st,
+            ).get("action")
+            or ""
+        )
+    except Exception:
+        _mt_ctx_action = ""
+    if _mt_ctx_action == "ask":
+        _mt_ctx_drawn = False
+        try:
+            from multitrack_session_context import render_entry_prompt as _mt_render_entry_prompt
+
+            _mt_ctx_drawn = bool(_mt_render_entry_prompt(st, st.session_state))
+        except Exception:
+            _mt_ctx_drawn = False
+        if _mt_ctx_drawn:
+            st.stop()
     # 2026-12-03 mixer: the change the musician just made in Listen and Mix is applied FIRST, so the layer
     # list, the saved project and the download built further down this run already include it.
     try:
@@ -31612,6 +31670,13 @@ elif _studio_page == "multitrack":
                 _mt_bar_sec = meter_timing(mt_bpm, mt_time_sig).bar_sec
                 _mt_count_in_sec = float(mt_count_in_bars) * _mt_bar_sec
                 _mt_layer_chords_ok = bool(_mt_concert_bars)
+                # What every player follows while recording: kept for the song-aware coaching of a sent mix.
+                try:
+                    from multitrack_song_coaching import remember_chart
+
+                    remember_chart(st.session_state, _mt_concert_bars, key=concert_key, loops=mt_loops, meter=mt_time_sig)
+                except Exception:
+                    pass
                 # 12-06 Voice lyrics: the part each of those bars belongs to (same order and range).
                 try:
                     from multitrack_layer_chords import concert_bar_sections
@@ -31715,9 +31780,12 @@ elif _studio_page == "multitrack":
                     f'color:{_mt_chip[1]};background:{_mt_chip[2]}">{_mt_chip[0]}</span></p>'
                 )
                 with st.container(key=f"mt_inst_{_mt_css_slot(slot)}", border=True):
+                    from multitrack_remove_ui import confirm_block as _mt_trash_confirm, trash_button as _mt_trash_button
+
                     if not _mt_is_active:
-                        _hd_a, _hd_b = st.columns([3, 1.2], vertical_alignment="center")
+                        _hd_a, _hd_b, _hd_t = st.columns([3, 1.2, 0.55], vertical_alignment="center")
                         _hd_a.markdown(_mt_head_html, unsafe_allow_html=True)
+                        _mt_trash_button(_hd_t, st.session_state, slot, layer_name, MT_SLOTS)
                         _hd_b.button(
                             "\U0001F399 Record again" if _slot_ready else "\U0001F399 Record",
                             key=f"mt_open_{slot}",
@@ -31726,7 +31794,10 @@ elif _studio_page == "multitrack":
                             args=(st.session_state, slot),
                         )
                     else:
-                        st.markdown(_mt_head_html, unsafe_allow_html=True)
+                        _hd_a, _hd_t = st.columns([5, 0.7], vertical_alignment="center")
+                        _hd_a.markdown(_mt_head_html, unsafe_allow_html=True)
+                        _mt_trash_button(_hd_t, st.session_state, slot, layer_name, MT_SLOTS)
+                    _mt_trash_confirm(st, st.session_state, slot, layer_name, MT_SLOTS)
                     if _mt_is_active:
                         c1 = st.container()
                         c2 = st.expander(f"More options for {layer_name}", expanded=False)
@@ -31802,19 +31873,54 @@ elif _studio_page == "multitrack":
                                     loops=mt_loops,
                                     count_in_sec=_mt_count_in_sec,
                                 )
-                                components.html(
-                                    layer_chord_strip_html(
-                                        _layer_cells,
-                                        layer_id=slot,
-                                        key_label=layer_key_label(concert_key, _layer_inst, st.session_state),
-                                        instrument=_layer_inst,
-                                        # Owner 2026-12-13: while this layer records, its chords come
-                                        # back on screen 3 s after the musician stops scrolling.
-                                        follow_page=True,
-                                    ),
-                                    height=108,
-                                    scrolling=False,
-                                )
+                                _layer_key_label = layer_key_label(concert_key, _layer_inst, st.session_state)
+                                _nav_done = False
+                                try:
+                                    # 12-17 owner: section, bar numbers, repeats, what is coming and which key - one
+                                    # position map, read against the clock the transport / recorder publish.
+                                    from song_position_map import build_position_map as _sp_build
+                                    from song_position_strip import song_position_strip_html as _sp_html
+
+                                    def _sp_project(_c, _inst=_layer_inst):
+                                        return project_chords_for_layer(
+                                            [_c], concert_key=concert_key, instrument=_inst,
+                                            session_state=st.session_state)[0]
+
+                                    _sp_map = _sp_build(
+                                        _mt_concert_bars, _mt_bar_sections,
+                                        bar_sec=_mt_bar_sec, beats_per_bar=mt_beats_per_bar,
+                                        count_in_sec=_mt_count_in_sec, loops=mt_loops, project_chord=_sp_project,
+                                    )
+                                    _sp_concert = f"Concert key: {concert_key}"
+                                    _sp_written = _layer_key_label if not _layer_key_label.startswith("Concert") else "plays in concert pitch"
+                                    components.html(
+                                        _sp_html(_sp_map, layer_id=slot, concert_label=_sp_concert, key_label=_sp_written,
+                                                 instrument=_layer_inst),
+                                        height=214,
+                                        scrolling=False,
+                                    )
+                                    if len(_mt_concert_bars) != len(mt_events):
+                                        st.caption(
+                                            f"Note: the chord display has {len(_mt_concert_bars)} bars but the backing track "
+                                            f"was built from {len(mt_events)} bars; the display may drift from what you hear."
+                                        )
+                                    _nav_done = True
+                                except Exception:
+                                    _nav_done = False
+                                if not _nav_done:
+                                    components.html(
+                                        layer_chord_strip_html(
+                                            _layer_cells,
+                                            layer_id=slot,
+                                            key_label=_layer_key_label,
+                                            instrument=_layer_inst,
+                                            # Owner 2026-12-13: while this layer records, its chords come
+                                            # back on screen 3 s after the musician stops scrolling.
+                                            follow_page=True,
+                                        ),
+                                        height=108,
+                                        scrolling=False,
+                                    )
                             _mt_live_take = None
                             _mt_live_ok = False
                             try:
@@ -32555,6 +32661,44 @@ elif _studio_page == "multitrack":
             # The backing the mixer plays: the one these layers were recorded with (MT-2), and none at all
             # when the session records without a backing track.
             _mt_mix_backing = None if _free_layering else (_mt_play_backing or None)
+            # 12-17 owner: WITHOUT BACKING TRACK means the mix played here, saved, downloaded and sent to AI
+            # Coaching holds only the recorded instruments. The backing is then not loaded into the mixer at
+            # all (so Mute can never be the only thing between you and it) and the length is the takes' own.
+            if _mt_mix_backing and not include_backing_in_mix:
+                _mt_mix_backing = None
+                st.caption("Without backing track is selected, so this mix plays only your recorded instruments. "
+                           "Choose With backing track under Your Finished Recording to hear it here too.")
+            # 12-17 owner: Mute / Solo / Without backing only control what THIS app mixes in. A take recorded
+            # with the backing coming out of speakers already holds it (the microphone is deliberately left
+            # unfiltered for music), so say so instead of letting it look like a broken Mute.
+            try:
+                from multitrack_backing_bleed import backing_in_take
+                import hashlib as _bl_hash
+
+                _bl_cache = st.session_state.setdefault("_mt_bleed_checks", {})
+                _bl_backing = _mt_play_backing or None
+                _bl_names = []
+                if _bl_backing and not _free_layering:
+                    _bl_y = None
+                    _bl_fp = _bl_hash.sha1(bytes(_bl_backing)).hexdigest()[:12]
+                    for _it in track_items_for_mix:
+                        _k = f"{_bl_fp}:{_bl_hash.sha1(bytes(_it['audio_bytes'])).hexdigest()[:12]}"
+                        if _k not in _bl_cache:
+                            if _bl_y is None:
+                                _bl_y = _load_audio_mono_bytes(_bl_backing, "backing.wav", 22050)
+                            _bl_cache[_k] = bool(backing_in_take(
+                                _load_audio_mono_bytes(_it["audio_bytes"], _it["filename"], 22050), _bl_y, 22050
+                            )["likely"])
+                        if _bl_cache[_k]:
+                            _bl_names.append(str(_it.get("name") or _it.get("slot")))
+                if _bl_names:
+                    st.warning(
+                        "The backing track can be heard inside the recording of " + ", ".join(_bl_names)
+                        + " (the microphone picked it up from your speakers). Mute and Without backing track "
+                        "cannot remove it. Record with headphones to keep the backing separate."
+                    )
+            except Exception:
+                pass
             try:
                 from multitrack_mixer import render_multitrack_mixer
 

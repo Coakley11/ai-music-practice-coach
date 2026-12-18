@@ -212,7 +212,7 @@ def _build_recording_reviews(analysis_history: list[dict[str, Any]]) -> list[str
                     f"Compared with your earlier take, keep steady work on **{', '.join(slipped[:2])}**."
                 )
             if not improved and not slipped and latest.get("most_improved"):
-                reviews.append(f"Since your last upload: {latest['most_improved']}")
+                reviews.append(f"Strongest area in your last upload: {latest['most_improved']}")
 
         if len(reviews) >= 8:
             break

@@ -96,7 +96,7 @@ class LayerIconTests(unittest.TestCase):
         self.assertEqual(instrument_option_label("Drums"), "🥁 Drums")
         self.assertEqual(instrument_option_label("Tenor saxophone (Bb)"), "🎷 Tenor saxophone (Bb)")
         # 2026-12-17: dropdowns draw the clarinet's own glyph (a one-glyph font made from the app's SVG).
-        self.assertEqual(instrument_option_label("Bb Clarinet"), f"{chr(0xE000)} Bb Clarinet")
+        self.assertEqual(instrument_option_label("Bb Clarinet"), f"{chr(0x266A)} Bb Clarinet")
 
     def test_heading_uses_the_layer_icon(self) -> None:
         src = Path("streamlit_music_practice_app.py").read_text(encoding="utf-8")
@@ -154,7 +154,11 @@ class SavedProjectIconTests(unittest.TestCase):
                 {"chart_instrument": "Flute"},
             ],
         }
-        self.assertEqual(project_icon_strip(payload), "✍️ 🪈 🥁 🎷")
+        # 12-17: each icon now carries its instrument's name, once per instrument.
+        self.assertEqual(project_icon_strip(payload), "✍️ 🪈 Flute · 🥁 Drums · 🎷 Tenor saxophone (Bb)")
+        clar = project_icon_strip({"tracks": [{"chart_instrument": "Clarinet"}]})
+        self.assertIn("Clarinet", clar)
+        self.assertNotIn("\U0001F3B6", clar)      # never the generic note for a clarinet
 
 
 class ButtonIconTests(unittest.TestCase):

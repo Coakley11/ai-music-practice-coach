@@ -201,6 +201,17 @@ def write_send_manifest(
             bpm=bpm,
             meter=_text(session_state.get("mt_time_signature")),
         )
+        try:
+            from multitrack_song_coaching import chart_for_send
+
+            manifest["chart"] = chart_for_send(session_state)
+            from multitrack_recording_identity import layer_recording_keys
+
+            keys = layer_recording_keys(session_state, [row["slot"] for row in manifest["layers"]])
+            for row in manifest["layers"]:
+                row["recorded_key"] = _text(keys.get(row["slot"]))
+        except Exception:
+            manifest["chart"] = {}
         record_stem_manifest(session_state, manifest)
         return manifest
     except Exception:
@@ -228,6 +239,7 @@ def resolve_session_stems(
         bpm=manifest.get("bpm"),
         meter=_text(manifest.get("meter")),
         include_backing=bool(manifest.get("include_backing")),
+        chart=dict(manifest["chart"]) if isinstance(manifest.get("chart"), Mapping) else {},
     )
     if _text(manifest.get("export_id")) != _text(export_id) or not _text(export_id):
         base["reason"] = REASON_OTHER_MIX
