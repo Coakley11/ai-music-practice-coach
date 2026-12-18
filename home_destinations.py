@@ -119,11 +119,12 @@ JOURNEY_CARDS: tuple[HomeDestination, ...] = (
     ),
 )
 
-# "Let the music lead" - genre doorways into their dedicated showcases.
+# "Let the music lead" - genre doorways into the showcase, which lives on
+# Song Selection itself ("picker") as a transient view, not a separate page.
 DISCOVER_CARDS: tuple[HomeDestination, ...] = (
     HomeDestination(
         key="discover_pop",
-        page="jazz_pop_library",
+        page="picker",
         kicker="The songs you love",
         title="Explore Pop",
         blurb="Discover familiar songs and make them your own.",
@@ -132,7 +133,7 @@ DISCOVER_CARDS: tuple[HomeDestination, ...] = (
     ),
     HomeDestination(
         key="discover_jazz",
-        page="jazz_pop_library",
+        page="picker",
         kicker="The art of improvisation",
         title="Explore Jazz",
         blurb="Explore harmony, standards and new ideas.",
@@ -261,14 +262,17 @@ def apply_home_navigation(
             # active-song mode, every genre ticked, nothing else touched - no
             # special browsing-only state, no "Return to active song view".
             session_state["_home_select_all_genres"] = True
+        elif destination.key in ("discover_jazz", "discover_pop"):
+            # Open the Jazz/Pop showcase as a transient VIEW on Song
+            # Selection itself - never a separate page, never a
+            # source-selection intent by itself. Consumed by
+            # jazz_pop_library_ui.resolve_showcase_visibility.
+            session_state["_home_jazz_pop_genre"] = destination.genre
         else:
-            # A view request, never a source-selection intent.
+            # A view request (e.g. "Find a song"), never a source-selection
+            # intent.
             session_state["_home_catalog_browse"] = True
             session_state["_home_catalog_request"] = destination.genre or "all"
-    if destination.page == "jazz_pop_library" and destination.genre:
-        # Pre-select that showcase's genre; the page itself never activates a
-        # song from this alone, only from an explicit in-page pick.
-        session_state["_home_jazz_pop_genre"] = destination.genre
     if destination.key == "more_keycycle":
         session_state["_home_open_key_cycle"] = True
 

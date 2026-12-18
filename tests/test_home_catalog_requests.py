@@ -21,7 +21,7 @@ def test_home_genre_card_preserves_everything_until_return_to_songs_merges_its_g
                'song_picker_favorites_only':True,'browse_excluded_pick_keys':['hidden']}
         musical={k:deepcopy(state[k]) for k in ('active_catalog_pick_key','display_key','selected_song','song_picker_active_source')}
         apply_home_navigation(state,destination_by_key('discover_pop'),navigate=lambda s,p: s.update(studio_page=p) or True)
-        assert state['studio_page']=='jazz_pop_library'
+        assert state['studio_page']=='picker'
         assert state['_home_jazz_pop_genre']=='Pop'
         assert state['workspace_genre_filters']==['Rock']
         assert state['song_search_text']=='Rock'
@@ -93,7 +93,7 @@ def test_real_navigation_preserves_custom_and_composition_identity():
                'active_music_source':'custom_progression' if pick.startswith('custom') else 'composition_song'}
         before=deepcopy(state)
         apply_home_navigation(state,destination_by_key('discover_jazz'))
-        assert state['studio_page']=='jazz_pop_library'
+        assert state['studio_page']=='picker'
 
         # Browsing the showcase and returning without selecting a song must
         # leave the owned Custom/Composition identity exactly as it was.

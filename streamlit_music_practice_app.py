@@ -17192,6 +17192,20 @@ except RuntimeError as _late_bootstrap_exc:
 except ImportError:
     pass
 _studio_page = ensure_studio_page(st.session_state)
+
+# Resolved once, here, before any page's own note_page_visit overwrites the
+# "previous page" marker this reads - whether the Jazz/Pop Library showcase
+# renders on Song Selection this visit (a transient view, never a second
+# page; see jazz_pop_library_ui's module docstring).
+_jpl_showcase_active = False
+if _studio_page == "picker":
+    try:
+        from jazz_pop_library_ui import resolve_showcase_visibility as _jpl_resolve_showcase
+
+        _jpl_showcase_active = _jpl_resolve_showcase(st.session_state)
+    except Exception:
+        _jpl_showcase_active = False
+
 try:
     # Once per run, on every page: a real active-song change starts a new activation (temporary
     # playback settings reset to defaults); page visits and reruns do not.
@@ -22681,6 +22695,32 @@ elif _studio_page == "practice":
 # -------------------------------------------------
 # SONG PICKER
 # -------------------------------------------------
+
+elif _studio_page == "picker" and _jpl_showcase_active:
+
+    ensure_page_initialized(st.session_state, "picker")
+    note_page_visit(st.session_state, "picker")
+
+    from jazz_pop_library_ui import (
+        genre_logo,
+        header_page_id,
+        render_jazz_pop_library_page,
+        resolve_active_genre_for_header,
+    )
+
+    # Resolved once, here, before the header draws - the pill widget inside
+    # render_jazz_pop_library_page resolves the same value a moment later
+    # (Home's one-shot request is already consumed by then), so the header
+    # and the pill can never show two different libraries.
+    _jpl_active_genre = resolve_active_genre_for_header(st.session_state)
+    _studio_page_header(
+        genre_logo(_jpl_active_genre) or page_feature_icon("picker"),
+        "Jazz & Pop Library",
+        "Browse by style, then open a song on Song Selection - filtered and listed first.",
+        page_id=header_page_id(_jpl_active_genre),
+    )
+
+    render_jazz_pop_library_page(st, st.session_state)
 
 elif _studio_page == "picker":
 
@@ -32827,32 +32867,6 @@ elif _studio_page == "log":
                 ):
                     if _plan.get(label):
                         st.markdown(f"{icon} **{label.title()}** — {_plan[label]}")
-
-elif _studio_page == "jazz_pop_library":
-
-    ensure_page_initialized(st.session_state, "jazz_pop_library")
-    note_page_visit(st.session_state, "jazz_pop_library")
-
-    from jazz_pop_library_ui import (
-        genre_logo,
-        header_page_id,
-        render_jazz_pop_library_page,
-        resolve_active_genre_for_header,
-    )
-
-    # Resolved once, here, before the header draws - the pill widget inside
-    # render_jazz_pop_library_page resolves the same value a moment later
-    # (Home's one-shot request is already consumed by then), so the header
-    # and the pill can never show two different libraries.
-    _jpl_active_genre = resolve_active_genre_for_header(st.session_state)
-    _studio_page_header(
-        genre_logo(_jpl_active_genre) or page_feature_icon("jazz_pop_library") or "🎷",
-        "Jazz & Pop Library",
-        "Browse by style, then open a song on Song Selection - filtered and listed first.",
-        page_id=header_page_id(_jpl_active_genre),
-    )
-
-    render_jazz_pop_library_page(st, st.session_state)
 
 try:
     from studio_nav_history import flush_deferred_history_nav_save, record_nav_history_trace

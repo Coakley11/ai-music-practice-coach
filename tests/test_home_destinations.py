@@ -142,18 +142,21 @@ class TestMusicalStateIsUntouched(unittest.TestCase):
 
 
 class TestGenreCards(unittest.TestCase):
-    def test_jazz_card_opens_its_dedicated_showcase_with_jazz_preselected(self):
+    def test_jazz_card_opens_songs_with_the_jazz_showcase_preselected(self):
+        """The showcase is a transient view ON Song Selection ("picker"),
+        never a second page - the Songs nav indicator must be the one lit,
+        not Practice or anything else."""
         session = _musical_state()
         hd.apply_home_navigation(session, hd.destination_by_key("discover_jazz"),
                                  navigate=_fake_navigate)
-        self.assertEqual(session["studio_page"], "jazz_pop_library")
+        self.assertEqual(session["studio_page"], "picker")
         self.assertEqual(session["_home_jazz_pop_genre"], "Jazz")
 
-    def test_pop_card_opens_its_dedicated_showcase_with_pop_preselected(self):
+    def test_pop_card_opens_songs_with_the_pop_showcase_preselected(self):
         session = _musical_state()
         hd.apply_home_navigation(session, hd.destination_by_key("discover_pop"),
                                  navigate=_fake_navigate)
-        self.assertEqual(session["studio_page"], "jazz_pop_library")
+        self.assertEqual(session["studio_page"], "picker")
         self.assertEqual(session["_home_jazz_pop_genre"], "Pop")
 
     def test_browse_everything_opens_the_normal_songs_page_with_no_browsing_mode(self):

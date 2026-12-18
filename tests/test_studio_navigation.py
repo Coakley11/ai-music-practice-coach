@@ -258,9 +258,12 @@ def test_quick_nav_rows_cover_all_top_nav_pages():
     assert set(QUICK_NAV_ROW_PRIMARY + QUICK_NAV_ROW_SECONDARY) == set(TOP_NAV_PAGE_IDS)
 
 
-def test_jazz_pop_library_is_reachable_but_not_a_standalone_nav_destination():
-    """Home > Explore Jazz/Pop Songs are the only entry points - the page
-    itself, and its own metadata (icon/colour), still exist and work."""
+def test_jazz_pop_library_is_not_a_standalone_nav_destination():
+    """The showcase is a transient VIEW on Song Selection ("picker"), not a
+    second page - Home > Explore Jazz/Pop Songs are the only entry points,
+    and no nav surface offers it directly. Its old page id's metadata
+    (icon/colour/STUDIO_PAGE_IDS membership) stays registered as inert
+    history - nothing sets studio_page to it any more."""
     from app_ui import (
         QUICK_NAV_ROW_PRIMARY,
         QUICK_NAV_ROW_SECONDARY,
@@ -277,7 +280,8 @@ def test_jazz_pop_library_is_reachable_but_not_a_standalone_nav_destination():
     assert "jazz_pop_library" not in [pid for pid, _ in sidebar_studio_page_items(ai_enabled=False)]
     assert "jazz_pop_library" not in [pid for pid, _ in sidebar_studio_page_items(ai_enabled=True)]
 
-    # Still a real, fully-registered page - navigating to it must keep working.
+    # Inert metadata only - kept so an old history/back-forward entry still
+    # resolves a label/colour rather than crashing; nothing navigates here.
     assert "jazz_pop_library" in STUDIO_PAGE_IDS
     assert STUDIO_PAGE_META["jazz_pop_library"]["label"] == "Jazz & Pop Library"
     assert studio_page_accent("jazz_pop_library").startswith("#")

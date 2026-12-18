@@ -1,9 +1,18 @@
 """Jazz & Pop Library showcase: browse songs by subgenre, then open them in Songs.
 
-A separate page from Song Selection ("picker"), built entirely from data
-already on each catalog record (genre, repertoire_tags, default_bpm,
-default_groove, chart_status) - no new per-song curation, no second copy of
-any song's identity.
+A transient VIEW layered on top of Song Selection ("picker") - never a
+second top-level page and never a persistent Songs-page mode. It is built
+entirely from data already on each catalog record (genre, repertoire_tags,
+default_bpm, default_groove, chart_status) - no new per-song curation, no
+second copy of any song's identity.
+
+The only way in is Home's Explore Jazz/Pop Songs buttons (see
+resolve_showcase_visibility, called once per render from the "picker" page
+dispatch, before that page's own note_page_visit overwrites the "previous
+page" marker it reads). Navigating away to any other page - Backing,
+Practice, Multitrack, Composition, Creative Lab, Missions, Home, or even
+back to Song Selection by a plain nav click - always closes it; it is never
+remembered as "the last Songs page view."
 
 Browsing a card only selects/highlights it - nothing is activated yet. The
 handoff happens once, at "Return to Songs" (top of this page):
@@ -42,6 +51,14 @@ HOME_GENRE_REQUEST_KEY = "_home_jazz_pop_genre"
 #: Songs. Cleared on confirm, on deselect, and never implies activation by
 #: itself - only open_showcase_song_in_songs does that.
 SELECTED_PICK_KEY = "jazz_pop_library_selected_pick_key"
+#: Whether the showcase is the thing rendering on "picker" right now, rather
+#: than the normal Songs/Browse UI. See resolve_showcase_visibility - this is
+#: never read directly by anything outside this module.
+SHOWCASE_ACTIVE_KEY = "_jazz_pop_showcase_active"
+#: studio_page_state.note_page_visit's own "previous page" marker - read
+#: here (before that function overwrites it for this render) to tell "just
+#: arrived from elsewhere" from "still browsing this same page".
+_LAST_PAGE_FOR_HYDRATE_KEY = "_last_studio_page_for_hydrate"
 
 # Checked in order against a song's repertoire_tags; first match wins. Not an
 # exhaustive taxonomy - just enough to group an already-tagged catalog into
@@ -302,6 +319,33 @@ def apply_home_genre_request(session_state: dict[str, Any]) -> None:
         session_state[ACTIVE_GENRE_KEY] = requested
 
 
+def resolve_showcase_visibility(session_state: dict[str, Any]) -> bool:
+    """Whether the showcase renders on "picker" THIS visit, instead of the
+    normal Songs/Browse UI - call this once per render, from the picker
+    page's own dispatch, before studio_page_state.note_page_visit
+    overwrites the "previous page" marker this reads, and only when about
+    to render "picker" (the value is meaningless on any other page).
+
+    Arriving fresh from anywhere else always closes the showcase - it is
+    never remembered as the last Songs view - unless this exact arrival is
+    Home's one-shot request to open it. Staying on "picker" across reruns
+    (switching the genre pill, opening a shelf, selecting a card, even
+    Return to Songs calling back into "picker") leaves whatever state it
+    already had alone, because the previous page is still "picker" then.
+    """
+    previous_page = str(session_state.get(_LAST_PAGE_FOR_HYDRATE_KEY) or "")
+    had_request = HOME_GENRE_REQUEST_KEY in session_state
+    apply_home_genre_request(session_state)
+    if had_request:
+        session_state[SHOWCASE_ACTIVE_KEY] = True
+        return True
+    if previous_page != "picker":
+        session_state[SHOWCASE_ACTIVE_KEY] = False
+        session_state[SELECTED_PICK_KEY] = ""
+        return False
+    return bool(session_state.get(SHOWCASE_ACTIVE_KEY))
+
+
 def genre_logo(genre: str) -> str:
     """The app's own existing genre logo (practice_studio.genre_visual_style) -
     the saxophone for Jazz, the microphone for Pop - never a new icon design.
@@ -358,6 +402,7 @@ def return_to_songs_from_showcase(st: Any, session_state: dict[str, Any], genre:
 
     pick_key = selected_pick_key(session_state)
     session_state[SELECTED_PICK_KEY] = ""
+    session_state[SHOWCASE_ACTIVE_KEY] = False
     if pick_key:
         record = record_for_pick_key(list(curated_song_records()), pick_key)
         if record is not None:

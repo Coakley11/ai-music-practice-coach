@@ -19,6 +19,7 @@ from jazz_pop_library_ui import (
     ACTIVE_GENRE_KEY,
     HOME_GENRE_REQUEST_KEY,
     SELECTED_PICK_KEY,
+    SHOWCASE_ACTIVE_KEY,
     SHOWCASE_GENRES,
     apply_home_genre_request,
     card_thumbnail_src,
@@ -35,6 +36,7 @@ from jazz_pop_library_ui import (
     practice_benefits,
     practice_levels,
     resolve_active_genre_for_header,
+    resolve_showcase_visibility,
     return_to_songs_from_showcase,
     selected_pick_key,
     showcase_card,
@@ -420,6 +422,66 @@ class TestDynamicHeaderMatchesTheActiveGenre(unittest.TestCase):
 
         for fn in (genre_logo, header_page_id):
             self.assertNotIn("st", inspect.signature(fn).parameters)
+
+
+class TestShowcaseIsATransientViewOnSongSelection(unittest.TestCase):
+    """The showcase is never a second page: it renders on "picker" itself,
+    only when resolve_showcase_visibility says so, and it never survives a
+    visit to anywhere else as "the last Songs page view"."""
+
+    def test_arriving_fresh_from_home_with_a_request_opens_the_showcase(self):
+        session = {"_last_studio_page_for_hydrate": "home", HOME_GENRE_REQUEST_KEY: "Jazz"}
+        self.assertTrue(resolve_showcase_visibility(session))
+        self.assertTrue(session[SHOWCASE_ACTIVE_KEY])
+        self.assertEqual(session[ACTIVE_GENRE_KEY], "Jazz")
+
+    def test_arriving_fresh_from_any_other_page_without_a_request_closes_it(self):
+        for prev in ("home", "backing", "practice", "multitrack", "composer", "creative", "custom", "log", "analysis"):
+            with self.subTest(previous_page=prev):
+                session = {
+                    "_last_studio_page_for_hydrate": prev,
+                    SHOWCASE_ACTIVE_KEY: True,
+                    SELECTED_PICK_KEY: "Jazz::Blue Bossa",
+                }
+                self.assertFalse(resolve_showcase_visibility(session))
+                self.assertFalse(session[SHOWCASE_ACTIVE_KEY])
+                self.assertEqual(session[SELECTED_PICK_KEY], "")
+
+    def test_staying_on_picker_across_reruns_preserves_whatever_it_was(self):
+        still_open = {"_last_studio_page_for_hydrate": "picker", SHOWCASE_ACTIVE_KEY: True}
+        self.assertTrue(resolve_showcase_visibility(still_open))
+        still_closed = {"_last_studio_page_for_hydrate": "picker", SHOWCASE_ACTIVE_KEY: False}
+        self.assertFalse(resolve_showcase_visibility(still_closed))
+
+    def test_it_is_never_remembered_as_the_last_songs_page_view(self):
+        """Open it from Home, leave for another page, then return to Songs
+        by a plain click (not through Home again) - the normal Songs page
+        must show, not the showcase it was left showing."""
+        session = {"_last_studio_page_for_hydrate": "home", HOME_GENRE_REQUEST_KEY: "Jazz"}
+        self.assertTrue(resolve_showcase_visibility(session))
+        # The showcase's own render just recorded "picker" as visited.
+        session["_last_studio_page_for_hydrate"] = "picker"
+        # The user leaves for Multitrack; its own note_page_visit records that.
+        session["_last_studio_page_for_hydrate"] = "multitrack"
+        # A later, plain click back to Songs - not through Home.
+        self.assertFalse(resolve_showcase_visibility(session))
+        self.assertFalse(session[SHOWCASE_ACTIVE_KEY])
+
+    def test_return_to_songs_closes_the_showcase_with_or_without_a_selection(self):
+        real_pick_key = pick_key_for_showcase_record(next(r for r in RECORDS if r["title"] == "Autumn Leaves"))
+        for pick_key in ("", real_pick_key):
+            with self.subTest(selected=bool(pick_key)):
+                session = {SHOWCASE_ACTIVE_KEY: True, SELECTED_PICK_KEY: pick_key}
+                st_like = SimpleNamespace(session_state=session)
+                with mock.patch("songs.music_source.activate_catalog_song_for_backing"), \
+                        mock.patch("studio_nav_history.navigate_studio_page"):
+                    return_to_songs_from_showcase(st_like, session, "Jazz")
+                self.assertFalse(session[SHOWCASE_ACTIVE_KEY])
+
+    def test_resolve_showcase_visibility_takes_no_st_parameter(self):
+        import inspect
+
+        self.assertNotIn("st", inspect.signature(resolve_showcase_visibility).parameters)
 
 
 if __name__ == "__main__":
