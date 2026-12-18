@@ -68,6 +68,40 @@ _PREV_RECORDING_TYPE_KEY = "_analysis_prev_recording_type"
 RECORDING_CONCERT_KEY_UNSPECIFIED = "No key / unspecified"
 
 
+
+def recorded_and_original_bpm(ctx: dict | None, song_ctx: dict | None = None) -> tuple[int | None, int | None]:
+    """(the tempo the musician recorded / practised at, the song's original tempo).
+
+    Owner 2026-12-13: the recorded practice tempo is the reference for coaching; the song's own tempo
+    (the catalog's) is information only. A Multitrack take recorded at 130 BPM of a 160 BPM song is
+    coached at 130.
+    """
+    ctx = dict(ctx or {})
+    if song_ctx is None:
+        song_ctx = ctx.get("selected_song_analysis_context") if isinstance(ctx.get("selected_song_analysis_context"), dict) else {}
+
+    def _i(v):
+        try:
+            return int(round(float(v))) if v not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+
+    practice = _i(ctx.get("reference_bpm")) or _i(ctx.get("practice_bpm"))
+    original = _i((song_ctx or {}).get("bpm"))
+    return practice, original
+
+
+def tempo_context_phrase(ctx: dict | None, song_ctx: dict | None = None) -> str:
+    """"practice tempo 130 BPM (original 160 BPM)" / "practice tempo 130 BPM" / "original tempo 160 BPM"."""
+    practice, original = recorded_and_original_bpm(ctx, song_ctx)
+    if practice and original and practice != original:
+        return f"practice tempo {practice} BPM (original {original} BPM)"
+    if practice:
+        return f"practice tempo {practice} BPM"
+    if original:
+        return f"original tempo {original} BPM"
+    return ""
+
 def recording_concert_key_choice_labels() -> list[str]:
     """Dropdown labels: major + minor with distinct enharmonic spellings + unspecified.
 
@@ -2114,9 +2148,9 @@ def format_selected_song_authority_lines(
     bpm = ctx.get("bpm")
     if bpm not in (None, ""):
         try:
-            lines.append(f"Reference tempo: {int(float(bpm))} BPM")
+            lines.append(f"Original song tempo: {int(float(bpm))} BPM")
         except (TypeError, ValueError):
-            lines.append(f"Reference tempo: {bpm}")
+            lines.append(f"Original song tempo: {bpm}")
     meter = str(ctx.get("meter") or "").strip()
     if meter:
         lines.append(f"Meter: {meter}")

@@ -10821,6 +10821,14 @@ def _finalize_upload_analysis_result(result: dict, ctx: dict) -> dict:
         )
     except Exception:
         result.setdefault("mission_evaluation_active", False)
+    try:
+        # The musician's report is kept with the result: a saved analysis no longer has the measurements
+        # it was written from, so it could not be written again after a refresh.
+        from coach_report_summary import attach_musician_report
+
+        attach_musician_report(result)
+    except Exception:
+        pass
     return result
 
 
