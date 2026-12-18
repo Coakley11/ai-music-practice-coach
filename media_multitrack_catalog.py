@@ -1455,6 +1455,15 @@ def catalog_multitrack_row_summary(row: dict[str, Any]) -> str:
     ws = str(payload.get("workspace_id") or "daniel")
     playable, missing = multitrack_layer_status_counts(payload, session_workspace=ws)
     bits: list[str] = []
+    try:
+        # Song source logo + each recorded instrument's icon (display only).
+        from multitrack_icons import project_icon_strip
+
+        strip = project_icon_strip(payload)
+    except Exception:
+        strip = ""
+    if strip:
+        bits.append(strip)
     if playable:
         bits.append(f"{playable} playable")
     if missing:

@@ -346,10 +346,17 @@ def render_all_projects_view(st: Any, rows: Sequence[Mapping[str, Any]]) -> None
 
     with st.expander(f"All projects ({sum(g['project_count'] for g in groups)})",
                      expanded=False):
+        try:
+            from multitrack_icons import instrument_option_label
+            from music_feature_icons import song_source_icon
+        except Exception:  # display only
+            instrument_option_label = str  # type: ignore[assignment]
+            song_source_icon = None  # type: ignore[assignment]
         for group in groups:
-            st.markdown(f"**{group['song']} - {group['key_label']}**")
+            src = song_source_icon(group["source_type"]) + " " if song_source_icon and group.get("source_type") else ""
+            st.markdown(f"**{src}{group['song']} - {group['key_label']}**")
             for entry in group["projects"]:
-                instruments = ", ".join(entry["instruments"]) or "no recorded layers"
+                instruments = ", ".join(instrument_option_label(i) for i in entry["instruments"]) or "no recorded layers"
                 backing = "backing saved" if entry["has_backing"] else "no backing saved"
                 # The account's calendar date of the stored UTC time (time standard 2026-12-07).
                 saved = format_display_date(

@@ -18,7 +18,8 @@ class MultitrackM7PublishUiTests(unittest.TestCase):
     def test_layer_headings_use_instrument_icons(self) -> None:
         text = Path("streamlit_music_practice_app.py").read_text(encoding="utf-8")
         self.assertIn("ui-mt-layer-heading", text)
-        self.assertIn("instrument_icon(slot)", text)
+        # 2026-12-13: the heading follows the layer's chosen instrument, not its storage slot.
+        self.assertIn("_mt_layer_icon_html(st.session_state, slot)", text)
         self.assertEqual(instrument_icon("Guitar"), "🎸")
         self.assertEqual(instrument_icon("Bass"), "🎸")
         self.assertEqual(instrument_icon("Piano / Keys"), "🎹")

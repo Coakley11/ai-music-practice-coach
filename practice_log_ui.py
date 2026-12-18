@@ -6,6 +6,7 @@ import html
 from datetime import date, timedelta
 from typing import Any, Callable
 
+from music_feature_icons import action_label
 from practice_log_state import (
     FOCUS_AREAS,
     PRACTICE_TYPES,
@@ -407,7 +408,9 @@ def _session_form_fields(
         next_step = st.text_input("Next step", value=str(prefill.get("next_step") or ""))
         st.markdown("**Session ratings (1–5)**")
         ratings = _rating_fields_form(st, prefix, prefill.get("ratings") if isinstance(prefill.get("ratings"), dict) else {})
-        submitted = st.form_submit_button(submit_label, type="primary", use_container_width=True)
+        # 💾 before a save label ("Save session", "Save quick log"); same verb icon as everywhere else.
+        _label = action_label("save", submit_label) if str(submit_label).startswith("Save") else submit_label
+        submitted = st.form_submit_button(_label, type="primary", use_container_width=True)
 
     if not submitted:
         return None
