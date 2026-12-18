@@ -341,7 +341,7 @@ class TestMultitrackBackingPersistence(unittest.TestCase):
             }
         }
         summary = catalog_multitrack_row_summary(row)
-        self.assertIn("backing ready", summary)
+        self.assertIn("backing track available", summary)
 
     def test_ami_payload_excludes_backing_blob_paths(self) -> None:
         catalog = {

@@ -1494,9 +1494,15 @@ def multitrack_layer_status_counts(
     return playable, missing
 
 
+def _backing_in_mix_words(payload: dict[str, Any]) -> str:
+    """Owner 12-17: a backing track AVAILABLE in the project is not the same as one INCLUDED in the finished mix."""
+    return ("backing track available · in the finished mix" if payload.get("backing_include_in_mix")
+            else "backing track available · not in the finished mix")
+
+
 def _multitrack_backing_summary_part(payload: dict[str, Any], *, session_workspace: str = "", st: Any | None = None) -> str:
     if multitrack_has_saved_backing(payload):
-        return "backing ready"
+        return _backing_in_mix_words(payload)
     has_settings = bool(
         payload.get("backing_prepared_at")
         or payload.get("backing_volume") is not None
@@ -1506,7 +1512,7 @@ def _multitrack_backing_summary_part(payload: dict[str, Any], *, session_workspa
     if not has_settings:
         return ""
     if str(payload.get("backing_storage_ref") or "").strip() or str(payload.get("backing_local_path") or "").strip():
-        return "backing ready"
+        return _backing_in_mix_words(payload)
     return "backing settings saved · backing audio missing"
 
 
