@@ -370,10 +370,10 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
         for foc in focs[: (1 if level == "Beginner" else 2)]:
             what, challenge = focus_idea(result, inst, foc, level)
             if level == "Beginner" and challenge:
-                lines += [f"{foc}: {what}", f"Try this: {challenge}"]
+                lines += [f"General exercise for your {foc} focus: {what}", f"Try this: {challenge}"]
                 continue
             if what:
-                lines.append(f"{foc}: {what}")
+                lines.append(f"General exercise for your {foc} focus: {what}")
             if challenge:
                 lines.append(f"Try this: {challenge}")
         if not focs:

@@ -1569,6 +1569,27 @@ def build_coach_summary(
     return summary, biggest, improved, focus
 
 
+
+def _trim_trailing_silence(y: np.ndarray, sr: int, *, min_trim_sec: float = 5.0, keep_sec: float = 1.0):
+    """``(y, seconds_removed)``: drop silence after the last sound, only when at least ``min_trim_sec`` of it."""
+    try:
+        win = max(1, int(sr * 0.5))
+        n = len(y) // win
+        if n < 4:
+            return y, 0.0
+        rms = np.sqrt(np.mean(np.reshape(np.asarray(y[: n * win], dtype=float), (n, win)) ** 2, axis=1))
+        thr = max(0.002, 0.04 * float(np.percentile(rms, 95)))
+        loud = np.nonzero(rms > thr)[0]
+        if not len(loud):
+            return y, 0.0
+        end = int(min(len(y), (loud[-1] + 1) * win + keep_sec * sr))
+        removed = (len(y) - end) / float(sr)
+        if removed < min_trim_sec:
+            return y, 0.0
+        return y[:end], float(removed)
+    except Exception:
+        return y, 0.0
+
 def analyze_recording(
     audio_bytes: bytes,
     filename: str,
@@ -1583,6 +1604,10 @@ def analyze_recording(
 
     try:
         y, sr, _ = _load_audio(audio_bytes, filename)
+        # Owner 12-18: the duration shown must be the audio that was analysed. A mix file can carry minutes of
+        # silence after the last note (a 4:03 file held 1:30 of playing); that tail is not analysed or counted.
+        file_seconds = float(len(y)) / float(sr) if sr else 0.0
+        y, trimmed_silence = _trim_trailing_silence(y, sr)
         instrument = str(ctx.get("instrument") or "Piano")
         # Owner 2026-12-13: one blended recording of several instruments is analysed as the ENSEMBLE,
         # never as its first instrument (a Flute + Drums + Tenor mix was read in the flute's range and
@@ -1770,6 +1795,8 @@ def analyze_recording(
             "recording_type": ctx.get("recording_type", "practice"),
             "filename": filename,
             "duration": features.duration,
+            "file_seconds": round(file_seconds, 1),
+            "trimmed_silence_seconds": round(trimmed_silence, 1),
             "tempo": features.tempo,
             "detected_tempo": features.tempo,
             "reference_bpm": ctx.get("reference_bpm")

@@ -381,7 +381,7 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
 
     tempo_line = ""
     tempo_val = result.get("tempo")
-    if tempo_val is not None:
+    if tempo_val is not None and not result.get("mix_tempo_unreliable"):
         try:
             tempo_line = (
                 f"<span class='ra-pill'>~{_esc(f'{float(tempo_val):.0f}')} BPM detected</span>"
@@ -420,6 +420,9 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
 
     duration = float(result.get("duration", 0) or 0)
     duration_text = _esc(f"{duration:.1f}s")
+    _trim = float(result.get("trimmed_silence_seconds") or 0.0)
+    if _trim >= 5.0:
+        duration_text = _esc(f"{duration:.0f}s analysed (file {float(result.get('file_seconds') or duration + _trim):.0f}s, silence at the end not counted)")
     rtype_meta = str(result.get("recording_type") or "").strip().lower().replace("_", " ")
     mode_meta = str(result.get("multitrack_mode") or "").strip().lower()
     is_mix_meta = ("mix" in rtype_meta) or mode_meta.startswith("mix")

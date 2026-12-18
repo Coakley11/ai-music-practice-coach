@@ -28,7 +28,9 @@ MIN_ATTACKS_TIMING = 16
 MIN_BEATS_TIMING = 8
 MIN_SECONDS_ANY = 8.0
 #: The detected tempo may be the project's tempo or a whole/triple feel of it; anything else is a mismatch.
-_TEMPO_FAMILY = (0.5, 2.0 / 3.0, 1.0, 1.5, 2.0)
+# 2:3 and 4:3 are the triplet / dotted-quarter pulses a swing or bossa line is felt in (Blue Bossa at 135 BPM has its
+# strongest pulse at ~90 and ~180).
+_TEMPO_FAMILY = (0.5, 2.0 / 3.0, 0.75, 1.0, 4.0 / 3.0, 1.5, 2.0)
 _TEMPO_TOLERANCE = 0.10
 
 
@@ -98,7 +100,7 @@ def score_evidence(features: Any, ctx: dict[str, Any] | None, instrument: str = 
         # recording when it exists, so these are not given as scores (and the 94/100 of a 4-second take is not
         # repeated for a 2-minute duet).
         why = "Not scored: this is a mix of several instruments, so one number would say nothing about any one player."
-        for k in ("musicality", "confidence", "pitch"):
+        for k in ("musicality", "confidence", "pitch", "tone"):
             out[k] = why
     if is_unpitched(instrument):
         out["pitch"] = "Not scored: a drum kit has no pitch."
@@ -164,4 +166,48 @@ def reconcile_withheld(result: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-__all__ = ["reconcile_withheld", "score_evidence", "tempo_agrees", "unscored_note", "is_unpitched"]
+_BEAT_SENTENCE = re.compile(r"The beat heard in this recording \(about \d+ bpm\) does not match the project's tempo \(\d+ bpm\), so poor timing cannot be told from a different tempo\.", re.I)
+
+
+def stems_confirm_project_tempo(result: dict[str, Any]) -> bool:
+    """The separate recordings play at the project's tempo (each within 6 %), whatever the mixed sound's beat tracker read."""
+    stem = result.get("stem_analysis")
+    if not isinstance(stem, dict) or not stem.get("available") or stem.get("other_tempo") or stem.get("tempo_unsure"):
+        return False
+    diffs = []
+    for e in stem.get("instruments") or []:
+        if isinstance(e, dict) and e.get("status") == "analysed":
+            d = (e.get("measures") or {}).get("tempo_difference_pct")
+            if isinstance(d, (int, float)):
+                diffs.append(abs(float(d)))
+    return bool(diffs) and max(diffs) <= 6.0
+
+
+def explain_mix_tempo_with_stems(result: dict[str, Any]) -> dict[str, Any]:
+    """When the mixed sound's beat tracker disagrees with the project but the instruments' own recordings agree with
+    it, say that the tracker is the unreliable part (a blend of several lines is hard for it) instead of implying the
+    players were off tempo or leaving a "tempo mismatch" standing."""
+    if not stems_confirm_project_tempo(result):
+        return result
+    withheld = result.get("scores_withheld") or {}
+    if not any("beat heard" in str(v) for v in withheld.values()):
+        return result
+    note = ("The beat tracker on the mixed sound read a different pulse than the project's tempo; each instrument's own "
+            "recording plays at the project's tempo, so timing is judged from those recordings.")
+    for k, v in list(withheld.items()):
+        if "beat heard" in str(v):
+            withheld[k] = "Not scored on the mix: " + note
+    cats = result.get("categories")
+    if isinstance(cats, dict):
+        for k in ("timing", "groove"):
+            c = cats.get(k)
+            if isinstance(c, dict) and c.get("withheld") and "beat heard" in str(c.get("withheld")):
+                c["withheld"] = withheld.get(k, note)
+                c["findings"] = [c["withheld"]]
+    if isinstance(result.get("coach_summary"), str):
+        result["coach_summary"] = _BEAT_SENTENCE.sub(note, result["coach_summary"])
+    result["mix_tempo_unreliable"] = True
+    return result
+
+
+__all__ = ["explain_mix_tempo_with_stems", "stems_confirm_project_tempo", "reconcile_withheld", "score_evidence", "tempo_agrees", "unscored_note", "is_unpitched"]

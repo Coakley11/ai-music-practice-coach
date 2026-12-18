@@ -321,6 +321,12 @@ def attach_stem_analysis(
         for key in list(out):
             if key != "stem_analysis":
                 out[key] = _mix_scope(out[key])
+    try:
+        from recording_evidence import explain_mix_tempo_with_stems
+
+        explain_mix_tempo_with_stems(out)
+    except Exception:
+        pass
     return out
 
 

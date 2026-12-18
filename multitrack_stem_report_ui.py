@@ -58,6 +58,20 @@ def _details(entry: Mapping[str, Any]) -> str:
             "Details</summary><p class='ra-muted' style='font-size:0.8rem'>" + "<br>".join(lines) + "</p></details>")
 
 
+_TOPIC_WORDS = {
+    "balance": ("louder", "quieter", "hard to hear", "buried", "balanced", "balance", "mixer", "bring the others up", "turn it down"),
+    "space": ("overlap", "in each other's way", "space", "room for"),
+    "pulse": ("same pulse", "pulse", "play together", "held together"),
+    "shape": ("softer towards", "fade", "one volume", "dynamic"),
+}
+
+
+def _topics(text: Any) -> set[str]:
+    """Which band topics a sentence is about; one topic is said once in the whole report (owner 12-18)."""
+    low = str(text or "").lower()
+    return {t for t, words in _TOPIC_WORDS.items() if any(w in low for w in words)}
+
+
 def _first(rows: Any, *, ideas: bool | None = None) -> Mapping[str, Any] | None:
     for row in rows or []:
         if isinstance(row, Mapping) and str(row.get("what") or "").strip() and (ideas is None or bool(row.get("idea")) == ideas):
@@ -76,7 +90,8 @@ def _instrument_card(entry: Mapping[str, Any], seen_drills: set[str] | None = No
     seen_drills = seen_drills if seen_drills is not None else set()
     name = str(entry.get("name") or entry.get("instrument") or "Instrument")
     inst = str(entry.get("instrument") or "")
-    heading = _esc(name) + (f" <span class='ra-muted'>({_esc(inst)})</span>" if inst and inst != name else "")
+    same = bool(inst) and name.split()[0].lower() in inst.lower()
+    heading = _esc(name) + (f" <span class='ra-muted'>({_esc(inst)})</span>" if inst and inst != name and not same else "")
     status = str(entry.get("status") or "")
     if status in ("excluded", "unavailable"):
         return (f"<div class='ra-stem-card ra-stem-{_esc(status)}'><h4 style='margin:10px 0 4px'>{heading}</h4>"
@@ -107,7 +122,8 @@ def _instrument_card(entry: Mapping[str, Any], seen_drills: set[str] | None = No
             if not drill or drill in seen_drills:
                 continue
             seen_drills.add(drill)
-            items.append(f"<li><strong>Practice exercise ({_esc(fn.get('focus') or 'Focus')}):</strong> "
+            items.append(f"<li><strong>General exercise for your {_esc(fn.get('focus') or 'Focus')} focus"
+                         f" (not a fault found in this take):</strong> "
                          + (f"{_esc(note)} " if note else "") + f"{_esc(drill)}</li>")
             break
     if not items:
@@ -133,8 +149,9 @@ def render_stem_sections_html(stem: Mapping[str, Any] | None, *, already_said: A
     seen_drills: set[str] = set()
     cards = "".join(_instrument_card(e, seen_drills) for e in (stem.get("instruments") or []) if isinstance(e, Mapping))
     ens = stem.get("ensemble") if isinstance(stem.get("ensemble"), Mapping) else {}
+    said_topics = {t for x in already_said for t in _topics(x)}
     ens_items = "".join(f"<li>{_esc(x)}</li>" for x in (ens.get("findings") or [])
-                        if str(x).strip() and x not in set(already_said))
+                        if str(x).strip() and x not in set(already_said) and not (_topics(x) & said_topics))
     if not ens_items and already_said:
         return (f"<div class='ra-card ra-stem-individual' style='margin-bottom:14px'>"
                 f"<h3>{_esc(SECTION_INDIVIDUAL_TITLE)}</h3>{cards}</div>")

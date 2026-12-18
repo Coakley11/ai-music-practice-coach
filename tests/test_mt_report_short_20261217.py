@@ -51,12 +51,12 @@ class InstrumentCards(unittest.TestCase):
         a = _instrument_card(self.ENTRY, seen)
         self.assertIn("Went well:", a)
         self.assertIn("Most important improvement:", a)
-        self.assertNotIn("Practice exercise", a)           # its own improvement already carries the exercise
+        self.assertNotIn("General exercise", a)           # its own improvement already carries the exercise
         entry2 = dict(self.ENTRY, name="Tenor", improve=[])
         b = _instrument_card(entry2, seen)
-        self.assertIn("Practice exercise (Tone)", b)
+        self.assertIn("General exercise for your Tone focus", b)
         c = _instrument_card(dict(entry2, name="Flute"), seen)
-        self.assertNotIn("Practice exercise", c)           # the same focus exercise is given once
+        self.assertNotIn("General exercise", c)           # the same focus exercise is given once
         self.assertEqual(len(re.findall(r"<li>", a)), 2)
 
     def test_nothing_found_is_said_plainly(self):
@@ -67,3 +67,45 @@ class InstrumentCards(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Refinements1218(unittest.TestCase):
+    def test_a_balance_finding_is_said_once(self):
+        from multitrack_stem_report_ui import render_stem_sections_html
+        stem = {"available": True, "instruments": [],
+                "ensemble": {"findings": ["Clarinet is hard to hear next to Tenor Sax. Raise it in the mixer.",
+                                          "The band gets softer towards the end - fine for a fade."]}}
+        out = render_stem_sections_html(stem, already_said=["Tenor Sax is much louder than the others. Turn it down, or bring the others up."])
+        self.assertNotIn("hard to hear", out)
+        self.assertIn("softer towards the end", out)
+
+    def test_swing_pulses_count_as_the_project_tempo(self):
+        from recording_evidence import tempo_agrees
+        self.assertTrue(tempo_agrees(178.2, 135))        # Blue Bossa: 4:3 pulse
+        self.assertTrue(tempo_agrees(89.1, 135))         # 2:3
+        self.assertFalse(tempo_agrees(144, 82))          # a real mismatch stays one
+
+    def test_stems_that_agree_replace_the_mix_tempo_complaint(self):
+        from recording_evidence import explain_mix_tempo_with_stems
+        r = {"scores_withheld": {"timing": "Not scored: the beat heard in this recording (about 178 BPM) does not match the project's tempo (135 BPM), so poor timing cannot be told from a different tempo."},
+             "coach_summary": "x The beat heard in this recording (about 178 bpm) does not match the project's tempo (135 bpm), so poor timing cannot be told from a different tempo. y",
+             "stem_analysis": {"available": True, "instruments": [{"status": "analysed", "measures": {"tempo_difference_pct": -2.0}}]}}
+        explain_mix_tempo_with_stems(r)
+        self.assertTrue(r["mix_tempo_unreliable"])
+        self.assertNotIn("178", r["coach_summary"])
+
+    def test_silence_after_the_last_note_is_not_counted(self):
+        import numpy as np
+        from recording_analysis import _trim_trailing_silence
+        sr = 22050
+        y = np.concatenate([np.sin(np.arange(sr * 30) * 0.05) * 0.3, np.zeros(sr * 60)]).astype(np.float32)
+        z, removed = _trim_trailing_silence(y, sr)
+        self.assertLess(len(z) / sr, 33)
+        self.assertGreater(removed, 55)
+        self.assertEqual(_trim_trailing_silence(y[: sr * 32], sr)[1], 0.0)
+
+    def test_general_exercise_is_labelled_as_general(self):
+        from multitrack_stem_report_ui import _instrument_card
+        out = _instrument_card({"name": "Tenor", "status": "analysed", "well": ["Steady."], "improve": [],
+                                "focus_notes": [{"focus": "Tone", "note": "n", "drill": "d"}]}, set())
+        self.assertIn("not a fault found in this take", out)
