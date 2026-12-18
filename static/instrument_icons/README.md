@@ -1,0 +1,1 @@
+Clarinet glyph U+E000 derives from the existing application CLARINET_ICON_SVG in music_feature_icons.py. Native select text cannot embed SVG. Font contains only this pictogram; normal labels use the existing application font. No external font downloads. Generated with FontTools from the application vector.

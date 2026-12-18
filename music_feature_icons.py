@@ -341,6 +341,51 @@ def instrument_icon_text(instrument: str) -> str:
     return NEUTRAL_INSTRUMENT_ICON if icon_is_markup(icon) else icon
 
 
+# The clarinet has no emoji, and a dropdown cannot draw the SVG: a one-glyph font made from that SVG does
+# (static/instrument_icons, same approach and glyph as the Song-Aware Coaching preview's sidebar).
+CLARINET_OPTION_GLYPH = chr(0xE000)
+
+
+def instrument_option_label(instrument: object) -> str:
+    """"🎷 Tenor Saxophone" for a dropdown: use as ``format_func`` in every instrument selector.
+
+    Presentation only: the widget, session state and saved data keep the plain instrument name. "All
+    instruments" style filters and empty values pass through; an instrument without an icon gets the
+    neutral music glyph, never another instrument's.
+    """
+    text = str(instrument if instrument is not None else "")
+    name = text.strip()
+    if not name or name.lower().startswith("all "):
+        return text
+    family = _normalize_instrument_family(name)
+    if family == "Clarinet":
+        return f"{CLARINET_OPTION_GLYPH} {name}"
+    icon = INSTRUMENT_ICONS["Other"] if family == "Other" else instrument_icon_text(name)
+    return f"{icon} {name}"
+
+
+def render_instrument_option_font(st) -> None:
+    """Make the clarinet glyph available to every dropdown (closed value, chips and the open list).
+
+    The font holds that one glyph and is limited to its code point; all other text keeps the app's font.
+    """
+    import base64
+    from pathlib import Path
+
+    try:
+        raw = (Path(__file__).resolve().parent / "static" / "instrument_icons" / "clarinet.ttf").read_bytes()
+    except OSError:  # display only: the label still names the instrument
+        return
+    st.html(
+        "<style>@font-face{font-family:MPCInstrumentIcons;src:url(data:font/ttf;base64,"
+        + base64.b64encode(raw).decode("ascii")
+        + ") format('truetype');unicode-range:U+E000;}"
+        "[data-baseweb='select'],[data-baseweb='select'] :not([data-testid='stIconMaterial']),"
+        "[role='option'],[role='option'] :not([data-testid='stIconMaterial'])"
+        "{font-family:MPCInstrumentIcons,'Source Sans','Source Sans Pro',sans-serif;}</style>"
+    )
+
+
 def icon_is_markup(icon: str) -> bool:
     """True when the icon value is trusted inline SVG/HTML markup."""
     return str(icon or "").lstrip().startswith("<")

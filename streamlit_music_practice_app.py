@@ -1211,7 +1211,9 @@ if not _APP_UI_LOADED:
         with c3:
             st.selectbox("Level", ["Beginner", "Intermediate", "Advanced"], key="level", format_func=level_label)
         with c4:
-            st.selectbox("Instrument", instrument_options, key="instrument")
+            from music_feature_icons import instrument_option_label as _inst_label
+
+            st.selectbox("Instrument", instrument_options, key="instrument", format_func=_inst_label)
         with c5:
             st.selectbox(feature_label("practice_focus", "Focus"), focus_options, key="focus")
         if kwargs.get("show_bpm"):
@@ -4122,9 +4124,12 @@ def render_transposition_helper(concert_key, instrument, key_prefix, wrap_expand
             st.markdown("#### Transposing instrument helper")
         col_a, col_b, col_c = st.columns([1.2, 1.2, 1])
         with col_a:
+            from music_feature_icons import instrument_option_label as _inst_label
+
             instrument_key = st.selectbox(
                 "Transposing instrument",
                 options,
+                format_func=_inst_label,
                 key=f"{key_prefix}::transposing_instrument",
             )
         written_key = transposed_key_for_instrument(concert_key, instrument_key)
@@ -19693,10 +19698,15 @@ def _on_global_level_change() -> None:
 
 
 sidebar_section("Your practice setup", icon=FEATURE_ICONS["practice_setup"], tone="session", target=_working_sidebar)
+# Every instrument dropdown shows the instrument's own icon (owner 2026-12-17); values stay plain names.
+from music_feature_icons import instrument_option_label, render_instrument_option_font
+
+render_instrument_option_font(st)
 _working_sidebar.selectbox(
     "Instrument",
     _instrument_options,
     key="instrument",
+    format_func=instrument_option_label,
     on_change=_on_global_instrument_change,
     help="Applies on every page — Practice, Backing Track, Song Selection.",
 )

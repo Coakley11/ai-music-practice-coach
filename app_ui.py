@@ -11939,7 +11939,9 @@ def render_global_studio_bar(
     with row1[2]:
         st.selectbox("Level", ["Beginner", "Intermediate", "Advanced"], key="level", format_func=level_label)
     with row1[3]:
-        st.selectbox("Instrument", instrument_options, key="instrument")
+        from music_feature_icons import instrument_option_label
+
+        st.selectbox("Instrument", instrument_options, key="instrument", format_func=instrument_option_label)
     with row1[4]:
         st.selectbox(feature_label("practice_focus", "Practice focus"), focus_options, key="focus")
     with row1[5]:

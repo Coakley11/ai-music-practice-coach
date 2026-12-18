@@ -347,7 +347,10 @@ def render_all_projects_view(st: Any, rows: Sequence[Mapping[str, Any]]) -> None
     with st.expander(f"All projects ({sum(g['project_count'] for g in groups)})",
                      expanded=False):
         try:
-            from multitrack_icons import instrument_option_label
+            # A caption, not a dropdown: the clarinet's dropdown glyph is not available here.
+            from music_feature_icons import instrument_icon_text
+
+            instrument_option_label = lambda i: f"{instrument_icon_text(i)} {i}"  # noqa: E731
             from music_feature_icons import song_source_icon
         except Exception:  # display only
             instrument_option_label = str  # type: ignore[assignment]
