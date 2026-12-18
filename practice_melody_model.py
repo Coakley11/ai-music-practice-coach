@@ -35,7 +35,7 @@ SCHEMA_VERSION = 1
 # populated by any generator in this slice.
 VALID_SOURCES = ("generated", "uploaded", "original")
 VALID_LEVELS = ("Beginner", "Intermediate", "Advanced")
-VALID_TONE_ROLES = ("chord_tone", "passing", "neighbor", "approach", "rest")
+VALID_TONE_ROLES = ("chord_tone", "passing", "neighbor", "approach", "tension", "enclosure", "rest")
 
 
 @dataclass(frozen=True)
