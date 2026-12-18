@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Mapping
 
+import re
 import numpy as np
 
 from multitrack_stem_coaching import coach_signal, other_tempo_line, unsure_tempo_line
@@ -315,7 +316,34 @@ def attach_stem_analysis(
             "(this summary is about the finished mix; each instrument is coached from its own recording "
             "in \u201cIndividual instruments\u201d).",
         )
+        # Owner 2026-12-17: never "individual recordings analysed" in one section and "no isolated stems" in another.
+        # Every mix-level sentence says it is about the finished mix, and where the instruments' own coaching is.
+        for key in list(out):
+            if key != "stem_analysis":
+                out[key] = _mix_scope(out[key])
     return out
+
+
+_MIX_SCOPE = (
+    (re.compile(r"\(no isolated stems?(?: for this part)?\)"),
+     "(finished mix only; each instrument's own recording is coached under \u201cIndividual instruments\u201d)"),
+    (re.compile(r"\bwithout isolated stems?\b"), "from the finished mix alone"),
+    (re.compile(r"\bunless an isolated stem is (?:available|used)\b"), "from the finished mix alone"),
+    (re.compile(r"\bno isolated stems?\b"), "the finished mix alone"),
+)
+
+
+def _mix_scope(value: Any) -> Any:
+    """Reword 'no isolated stems' wherever the finished-mix analysis says it, once separate recordings were analysed."""
+    if isinstance(value, str):
+        for rx, text in _MIX_SCOPE:
+            value = rx.sub(text, value)
+        return value
+    if isinstance(value, list):
+        return [_mix_scope(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _mix_scope(v) for k, v in value.items()}
+    return value
 
 
 __all__ = [

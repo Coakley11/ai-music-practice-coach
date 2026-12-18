@@ -116,10 +116,30 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
 GLOBAL_CONTROL_TRACE_KEY = "_global_control_widget_trace"
 
 
+DRUM_FOCUS_OPTIONS: tuple[str, ...] = (
+    "Rhythm",
+    "Groove",
+    "Dynamics",
+    "Coordination",
+    "Fills",
+    "Consistency",
+    "Musical Interaction",
+)
+
+
+def _is_drum_instrument(name: str) -> bool:
+    low = str(name or "").strip().lower()
+    return any(w in low for w in ("drum", "percussion", "cajon", "conga", "bongo"))
+
+
 def focus_options_for_instrument(instrument: str) -> list[str]:
     name = str(instrument or "").strip()
     if name in FOCUS_OPTIONS_BY_INSTRUMENT:
         opts = list(FOCUS_OPTIONS_BY_INSTRUMENT[name])
+    elif _is_drum_instrument(name):
+        # A drum kit has no melody, harmony or pitch: its Practice Focuses are about time, feel and interplay.
+        # Nothing melodic is added to this list (see DRUM_FOCUS_OPTIONS).
+        return list(DRUM_FOCUS_OPTIONS)
     elif "sax" in name.lower():
         # Canonical sax display names (Alto/Tenor/…) share Saxophone Practice Focuses.
         opts = list(FOCUS_OPTIONS_BY_INSTRUMENT["Saxophone"])

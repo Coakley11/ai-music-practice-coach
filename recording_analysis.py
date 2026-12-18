@@ -939,7 +939,13 @@ def _chord_tone_coaching_hint(chords: list[str]) -> str:
     for raw in chords[:4]:
         tones = spell_chord_tones(raw)
         quality = classify_chord_quality(raw)
-        if len(tones) >= 4 or quality in {"dom", "maj7", "m7", "half-dim", "dim"}:
+        low = str(raw).lower()
+        if quality == "sus" or "sus" in low:
+            # A suspended chord has no third: the 2nd or 4th takes its place.
+            step = "2nd" if "sus2" in low else "4th"
+            seventh = "/7th" if any(x in low for x in ("7sus", "9sus", "11sus", "13sus")) else ""
+            hints.append(f"{raw}: root/{step}/5th{seventh} (no 3rd)")
+        elif len(tones) >= 4 or quality in {"dom", "maj7", "m7", "half-dim", "dim"}:
             hints.append(f"{raw}: 3rd+7th")
         elif len(tones) >= 3:
             hints.append(f"{raw}: root/3rd/5th")
@@ -1639,6 +1645,14 @@ def analyze_recording(
             },
         }
         categories = _apply_context_emphasis_to_categories(categories, ctx)
+        # A score is given only where this recording can support it (recording_evidence.py).
+        from recording_evidence import score_evidence, unscored_note
+
+        scores_withheld = score_evidence(features, ctx, analysis_instrument)
+        for _k, _why in scores_withheld.items():
+            if _k in categories:
+                categories[_k] = {**categories[_k], "score": None, "withheld": _why, "findings": [_why], "tips": []}
+        scores = {k: v for k, v in scores.items() if k not in scores_withheld}
         if _specific:
             import librosa as _lr
 
@@ -1648,7 +1662,17 @@ def analyze_recording(
             ]
 
         practice_plan = build_practice_plan(scores, ctx, features)
-        summary, biggest, improved, next_focus = build_coach_summary(scores, categories, ctx)
+        if scores:
+            summary, biggest, improved, next_focus = build_coach_summary(scores, categories, ctx)
+            if scores_withheld:
+                summary = f"{summary} {unscored_note(scores_withheld)}"
+        else:
+            _why = unscored_note(scores_withheld)
+            summary = (f"There is not enough in this recording to score it. {_why} Record a longer take of actual playing "
+                       "(about 30 seconds or more) and send it again.")
+            biggest = next(iter(scores_withheld.values()), "Not enough playing to assess.")
+            improved = ""
+            next_focus = "Record a longer take of actual playing, then analyse it again."
 
         # Selected-song authority in the summary (Single + Layer/Mix via this path).
         song_ctx = ctx.get("selected_song_analysis_context")
@@ -1755,6 +1779,7 @@ def analyze_recording(
             "beat_count": int(len(features.beat_times)),
             "features": features,
             "scores": scores,
+            "scores_withheld": dict(scores_withheld),
             "categories": categories,
             "practice_plan": practice_plan,
             "coach_summary": summary,

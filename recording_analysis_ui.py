@@ -39,6 +39,14 @@ def _score_bar(label: str, value: int, tone: str = "") -> str:
 </div>"""
 
 
+def _no_score_row(label: str, why: str) -> str:
+    return f"""
+<div class="ra-score-row">
+  <div class="ra-score-label">{_esc(label)}</div>
+  <div class="ra-muted" style="grid-column: 2 / -1">Not scored - {_esc(why)}</div>
+</div>"""
+
+
 def _radar_svg(scores: dict[str, int]) -> str:
     keys = ["timing", "pitch", "technique", "groove", "musicality", "confidence", "tone"]
     labels = ["Timing", "Pitch", "Technique", "Groove", "Music", "Energy", "Tone"]
@@ -46,7 +54,7 @@ def _radar_svg(scores: dict[str, int]) -> str:
     pts = []
     for i, k in enumerate(keys):
         ang = -1.5708 + (2 * 3.14159 * i / len(keys))
-        v = scores.get(k, 50) / 100.0
+        v = scores.get(k, 0) / 100.0                      # a score that is not given is not drawn (centre)
         x = cx + r * v * math.cos(ang)
         y = cy + r * v * math.sin(ang)
         pts.append(f"{x:.1f},{y:.1f}")
@@ -251,10 +259,12 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
     _hide = {"pitch"} if (_blended_mix or (_pitch_ev and _pitch_ev not in ("high", "limited"))) else set()
     _labels = {"confidence": "Energy & attack"}
     _suffix = " (whole mix)" if _blended_mix else ""
+    _withheld = dict(result.get("scores_withheld") or {})
     score_rows = "".join(
-        _score_bar(_labels.get(k, k.title()) + _suffix, scores.get(k, 0))
+        (_no_score_row(_labels.get(k, k.title()), str(_withheld[k]).replace("Not enough to score: ", "").replace("Not scored: ", ""))
+         if k in _withheld else _score_bar(_labels.get(k, k.title()) + _suffix, scores.get(k, 0)))
         for k in ["timing", "pitch", "technique", "groove", "musicality", "confidence", "tone"]
-        if k not in _hide
+        if k not in _hide or k in _withheld
     )
 
     categories_html = ""
@@ -262,9 +272,10 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
         findings = "".join(f"<li>{_esc(x)}</li>" for x in cat.get("findings", []))
         tips = "".join(f"<li>{_esc(x)}</li>" for x in cat.get("tips", []))
         sc = cat.get("score", scores.get(key, 0))
+        sc_text = f"{sc}/100" if sc is not None else "not scored"
         categories_html += f"""
 <details class="ra-section" open>
-  <summary><span>{_esc(_labels.get(key, cat.get('title', key)) if key in _labels else cat.get('title', key))}</span><span class="ra-badge">{sc}/100</span></summary>
+  <summary><span>{_esc(_labels.get(key, cat.get('title', key)) if key in _labels else cat.get('title', key))}</span><span class="ra-badge">{sc_text}</span></summary>
   <div class="ra-section-body">
     <strong>Coach observations</strong><ul>{findings}</ul>
     <strong>Practice tips</strong><ul>{tips}</ul>
@@ -547,7 +558,7 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
     <div class="ra-card">
       <h3>Skill radar</h3>
       <div class="ra-radar-wrap">{_radar_svg(scores)}</div>
-      <p class="ra-muted"><strong>Most improved area:</strong> {_esc(result.get('most_improved', ''))}</p>
+      <p class="ra-muted"><strong>Strongest assessed area:</strong> {_esc(result.get('most_improved', '') or 'none - not enough evidence to score')}</p>
     </div>
   </div>
 
