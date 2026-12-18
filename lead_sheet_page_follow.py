@@ -12,7 +12,9 @@ the Backing timeline); otherwise nothing moves the page. Closing the leader hand
 and among several section staves the one that lit a measure most recently leads. A melody with no measure alignment (an uploaded
 PDF, a staff without a timeline) never registers, so it never claims the page. My Uploaded Melodies (user, 2026-11-20):
 while any uploaded panel is open the musician is reading it by hand, so only the Original Melody may lead; with it
-closed nothing moves the page (no hold either -- closing the last panel hands the page to the Lead Sheet at once).
+closed nothing moves the page. The three-second hold counts there too (user, 2026-12-10). It used to be cleared while a
+panel was open and no staff was lit, so the next lit measure took the page from under a scroll 1.7 s old (measured in
+the app, 2026-12-10: 4833 -> 6460 px).
 
 That is the only code that moves the page. It never fights the person: while they scroll -- for as long as they
 like -- it holds still, and it waits three seconds after their LAST manual scroll (user, 2026-11-18: the three
@@ -40,7 +42,7 @@ from __future__ import annotations
 HOLD_MS = 3000
 # Bumped whenever the controller's behaviour changes: an open page keeps the copy it installed (one per top
 # window) and only a newer version replaces it -- v2 pages kept the 6 s hold and the old spacer after a deploy.
-CONTROLLER_VERSION = 8
+CONTROLLER_VERSION = 9
 # Who leads the page when several are open and playing (higher wins; user, 2026-11-16).
 LEAD_SHEET_PRIORITY = 10
 MELODY_PRIORITY = 20                 # the Practice Melody staff
@@ -190,8 +192,12 @@ _CONTROLLER_JS = r"""
   // when they STOP, and scrolling again before they run out starts them again. What counts as manual scrolling: a
   // wheel / trackpad scroll, a finger dragging the page, a scroll key that moves the page, dragging the scrollbar,
   // and the page still gliding from one of those (touch momentum, a smooth key scroll) -- a pointer or finger held
-  // down holds the page however long it stays still. What does not: moving or hovering the mouse, a click or tap that
-  // does not scroll the page, a chord lighting up, and this controller's own scrolling.
+  // down holds the page however long it stays still.
+  // v9 (user, 2026-12-10): "The moment I touch, swipe, drag, click, or manually scroll, automatic viewport movement
+  // must stop immediately ... Every new interaction resets the three-second inactivity countdown." So EVERY press
+  // counts now, scrolled or not, opening and closing a panel included, and so does typing. A press stops a move of
+  // ours that is still gliding at the moment of the touch, not at the first scroll after it. What still does not
+  // count: moving or hovering the mouse, a chord lighting up, and this controller's own scrolling.
   // v8 (user, 2026-11-21): a dropdown the person has open (a Streamlit selectbox's option list, e.g. Groove in
   // Advanced playback settings) holds every follower for as long as it is open, and its closing starts the usual
   // three seconds - picking from a list is the person's own work on the page, like a scroll. Measured on 092f6855
@@ -216,12 +222,18 @@ _CONTROLLER_JS = r"""
   // A page scroll this soon after the person's own input (or after their previous scroll) is still theirs: the
   // glide after a flick, a key's smooth scroll, the scrollbar's arrows.
   var GLIDE_MS = 400;
-  C.lastSignal = 0; C.pressScrolled = false;
+  C.lastSignal = 0; C.lastHandScroll = 0;
+  var SCROLLING = { wheel: 1, touchmove: 1, scroll: 1, navigate: 1, anchor: 1 };
+  // The person is scrolling, or did in the last three seconds. A jump they asked for with a button
+  // (studio_scroll_anchors) gives way to this, not to the press that asked for it.
+  C.handScrolling = function () { return controlOpen() || now() - C.lastHandScroll < HOLD_MS; };
   function interact(kind) {
     var t = now();
-    C.lastInteraction = t; C.lastSignal = t; C.lastKind = kind;
+    C.lastInteraction = t; C.lastKind = kind;
+    // Only scrolling makes the page's next scroll events the person's own (a glide); after a plain press they are a
+    // re-render's or ours.
+    if (SCROLLING[kind]) { C.lastSignal = t; C.lastHandScroll = t; }
     C.futile = null; C.keep = null;
-    if (C.pointerDown) C.pressScrolled = true;
     if (t < C.selfScrollUntil) {
       // Stop a return already under way: the person's scroll wins at once.
       C.selfScrollUntil = 0;
@@ -231,25 +243,19 @@ _CONTROLLER_JS = r"""
   // A page move the person asked for (a button that takes them to a section, e.g. the Backing card's Advanced
   // settings): where they asked to be is where they are reading, so it starts the same hold a scroll does.
   C.userNavigated = function (kind) { interact(kind || "navigate"); };
-  // Opening or closing a panel (a click / tap on an expander's header) is not scrolling: the page hands over to
-  // the notation that now leads at once instead of holding (measured: 6.4 s after closing the Practice Melody),
-  // even when the panel's new height makes the page scroll. A drag or wheel that starts on a header still holds.
-  function panelToggle(ev) {
-    try { var t = ev && ev.target; return !!(t && t.closest && t.closest("summary")); } catch (e) { return false; }
-  }
   function press(ev) {
-    if (panelToggle(ev)) { C.keep = null; return; }
-    C.pointerDown = true; C.pressScrolled = false;
-    // a tap that stops the page while it still glides from the person's own scroll is part of that scroll
-    if (now() - C.lastSignal < GLIDE_MS) interact("press-stops-glide");
+    C.pointerDown = true;
+    interact("press");
     pressPlace(ev);
   }
-  // Released: the three seconds start now only if this press scrolled the page (a drag, the scrollbar).
+  // Released: the three seconds start now. ``pressPlace`` may have asked to keep the page where it is through a Stop
+  // or Pause; letting go of that button is part of the same press, not a move away from the place it keeps.
   function release(kind) {
     if (!C.pointerDown) return;
     C.pointerDown = false;
-    if (C.pressScrolled) interact(kind);
-    C.pressScrolled = false;
+    var keep = C.keep;
+    interact(kind);
+    if (keep) { C.keep = keep; keep.since = Math.max(keep.since, C.lastInteraction); }
   }
   var SCROLL_KEYS = { ArrowUp: 1, ArrowDown: 1, PageUp: 1, PageDown: 1, Home: 1, End: 1, " ": 1, Spacebar: 1 };
   function scrollKey(ev) {
@@ -277,7 +283,10 @@ _CONTROLLER_JS = r"""
     d.addEventListener("wheel", function () { interact("wheel"); }, opts);
     d.addEventListener("touchmove", function () { interact("touchmove"); }, opts);
     // a scroll key only opens the window: the hold starts if the page then really scrolls
-    d.addEventListener("keydown", function (ev) { if (scrollKey(ev)) C.lastSignal = now(); }, opts);
+    d.addEventListener("keydown", function (ev) {
+      if (scrollKey(ev)) C.lastSignal = now();
+      else if (!(ev && (ev.key === "Shift" || ev.key === "Control" || ev.key === "Alt" || ev.key === "Meta"))) interact("key");
+    }, opts);
     // touch uses the touch events (a finger scrolling the page cancels its pointer at once); mouse / pen the pointer's
     d.addEventListener("touchstart", function (ev) { press(ev); }, opts);
     ["touchend", "touchcancel"].forEach(function (k) {
@@ -323,7 +332,13 @@ _CONTROLLER_JS = r"""
       if (!d) return null;
     }
     var e = d.elementFromPoint(x - ox, y - oy);
-    return (e && (e === el || el.contains(e))) ? null : (e || d.documentElement);
+    if (e && (e === el || el.contains(e))) return null;
+    // A staff's highlight box is drawn behind its own measure, so the notes, chord names and lines of that drawing are
+    // on top of it without hiding it (measured 2026-12-10, Original Melody: "covered" by its own notes while in full
+    // view, so the catch-up re-centred a measure that could be read).
+    var svg = e && el.ownerSVGElement;
+    if (svg && svg.contains(e)) return null;
+    return e || d.documentElement;
   }
   // The fixed / sticky box a covering element belongs to, in top-window coordinates, or null. ``inFrame``: that box is
   // pinned inside a frame, not on the page -- Karaoke's Live Follow-Along Player is sticky at the top of its own
@@ -663,6 +678,7 @@ _CONTROLLER_JS = r"""
   var KEEP_MS = 15000, KEEP_SLACK = 24;
   var TRANSPORT_SEL = '[class*="st-key-backing_key_cycle_"], [class*="st-key-kc_transport_row"], '
     + '[class*="st-key-stop_backing_btn"], [class*="st-key-backing_card_transport"], #ls-mini-transport, '
+    + '[class*="st-key-bk_panel_transport_"], '
     + '#live-stop-btn, #live-loop-start-btn';
   C.keep = null; C.keeps = []; C.place = null; C.wasPlaying = false;
   // "" when not keeping; else why: "user-stop" (the person paused / stopped the music) or "stop" (it stopped by itself).
@@ -827,9 +843,6 @@ _CONTROLLER_JS = r"""
   var timer = top.setInterval(function () {
     try {
       watchAll();
-      // Scrolling an uploaded PDF while it is the reason nothing follows leaves no hold behind: closing the last
-      // panel hands the page to the next display at once, not three seconds later (a held pointer still holds).
-      if (C.blocked() && !activeProvider()) { C.lastInteraction = 0; C.wasSuspended = false; }
       keepTick();
       var s = C.suspended();
       // The leading surface changed (the melody opened, closed, or another section's staff lit up): go to

@@ -24,12 +24,13 @@ def _app():
 
 
 def test_hold_is_three_seconds_and_counts_from_the_last_interaction():
-    """User, 2026-11-16: three seconds after the most recent genuine manual scroll (six was too long)."""
+    """User, 2026-12-10: three full seconds without any interaction. (Behaviour in a browser:
+    tests/test_follow_yields_to_every_touch.py.)"""
     js = lpf._CONTROLLER_JS
     assert lpf.HOLD_MS == 3000
-    assert lpf.CONTROLLER_VERSION >= 4                    # an open v3 page (holds on plain clicks) is replaced
-    assert "now() - C.lastInteraction < HOLD_MS" in js          # measured from the LAST manual scroll
-    assert "C.lastInteraction = t; C.lastSignal = t;" in js     # every manual scroll restarts it
+    assert lpf.CONTROLLER_VERSION >= 9                    # an open v8 page (a plain click did not hold) is replaced
+    assert "now() - C.lastInteraction < HOLD_MS" in js
+    assert "C.lastInteraction = t; C.lastKind = kind;" in js    # every interaction restarts it
     assert "C.pointerDown ||" in js                              # never moves while a press is held
 
 
@@ -48,46 +49,30 @@ def test_the_three_seconds_start_when_manual_scrolling_stops_however_long_it_las
     ps = w[w.index("function pageScrolled(ev)"):w.index("var seen = new WeakSet();")]
     assert "if (C.pointerDown || t - C.lastSignal < GLIDE_MS) interact(\"scroll\");" in ps
     assert "var GLIDE_MS = 400;" in w
-    # a press that scrolled (dragging the page or the scrollbar) starts the three seconds when it is released
+    # the three seconds start when a press is released
     rel = w[w.index("function release(kind)"):w.index("var SCROLL_KEYS")]
-    assert "if (C.pressScrolled) interact(kind);" in rel
-    assert "if (C.pointerDown) C.pressScrolled = true;" in w
+    assert "interact(kind);" in rel
     # a release the page never heard does not leave the page held for ever
     assert 'if (C.pointerDown && ev.pointerType === "mouse" && ev.buttons === 0) release("pointermove");' in w
 
 
-def test_hover_clicks_highlighting_and_our_own_scrolling_never_hold():
-    """User, 2026-11-18: mouse movement, hovering, chord highlighting and automatic scrolling are not manual
-    scrolling. A click or tap that does not scroll only holds while it is down; a scroll key only opens the window
-    (the hold starts if the page then really moves); a page scroll with no input of the person's just before it
-    (this controller's return, a re-render) is ignored."""
+def test_every_press_holds_hovering_highlighting_and_our_own_scrolling_never_do():
+    """User, 2026-12-10, replacing 2026-11-18's "a click that does not scroll is not manual scrolling": "The moment I
+    touch, swipe, drag, click, or manually scroll, automatic viewport movement must stop immediately." A panel's header
+    is no exception any more. Moving the mouse, a chord lighting up and this controller's own moves still are not input."""
     js = lpf._CONTROLLER_JS
     w = _watch(js)
     assert 'addEventListener("mousemove"' not in js and 'addEventListener("mouseover"' not in js
-    pr = w[w.index("function press(ev)"):w.index("function release(kind)")]
-    assert "C.pointerDown = true; C.pressScrolled = false;" in pr
-    assert "interact(" not in pr.replace('if (now() - C.lastSignal < GLIDE_MS) interact("press-stops-glide");', "")
-    assert 'd.addEventListener("keydown", function (ev) { if (scrollKey(ev)) C.lastSignal = now(); }, opts);' in w
-    sk = w[w.index("function scrollKey(ev)"):w.index("function pageScrolled(ev)")]
-    assert 'tag === "input" || tag === "textarea" || tag === "select"' in sk
-    # the controller's own follow never counts: it is not an input, and no input preceded it within GLIDE_MS
-    assert "interact(" not in js[js.index("C.follow = function"):js.index("// A surface asks to follow")]
-
-
-def test_opening_or_closing_a_panel_hands_over_without_the_hold():
-    """Measured: closing the Practice Melody kept the page still for 6.4 s, because the header click counted as
-    manual scrolling. A tap / click on an expander header (<summary>) is not a press at all, so the page scroll its
-    new height causes is not the person's; a drag or wheel that starts there still holds."""
-    w = _watch(lpf._CONTROLLER_JS)
-    assert 't.closest("summary")' in w
-    pr = w[w.index("function press(ev)"):w.index("function release(kind)")]
-    assert pr.index("if (panelToggle(ev)) { C.keep = null; return; }") < pr.index("C.pointerDown = true;")
+    pr = w[w.index("function press(ev)"):w.index("// Released:")]
+    assert 'interact("press");' in pr and "return" not in pr and "summary" not in w
+    assert 'interact("key")' in w
     # touch presses come from the touch events (a finger that scrolls cancels its pointer at once)
     assert 'd.addEventListener("pointerdown", function (ev) { if (ev.pointerType !== "touch") press(ev); }, opts);' in w
     assert 'd.addEventListener("touchstart", function (ev) { press(ev); }, opts);' in w
     # a mouse press that becomes a native drag is cancelled with the button still down: held until the drag ends
     assert 'd.addEventListener("pointercancel", function (ev) { if (ev.pointerType === "pen") release("pointercancel"); }, opts);' in w
     assert '["dragend", "drop"].forEach(function (k) { d.addEventListener(k, function () { release(k); }, opts); });' in w
+    assert "interact(" not in js[js.index("C.follow = function"):js.index("// A surface asks to follow")]
 
 
 def test_controller_only_scrolls_never_touches_audio_or_the_highlight():
@@ -126,9 +111,11 @@ def test_backing_turns_it_on_and_karaoke_keeps_its_own_box():
 
 
 def test_practice_melody_no_longer_scrolls_the_page_itself():
-    src = APP[APP.index("def render_abc("):APP.index("def render_notation_metronome(")]
-    assert ".scrollIntoView(" not in src
-    assert "__lsFollow.request('{_pm_follow_id}'" in src
+    import melody_staff_follow as msf
+
+    src = APP[APP.index("def render_abc("):APP.index("def render_notation_metronome(")] + msf._FOLLOW_JS
+    assert ".scrollIntoView(" not in src and "scrollTop" not in src
+    assert "window.top.__lsFollow.request(PM.followId, target" in msf._FOLLOW_JS
 
 
 def test_no_other_page_scroller_was_added():
@@ -147,7 +134,11 @@ def test_no_other_page_scroller_was_added():
     # pass this count by being invisible to it.
     # A fourth: Karaoke's once-per-song set-start request ("karaoke-lyrics"), which puts the
     # countdown and first lyric in front of the singer through this same controller and its hold.
-    assert len(re.findall(r"__lsFollow\.request\(", APP)) == 4
+    # The melody staff's site is in its own module (melody_staff_follow).
+    import melody_staff_follow as msf
+
+    assert len(re.findall(r"__lsFollow\.request\(", APP)) == 3
+    assert len(re.findall(r"__lsFollow\.request\(", msf._FOLLOW_JS)) == 1
     assert 'window.top.__lsFollow.request("karaoke-lyrics", el, {{ why: "karaoke-set-start" }})' in APP
 
 
@@ -183,10 +174,14 @@ def test_an_open_lit_melody_staff_leads_over_the_lead_sheet():
     html = _app().live_follow_along_component_html(b"RIFF", TL, "<div></div>", audio_b64="AA", page_follow=True)
     assert f'id: "lead-sheet", priority: {lpf.LEAD_SHEET_PRIORITY},' in html
     src = APP[APP.index("def render_abc("):APP.index("def render_notation_metronome(")]
-    assert "priority: {_pm_follow_priority}" in src and "FOLLOW_ROLES as _pm_follow_roles" in src
+    import melody_staff_follow as msf
+
+    js = msf._FOLLOW_JS
+    assert "follow_priority=_pm_follow_priority" in src and "FOLLOW_ROLES as _pm_follow_roles" in src
+    assert "priority: PM.followPriority" in js
     # Only an aligned staff registers: the script returns before registering when there is no measure timeline.
-    assert src.index("if (!measureTimeline || !measureTimeline.length) return;") < src.index("function pmRegister()")
-    assert "hasCurrent: () => pmMatched" in src
+    assert js.index("if (!measureTimeline.length) return;") < js.index("function pmRegister()")
+    assert "hasCurrent: function () { return pmMatched" in js
 
 
 def test_original_melody_leads_then_practice_melody_then_the_lead_sheet():
@@ -195,9 +190,8 @@ def test_original_melody_leads_then_practice_melody_then_the_lead_sheet():
     assert lpf.ORIGINAL_MELODY_PRIORITY > lpf.MELODY_PRIORITY > lpf.LEAD_SHEET_PRIORITY
     assert lpf.FOLLOW_ROLES == {"practice-melody": lpf.MELODY_PRIORITY, "original-melody": lpf.ORIGINAL_MELODY_PRIORITY}
     src = APP[APP.index("def render_abc("):APP.index("def render_notation_metronome(")]
-    assert 'def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody"):' in src
-    assert "id: '{_pm_follow_id}', priority: {_pm_follow_priority}," in src
-    assert "__lsFollow.request('{_pm_follow_id}'," in src
+    assert 'def render_abc(abc_text, *, measure_sync=None, follow_role="practice-melody", cycle_keys=None):' in src
+    assert "follow_id=_pm_follow_id, follow_priority=_pm_follow_priority" in src
     # both Original Melody panels (Backing and Practice) register as the Original Melody; the Practice Melody keeps the default
     assert APP.count('follow_role="original-melody")') == 2
     assert 'render_abc(_bk_model["abc"], measure_sync=_bk_msync, follow_role="original-melody")' in APP

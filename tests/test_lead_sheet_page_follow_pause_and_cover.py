@@ -92,7 +92,7 @@ def test_a_catch_up_that_cannot_clear_is_not_repeated_for_ever():
     assert "if (f.n >= CATCHUP_TRIES) { f.gaveUp = true; return false; }" in ca
     # the count starts again when the target is seen clear or the person scrolls
     assert "} else if (!nv) C.futile = null;" in _tick()
-    inter = _between(JS, "function interact(kind)", "function panelToggle(ev)")
+    inter = _between(JS, "function interact(kind)", "function press(ev)")
     assert "C.futile = null; C.keep = null;" in inter
 
 
@@ -169,8 +169,9 @@ def test_only_a_stop_press_while_paused_starts_a_keep_any_other_press_ends_it():
         assert sel in stops
     assert 'b.getAttribute("data-state") !== "stopped"' in stops     # the card's button while it offers Stop
     press = _between(JS, "function press(ev)", "// Released:")
-    assert "if (panelToggle(ev)) { C.keep = null; return; }" in press
-    assert "pressPlace(ev);" in press
+    assert press.index('interact("press");') < press.index("pressPlace(ev);")      # the press itself never ends its own keep
+    release = _between(JS, "function release(kind)", "var SCROLL_KEYS")
+    assert "if (keep) { C.keep = keep;" in release                                # nor does letting the button go
     sel = _between(JS, "var TRANSPORT_SEL = ", "C.keep = null; C.keeps = [];")
     for key in ("st-key-backing_key_cycle_", "st-key-backing_card_transport", "#ls-mini-transport", "#live-stop-btn"):
         assert key in sel

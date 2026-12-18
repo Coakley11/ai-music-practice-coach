@@ -296,8 +296,9 @@ def test_the_highlight_follows_the_media_clock_with_no_estimated_latency():
     kc = (ROOT / "backing_key_cycle.py").read_text(encoding="utf-8")
     j = kc.index("function kcUpdateChordHighlight(force)")
     assert "__bkHeardLatencyOverride" in kc[j:j + 1200]
-    pm = APP[APP.index("      function tick() {{"):]
-    assert "(Date.now() - (pos.ts || 0)) / 1000" in pm[:900]  # the Practice Melody staff is carried forward to now
+    # The melody staff reads the sounding element itself (2026-12-10): no broadcast to carry forward, no latency figure.
+    pm = (ROOT / "melody_staff_follow.py").read_text(encoding="utf-8")
+    assert "Number(el.currentTime)" in pm and "__pmBackingPosition" not in pm and "Latency" not in pm
 
 
 # --- 7. compact Practice Melody ------------------------------------------------------------------------------------

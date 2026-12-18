@@ -54,6 +54,11 @@ class FakeSt:
 
     info = markdown
 
+    def expander(self, *_a, **_kw):          # the exercise is a panel that can be closed (2026-12-10)
+        from contextlib import nullcontext
+
+        return nullcontext()
+
     def button(self, *_a, **_kw):
         return False
 

@@ -62,7 +62,7 @@ def test_both_sections_are_drawn_independently_practice_melody_first():
     assert "_bk_melody_mode" not in APP and "render_melody_mode_selector" not in APP   # no exclusive choice left
     buttons = block.index("_bk_melody_buttons(")
     practice = block.index("if _bk_melodies_on and _pmb_melody is not None:")
-    uploaded = block.index("render_uploaded_references(st, st.session_state)")
+    uploaded = block.index("render_uploaded_references(st, st.session_state, ")
     assert buttons < practice < uploaded
     # The uploaded section is its own `if`, not an `elif` of the Practice Melody.
     assert "elif" not in block[practice:uploaded].split("\n    if _bk_melodies_on:")[-1]
@@ -162,10 +162,9 @@ def test_with_nothing_eligible_a_follow_request_moves_nothing():
     assert "if (!p && C.blocked()) return false;" in req
 
 
-def test_scrolling_a_pdf_leaves_no_hold_behind_when_it_is_why_nothing_follows():
-    tick = JS[JS.index("var timer = top.setInterval("):]
-    assert "if (C.blocked() && !activeProvider()) { C.lastInteraction = 0; C.wasSuspended = false; }" in tick
-    assert tick.index("C.lastInteraction = 0") < tick.index("var s = C.suspended();")
+def test_the_hold_counts_while_an_uploaded_melody_is_open_too():
+    """User, 2026-12-10: three full seconds after ANY interaction, replacing "scrolling a PDF leaves no hold behind"."""
+    assert "C.lastInteraction = 0;" not in JS[JS.index("var timer = top.setInterval("):]
 
 
 def test_the_lead_sheets_own_box_obeys_the_same_rule():

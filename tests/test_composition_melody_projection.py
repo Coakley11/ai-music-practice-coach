@@ -228,7 +228,7 @@ class TestRenderAbcNoteHighlight(unittest.TestCase):
     def test_render_abc_ships_note_chord_and_lyric_highlighting(self) -> None:
         from pathlib import Path
 
-        src = Path("streamlit_music_practice_app.py").read_text(encoding="utf-8")
+        src = "".join(Path(f).read_text(encoding="utf-8") for f in ("streamlit_music_practice_app.py", "melody_staff_follow.py"))
         for needle in ("pm-current-note", "pm-current-chord", "pm-current-lyric", "highlightNote(match, t)", "abcjs-lyric"):
             self.assertIn(needle, src)
 

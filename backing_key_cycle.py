@@ -6197,6 +6197,17 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
     function cancelPendingPlays() {{
       state.playGen = Number(state.playGen || 0) + 1;
     }}
+    // The other Key Cycling buffer stays silent while ``act`` resumes: muted. It is not paused: a muted warm-up of the
+    // next take (how it is decoded ahead) may run on, and the one-audible-take sweep handles anything else.
+    function kcKeepOthersMuted(act) {{
+      try {{
+        ['kc-buf-0', 'kc-buf-1'].forEach((id) => {{
+          const el = parentDoc.getElementById(id);
+          if (!el || el === act) return;
+          try {{ el.muted = true; }} catch (eM) {{}}
+        }});
+      }} catch (eAll) {{}}
+    }}
     // The take the musician is waiting for, which the active element does not hold yet: the key a
     // Previous / Next moved to while the server prepares it ("cold"), or a new take whose start was
     // held by a later Pause. Browser traces 2026-11-17 (390 px, seq390_3 / seq390_11): the silence
@@ -6220,6 +6231,37 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           cycleId: String(state.cycleId || ''), at: Date.now(), why: String(why || ''),
         }};
       }} catch (eSpt) {{}}
+    }}
+    // While a Next / Previous waits for its take, the console says so, and keeps naming the key that sounds
+    // (user, 2026-12-11: "show the requested key as Preparing, but continue displaying the actual sounding key").
+    // Painted from the player's own tick, so a rerun that re-renders the console cannot lose it.
+    function kcPaintPreparing() {{
+      try {{
+        const bar = parentDoc.querySelector('.ui-key-cycle-playbar.kc-console');
+        if (!bar) return;
+        const pt = kcPendingTake();
+        const act = activeAudio();
+        const cur = act ? String(act.getAttribute('data-kc-sounding') || '').trim() : '';
+        const want = (pt && pt.why === 'cold_nav' && pt.key && pt.key !== cur) ? pt.key : '';
+        let note = bar.querySelector('.kc-preparing-note');
+        if (!want) {{ if (note) note.remove(); return; }}
+        const seq = String(bar.getAttribute('data-seq') || '').split(',').map((k) => k.trim());
+        let labs = [];
+        try {{ labs = JSON.parse(bar.getAttribute('data-kc-labels') || '[]'); }} catch (eJ) {{ labs = []; }}
+        const label = (k) => {{ const i = seq.indexOf(k); return (i >= 0 && labs[i]) ? String(labs[i]) : k; }};
+        const playing = !!(act && !act.paused && !act.ended);
+        const text = 'Preparing ' + label(want) + '…' + (playing && cur ? ' ' + label(cur) + ' plays until it is ready.' : '');
+        if (!note) {{
+          note = parentDoc.createElement('div');
+          note.className = 'kc-console-note kc-preparing-note';
+          note.setAttribute('role', 'status');
+          note.setAttribute('aria-live', 'polite');
+          note.setAttribute('data-kc-preparing', want);
+          bar.appendChild(note);
+        }}
+        if (note.getAttribute('data-kc-preparing') !== want) note.setAttribute('data-kc-preparing', want);
+        if (note.textContent !== text) note.textContent = text;
+      }} catch (ePp) {{}}
     }}
     function kcClearPendingTake() {{
       try {{ if (parentWin.__kcPendingTake) parentWin.__kcPendingTake = null; }} catch (eCpt) {{}}
@@ -6272,6 +6314,30 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }}, {{ once: true }});
       }} catch (e) {{}}
     }}
+    // Silence a Key Cycling element that is not the take the musician hears: no autoplay, paused, muted. Never the
+    // active buffer, and never the element a Next / Previous still in flight is starting (it unmutes it itself).
+    function kcQuietPrepared(el, why) {{
+      try {{
+        if (!el || el === activeAudio()) return false;
+        try {{
+          if (el === parentWin.__kcNavOwnerEl && typeof parentWin.__kcNavPending === 'function'
+              && parentWin.__kcNavPending()) return false;
+        }} catch (eOw) {{}}
+        const wasAudible = !el.paused && !el.ended && !el.muted && Number(el.volume || 0) > 0.01;
+        el.autoplay = false;
+        if (el.hasAttribute('autoplay')) el.removeAttribute('autoplay');
+        if (!el.paused) {{ try {{ el.pause(); }} catch (eP) {{}} }}
+        el.muted = true;
+        if (wasAudible) {{
+          try {{
+            parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
+            parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'stray_take_silenced', why: String(why || ''), id: el.id,
+              key: String(el.getAttribute('data-kc-sounding') || ''), at: Number(el.currentTime || 0) }});
+          }} catch (eD) {{}}
+        }}
+        return wasAudible;
+      }} catch (e) {{ return false; }}
+    }}
     function armIdleFromUrl(el, url, sounding, role) {{
       if (!el || !url) return;
       // A take another key owns is never labelled as this key (Ab's take once
@@ -6283,6 +6349,11 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
       // load()/src change on a previously-ended buffer can re-fire `ended`.
       // Preload must never count as a pass completion.
       try {{ el.__kcIgnoreEndedUntil = kcNow() + 4000; }} catch (e0) {{}}
+      // A take that is being prepared never sounds. An element that once played keeps the autoplay and unmute it
+      // was given then (play retry, kick, handoff); after the id swap it lives on as kc-prep-* / kc-park-*, and the
+      // load() below made the browser start it by itself: the next key from 0:00 at full volume over the sounding
+      // one, 9-15 s after a press, no play() call (cloud traces 2026-12-10, both trees, 19 of 19 overlaps).
+      kcQuietPrepared(el, 'arm');
       if (el.getAttribute('src') !== url && el.src !== url) {{
         el.src = url;
         try {{ el.load(); }} catch (e) {{}}
@@ -7669,13 +7740,14 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         const act = activeAudio();
         let t = act ? Number(act.currentTime || 0) : 0;
         try {{
-          // What is heard, not the media clock (the lead sheet's own follower measures the device latency).
-          // Same rule as the lead sheet's follower: an override, else an adopted estimate, else nothing.
+          // The audio element's own clock, as the lead sheet's follower reads it since 2026-11-27 (it already counts
+          // the output device's delay). This still subtracted the retired estimate when a page had one, so the two
+          // charts could light different chords. Only the diagnosis override shifts it, the same in both.
           const w = window.top || parentWin;
           const ov = Number(w.__bkHeardLatencyOverride);
-          const lat = (w.__bkHeardLatencyOverride != null && isFinite(ov) && ov >= 0) ? Math.min(ov, 0.5)
-            : Math.min(Number(w.__bkHeardLatency) || 0, 0.35);
-          if (act && !act.paused && isFinite(lat) && lat > 0) t = Math.max(0, t - lat);
+          if (act && !act.paused && w.__bkHeardLatencyOverride != null && isFinite(ov) && ov > 0) {{
+            t = Math.max(0, t - Math.min(ov, 0.5));
+          }}
         }} catch (eLat) {{}}
         try {{
           if ((!act || act.paused) && parentWin.__kcFollowForceTime != null
@@ -7791,6 +7863,12 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
     function kcScrollChartCell(cell, scope) {{
       try {{
         if (!cell) return;
+        // The musician's hand wins inside the chart too (user, 2026-12-10): the same hold as the page, from the one
+        // controller. This box was scrolled at every chord, whatever the musician was doing.
+        try {{
+          const ctl = (window.top || parentWin).__lsFollow;
+          if (ctl && ctl.suspended && ctl.suspended()) return;
+        }} catch (eHold) {{}}
         const doc = (cell.ownerDocument || parentDoc);
         const win = doc.defaultView || parentWin;
         const chartRoot = cell.closest('#kc-lead-sheet-host')
@@ -8500,20 +8578,20 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
             || parentDoc.getElementById('kc-buf-1');
         }} catch (eA) {{ act = null; }}
       }}
-      try {{
-        ['kc-buf-0', 'kc-buf-1'].forEach((id) => {{
-          const el = parentDoc.getElementById(id);
-          if (!el) return;
-          try {{ el.muted = false; el.volume = 1; }} catch (eU0) {{}}
-        }});
-      }} catch (eUmAll) {{}}
+      // Only the take that plays is unmuted (as the console Resume does).
+      if (act) kcKeepOthersMuted(act);
       if (act) {{
         try {{ act.pause(); }} catch (eP) {{}}
         try {{ act.muted = false; act.volume = 1; }} catch (eUm) {{}}
         try {{ restartChordFollow(t); }} catch (eR) {{}}
         const myGen = state.playGen;
+        // Once the take plays from t it is left alone: the follow-up kicks (0.25 / 0.6 / 1.2 / 2 s) re-seeked it to
+        // t whenever it had moved 0.35 s on -- the first half second played three times (page test 2026-12-11).
+        let startedAtT = false;
+        try {{ act.addEventListener('playing', () => {{ startedAtT = true; }}, {{ once: true }}); }} catch (eSt) {{}}
         const kick = () => {{
           if (!state.enabled || myGen !== state.playGen) return;
+          if (startedAtT && !act.paused) return;
           try {{
             state.userPaused = false;
             parentWin.sessionStorage.setItem('kc_user_paused', '0');
@@ -8521,7 +8599,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           }} catch (eClr2) {{}}
           try {{ act.muted = false; act.volume = 1; }} catch (eU2) {{}}
           try {{
-            if (Math.abs(Number(act.currentTime || 0) - t) > 0.35) {{
+            if (!startedAtT && Math.abs(Number(act.currentTime || 0) - t) > 0.35) {{
               act.currentTime = t;
             }}
           }} catch (eSeek) {{}}
@@ -8574,6 +8652,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         window.setTimeout(kick, 1200);
         window.setTimeout(kick, 2000);
         window.setTimeout(() => {{
+          if (!state.enabled || myGen !== state.playGen) return;   // a Pause / Stop since: it stays
           try {{
             act.muted = false; act.volume = 1;
             if (act.paused) {{
@@ -8584,6 +8663,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           }} catch (eLate) {{}}
         }}, 400);
         window.setTimeout(() => {{
+          if (!state.enabled || myGen !== state.playGen) return;   // a Pause / Stop since: it stays
           try {{
             act.muted = false; act.volume = 1;
             if (act.paused) {{
@@ -8750,14 +8830,10 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
       try {{ parentWin.__kcTransportPaused = false; }} catch (eTP) {{}}
       try {{ parentWin.__kcHadAudible = true; }} catch (eHad) {{}}
       try {{ state._silentSince = 0; }} catch (eSil) {{}}
-      // Unmute both buffers before selecting active — Pause mutes idle+active.
-      try {{
-        ['kc-buf-0', 'kc-buf-1'].forEach((id) => {{
-          const el = parentDoc.getElementById(id);
-          if (!el) return;
-          try {{ el.muted = false; el.volume = 1; }} catch (eU) {{}}
-        }});
-      }} catch (eUmAll) {{}}
+      // Only the take that resumes is unmuted (below, once chosen). Unmuting both buffers made the idle one -- the
+      // next key, which Pause also moved to the held time -- audible whenever its muted warm-up was running: both
+      // keys at once at the held place, and the page could then take the next key for the one heard (Resume
+      // "continued in the next key", cloud 2026-12-10; page test 2026-12-11: Gm+Cm at 3.4 s on Dev).
       let act = activeAudio();
       if (!act) {{
         try {{
@@ -8770,6 +8846,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }} catch (eFb) {{ act = null; }}
       }}
       if (!act) return;
+      kcKeepOthersMuted(act);
       // A take the musician is waiting for (a cold Previous / Next, or a start a Pause held):
       // Resume plays that key from its start. The active element still holds the key that was
       // left, and un-pausing it played that key (trace seq390_11). Not named by the server yet:
@@ -9399,19 +9476,29 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }};
         noteAudioResp('key', parentWin.__kcLastSwitch);
         if (navSeq) {{
-          // No prepared take for the target. The old key must not keep sounding
-          // under a page that is about to show the new one: silence it and let
-          // Python prepare the target, which it then starts from the first chord.
+          // No prepared take for the target. Python prepares it and starts it from the first chord. Until then
+          // the key that sounds keeps sounding (user, 2026-12-11: "KEEP THE OLD KEY PLAYING until the new key is
+          // ready ... do not abruptly silence the music just because preparation is incomplete"); the page keeps
+          // showing that key and marks the requested one as preparing (kcPaintPreparing). It used to silence
+          // everything here: 10-17 s of silence after a press on a cold key (cloud and laptop runs 2026-12-10/11).
           if (navStale()) return false;
-          // Retries and kicks queued for the old take die with it (one restarted it 0.8 s
-          // later in runs seqfix_3 / seqfix_6, which ended the wait below).
+          // Retries and kicks queued for any take die here (one restarted a silenced take 0.8 s later in runs
+          // seqfix_3 / seqfix_6); the take that sounds needs none.
           cancelPendingPlays();
+          const keep = (() => {{
+            const a = activeAudio();
+            return (a && !a.paused && !a.ended && !stayPaused) ? a : null;
+          }})();
           try {{
-            parentDoc.querySelectorAll('audio[id^="kc-"]').forEach((a) => {{ try {{ a.pause(); }} catch (eP0) {{}} }});
+            parentDoc.querySelectorAll('audio[id^="kc-"]').forEach((a) => {{
+              if (a === keep) return;
+              try {{ a.pause(); }} catch (eP0) {{}}
+            }});
           }} catch (eSil0) {{}}
-          // The musician now waits for this key: that silence is not a Pause, and a Resume plays
-          // this key, not the one just silenced (see kcPendingTake).
+          // The musician now waits for this key: a Resume plays this key (see kcPendingTake), and the old take's
+          // natural end does not move the cycle on (onEnded).
           kcSetPendingTake(target, '', navSeq, 'cold_nav');
+          kcPaintPreparing();
           kcNavAck(target, audible, navSeq, true, stayPaused);
           return true;
         }}
@@ -9425,6 +9512,8 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           idle.removeAttribute('id');
           el.id = idleId;
           idle.id = prepId;
+          // The old idle buffer becomes a preparation slot: it keeps no autoplay / unmute from its buffer days.
+          kcQuietPrepared(idle, 'swap');
         }}
       }}
       // Do NOT pause the audible buffer until the target is actually playing —
@@ -9946,6 +10035,17 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
                 try {{ el.muted = true; el.volume = 0; }} catch (eM) {{}}
               }}
             }});
+            // The same for preparation / parked takes: one of them sounding while the active take sounds is two
+            // backing takes at once (the stray next key, cloud 2026-12-10). The active take is the one heard; a
+            // Next / Previous still starting its own element is left to finish (kcQuietPrepared skips it).
+            try {{
+              const actAudible = !!(act && !act.paused && !act.ended && !act.muted && Number(act.volume || 0) > 0.01);
+              if (actAudible) {{
+                parentDoc.querySelectorAll('audio[id^="kc-prep-"], audio[id^="kc-park-"]').forEach((p) => {{
+                  if (p && !p.paused && !p.muted && Number(p.volume || 0) > 0.01) kcQuietPrepared(p, 'tick');
+                }});
+              }}
+            }} catch (ePrep) {{}}
           }}
           // Lead-sheet iframe must not double the audible mix while cycling owns audio.
           // Muted preload elements are left alone; only unmuted playing audio is stopped.
@@ -10784,6 +10884,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
               parentWin.__kcPinTransportRow();
             }}
             enforceAudibleSurfaces();
+            kcPaintPreparing();
             // Key Cycling Stop retry (see __kcOnTransportClick).
             if (parentWin.__kcStopWanted) {{
               const consoleUp = !!parentDoc.querySelector('.ui-key-cycle-playbar.kc-console');
@@ -10940,7 +11041,11 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
       const fromKey = String(parentWin.__kcLastSounding || '');
       let sounding = String(state.nextSounding || '');
       let chartHtml = String(state.nextChartHtml || '');
-      let nextTl = Array.isArray(state.nextFollowTimeline) ? state.nextFollowTimeline : [];
+      // The prepared chord timeline is used only for the key it was made for (checked below, once the incoming
+      // key is known). The next key is re-pointed in many places and its timeline in a few: after a Pause /
+      // Resume or rapid presses the two parted, and the swap stored one key's chords under another (cloud
+      // 2026-12-10: F#m chords on the Lead Sheet while Fm played; Bbm / C#m chords under Ebm, a whole pass).
+      let nextTl = [];
       try {{
         const idleEl = idle || idleAudio();
         if (!sounding && idleEl) {{
@@ -10966,6 +11071,16 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
               && parentWin.__kcChartByKey[String(sounding)];
             if (mapped && String(mapped).trim()) chartHtml = String(mapped).trim();
           }} catch (eCh) {{ chartHtml = ''; }}
+        }}
+        const tlKey = String(state.nextFollowTimelineKey || '').trim();
+        if (sounding && Array.isArray(state.nextFollowTimeline) && state.nextFollowTimeline.length) {{
+          if (tlKey === String(sounding).trim()) nextTl = state.nextFollowTimeline;
+          else {{
+            try {{
+              parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
+              parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'next_timeline_refused', sounding: String(sounding), timelineKey: tlKey }});
+            }} catch (eTd) {{}}
+          }}
         }}
         if ((!nextTl || !nextTl.length) && sounding && parentWin.__kcTimelineByKey) {{
           const cached = parentWin.__kcTimelineByKey[String(sounding)];
@@ -11269,10 +11384,11 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           // clock under a new chart after settings Play.
           if ((!tl || !tl.length) && prevSounding && prevSounding !== key) {{
             try {{
-              const prevTl = (parentWin.__kcTimelineByKey && parentWin.__kcTimelineByKey[prevSounding])
-                || parentWin.__kcFollowTimeline
-                || state.currentFollowTimeline
-                || [];
+              // Only the timeline stored under the previous key itself. The page's current follow timeline is not
+              // known to be that key's: after a Next whose key had no timeline yet it still held the key before,
+              // and transposing it by the previous key's distance stored Dm's chords as Gm's (page test, 2026-12-11).
+              // With nothing for the previous key the new key waits for its own timeline (no chords, never wrong ones).
+              const prevTl = (parentWin.__kcTimelineByKey && parentWin.__kcTimelineByKey[prevSounding]) || [];
               const fpMap = parentWin.__kcArrangeFpByKey || {{}};
               const prevCmd = parentWin.__kcLastCmd || {{}};
               const prevFp = fpMap[prevSounding]
@@ -11425,10 +11541,11 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           // just adopted (reusing nextTl left Am labels under the Gm pass).
           try {{
             state.nextFollowTimeline = [];
+            state.nextFollowTimelineKey = '';
             const fk = String(followKey || state.nextSounding || '').trim();
             if (fk && parentWin.__kcTimelineByKey) {{
               const ftl = parentWin.__kcTimelineByKey[fk];
-              if (Array.isArray(ftl) && ftl.length) state.nextFollowTimeline = ftl;
+              if (Array.isArray(ftl) && ftl.length) {{ state.nextFollowTimeline = ftl; state.nextFollowTimelineKey = fk; }}
             }}
           }} catch (eNxt) {{}}
         }} catch (eTl) {{}}
@@ -12111,6 +12228,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         state.aheadUrl = '';
         state.aheadSounding = '';
         state.nextFollowTimeline = [];
+        state.nextFollowTimelineKey = '';
         const idle = idleAudio();
         if (idle) {{
           try {{ idle.pause(); }} catch (eP) {{}}
@@ -12208,6 +12326,19 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
         }} catch (e) {{}}
         return;
       }}
+      // A Next / Previous is waiting for its take while the old key played on: the old key's end moves nothing.
+      // The musician asked for that key; the natural next key (or the end of the cycle) would undo the press.
+      // Quiet until the server starts the requested take (no extra loop of the old key either).
+      try {{
+        const ptE = kcPendingTake();
+        const actP = activeAudio();
+        const curP = actP ? String(actP.getAttribute('data-kc-sounding') || '').trim() : '';
+        if (ptE && ptE.why === 'cold_nav' && ptE.key && ptE.key !== curP) {{
+          parentWin.__kcPlayDiag = parentWin.__kcPlayDiag || [];
+          parentWin.__kcPlayDiag.push({{ t: kcNow(), ev: 'onEnded_waits_for_requested_key', from: curP, want: ptE.key }});
+          return;
+        }}
+      }} catch (ePt) {{}}
       // Final key: never seamless-swap to the wrap neighbor (first key).
       if (isAtFinalCycleKey()) {{
         state._onEndedGate = true;
@@ -13522,6 +13653,7 @@ def cycle_persistent_player_bridge_html(*, cmd_json: str) -> str:
           if (cmd.nextChartHtml) state.nextChartHtml = String(cmd.nextChartHtml);
           if (Array.isArray(cmd.nextFollowTimeline) && cmd.nextFollowTimeline.length) {{
             state.nextFollowTimeline = cmd.nextFollowTimeline;
+            state.nextFollowTimelineKey = String(cmd.nextSounding || '').trim();
             try {{
               parentWin.__kcTimelineByKey = parentWin.__kcTimelineByKey || {{}};
               parentWin.__kcTimelineByKey[String(cmd.nextSounding || '')] = cmd.nextFollowTimeline;

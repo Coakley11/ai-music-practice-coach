@@ -587,24 +587,25 @@ def _reference_title(row: Mapping[str, Any]) -> str:
     return "Reference"
 
 
-def render_uploaded_references(st: Any, session: Any) -> int:
+def render_uploaded_references(st: Any, session: Any, *, timeline: Any = None, loops: Any = 1) -> int:
     """The My Uploaded Melodies section (only while it is open): pick any of the song's saved references, one
     collapsible panel each (closed, except the ones just sent here with Practice's "Open on Backing Page"), and Hide
     to close the section (the choice is kept). Returns how many panels are drawn. Read by hand only: no
-    highlighting, no page following."""
+    highlighting, no page following. Each panel carries the shared Backing controls (``panel_transport``); ``timeline`` and
+    ``loops`` only tell it where the loops of the take start."""
     if not uploaded_section_open(session):
         return 0
     if not melody_controls_eligibility(session)[1]:
         return 0  # not offered for this Backing source: hidden, and still open for the song that has them
     with st.container(border=True, key="bk_uploaded_section"):
         st.markdown(f"**{mode_button_label(MODE_UPLOADED)}**")
-        drawn = _render_uploaded_references_body(st, session)
+        drawn = _render_uploaded_references_body(st, session, timeline=timeline, loops=loops)
         st.button("Hide My Uploaded Melodies", key=HIDE_UPLOADED_BUTTON_KEY,
                   on_click=set_uploaded_section_open, args=(session, False))
     return drawn
 
 
-def _render_uploaded_references_body(st: Any, session: Any) -> int:
+def _render_uploaded_references_body(st: Any, session: Any, *, timeline: Any = None, loops: Any = 1) -> int:
     try:
         from song_document_catalog import active_song_owner, documents_for_owner
         from song_document_panel import render_song_document_reference
@@ -640,5 +641,8 @@ def _render_uploaded_references_body(st: Any, session: Any) -> int:
         row = by_id[did]
         label = _icon_label(MODE_ICON_CONCEPTS[MODE_UPLOADED], _reference_title(row))
         with st.expander(label, expanded=did in opened, key=uploaded_panel_key(did)):
+            from panel_transport import render_panel_transport
+
+            render_panel_transport(st, "Uploaded Melody", slot=f"uploaded_{_slug(did)}", timeline=timeline, loops=loops)
             render_song_document_reference(st, row, namespace="bk_upref_doc_")
     return len(picked)
