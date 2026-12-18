@@ -243,8 +243,12 @@ class UnsavedWorkIsAskedAboutFirst(unittest.TestCase):
         state, _ = self._switched()
         st = FakeSt()
         self.assertTrue(ctx.render_entry_prompt(st, state))
-        self.assertEqual([b["label"] for b in st.buttons],
-                         ["💾 Save and start new", "Start new without saving", "Cancel"])
+        labels = [b["label"] for b in st.buttons]
+        # 12-17: each button names the project it saves / leaves and the song it opens.
+        self.assertTrue(labels[0].startswith("\U0001F4BE Save I'll Remember April & open "), labels[0])
+        self.assertTrue(labels[1].startswith("\U0001F4C4 Open ") and labels[1].endswith(" without saving changes"), labels[1])
+        self.assertEqual(labels[2], "\u21A9\uFE0F Return to I'll Remember April")
+        self.assertNotIn("Cancel", " ".join(labels))
         for b in st.buttons:
             self.assertIs(b["on_click"], ctx.resolve_entry_choice)
             self.assertTrue(b["use_container_width"])

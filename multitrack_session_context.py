@@ -1297,22 +1297,47 @@ def describe_entry_prompt(ss: Any) -> dict[str, Any]:
         message = (f"You are now on {now}, so Multitrack starts a new recording. "
                    "What would you like to do?")
         cancel_help = "Keeps the previous recording exactly as it is and leaves Multitrack."
+    # 12-17 owner: every button says WHAT it saves, WHERE it goes and what it leaves alone.
+    prev_song = song or "your previous song"
+    prev_words = prev_song + (f" in {words}" if words else "")
+    prev_name = project or prev_song
+    saved_before = bool(project)
+    dest_words = (new_song + (f" in {_text(new_words)}" if new_words else "")) if not on_key else (
+        f"{song or 'this song'} in {_text(new_words) or 'the new key'}")
+    dest_short = new_song if not on_key else f"{_text(new_words) or 'the new key'}"
+    status = ("Unsaved changes" if _text(record.get("state")) == "loaded_with_changes" or not saved_before
+              else "Saved project")
+    labels = {
+        CHOICE_SAVE_AND_START_NEW: f"\U0001F4BE Save {prev_name} & open {dest_short}",
+        CHOICE_START_NEW_WITHOUT_SAVING: f"\U0001F4C4 Open {dest_short} without saving changes",
+        CHOICE_CANCEL: f"\u21A9\uFE0F Return to {prev_name}",
+    }
+    save_help = (
+        f"Saves the latest changes, including any newly recorded instruments, to your existing project "
+        f"“{project}”, then opens a clean {dest_words} project."
+        if saved_before else
+        f"Saves {prev_words} as a new project (it has not been saved before), then opens a clean {dest_words} project."
+    )
+    discard_help = (
+        f"Throws away only the unsaved changes to {prev_name} and opens a clean {dest_words} project. "
+        + (f"The version of “{project}” you saved earlier stays exactly as it is." if saved_before
+           else "Nothing of it has been saved, so these recordings will be gone.")
+    )
+    return_help = (f"Stays on {prev_words}: nothing is switched, and every recording and unsaved change you have "
+                   "now is kept. " + (cancel_help if on_key else ""))
     return {
         "heading": heading,
-        "message": message,
+        "message": message + f"\n\n**Now:** {prev_name} · {prev_words} · {status}.  \n**Going to:** {dest_words}.",
+        "labels": labels,
         "project_name": project,
         "error": _text(record.get("error")),
         "token": _text(record.get("token")),
         "kind": _text(record.get("kind")) or KIND_ENTRY,
         "choices": list(CHOICES),
         "help": {
-            CHOICE_SAVE_AND_START_NEW: (
-                "Saves the previous recording under its own song and key, then starts a new "
-                "recording. If saving does not work, nothing is changed."),
-            CHOICE_START_NEW_WITHOUT_SAVING: (
-                "Starts a new recording without keeping the unsaved changes. "
-                "Projects you already saved are not touched."),
-            CHOICE_CANCEL: cancel_help,
+            CHOICE_SAVE_AND_START_NEW: save_help + " If saving does not work, nothing is changed.",
+            CHOICE_START_NEW_WITHOUT_SAVING: discard_help,
+            CHOICE_CANCEL: return_help,
         },
     }
 
@@ -1345,7 +1370,7 @@ def render_entry_prompt(st_obj: Any, ss: Any) -> bool:
             st_obj.error(prompt["error"])
         for choice in prompt["choices"]:
             st_obj.button(
-                _button_label(choice),
+                (prompt.get("labels") or {}).get(choice) or _button_label(choice),
                 key=f"mt_sessctx_{choice.replace(' ', '_').lower()}_{token}",
                 type="primary" if choice == CHOICE_SAVE_AND_START_NEW else "secondary",
                 use_container_width=True,
