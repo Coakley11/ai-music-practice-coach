@@ -5,27 +5,16 @@ from typing import Any
 
 
 def current_groove(session: Any, ctx: Any) -> str:
-    from song_visit_groove import enabled, active_groove
-    if enabled(session):
-        return active_groove(session)
-    from backing_track_state import own_settings_record
+    """The Feel Coaching shows: the active song's own (this visit's choice, else the song's default), else its style."""
+    from song_visit_groove import active_groove, enabled
     from song_coach_player import song_style
+
+    if enabled(session):
+        return active_groove(session) or song_style(session, ctx)
+    from backing_track_state import own_settings_record  # before the song's first stamp: the settings record, as before
+
     record = own_settings_record(session)
-    if record:
-        return str(record.get("backing_groove_style") or "Auto")
-    # The legacy full-app scope handoff can persist the same canonical settings
-    # without source_owner. Accept only a proven edit for the current owner,
-    # with agreement between the shared record and its projected control.
-    from backing_track_state import backing_state_owner, BACKING_USER_EDIT_OWNER_KEY, BACKING_STATE_KEY, BACKING_STATE_OWNER_FIELD
-    owner = backing_state_owner(session)
-    raw = session.get(BACKING_STATE_KEY)
-    receipt = session.get("_song_coach_groove_edit_context")
-    context_match = receipt == (str(ctx.identity), str(ctx.fingerprint)) if ctx is not None else False
-    if owner and (session.get(BACKING_USER_EDIT_OWNER_KEY) == owner or context_match) and isinstance(raw, dict):
-        value = raw.get("backing_groove_style")
-        if raw.get(BACKING_STATE_OWNER_FIELD) in (None, "", owner) and value and session.get("backing_groove_style") == value:
-            return str(value)
-    return song_style(session, ctx)
+    return str(record.get("backing_groove_style") or "Auto") if record else song_style(session, ctx)
 
 
 def effective_groove(session: Any, ctx: Any) -> str:
@@ -48,7 +37,8 @@ def change_groove(session: Any, value: str, ctx: Any = None) -> None:
     from song_visit_groove import enabled, note_groove
     from song_visit_bpm import backing_plays_the_active_song
     if enabled(session):
-        note_groove(session, value, active_song_edit=True)
+        if not note_groove(session, value, active_song_edit=True):
+            raise ValueError("Choose an active song before changing its Feel.")
         if not backing_plays_the_active_song(session):
             return  # A separate Mission/Jam arrangement is not the active song.
     owner = backing_state_owner(session)
@@ -71,10 +61,6 @@ def change_groove(session: Any, value: str, ctx: Any = None) -> None:
         capture_backing_play_session_overrides(session, groove=value, skip_bpm=True)
     from backing_track_state import project_own_settings_onto_controls
     project_own_settings_onto_controls(session, fields=("groove",))
-    if ctx is not None:
-        # Evidence of a real edit, not a second copy of the playback setting.
-        # The legacy handoff clears its edit-owner marker as well as source_owner.
-        session["_song_coach_groove_edit_context"] = (str(ctx.identity), str(ctx.fingerprint))
 
 
 def current_tempo(session, default=100):

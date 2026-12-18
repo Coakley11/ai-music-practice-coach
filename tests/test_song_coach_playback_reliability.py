@@ -84,7 +84,8 @@ def test_new_visit_does_not_borrow_previous_backing_tempo(monkeypatch):
     import song_visit_bpm as bpm
     monkeypatch.setattr(bpm,"backing_plays_the_active_song",lambda s:True)
     monkeypatch.setattr(bpm,"active_song_own_bpm",lambda s,default=0:82)
-    s={"_active_song_activation_epoch":12,"_backing_settings_activation_epoch":11,"backing_track_bpm":97}
+    monkeypatch.setattr(bpm,"active_song_is_editable",lambda s:True)
+    s={"_active_song_activation_identity":"Autumn Leaves","_active_song_activation_epoch":12,"_backing_settings_activation_epoch":11,"backing_track_bpm":97}
     assert bpm.practice_tempo(s,97)==82
     assert bpm.note_song_visit_bpm(s,112)
     assert bpm.practice_tempo(s,97)==112

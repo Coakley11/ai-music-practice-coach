@@ -22,7 +22,7 @@ def test_repeated_edits_preserve_separate_workflow_and_saved_audio(monkeypatch):
     for delta,expected in [(5,105),(5,110),(-5,105),(-5,100),(5,105)]:
         adjust_tempo(s,delta,on_backing_change=lambda:pytest.fail('Separate workflow transport was changed'))
         assert current_bpm(s)==expected
-        assert s['_song_visit_bpm']=={'epoch':7,'bpm':expected}
+        assert {k:v for k,v in s['_song_visit_bpm'].items() if k!='song'}=={'epoch':7,'bpm':expected}  # the canonical record also names the song
     for key in ('uploaded_audio','multitrack_project_tempo','bpm_by_source','backing_track_bpm'):
         assert s[key]==untouched[key]
     # Refresh restores the existing visit; a new activation ignores that choice.

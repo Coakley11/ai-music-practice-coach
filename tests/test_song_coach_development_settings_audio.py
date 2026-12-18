@@ -73,25 +73,5 @@ def test_audio_bounds_are_checked_before_rendering(monkeypatch):
     render.assert_not_called()
 
 
-def test_legacy_scope_handoff_keeps_proven_current_owner_groove(monkeypatch):
-    import backing_track_state as bts
-    monkeypatch.setattr(bts,"backing_state_owner",lambda s:"catalog|autumn")
-    session={bts.BACKING_STATE_KEY:{"backing_groove_style":"Bossa nova"},
-        bts.BACKING_USER_EDIT_OWNER_KEY:"catalog|autumn", "backing_groove_style":"Bossa nova"}
-    assert current_groove(session,context()) == "Bossa nova"
-    session[bts.BACKING_STATE_KEY][bts.BACKING_STATE_OWNER_FIELD]="catalog|other"
-    assert current_groove(session,context()) != "Bossa nova"
-    session[bts.BACKING_STATE_KEY].pop(bts.BACKING_STATE_OWNER_FIELD)
-    session[bts.BACKING_USER_EDIT_OWNER_KEY]="catalog|other"
-    assert current_groove(session,context()) != "Bossa nova"
-
-
-def test_coaching_edit_receipt_survives_legacy_marker_cleanup(monkeypatch):
-    import backing_track_state as bts
-    monkeypatch.setattr(bts,"backing_state_owner",lambda s:"catalog|autumn")
-    ctx=context()
-    session={bts.BACKING_STATE_KEY:{"backing_groove_style":"Funk groove"},
-        "backing_groove_style":"Funk groove", "_song_coach_groove_edit_context":(str(ctx.identity),str(ctx.fingerprint))}
-    assert current_groove(session,ctx)=="Funk groove"
-    session["_song_coach_groove_edit_context"]=("other",str(ctx.fingerprint))
-    assert current_groove(session,ctx)!="Funk groove"
+# The legacy-handoff / coaching-edit receipt tests were removed with the receipt: the visit record (song_visit_groove) is the one
+# authority for the Feel (see test_song_coach_visit_groove).

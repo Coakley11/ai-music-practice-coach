@@ -7,6 +7,9 @@ from active_song_transition import ACTIVE_SONG_ACTIVATION_EPOCH_KEY as EPOCH, AC
 def visit(monkeypatch):
     import song_visit_bpm
     monkeypatch.setattr(song_visit_bpm, "backing_plays_the_active_song", lambda s: not s.get("workflow"))
+    monkeypatch.setattr(svg, "backing_plays_the_active_song", lambda s: not s.get("workflow"))  # imported by name
+    monkeypatch.setattr(song_visit_bpm, "active_song_is_editable", lambda s: True)  # an active song exists in these sessions
+    monkeypatch.setattr(svg, "active_song_is_editable", lambda s: True)
     monkeypatch.setattr(svg, "original_groove", lambda s: "Jazz swing" if s[ID] == "Autumn Leaves" else "Pop groove")
     return {ID:"Autumn Leaves", EPOCH:1}
 
@@ -39,6 +42,7 @@ def test_actual_backing_edit_reaches_both_views(visit,monkeypatch):
     monkeypatch.setattr(bts,"backing_state_owner",lambda s:"catalog|autumn")
     bts.note_backing_edit_fields(visit,"backing_groove_style")
     bts.write_canonical_backing_state(visit,{"backing_groove_style":"Pop groove","backing_track_bpm":112},reason="backing_edit")
+    svg.note_groove(visit,"Pop groove")  # the Backing Feel widget's callback records the visit's choice (canonical architecture)
     assert current_groove(visit,None)=="Pop groove"
     assert bts.own_settings_record(visit)["backing_groove_style"]=="Pop groove"
     visit["backing_groove_style"]="Jazz swing"
