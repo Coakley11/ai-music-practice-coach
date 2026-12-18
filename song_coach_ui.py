@@ -229,17 +229,34 @@ def on_selection_change(session: Any, ctx: Any) -> None:
     sec = find_section(ctx, section_id)
     if sec is None:
         return
+    from song_coach_form import minimum_passage, section_minimum
+    level = str(session.get(W_LEVEL) or rec.state.draft.level)
+    if level != str(session.get("level") or "Intermediate"):
+        from song_coach_settings import canonical_level_changed
+        canonical_level_changed(session, W_LEVEL)
+    minimum = section_minimum(level, sec.bar_count)
+    if section_id == "song-form" and level == "Advanced":
+        from song_coach_form import passage_allowed
+        if passage_allowed(_bar(session.get(W_FROM)) or 1, _bar(session.get(W_TO)) or 1, level, ctx):
+            minimum = (_bar(session.get(W_TO)) or 1)-(_bar(session.get(W_FROM)) or 1)+1
+    if sec.bar_count < minimum:
+        from song_coach_scope import coach_sections
+        sec = next((s for s in coach_sections(ctx) if s.bar_count >= section_minimum(level, s.bar_count)), None)
+        if sec is None:
+            _flash(session, f"{level} needs a section of at least {minimum} bars.")
+            return
+        section_id = sec.section_id
     old = rec.state.draft
     start, end = _bar(session.get(W_FROM)), _bar(session.get(W_TO))
     if section_id != old.section_id or start is None or end is None:
-        start, end = suggested_ranges(sec)[0]
+        start, end = suggested_ranges(sec, level=level)[0]
     else:
         start, end = max(1, min(start, sec.bar_count)), max(1, min(end, sec.bar_count))
         if end < start:  # "From" moved past "To": keep the previous length from the new start
             end = min(sec.bar_count, start + max(0, old.end_bar - old.start_bar))
-        if end - start + 1 > MAX_SCOPE_BARS:
-            end = start + MAX_SCOPE_BARS - 1
-            _flash(session, f"Choose at most {MAX_SCOPE_BARS} bars at a time — your range was shortened to bars {start}–{end}.")
+    if end - start + 1 < minimum:
+        start = min(start, sec.bar_count - minimum + 1)
+        end = start + minimum - 1
     session[W_FROM], session[W_TO] = start, end
     state = with_draft(
         rec.state, section_id=section_id, start_bar=start, end_bar=end,
@@ -395,30 +412,44 @@ def _render_selectors(st: Any, session: Any, ctx: Any, rec: Reconciled) -> None:
     from song_coach_plan import FOCUS_LABELS, FOCUSES, LEVELS
     from song_coach_scope import coach_sections, find_section, suggested_ranges
 
-    sections = coach_sections(ctx)
-    labels = {
-        s.section_id: f"{s.label} · {s.bar_count} bar{'s' if s.bar_count != 1 else ''}" + (f" · plays {s.occurrences}×" if s.occurrences > 1 else "")
-        for s in sections
-    }
+    from song_coach_form import minimum_passage, section_minimum
     _seed_widgets(session, rec.state, ctx)
     cb = {"on_change": on_selection_change, "args": (session, ctx)}
-    st.markdown('<p class="ui-creative-section-label">What to practice</p>', unsafe_allow_html=True)
-    st.selectbox("Section", list(labels), format_func=lambda sid: labels.get(sid, sid), key=W_SECTION, **cb)
-    sec = find_section(ctx, rec.state.draft.section_id)
-    if sec is not None and sec.bar_count > 1:
-        bars = list(range(1, sec.bar_count + 1))
-        b1, b2 = st.columns(2)
-        with b1:
-            st.selectbox("From bar", bars, key=W_FROM, **cb)
-        with b2:
-            st.selectbox("To bar", bars, key=W_TO, **cb)
-        hints = ", ".join(f"{a}–{b}" for a, b in suggested_ranges(sec))
-        st.caption(f"Phrase-sized ranges for this section: {hints} (up to 16 bars at a time).")
+    from song_coach_passage_controls import render_passage
+    from song_coach_guided_music import guided_form_ranges
+    initial = None
+    if rec.state.draft.section_id == "song-form":
+        initial = (rec.state.draft.start_bar, rec.state.draft.end_bar)
+    elif rec.scope:
+        ranges = guided_form_ranges(ctx,rec.scope)
+        initial = ranges[0] if ranges else None
+    first,last = render_passage(st,session,ctx,rec.state.draft.level,"song_coach_guided",initial_range=initial)
+    if first and (rec.state.draft.section_id,rec.state.draft.start_bar,rec.state.draft.end_bar)!=("song-form",first,last):
+        state=with_draft(rec.state,section_id="song-form",start_bar=first,end_bar=last)
+        commit(session,state,interaction="selection")
+        st.rerun()
+    if not first:
+        return
     c1, c2 = st.columns(2)
     with c1:
-        st.radio("Level", list(LEVELS), horizontal=True, key=W_LEVEL, format_func=level_label, **cb)
+        st.segmented_control("Level", list(LEVELS), required=True, key=W_LEVEL, format_func=level_label, **cb)
     with c2:
-        st.selectbox("Coaching focus", list(FOCUSES), format_func=lambda f: FOCUS_LABELS[f], key=W_FOCUS, **cb)
+        relationship_choices={"interval_development":"Interval Development","pattern_development":"Pattern Development"}
+        def choose_focus():
+            chosen=session.get(W_FOCUS)
+            if chosen in relationship_choices:
+                from song_coach_development_ui import remember_choice, song_token
+                focus_key="song_coach_dev_"+song_token(ctx.identity)+"_focus"
+                session[focus_key]=relationship_choices[chosen]
+                remember_choice(session,focus_key,relationship_choices[chosen])
+                session["song_coach_lesson_mode"]="Develop an idea through the song"
+                session[W_FOCUS]=rec.state.draft.focus
+            else:
+                on_selection_change(session,ctx)
+        st.selectbox("Coaching Focus", [*FOCUSES,*relationship_choices],
+            format_func=lambda f: relationship_choices.get(f) or FOCUS_LABELS[f],
+            key=W_FOCUS,on_change=choose_focus)
+        st.caption("Interval and Pattern Development open the connected music view.")
     global_focus = str(session.get("focus") or "").strip()
     if global_focus:
         st.caption(f"The focus starts from your Practice Focus ({global_focus}); changing it here only affects this coaching.")
@@ -475,8 +506,8 @@ def _render_plan(st: Any, session: Any, ctx: Any, rec: Reconciled) -> None:
             st.markdown("**Landing notes:** " + ", ".join(shown))
         from song_coach_player import render_practice_loop
 
-        render_practice_loop(st, session, ctx, rec, ch, chord_label=chord)
-        _render_example(st, session, ctx, rec, stage, chord)
+        from song_coach_guided_music import render_guided_music
+        render_guided_music(st, session, ctx, rec)
         if ch.checklist:
             st.markdown("**Self-check**")
             ticked = set(state.checks.get(str(stage), ()))
@@ -517,7 +548,8 @@ def _render_continue_sbi(st: Any, session: Any, ctx: Any, plan: Any, last_stage:
     with st.container(border=True, key="song_coach_continue_card"):
         st.markdown("**Ready to improvise freely?**" if last_stage else "**Improvise over the whole song**")
         st.caption(HANDOFF_EXPLAIN)
-        st.button("Continue in Song-Based Improvisation", key=W_CONTINUE_SBI, disabled=not ctx.available,
+        from studio_page_state import CREATIVE_TOOL_ICONS
+        st.button("Continue in Song-Based Improvisation", icon=CREATIVE_TOOL_ICONS["Song-Based Improvisation"], key=W_CONTINUE_SBI, disabled=not ctx.available,
                   on_click=on_continue_sbi, args=(session, ctx), use_container_width=True)
 
 
@@ -568,7 +600,8 @@ def _render_example(st: Any, session: Any, ctx: Any, rec: Reconciled, stage: int
     if ex.kind != "idea" and ex.continuity.get("same_rhythm_cell"):
         st.caption("🔁 Same rhythm cell as the starting idea, so the idea stays recognisable.")
     session[EXAMPLE_DIAG_KEY] = diag
-    st.button("Try a different example idea", key=W_EXAMPLE_NEW, on_click=on_example_new, args=(session, ctx),
+    from music_feature_icons import semantic_action_icon
+    st.button("Try a different example idea", icon=semantic_action_icon("idea"), key=W_EXAMPLE_NEW, on_click=on_example_new, args=(session, ctx),
               help="A new starting idea — every example in this plan changes with it.")
 
 
@@ -582,6 +615,15 @@ def render_song_aware_coaching_tab(st: Any, *, session_state: Any, improv_ctx: A
         st.markdown(f"#### {TAB_NAME}")
     st.caption("Turn the techniques you've practiced into one connected improvisation over this song's real chords.")
     ctx = creative_coach_context(session_state, improv_ctx)
+    if ctx.available:
+        from dataclasses import replace
+        from practice_melody_composer import style_family
+        from song_coach_settings import effective_groove, current_tempo
+        from backing_track_state import own_settings_record, normalize_backing_bpm
+        family = style_family(effective_groove(session_state, ctx))
+        settings = own_settings_record(session_state) or {}
+        ctx = replace(ctx, style={"swing": "jazz", "country": "folk"}.get(family, family),
+                      bpm=current_tempo(session_state, ctx.bpm or 100))
     session_state.pop(EXAMPLE_DIAG_KEY, None)  # describes only what this run draws
     from song_coach_player import LOOP_DIAG_KEY
 
@@ -596,13 +638,42 @@ def render_song_aware_coaching_tab(st: Any, *, session_state: Any, improv_ctx: A
         return
     _render_composition_context(st, ctx)
     rec = current(session_state, ctx)
+    # Long-form musical application and the existing bar-by-bar lesson share the
+    # song and persistence owner, while retaining their own progress.
+    from song_coach_settings import current_groove, effective_groove, change_groove
+    from multitrack_groove_choices import groove_options
+    options = groove_options()
+    groove = current_groove(session_state, ctx)
+    if groove not in options:
+        options = [groove, *options]
+    from active_song_transition import active_song_activation_epoch
+    groove_key = f"song_coach_shared_groove_{active_song_activation_epoch(session_state)}_{groove}"
+    def on_coach_groove() -> None:
+        try:
+            change_groove(session_state, str(session_state[groove_key]), ctx)
+            commit(session_state, current(session_state, ctx).state, interaction="shared_groove")
+        except ValueError as exc:
+            session_state["_song_coach_groove_error"] = str(exc)
+    st.selectbox("Backing Groove / Style", options, index=options.index(groove), key=groove_key, on_change=on_coach_groove)
+    if session_state.get("_song_coach_groove_error"):
+        st.warning(session_state.pop("_song_coach_groove_error"))
+    from song_coach_controls import selection_buttons
+    from music_feature_icons import semantic_action_icon, FEATURE_ICONS
+    mode = selection_buttons(st, session_state, "Coaching approach", ["Guided bar practice", "Develop an idea through the song"],
+                    default="Develop an idea through the song" if session_state.get("song_coach_development_open") or rec.state.draft.level == "Advanced" else "Guided bar practice",
+                    key="song_coach_lesson_mode", format_func=lambda value: (FEATURE_ICONS["practice"] if value == "Guided bar practice" else semantic_action_icon("idea")) + " " + value)
+    if mode == "Develop an idea through the song":
+        from song_coach_development_ui import render_development
+        render_development(st, session_state, ctx, rec, effective_groove(session_state, ctx))
+        return
     if rec.notice:
         st.info(NOTICE_MESSAGES[rec.notice])
     flash = session_state.pop(FLASH_KEY, "") if hasattr(session_state, "pop") else ""
     if flash:
         st.warning(flash)
     _render_selectors(st, session_state, ctx, rec)
-    st.button("Build My Coaching Plan", key=W_BUILD, type="primary", use_container_width=True,
+    from music_feature_icons import semantic_action_icon
+    st.button("Build My Coaching Plan", icon=semantic_action_icon("build"), key=W_BUILD, type="primary", use_container_width=True,
               on_click=on_build, args=(session_state, ctx))
     if rec.plan is None:
         st.caption("Your plan will be a short series of challenges that grow one idea through these bars.")

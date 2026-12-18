@@ -143,9 +143,7 @@ class TestScopeSelection(unittest.TestCase):
                 build_scope(ctx, *args)
             self.assertEqual(err.exception.code, code, args)
         long_ctx = _custom({"Solo": ["C", "F"] * 12}, "C")
-        with self.assertRaises(ScopeError) as err:
-            build_scope(long_ctx, "solo")
-        self.assertEqual(err.exception.code, ERROR_TOO_LONG)
+        self.assertEqual(build_scope(long_ctx, "solo").bar_count,24)
         self.assertEqual(build_scope(long_ctx, "solo", 1, MAX_SCOPE_BARS).bar_count, MAX_SCOPE_BARS)
         rest_ctx = _custom({"Break": ["N.C.", "N.C."], "Verse": ["C", "G"]}, "C")
         with self.assertRaises(ScopeError) as err:

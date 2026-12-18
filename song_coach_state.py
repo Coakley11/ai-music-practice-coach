@@ -104,6 +104,8 @@ class CoachState:
     loop_range: str = LOOP_RANGE_CHALLENGE  # loop the challenge's bars or the whole selection
     handoff: dict[str, Any] = field(default_factory=dict)  # last "Continue in Song-Based Improvisation"
     version: int = STATE_VERSION
+    idea: dict[str, Any] = field(default_factory=dict)  # untouched source, separate from generated variants
+    development: dict[str, Any] = field(default_factory=dict)  # bounded, JSON-only long-form choices / music
 
     @property
     def has_plan(self) -> bool:
@@ -239,6 +241,25 @@ def parse_state(raw: Any) -> tuple[CoachState | None, str]:
     if loop_range not in LOOP_RANGES:
         problems.append("loop_range")
         loop_range = LOOP_RANGE_CHALLENGE
+    idea = {}
+    if raw.get("idea"):
+        try:
+            from song_coach_idea import MusicalIdea
+            idea = MusicalIdea.from_dict(raw["idea"]).to_dict()
+        except (TypeError, ValueError, KeyError):
+            problems.append("idea")
+    development = raw.get("development") or {}
+    if not isinstance(development, dict):
+        development = {}
+        problems.append("development")
+    else:
+        import json
+        try:
+            if len(json.dumps(development, allow_nan=False)) > 2000000:
+                raise ValueError("oversized development")
+        except (ValueError, TypeError, OverflowError):
+            development = {}
+            problems.append("development")
     state = CoachState(
         identity=_str(raw.get("identity"), problems, "identity"),
         fingerprint=_str(raw.get("fingerprint"), problems, "fingerprint"),
@@ -253,6 +274,8 @@ def parse_state(raw: Any) -> tuple[CoachState | None, str]:
         loop_bpm=loop_bpm,
         loop_range=loop_range,
         handoff=_handoff(raw.get("handoff"), problems),
+        idea=idea,
+        development=copy.deepcopy(development),
         version=STATE_VERSION,
     )
     if not state.identity:  # a record that belongs to no song: damaged unless it is simply empty
@@ -285,20 +308,29 @@ def default_selection(ctx: Any, *, level: str, focus: str) -> Selection:
     sections = coach_sections(ctx)
     if not sections:
         return Selection(level=normalize_level(level), focus=normalize_focus(focus))
+    from song_coach_form import minimum_passage, section_minimum
+    sections = [s for s in sections if s.bar_count >= section_minimum(normalize_level(level), s.bar_count)]
+    if not sections:
+        return Selection(level=normalize_level(level), focus=normalize_focus(focus))
     body = [s for s in sections if s.label.lower() not in ("intro", "outro")] or sections
     sec = body[0]
-    start, end = suggested_ranges(sec)[0]
+    start, end = suggested_ranges(sec, level=normalize_level(level))[0]
+    end = max(end, section_minimum(normalize_level(level), sec.bar_count))
     return Selection(sec.section_id, start, end, normalize_level(level), normalize_focus(focus))
 
 
 def valid_selection(ctx: Any, sel: Selection) -> bool:
     from song_coach_scope import MAX_SCOPE_BARS, find_section
 
+    from song_coach_form import minimum_passage, section_minimum
     sec = find_section(ctx, sel.section_id) if sel.section_id else None
+    if sec is not None and sel.section_id == "song-form":
+        from song_coach_form import passage_allowed
+        return passage_allowed(sel.start_bar,sel.end_bar,sel.level,ctx)
     return bool(
         sec is not None
         and 1 <= sel.start_bar <= sel.end_bar <= sec.bar_count
-        and sel.end_bar - sel.start_bar + 1 <= MAX_SCOPE_BARS
+        and (sel.end_bar-sel.start_bar+1 >= minimum_passage(sel.level) or (sel.level == "Advanced" and sel.start_bar == 1 and sel.end_bar == sec.bar_count))
     )
 
 
@@ -333,7 +365,17 @@ def reconcile(session: Mapping[str, Any], ctx: Any, *, level: str, focus: str) -
         notice = {STATUS_UNREADABLE: NOTICE_STATE_UNREADABLE, STATUS_NEWER: NOTICE_STATE_NEWER}.get(status, "")
         return Reconciled(fresh, notice=notice)
     if stored.identity != ctx.identity:
-        return Reconciled(fresh, notice=NOTICE_OTHER_SONG)
+        # A source reference is portable. Its old generated application is not.
+        return Reconciled(replace(fresh, idea=stored.idea), notice=NOTICE_OTHER_SONG)
+    if stored.draft.level != fresh.draft.level:
+        # A sidebar level change is authoritative; retain the selected passage
+        # when it is long enough, otherwise use this level's valid default.
+        draft = replace(stored.draft, level=fresh.draft.level)
+        if not valid_selection(ctx, draft):
+            draft = fresh.draft
+        stored = replace(stored, draft=draft)
+        if stored.has_plan and stored.built.level != fresh.draft.level:
+            stored = _cleared(stored)
     rec = _reconcile_same_song(session, ctx, stored, fresh)
     if status == STATUS_REPAIRED and not rec.notice:
         return replace(rec, notice=NOTICE_STATE_REPAIRED)
@@ -369,7 +411,7 @@ def _reconcile_same_song(session: Mapping[str, Any], ctx: Any, stored: CoachStat
 
 
 def _cache_key(state: CoachState, ctx: Any) -> str:
-    return f"{state.plan_id}|{ctx.projection_fingerprint}"
+    return f"{state.plan_id}|{ctx.projection_fingerprint}|{ctx.style}"
 
 
 def cache_plan(session: Any, state: CoachState, ctx: Any, plan: Any, scope: Any) -> None:

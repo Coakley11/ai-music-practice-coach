@@ -275,10 +275,15 @@ def _phrased(plan: Any, link: Any, motif: dict[str, Any]) -> dict[str, Any]:
 def _generate(link: Any, plan: Any, *, instrument: str, seed: int | None = None, mc2_plan: dict | None = None,
               constraints: Any = None, length: str = "seed") -> dict[str, Any]:
     from span_motif_engine import generate_span_motif
+    budget=None
+    if plan.level == "Beginner":
+        # Quarter-note density is meter-aware: two clear dotted-quarter pulses
+        # in 6/8, rather than forcing a three-attack cell into every bar.
+        budget=max(1,int(quarters_per_bar(plan.meter)*DENSITY_CAP["Beginner"]))
 
     return generate_span_motif(
         link.span, level=plan.level, instrument=instrument, meter=plan.meter, seed=seed, plan=mc2_plan,
-        focus=_focus_label(plan), style=plan.style, constraints=constraints, length=length,
+        focus=_focus_label(plan), style=plan.style, constraints=constraints, length=length, maximum_seed_notes=budget,
     )
 
 
@@ -435,12 +440,35 @@ def _new_rhythm(seed: dict[str, Any], link: Any, plan: Any) -> dict[str, Any] | 
         try:
             current = cycle_span_rhythm(current)
         except Exception:
-            return None
+            break
         if current is None or current.get("rhythm_events") == seed.get("rhythm_events"):
-            return None
+            break
         if not validate_motif(current, link, key=plan.key, style=plan.style):
             return current
-    return None
+    return _compound_pulse_answer(seed, link, plan)
+
+
+def _compound_pulse_answer(seed, link, plan):
+    """Delay the second pulse without adding notes or moving chord arrivals."""
+    if plan.level != "Beginner" or plan.meter != "6/8":
+        return None
+    import copy
+    out=copy.deepcopy(seed)
+    events=out.get("rhythm_events",[])
+    changed=False
+    for i in range(len(events)-1):
+        a,b=events[i:i+2]
+        on=Fraction(str(a.get("on",0)));next_on=Fraction(str(b.get("on",0)))
+        da=Fraction(str(a.get("dur",0)));db=Fraction(str(b.get("dur",0)))
+        if (not a.get("rest") and not b.get("rest") and on%3==0 and
+            next_on==on+Fraction(3,2) and da==db==Fraction(3,2)):
+            a.update(dur="2",w="2")
+            b.update(on=str(on+2),dur="1",w="1")
+            changed=True
+    if not changed or validate_motif(out,link,key=plan.key,style=plan.style):
+        return None
+    out["rhythm_meta"]={**out.get("rhythm_meta",{}),"coaching_variation":"delayed second compound pulse"}
+    return out
 
 
 def _anticipates(ch: Any) -> bool:

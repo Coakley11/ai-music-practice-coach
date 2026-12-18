@@ -3186,6 +3186,9 @@ def _tab_motif(
                     bpm=bpm,
                     instrument=instrument,
                 )
+                from song_coach_idea import motif_notation_receipt
+                session_state["_song_coach_motif_notation_receipt"]=motif_notation_receipt(
+                    session_state["improv_motif"],session_state,key=motif_key,instrument=instrument,level=level)
                 session_state.pop("improv_motif_tab", None)
                 _persist_motif_artifact(session_state, interaction="motif_notation_output")
                 st.rerun()
@@ -3218,6 +3221,16 @@ def _tab_motif(
             st.markdown("**Guitar TAB**")
             st.code(session_state["improv_motif_tab"], language=None)
 
+    from song_coach_idea import render_send_button, motif_notation_receipt
+    transfer_material=session_state.get("improv_motif") or motif
+    score_valid=(bool(session_state.get("improv_motif_abc"))
+                 and session_state.get("improv_motif_output_mode")==MOTIF_OUTPUT_NOTATION
+                 and session_state.get("_song_coach_motif_notation_receipt")==motif_notation_receipt(
+                     transfer_material,session_state,key=motif_key,instrument=instrument,level=level))
+    if score_valid:
+        render_send_button(st, session_state, transfer_material,
+                           source="motif", title="Selected Motif", key=motif_key,
+                           instrument=instrument, widget_key="motif_send_song_coach",notation_abc=motif_abc)
     if level == "Beginner":
         st.caption("🌱 Beginner: play the motif 4×, then try Build Motif Pattern for a longer exercise.")
     elif level == "Advanced":
@@ -3565,7 +3578,7 @@ def _render_span_motif_panel(
         # The icon verb is its own column, as in the span Mission row: "New span idea" is an
         # idea (💡) although its variant is "normal", so the verb cannot be read off the variant.
         actions = (
-            (c0, "Generate span motif", "improv_span_gen", "normal", 0, "primary", "generate"),
+            (c0, "Generate Sheet Music", "improv_span_gen", "normal", 0, "primary", "generate"),
             (c1, "New span idea", "improv_span_new", "normal", 1, "secondary", "idea"),
             (c2, "Easier", "improv_span_easier", "easier", 0, "secondary", "easier"),
             (c3, "Harder", "improv_span_harder", "harder", 0, "secondary", "harder"),
@@ -3575,13 +3588,15 @@ def _render_span_motif_panel(
                 if st.button(action_label(verb, label), key=key, type=kind, use_container_width=True):
                     nonce = int(state.get("nonce") or 0) + bump
                     motif = _seed(variant, nonce)
-                    state.update({"nonce": nonce, "seed": motif, "current": motif})
+                    state.update({"nonce": nonce, "seed": motif, "current": motif,
+                                  "generation_settings":(str(level),str(instrument),str(focus),str(style))})
                     session_state[SPAN_MOTIF_STATE_KEY] = state
 
     current = state.get("current")
     seed_motif = state.get("seed")
-    if not isinstance(current, dict) or not isinstance(seed_motif, dict) or current.get("level") != _span_level(level):
-        st.info(f"Click **Generate span motif** for one idea that travels through {' → '.join(project(c) for c in span.chords)}.")
+    if (not isinstance(current, dict) or not isinstance(seed_motif, dict) or current.get("level") != _span_level(level)
+            or tuple(state.get("generation_settings") or ())!=(str(level),str(instrument),str(focus),str(style))):
+        st.info(f"Click **Generate Sheet Music** for one idea that travels through {' → '.join(project(c) for c in span.chords)}.")
         return
 
     st.markdown("**Develop**")
@@ -3645,6 +3660,9 @@ def _render_span_motif_panel(
     if expression_note:
         st.caption(expression_note)
     _render_motif_sheet_music(st, abc)
+    from song_coach_idea import render_send_button
+    render_send_button(st, session_state, current, source="motif", title="Selected span motif",
+                       key=concert_key, instrument=instrument, widget_key="span_motif_send_song_coach",notation_abc=abc)
     if "guitar" in str(instrument or "").lower():
         st.markdown("**Guitar TAB**")
         st.code(build_motif_guitar_tab(shown), language=None)
@@ -4056,6 +4074,7 @@ def _selected_chord(session_state: dict, chords: list[str], section_map: list[tu
 
 def _clear_motif_outputs(session_state: dict) -> None:
     session_state["improv_motif_output_mode"] = MOTIF_OUTPUT_NONE
+    session_state.pop("_song_coach_motif_notation_receipt",None)
     session_state.pop("improv_motif_abc", None)
     session_state.pop("improv_motif_tab", None)
     _touch_creative_workspace(session_state)
@@ -4077,6 +4096,7 @@ def _refresh_motif_output_after_transform(
     bpm: int,
     instrument: str = "",
 ) -> None:
+    session_state.pop("_song_coach_motif_notation_receipt",None)
     motif = session_state.get("improv_motif")
     if not motif:
         return
@@ -4324,10 +4344,10 @@ def _focus_expression_abc(
         return abc_text, ""
 
 
-def _render_motif_sheet_music(st: Any, abc_text: str, *, height: int = 360) -> None:
+def _render_motif_sheet_music(st: Any, abc_text: str, *, height: int = 360, responsive: bool = False, score_follow=None) -> None:
     """Staff notation only — the ABC behind it is internal, never shown to the player."""
     with st.container():
-        _render_abc(st, abc_text, height=height)
+        _render_abc(st, abc_text, height=height, responsive=responsive, score_follow=score_follow)
 
 
 def _split_abc_title(abc_text: str) -> tuple[str, str]:
@@ -4367,7 +4387,7 @@ ABC_LINE_PX = 140
 ABC_LINE_PX_DECORATED = 175
 
 
-def _render_abc(st: Any, abc_text: str, *, height: int = 360) -> None:
+def _render_abc(st: Any, abc_text: str, *, height: int = 360, responsive: bool = False, score_follow=None) -> None:
     title, body = _split_abc_title(abc_text)
     escaped = (
         body.replace("\\", "\\\\")
@@ -4379,6 +4399,8 @@ def _render_abc(st: Any, abc_text: str, *, height: int = 360) -> None:
     # Viewport-aware staffwidth (same containment idea as composition_melody_notation), measure
     # wrapping so a phone gets more lines instead of a squeezed or clipped staff, and padding so
     # chord symbols / dynamics / articulation stay inside the frame.
+    maximum_width = 960 if responsive else 640
+    measures = "(vw >= 650 ? 4 : 2)" if responsive else str(ABC_MEASURES_PER_LINE)
     doc = f"""
     <html>
     <head>
@@ -4399,21 +4421,26 @@ def _render_abc(st: Any, abc_text: str, *, height: int = 360) -> None:
     <script>
     (function () {{
       var vw = window.innerWidth || 360;
-      var w = Math.max(240, Math.min(640, vw - 30));
-      ABCJS.renderAbc("paper", `{escaped}`, {{
+      var w = Math.max(240, Math.min({maximum_width}, vw - 30));
+      ABCJS.renderAbc("paper", window.__songCoachScoreABC || `{escaped}`, {{
+        add_classes: true,
         staffwidth: w,
         paddingleft: 10,
         paddingright: 10,
         paddingtop: 6,
         paddingbottom: 18,
-        wrap: {{ minSpacing: 1.5, maxSpacing: 2.7, preferredMeasuresPerLine: {ABC_MEASURES_PER_LINE} }}
+        wrap: {{ minSpacing: 1.5, maxSpacing: 2.7, preferredMeasuresPerLine: {measures} }}
       }});
     }})();
     </script>
     </body>
     </html>
     """
-    components.html(doc, height=frame_h, scrolling=True)
+    if responsive:
+        from song_coach_score import render_score_document
+        render_score_document(doc, follow=score_follow)
+    else:
+        components.html(doc, height=frame_h, scrolling=True)
 
 
 def _mission_example_type_label(variant: str) -> str:
@@ -5373,6 +5400,7 @@ def _run_mission_example_generate(session_state: dict, variant: str) -> None:
     except Exception:
         pass
     gen_fp = mission_example_fingerprint(example)
+    session_state["_song_coach_mission_generation_settings"] = (str(example.instrument),str(example.level),str(example.focus),str(improv_ctx.style_label or ""))
     session_state["_mission_example_output_fp"] = gen_fp
     session_state["_mission_example_material_fp"] = motif_material_fingerprint(example.motif)
     _record_mission_example_gen_diag(
@@ -6134,7 +6162,7 @@ def _tab_missions(
             # Prefer button return over on_click — Playwright clicks the return-True
             # path; on_click alone often misses (same as chord tiles).
             if st.button(
-                action_label("generate", "Generate example"),
+                action_label("sheet_music", "Generate Sheet Music"),
                 key="improv_mission_gen",
                 type="primary",
                 use_container_width=True,
@@ -6301,7 +6329,7 @@ def _tab_missions(
 
     if not example:
         st.info(
-            "Press **Generate example** for optional inspiration tied to "
+            "Press **Generate Sheet Music** for optional inspiration tied to "
             f"**{html.escape(improv_ctx.song_title)}** — or improvise your own ideas."
         )
     else:
@@ -6466,6 +6494,13 @@ def _tab_missions(
             if expression_note:
                 st.caption(expression_note)
             _render_motif_sheet_music(st, mission_abc, height=staff_h)
+            transfer_settings=(str(live_inst),str(live_level),str(live_focus),str(improv_ctx.style_label or ""))
+            if (str(example.mission)==str(mission)
+                    and tuple(session_state.get("_song_coach_mission_generation_settings") or ())==transfer_settings):
+                from song_coach_idea import render_send_button
+                render_send_button(st,session_state,example,source="mission",title=str(mission),
+                    objective=str(mission),key=str(example.concert_key or improv_ctx.key_center or ""),
+                    instrument=live_inst,widget_key="mission_send_song_coach",notation_abc=mission_abc)
             try:
                 from suite_workspace import is_developer_mode_enabled
 

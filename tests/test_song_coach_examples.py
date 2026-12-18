@@ -362,12 +362,12 @@ class TestMotifIdentity(unittest.TestCase):
 
     def test_connect_carries_into_the_next_window(self) -> None:
         _ch, ex = next((c, e) for c, e in zip(_plan("perfect").challenges, _examples("perfect"))
-                       if e.kind == "connect" and e.segments and e.segments[0].start_bar == 5)
+                       if e.kind == "connect" and e.segments and e.segments[0].start_bar == 11)
         self.assertTrue(ex.continuity["same_rhythm_cell"])
-        self.assertEqual(ex.segments[0].chords, ("Dbadd9", "Eb/G"))
+        self.assertEqual(ex.segments[0].chords, ("Fm7", "Dbadd9", "Eb/G"))
 
     def test_roadmap_travels_window_by_window(self) -> None:
-        for name, windows in (("perfect", 2), ("ipanema", 2), ("autumn", 3), ("blues", 4)):
+        for name, windows in (("perfect", 3), ("ipanema", 2), ("autumn", 3), ("blues", 4)):
             _ch, ex = _kind(name, "roadmap")
             self.assertTrue(ex.available, name)
             self.assertEqual(len(ex.segments), windows, name)
@@ -575,8 +575,13 @@ class TestNotation(unittest.TestCase):
         self.assertGreaterEqual(min(written), lo, written)
         self.assertLessEqual(max(written), hi, written)
         self.assertEqual(n.note, SAX_OCTAVE_NOTE if dropped else "")
-        # the concrete outcome for this chart, so the assertions above cannot go vacuous
-        self.assertEqual((dropped, n.shift), (1, 2), "this idea reaches G5, so the tenor reads it an octave down")
+        # Pin the upper-register branch with a controlled phrase, not a random
+        # generated seed whose notes change legitimately with engine versions.
+        high = dataclasses.replace(seg, motif={**seg.motif, "midi": [76+i%3 for i in range(len(concert))]})
+        high_notation = segment_notation(high, concert_key="F", chart_key="G",
+            transposing_type="Tenor saxophone (Bb)", instrument="Saxophone")
+        self.assertEqual(high_notation.shift, 2)
+        self.assertEqual(high_notation.note, SAX_OCTAVE_NOTE)
         self.assertEqual(n.chords, ("Gmaj7", "A7"))
         self.assertEqual(plan.key, "F")
 

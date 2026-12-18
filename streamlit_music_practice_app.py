@@ -831,6 +831,13 @@ except ImportError as _practice_studio_import_err:  # noqa: BLE001 - reported in
 _APP_UI_LOADED = False
 _APP_UI_IMPORT_ERROR = None
 
+from practice_key_tempo_label import practice_key_tempo_label
+from sidebar_tempo_controls import render_tempo_header
+
+def _on_sidebar_tempo_step(delta):
+    from sidebar_tempo_controls import adjust_tempo
+    adjust_tempo(st.session_state, delta, on_backing_change=_on_backing_filter_change)
+
 from music_feature_icons import (
     action_label,
     FEATURE_ICONS,
@@ -11785,7 +11792,8 @@ def _render_backing_pk_owner_select(proxy: dict[str, Any], options: list[str], *
         if proxy.get("format_func")
         else {}
     )
-    st.selectbox(
+    from practice_key_selector import render_practice_key_selectbox
+    render_practice_key_selectbox(st, st.session_state,
         proxy["label"],
         options,
         key=proxy["key"],
@@ -11802,7 +11810,7 @@ def _render_pending_sidebar_practice_key() -> None:
     if not proxy or proxy.get("rendered"):
         return
     with proxy["slot"]:
-        _render_backing_pk_owner_select(proxy, proxy["options"], label_visibility="visible")
+        _render_backing_pk_owner_select(proxy, proxy["options"], label_visibility="collapsed")
 
 
 def _backing_card_shape_caption(concert_key: str) -> str:
@@ -18540,7 +18548,8 @@ _custom_preview_only = (
     and not _custom_workspace_may_project_global_key(st.session_state)
 )
 _sidebar_original_key_label = "Custom Original Key" if _custom_preview_only else "Song Original Key"
-_working_sidebar.markdown(
+_original_key_group = _working_sidebar.container(key="sidebar_original_key")
+_original_key_group.markdown(
     f'<p class="ui-sidebar-key-caption">{FEATURE_ICONS["original_key"]} {_sidebar_original_key_label}: '
     f"<strong>{original_key}</strong></p>",
     unsafe_allow_html=True,
@@ -18742,6 +18751,7 @@ else:
             except Exception:
                 on_sidebar_practice_concert_key_change()
 
+        render_tempo_header(_working_sidebar, st.session_state, "Practice / Concert Key", _on_sidebar_tempo_step)
         if str(st.session_state.get("studio_page") or "").strip().lower() == "backing":
             # On Backing this widget renders on the card (see
             # _render_backing_card_practice_key); the sidebar keeps a slot for
@@ -18755,9 +18765,11 @@ else:
                 "rendered": False,
             }
         else:
-            _working_sidebar.selectbox(
+            from practice_key_selector import render_practice_key_selectbox
+            render_practice_key_selectbox(_working_sidebar, st.session_state,
                 "Custom workspace Practice / Concert Key" if _custom_preview_only else "Practice / Concert Key",
                 _display_key_options,
+                label_visibility="collapsed",
                 key=CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET,
                 help=("Custom preview only; Set Active Song to make this the active song."
                       if _custom_preview_only else "Concert pitch for charts and backing audio."),
@@ -19147,6 +19159,7 @@ else:
             )
         except ImportError:
             pass
+        render_tempo_header(_working_sidebar, st.session_state, "Practice / Concert Key", _on_sidebar_tempo_step)
         if str(st.session_state.get("studio_page") or "").strip().lower() == "backing":
             # On Backing this widget renders on the card (see
             # _render_backing_card_practice_key); the sidebar keeps a slot for
@@ -19160,9 +19173,11 @@ else:
                 "rendered": False,
             }
         else:
-            _working_sidebar.selectbox(
+            from practice_key_selector import render_practice_key_selectbox
+            render_practice_key_selectbox(_working_sidebar, st.session_state,
                 feature_label("practice_concert_key", "Practice / Concert Key"),
                 _display_key_options,
+                label_visibility="collapsed",
                 key=_pk_widget_key,
                 help="Concert pitch for charts and backing audio.",
                 on_change=_on_mission_or_global_pk_change,
@@ -19767,6 +19782,7 @@ render_instrument_option_font(st)
 _working_sidebar.selectbox(
     "Instrument",
     _instrument_options,
+    format_func=instrument_option_label,
     key="instrument",
     format_func=instrument_option_label,
     on_change=_on_global_instrument_change,

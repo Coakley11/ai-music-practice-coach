@@ -197,7 +197,7 @@ class TestReconcile(unittest.TestCase):
         session, _i, ctx = _ctx()
         rec = reconcile(session, ctx, level="Beginner", focus=FOCUS_MELODIC)
         self.assertIsNone(rec.plan)
-        self.assertEqual(rec.state.draft, Selection("verse-1", 1, 8, "Beginner", FOCUS_MELODIC))
+        self.assertEqual(rec.state.draft, Selection("verse-1", 1, 4, "Beginner", FOCUS_MELODIC))
         self.assertEqual((rec.state.identity, rec.state.fingerprint), (ctx.identity, ctx.fingerprint))
         self.assertEqual(rec.notice, "")
 
@@ -213,10 +213,10 @@ class TestReconcile(unittest.TestCase):
         session, _i, ctx = _ctx()
         state, plan = self._built(ctx, session)
         session[SONG_COACH_STATE_KEY] = with_stage(state, 3, len(plan.challenges)).to_dict()
-        rec = reconcile(session, ctx, level="Beginner", focus=FOCUS_MELODIC)
+        rec = reconcile(session, ctx, level="Intermediate", focus=FOCUS_MELODIC)
         self.assertEqual(rec.plan.plan_id, plan.plan_id)
-        self.assertEqual(rec.state.stage, 3)
-        self.assertEqual(rec.state.draft, state.draft)  # global level/focus do not overwrite the coach's choice
+        self.assertEqual(rec.state.stage, min(3, len(plan.challenges)-1))
+        self.assertEqual(rec.state.draft, state.draft)  # unchanged canonical level preserves the plan and local focus
 
     def test_another_songs_plan_is_never_shown(self) -> None:
         session, _i, ctx = _ctx()
@@ -224,7 +224,7 @@ class TestReconcile(unittest.TestCase):
         stored = copy.deepcopy(session[SONG_COACH_STATE_KEY])
         session2, _i2, ipanema = _ctx("The Girl from Ipanema")
         session2[SONG_COACH_STATE_KEY] = stored
-        rec = reconcile(session2, ipanema, level="Beginner", focus=FOCUS_MELODIC)
+        rec = reconcile(session2, ipanema, level="Intermediate", focus=FOCUS_MELODIC)
         self.assertIsNone(rec.plan)
         self.assertEqual(rec.notice, NOTICE_OTHER_SONG)
         self.assertEqual(rec.state.identity, ipanema.identity)
@@ -235,7 +235,7 @@ class TestReconcile(unittest.TestCase):
         state, _plan = self._built(ctx, session, Selection("chorus-1", 1, 8, "Advanced", FOCUS_RHYTHMIC))
         s2, _i2, moved = _ctx(key="A")
         s2[SONG_COACH_STATE_KEY] = session[SONG_COACH_STATE_KEY]
-        rec = reconcile(s2, moved, level="Beginner", focus=FOCUS_MELODIC)
+        rec = reconcile(s2, moved, level="Advanced", focus=FOCUS_MELODIC)
         self.assertIsNone(rec.plan)
         self.assertEqual(rec.notice, NOTICE_CHART_CHANGED)
         self.assertEqual(rec.state.draft, state.draft)
@@ -249,7 +249,7 @@ class TestReconcile(unittest.TestCase):
         edited["sections"]["Chorus 1"][-1] = "D"
         session["selected_song"] = dict(edited, pick_key=session["active_catalog_pick_key"])
         improv.sections = edited["sections"]
-        rec = reconcile(session, creative_coach_context(session, improv), level="Beginner", focus=FOCUS_MELODIC)
+        rec = reconcile(session, creative_coach_context(session, improv), level="Intermediate", focus=FOCUS_MELODIC)
         self.assertEqual((rec.plan, rec.notice), (None, NOTICE_CHART_CHANGED))
 
     def test_instrument_change_keeps_plan_and_progress(self) -> None:
@@ -258,7 +258,7 @@ class TestReconcile(unittest.TestCase):
         session[SONG_COACH_STATE_KEY] = with_check(with_stage(state, 2, len(plan.challenges)), 0, 0, True).to_dict()
         s2, _i2, sax = _ctx(instrument="Saxophone", written=True)
         s2[SONG_COACH_STATE_KEY] = session[SONG_COACH_STATE_KEY]
-        rec = reconcile(s2, sax, level="Beginner", focus=FOCUS_MELODIC)
+        rec = reconcile(s2, sax, level="Intermediate", focus=FOCUS_MELODIC)
         self.assertIsNotNone(rec.plan)
         self.assertEqual((rec.state.stage, rec.state.checks), (2, {"0": (0,)}))
         self.assertEqual([c.kind for c in rec.plan.challenges], [c.kind for c in plan.challenges])
@@ -268,10 +268,10 @@ class TestReconcile(unittest.TestCase):
         session, _i, ctx = _ctx()
         self._built(ctx, session)
         session[SONG_COACH_STATE_KEY]["plan_id"] = "0000000000000000"
-        rec = reconcile(session, ctx, level="Beginner", focus=FOCUS_MELODIC)
+        rec = reconcile(session, ctx, level="Intermediate", focus=FOCUS_MELODIC)
         self.assertEqual((rec.plan, rec.notice), (None, NOTICE_PLAN_STALE))
         session[SONG_COACH_STATE_KEY]["built"]["section_id"] = "no-such-section"
-        self.assertEqual(reconcile(session, ctx, level="Beginner", focus=FOCUS_MELODIC).notice, NOTICE_PLAN_STALE)
+        self.assertEqual(reconcile(session, ctx, level="Intermediate", focus=FOCUS_MELODIC).notice, NOTICE_PLAN_STALE)
 
     def test_state_round_trips_and_rejects_garbage(self) -> None:
         state = with_check(CoachState(identity="catalog|x", fingerprint="f", draft=Selection("a", 1, 4, "Beginner", FOCUS_MELODIC)), 1, 2, True)
@@ -340,7 +340,7 @@ class TestCommitAndCallbacks(unittest.TestCase):
         self.assertEqual(state.draft.level, "Advanced")
         self.assertEqual((state.built, state.plan_id), (built.built, built.plan_id))
 
-    def test_section_change_picks_its_first_phrase_and_long_ranges_are_shortened(self) -> None:
+    def test_section_change_picks_its_first_phrase_and_long_ranges_are_preserved(self) -> None:
         session, _i, ctx = _ctx()
         session.update({W_SECTION: "chorus-1", W_FROM: 1, W_TO: 8, W_LEVEL: "Beginner", W_FOCUS: FOCUS_MELODIC})
         on_selection_change(session, ctx)
@@ -356,13 +356,13 @@ class TestCommitAndCallbacks(unittest.TestCase):
         s2[W_TO] = 20
         on_selection_change(s2, long_ctx)
         draft = CoachState.from_dict(s2[SONG_COACH_STATE_KEY]).draft
-        self.assertEqual((draft.start_bar, draft.end_bar), (1, 16))
-        self.assertIn("at most 16 bars", s2[FLASH_KEY])
-        self.assertEqual((s2[W_FROM], s2[W_TO]), (1, 16))
+        self.assertEqual((draft.start_bar, draft.end_bar), (1, 20))
+        self.assertNotIn("at most 16 bars", s2.get(FLASH_KEY, ""))
+        self.assertEqual((s2[W_FROM], s2[W_TO]), (1, 20))
         s2[W_FROM] = 18  # From moved past To: the previous length is kept from the new start
         on_selection_change(s2, long_ctx)
         draft = CoachState.from_dict(s2[SONG_COACH_STATE_KEY]).draft
-        self.assertEqual((draft.start_bar, draft.end_bar), (18, 20))
+        self.assertEqual((draft.start_bar, draft.end_bar), (17, 20))
 
     def test_plan_is_never_persisted_only_its_inputs(self) -> None:
         session, _i, ctx = _ctx()

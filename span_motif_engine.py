@@ -1250,6 +1250,7 @@ def generate_span_motif(
     style: str = "default",
     candidates: int = 5,
     constraints: SpanConstraints | None = None,
+    maximum_seed_notes: int | None = None,  # opt-in coaching density budget
 ) -> dict[str, Any]:
     """One connected motif across ``span``.
 
@@ -1267,6 +1268,7 @@ def generate_span_motif(
         seed_motif = generate_span_motif(
             span, level=level, variant=variant, instrument=instrument, meter=meter, vocabulary=vocabulary,
             seed=seed, plan=plan, focus=focus, style=style, candidates=candidates, constraints=constraints,
+            maximum_seed_notes=maximum_seed_notes,
         )
         return develop_span_motif(span, seed_motif, length=length)
     from span_rhythm_grammar import plan_seed_rhythm, rhythm_coherence
@@ -1297,6 +1299,7 @@ def generate_span_motif(
         require_syncopation=bool(constraints is not None and constraints.require_syncopation),
         plain_rhythm=bool(constraints is not None and constraints.plain_rhythm),
         rhythmic=bool(constraints is not None and constraints.simple_pitches),
+        maximum_notes=maximum_seed_notes,
     )
     realization = rplan.realization(lvl)
     # Pitch candidates are cheap; musicality picks the most coherent line for the planned

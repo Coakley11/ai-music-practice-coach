@@ -72,7 +72,7 @@ class TestSpanPanel(unittest.TestCase):
     def test_prompt_then_generate_connected_motif_with_chord_symbols(self) -> None:
         ss: dict = {"improv_motif": {"notes": ["C"], "chord": "C7"}}
         st = _render(ss)
-        self.assertTrue(any("Generate span motif" in t for t in st.text))
+        self.assertTrue(any("Generate Sheet Music" in t for t in st.text))
         self.assertNotIn(SPAN_MOTIF_STATE_KEY, ss)
 
         st = _render(ss, {"improv_span_gen"})
@@ -132,7 +132,7 @@ class TestSpanPanel(unittest.TestCase):
         )[0]
         st = _render(ss, span=other)
         self.assertEqual(st.rendered_abc, [])
-        self.assertTrue(any("Generate span motif" in t for t in st.text))
+        self.assertTrue(any("Generate Sheet Music" in t for t in st.text))
         st = _render(ss, level="Advanced")  # back on the first span, but a different Level
         self.assertEqual(st.rendered_abc, [])
 

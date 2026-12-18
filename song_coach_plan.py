@@ -29,7 +29,7 @@ import hashlib
 import json
 import random
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Callable, Sequence
 
 from song_coach_harmony import (
@@ -69,7 +69,7 @@ from song_coach_harmony import (
     signed_motion,
 )
 
-ENGINE_VERSION = "s2.1"
+ENGINE_VERSION = "s2.3"
 
 BASIS_HARMONY = "harmony"
 BASIS_STYLE = "style"
@@ -1128,11 +1128,12 @@ def _moment(b: _Build) -> Challenge | None:
 
 
 def _phrase_rows(b: _Build) -> list[tuple[int, int]]:
-    """A phrase grid over the selection: 4-bar phrases (2-bar for short selections)."""
+    """Practice roadmap units follow the current difficulty passage contract."""
     first, last = b.scope.start_bar, b.scope.end_bar
-    size = 2 if b.scope.bar_count <= 4 else 4
+    from song_coach_form import minimum_passage
+    size = min(b.scope.bar_count, minimum_passage(b.level))
     rows = [(s_, min(s_ + size - 1, last)) for s_ in range(first, last + 1, size)]
-    if len(rows) > 1 and (rows[-1][1] - rows[-1][0] + 1) < size / 2:
+    if len(rows) > 1 and (rows[-1][1] - rows[-1][0] + 1) < size:
         tail = rows.pop()
         rows[-1] = (rows[-1][0], tail[1])
     return rows
@@ -1363,6 +1364,11 @@ def build_coaching_plan(
     if scope.context_fingerprint != ctx.fingerprint:
         raise ValueError("scope belongs to another song context")
     lv = normalize_level(level)
+    from song_coach_form import require_passage
+    if scope.section_id == "song-form":
+        require_passage(scope.start_bar, scope.end_bar, lv, ctx)
+    elif not (lv == "Advanced" and scope.whole_section):
+        require_passage(scope.start_bar, scope.end_bar, lv)
     fc = normalize_focus(focus)
     st = str(style or ctx.style or "default")
     inst = str(instrument if instrument is not None else ctx.instrument or "")
@@ -1430,11 +1436,32 @@ def build_coaching_plan(
     body = body[:5]
     rows = _roadmap(b)
     challenges = tuple(body + [_roadmap_challenge(b, rows)])
+    if challenges:
+        from song_coach_language import practice_verb
+        # Keep the existing song-, focus- and harmony-specific teaching. Only
+        # expand the playable unit: replacing all challenges with three generic
+        # prompts discarded cadence, guide-tone and rhythmic information.
+        span = f"bars {scope.start_bar}-{scope.end_bar}"
+        arc = ("Connect a clear idea across the phrase" if lv == "Beginner" else "Develop a connected question and answer" if lv == "Intermediate" else
+               "Develop a thematic statement, contrast and return with a planned tension arc")
+        challenges = tuple(replace(ch,
+            loop_start=scope.start_bar, loop_end=scope.end_bar,
+            steps=(*ch.steps, Line(BASIS_PRACTICE,
+                f"{arc} across {span}. {practice_verb(ctx.instrument)} the complete statement, then {practice_verb(ctx.instrument, capitalized=False)} its ending from memory. Use the specific notes and rhythms above as landmarks inside the complete phrase; keep accompaniment running through the changes."))) for ch in challenges)
+        # Roadmap entries describe harmonic landmarks, not separate practice
+        # units. Their player is the same complete-passage challenge above.
+
     from song_coach_context import CHART_CONFIDENCE_LABELS, CHART_CONFIDENCE_NOTES
 
     reading = tuple(
         f"{f.symbol}: {note}" for f in dict.fromkeys(facts) for note in f.reading_notes
     )
+    from song_coach_language import instrument_instruction
+    def addressed(line):
+        return replace(line,template=instrument_instruction(line.template,inst))
+    challenges = tuple(replace(ch,goal=addressed(ch.goal),steps=tuple(addressed(line) for line in ch.steps),
+        checklist=tuple(instrument_instruction(text,inst) for text in ch.checklist)) for ch in challenges)
+    rows = tuple(replace(row,line=addressed(row.line)) for row in rows)
     return CoachingPlan(
         plan_id=pid,
         engine_version=ENGINE_VERSION,
@@ -1454,8 +1481,8 @@ def build_coaching_plan(
         chart_label=CHART_CONFIDENCE_LABELS.get(ctx.chart_confidence, ""),
         chart_note=CHART_CONFIDENCE_NOTES.get(ctx.chart_confidence, ""),
         ending=profile.ending.kind,
-        summary=_summary(b),
-        material=b.material,
+        summary=tuple(addressed(line) for line in _summary(b)),
+        material=replace(b.material,lines=tuple(addressed(line) for line in b.material.lines)) if b.material else None,
         rhythm=rhythm,
         anchors=tuple(_tref(f, t) for f, t in zip(facts, anchors)),
         challenges=challenges,
@@ -1516,6 +1543,9 @@ def validate_plan(plan: CoachingPlan, scope: Any) -> list[str]:
             problems.extend(_check_claim(claim, plan, scope, chords_in_scope))
         problems.extend(_independent_line_checks(line, own, plan, scope))
     for ch in plan.challenges:
+        from song_coach_form import minimum_passage
+        if ch.loop_end - ch.loop_start + 1 < minimum_passage(plan.level) and not (plan.level == "Advanced" and (scope.complete_form_section and (ch.loop_start,ch.loop_end)==(scope.start_bar,scope.end_bar))):
+            problems.append("challenge is shorter than the selected difficulty minimum")
         if not (scope.start_bar <= ch.loop_start <= ch.loop_end <= scope.end_bar):
             problems.append(f"{ch.kind} loops bars {ch.loop_start}-{ch.loop_end} outside the selection")
         for t in ch.targets:

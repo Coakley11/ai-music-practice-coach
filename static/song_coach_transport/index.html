@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body><script>
+(function(){
+  let mounted = false, nonce = 0, lastPayload = "";
+  function send(type, data) { window.parent.postMessage({isStreamlitMessage:true,type,...data}, "*"); }
+  window.__coachComponent = {
+    request(revision) { send("streamlit:setComponentValue", {value:{revision,nonce:Date.now()+"-"+(++nonce)},dataType:"json"}); }
+  };
+  window.addEventListener("message", function(event) {
+    if (event.source !== window.parent || event.data.type !== "streamlit:render") return;
+    const args=event.data.args;
+    if (!mounted) {
+      const doc=new DOMParser().parseFromString(args.document,"text/html");
+      const style=doc.querySelector("style"); if(style) document.head.appendChild(style.cloneNode(true));
+      const ui=doc.querySelector(".scl"); document.body.appendChild(ui.cloneNode(true));
+      const source=doc.querySelector("script").textContent;
+      (new Function(source))(); mounted=true;
+    }
+    const tag=JSON.stringify(args.config)+"|"+args.audio+"|"+(args.error||"");
+    if(tag!==lastPayload) {
+      lastPayload=tag;
+      window.__songCoachLoop.update(args.config,args.audio,args.error||"");
+    }
+    requestAnimationFrame(()=>send("streamlit:setFrameHeight",{height:Math.ceil(document.querySelector(".scl").getBoundingClientRect().height)+8}));
+  });
+  send("streamlit:componentReady",{apiVersion:1});
+  send("streamlit:setFrameHeight",{height:112});
+})();
+</script></body></html>
