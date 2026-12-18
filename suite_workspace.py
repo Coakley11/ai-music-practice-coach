@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import time
 from pathlib import Path
 from typing import Any
 
@@ -147,23 +148,53 @@ def _pref_identity() -> str:
         return ""
 
 
+#: Seconds to wait before a failed preference read is tried again (1st, 2nd, ... failure; then the last value).
+CLOUD_PREF_RETRY_DELAYS: tuple[float, ...] = (5.0, 10.0, 20.0, 40.0, 60.0)
+
+
 def cloud_workspace_pref(session_state: Any) -> dict[str, Any]:
     """``{"ok": bool, "value": str | None}`` — what the cloud remembers for this account.
 
     ``ok`` is False when cloud storage is unconfigured or the read failed; ``value`` is only
-    meaningful when ``ok``. Cached on the session (one read per session).
+    meaningful when ``ok``. A successful read is cached on the session (one read per session).
+
+    Outage safety:
+    * The read itself resolves the workspace (``load_saved_items`` -> ``workspace_storage_app_keys`` ->
+      ``resolve_workspace_id``), which can call back here before the first read has answered. While a read is in
+      progress the session holds a ``reading`` marker, and a nested call gets "not known" (``ok`` False) at once
+      instead of starting another read. Without it the calls nested ~140 deep and, with the database down, each
+      level waited for its own failed read (20-35 minutes before the page appeared).
+    * A failed read is "not known", never "nothing remembered", and it is not retried on every call: the next read
+      waits ``CLOUD_PREF_RETRY_DELAYS`` (5 s, 10 s, 20 s, 40 s, then every 60 s). A later successful read replaces it.
     """
     if not _mutable_session(session_state):
         return {"ok": False, "value": None}
     identity = _pref_identity()
     cached = session_state.get(_CLOUD_PREF_SESSION_KEY)
+    failures = 0
     if isinstance(cached, dict) and cached.get("identity") == identity:
-        return cached
-    result: dict[str, Any] = {"ok": False, "value": None, "identity": identity}
+        if cached.get("ok") or cached.get("reading") or not cached.get("unavailable"):
+            return cached  # read, being read, or nothing to read (not configured / not signed in): as before
+        failures = int(cached.get("failures") or 0)
+        if failures and time.time() < float(cached.get("retry_at") or 0):
+            return cached
+    reading = {"ok": False, "value": None, "identity": identity, "reading": True, "failures": failures}
+    session_state[_CLOUD_PREF_SESSION_KEY] = reading
+    result: dict[str, Any] | None = None
+    finished = False
     try:
-        from custom_song_library import cloud_storage_status
+        try:
+            from custom_song_library import cloud_storage_status
+        except ImportError:  # an app without Music's library (shared-module copy): nothing to read, as before
+            cloud_storage_status = lambda: {"durable": False, "state": "not_configured"}  # noqa: E731
 
-        if cloud_storage_status().get("durable"):
+        status = cloud_storage_status()
+        if not status.get("durable"):
+            if not (status.get("state") == "identity_unavailable" and _account_lookup_error(session_state)):
+                # Not configured, or not signed in: there is nothing to read (unchanged behaviour). Only an account
+                # lookup that FAILED (the database did not answer) is an outage, handled below like a failed read.
+                result = {"ok": False, "value": None, "identity": identity}
+        else:
             from suite_account import load_saved_items
 
             rows = load_saved_items(app=_CLOUD_PREF_APP, item_type=_CLOUD_PREF_TYPE, limit=5)
@@ -175,15 +206,80 @@ def cloud_workspace_pref(session_state: Any) -> dict[str, Any]:
                     value = normalize_workspace_id(raw) if raw else None
                     break
             result = {"ok": True, "value": value, "identity": identity}
+        finished = True
     except Exception:
-        result = {"ok": False, "value": None, "identity": identity}
-    session_state[_CLOUD_PREF_SESSION_KEY] = result
-    return result
+        finished = True  # the read (or the account lookup) failed: handled below
+    finally:
+        mine = session_state.get(_CLOUD_PREF_SESSION_KEY) is reading  # never replace what a nested call stored
+        if not finished:  # interrupted (e.g. a rerun): not an outage, the next run simply reads again
+            if mine:
+                session_state.pop(_CLOUD_PREF_SESSION_KEY, None)
+        else:
+            if result is None:  # the read failed, or the account lookup failed: not known; wait before retrying
+                n = failures + 1
+                delay = CLOUD_PREF_RETRY_DELAYS[min(n, len(CLOUD_PREF_RETRY_DELAYS)) - 1]
+                result = {"ok": False, "value": None, "identity": identity, "failures": n,
+                          "retry_at": time.time() + delay, "unavailable": True}
+            if mine:
+                session_state[_CLOUD_PREF_SESSION_KEY] = result
+    return result  # type: ignore[return-value]
+
+
+def _account_lookup_error(session_state: Any) -> str:
+    """Why this session's account could not be looked up ("" when it was not looked up at all).
+
+    The failure record in suite_user is shared by the whole server process and is only cleared by a later
+    successful lookup. With sign-in enabled, a visitor who is not signed in is never looked up, so a failure left
+    over from a signed-in session must not count for them: they need the sign-in screen, not the outage screen
+    (otherwise nobody could sign in again after the database recovers).
+    """
+    try:
+        from suite_auth import is_auth_enabled, is_authenticated
+
+        if is_auth_enabled() and not is_authenticated(session_state):
+            return ""
+    except ImportError:
+        pass
+    except Exception:
+        return ""
+    try:
+        from suite_user import last_account_error
+
+        return str(last_account_error() or "")
+    except Exception:
+        return ""
+
+
+#: Set when this session's workspace was resolved while the account's remembered workspace could not be read.
+_PREF_UNAVAILABLE_USED_KEY = "_suite_workspace_pref_unavailable"
+
+
+def workspace_identification_unavailable(session_state: Any) -> bool:
+    """True while this session has no workspace yet because the account's remembered one could not be read.
+
+    The database did not answer, so which workspace is this account's is not known. That is not "no workspace
+    remembered": the caller must not fall back to a default and save or show it as the account's.
+    """
+    return bool(
+        _mutable_session(session_state)
+        and session_state.get(_PREF_UNAVAILABLE_USED_KEY)
+        and SESSION_KEY not in session_state
+    )
+
+
+def cloud_pref_next_retry_at(session_state: Any) -> float:
+    """When the remembered-workspace read may be tried again (0 when it may be tried now)."""
+    cached = session_state.get(_CLOUD_PREF_SESSION_KEY) if _mutable_session(session_state) else None
+    if isinstance(cached, dict) and cached.get("unavailable"):
+        return float(cached.get("retry_at") or 0)
+    return 0.0
 
 
 def cloud_workspace_pref_allowed(session_state: Any) -> str:
     """The remembered workspace if this session may use it, else ``""``."""
     pref = cloud_workspace_pref(session_state)
+    if pref.get("unavailable") and _mutable_session(session_state):
+        session_state[_PREF_UNAVAILABLE_USED_KEY] = True
     value = str(pref.get("value") or "") if pref.get("ok") else ""
     if not value:
         return ""
@@ -683,7 +779,14 @@ def init_suite_workspace(st: Any) -> str:
         return get_active_workspace_id(st)
 
     if SESSION_KEY not in st.session_state:
-        set_active_workspace_id(st, load_persisted_workspace_id(session_state=st.session_state))
+        st.session_state.pop(_PREF_UNAVAILABLE_USED_KEY, None)
+        resolved = load_persisted_workspace_id(session_state=st.session_state)
+        if workspace_identification_unavailable(st.session_state):
+            # The account's remembered workspace could not be read (database unavailable). Do not settle on a
+            # fallback: nothing is stored, persisted or marked initialised, so the next run asks again (after the
+            # back-off in cloud_workspace_pref) and picks the account's real workspace once the database answers.
+            return resolved
+        set_active_workspace_id(st, resolved)
     else:
         ws = normalize_workspace_id(str(st.session_state.get(SESSION_KEY) or ""))
         st.session_state[SESSION_KEY] = ws

@@ -165,6 +165,12 @@ try:
 except Exception:
     pass
 
+# The account database could not be read, so this account's workspace is not known: say so and stop here, before
+# anything is restored, shown as empty, reset or saved (music_db_outage_gate).
+from music_db_outage_gate import render_database_unavailable_and_stop
+
+render_database_unavailable_and_stop(st)
+
 try:
     from music_run_lifecycle import enter_run_phase, exit_run_phase
 
