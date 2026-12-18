@@ -352,7 +352,8 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
         "Advanced": "Here is what stood out musically.",
     }[level]
     if goods and bads:
-        middle = f"{goods[0].says[level]} The main thing to work on next: {bads[0].says[level][0].lower()}{bads[0].says[level][1:]}"
+        # What to improve is listed below with its exercise: the overall points to it instead of saying it twice.
+        middle = f"{goods[0].says[level]} The most important thing to work on is listed below."
     elif goods:
         middle = f"{goods[0].says[level]} Nothing big stood out as a problem in this take."
     elif bads:
@@ -361,6 +362,8 @@ def build_musician_report(result: Mapping[str, Any], *, level: Any = None) -> di
         middle = "This recording did not give enough clear evidence for detailed feedback, so the ideas below are general."
     overall = " ".join(p for p in (opening, middle, tempo_bit) if p)
     del who
+    if goods and (middle.startswith(goods[0].says[level])):
+        did_well = did_well[1:]          # said in the overall; not said again in the list
 
     # Each instrument: its own Practice Focus ideas (labelled as ideas on a blended recording).
     instruments: list[dict[str, Any]] = []
