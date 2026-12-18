@@ -83,6 +83,20 @@ def pending_card_command(session: Any) -> tuple[str, str]:
     return action, token
 
 
+def pending_card_play_take(session: Any) -> str:
+    """The take a pending Play says the browser already started itself (responsive playback, 2026-12-07), or "".
+
+    Additive and optional like ``kc``: only a Play the card started from the mounted page player carries ``take``
+    (the server's name for that take); every other Play is the ordinary server-started one.
+    """
+    action, _token = card_command_for_this_run(session)
+    if action != "play":
+        return ""
+    raw = session.get(BACKING_CARD_TRANSPORT_KEY)
+    take = raw.get("take") if isinstance(raw, dict) else None
+    return str(take or "").strip()[:64]
+
+
 def pending_card_cycle_report(session: Any) -> dict[str, str]:
     """Key Cycling's optional ``kc`` field on the pending Pause, or {}.
 
@@ -213,6 +227,16 @@ def apply_card_command(
             return CardCommandOutcome(commit=True)
         # Idempotent per command: a retry completes the same session.
         begin_playback(session, reason="card_play", command=token)
+        # A Stop left by a source switch ends here, as Resume clears it: the Play run then does the switch's deferred
+        # first-run work (re-seeding, song id settling) BEFORE it installs its take, not on the mount run after
+        # (cached-take fix 2026-12-07).
+        session.pop("_backing_transport_user_stopped", None)
+        try:
+            from backing_source_switch import stamp_transport_owner
+
+            stamp_transport_owner(session)  # this session belongs to the source on the card
+        except Exception:  # noqa: BLE001
+            pass
         _mark_handled(session, token)
         return CardCommandOutcome(play=True)
     if action == "stop":
@@ -225,6 +249,7 @@ def apply_card_command(
         pause_playback(session, reason="card_pause")
         session[BACKING_AUTOPLAY_KEY] = False
         session.pop("_backing_play_request", None)
+        session.pop("_backing_take_awaiting_mount", None)
         session[BACKING_PLAY_FEEDBACK_KEY] = "Paused"
         _key_moved = False
         try:
@@ -306,4 +331,5 @@ __all__ = [
     "carry_card_play_over_rerun",
     "drop_carried_card_play",
     "pending_card_cycle_report",
+    "pending_card_play_take",
 ]

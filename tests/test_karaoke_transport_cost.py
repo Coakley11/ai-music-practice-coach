@@ -170,8 +170,11 @@ class DestinationShownOnClickTests(unittest.TestCase):
         # with autoplay off, and the card (rendered before the take existed)
         # had server_playing false. The page marks the player it meant to play.
         page = _between(APP, "_page_autoplay = page_player_autoplay(", "render_backing_key_cycle_st_audio_bridge(st, st.session_state)")
-        self.assertIn('class="backing-page-player-intent" hidden data-autoplay="', page)
-        self.assertIn('("1" if _page_autoplay and not _leadsheet_open else "0")', page)
+        # 2026-12-07: the marker is built by page_player_marker_html (it also names the take for responsive Play).
+        self.assertIn("autoplay=bool(_page_autoplay and not _leadsheet_open),", page)
+        from backing_track_state import page_player_marker_html
+        self.assertIn('class="backing-page-player-intent" hidden data-autoplay="1"', page_player_marker_html(autoplay=True))
+        self.assertIn('data-autoplay="0"', page_player_marker_html(autoplay=False, take="t1"))
         js = (Path(__file__).resolve().parents[1] / "backing_transport_component" / "index.html").read_text(encoding="utf-8")
         fn = _between(js, "function startMissedAutoplay()", "      function ")
         self.assertIn(""".backing-page-player-intent[data-autoplay="1"]""", fn)

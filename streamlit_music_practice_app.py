@@ -11346,6 +11346,8 @@ def _stop_backing_playback(*, karaoke_index_before: int | None = None) -> bool:
     """
     stop_playback(st.session_state, reason="stop")
     st.session_state.pop("_backing_play_request", None)
+    st.session_state.pop("_backing_take_awaiting_mount", None)
+    st.session_state.pop("_backing_fast_start", None)  # responsive playback: a browser start is over too
     st.session_state.pop("_backing_preserve_generated_wav", None)
     st.session_state[BACKING_AUTOPLAY] = False
     st.session_state[BACKING_TRANSPORT_STATUS] = "stopped"
@@ -11417,6 +11419,7 @@ def _mark_backing_playback_ended() -> None:
     """
     stop_playback(st.session_state, reason="ended")
     st.session_state.pop("_backing_play_request", None)
+    st.session_state.pop("_backing_take_awaiting_mount", None)
     st.session_state[BACKING_AUTOPLAY] = False
     st.session_state[BACKING_TRANSPORT_STATUS] = "stopped"
     st.session_state[BACKING_PLAY_FEEDBACK_KEY] = "Playback finished"
@@ -16146,6 +16149,14 @@ def _render_backing_step2_playback_action(
         commit_card_command,
     )
 
+    # A different Backing source since the last draw: the previous source's playback, pending take and Lead Sheet
+    # end here, before this run's card command and before the panel, player and card render (user, 2026-12-05).
+    try:
+        from backing_source_switch import end_previous_source_playback
+
+        end_previous_source_playback(st.session_state, where="playback_controls")
+    except Exception:
+        pass
     # The pending card command, or a Play carried over the rerun below (the card's own value is gone
     # in the run after a rerun).
     _card_action, _card_token = card_command_for_this_run(st.session_state)
@@ -16463,14 +16474,32 @@ def _render_backing_step2_playback_action(
                 except Exception:
                     pass
                 _feel_now = st.session_state.get("backing_groove_style")
+                # One Feel widget per Backing owner (as the tempo slider): a browser still holding the previous
+                # source's Feel cannot send it back as this song's (2026-12-05, see backing_source_switch).
+                # "backing_groove_style" stays the Feel every reader uses; this widget only shows and edits it.
+                try:
+                    from backing_source_switch import backing_feel_widget_key
+
+                    _feel_wkey = backing_feel_widget_key(st.session_state)
+                except Exception:
+                    _feel_wkey = "backing_groove_style::none"
+                if _feel_now in _feel_choices and st.session_state.get(_feel_wkey) != _feel_now:
+                    # Only a real change is written (an unchanged write would force the browser back to the
+                    # run-start value, see backing_widget_write_guard).
+                    st.session_state[_feel_wkey] = _feel_now
+
+                def _on_backing_feel_widget_change(_wkey: str = _feel_wkey) -> None:
+                    st.session_state["backing_groove_style"] = st.session_state.get(_wkey)
+                    _on_backing_feel_change()
+
                 st.selectbox(
                     "Backing groove",
                     _feel_choices,
                     # default = the current Feel, not "Auto" (same phone re-mount as the tempo slider, 2026-12-04)
                     index=_feel_choices.index(_feel_now) if _feel_now in _feel_choices else 0,
-                    key="backing_groove_style",
+                    key=_feel_wkey,
                     label_visibility="collapsed",
-                    on_change=_on_backing_feel_change,
+                    on_change=_on_backing_feel_widget_change,
                     persist_state="session",  # see backing_widget_write_guard
                 )
                 st.caption("How the backing sounds. The song keeps its own style.")
@@ -16526,21 +16555,31 @@ def _render_backing_step2_playback_action(
                 _inst_credits(st)
             except Exception:
                 pass
-            from backing_count_in import count_in_enabled as _ci_enabled, set_count_in_enabled as _ci_set
+            from backing_count_in import (
+                COUNT_IN_CHOICES as _ci_choices,
+                COUNT_IN_LABELS as _ci_labels,
+                count_in_bars as _ci_bars,
+                set_count_in_bars as _ci_set_bars,
+            )
 
-            # The choice lives in a plain session key. The toggle has no key and starts from that choice, and only
+            # The choice lives in a plain session key. The control has no key and starts from that choice, and only
             # a real change of its value writes it. A keyed toggle seeded through session state was reset to Off
             # without a click: when Play opened the Lead Sheet the browser re-sent the widget's own default
             # (False) and its on_change fired (traced in the real app), so Stop -> Play stopped counting in.
-            _ci_now = _ci_enabled(st.session_state)
-            _ci_pick = st.toggle(
-                "Count-in (2 bars)",
-                value=_ci_now,
-                help="Two bars of clicks at the track's tempo before Play starts the music. "
-                "Resume never counts in. Not used with Key Cycling or Karaoke.",
+            # User 2026-12-07: Off / 1 bar / 2 bars (default 2 bars).
+            _ci_now = _ci_bars(st.session_state)
+            _ci_pick = st.radio(
+                "Count-in",
+                options=list(_ci_choices),
+                index=list(_ci_choices).index(_ci_now),
+                format_func=lambda n: _ci_labels.get(int(n), str(n)),
+                horizontal=True,
+                help="Clicks at the track's tempo and time signature before Play starts the music; they begin "
+                "the moment you press Play when the track is ready. Resume never counts in. "
+                "Not used with Key Cycling or Karaoke.",
             )
-            if bool(_ci_pick) != _ci_now:
-                _ci_set(st.session_state, bool(_ci_pick))
+            if int(_ci_pick) != _ci_now:
+                _ci_set_bars(st.session_state, int(_ci_pick))
 
             if _developer_mode_enabled():
                 # Which recorded instruments this server actually plays (they follow its environment).
@@ -23315,6 +23354,20 @@ elif _studio_page == "backing":
     _backing_presentation_open = backing_presentation_is_initialized(
         st.session_state, _bpm_sync_id
     )
+    try:
+        from songs.key_state import take_awaiting_mount as _awaiting_mount
+
+        if (
+            not _backing_presentation_open
+            and _awaiting_mount(st.session_state)
+            and transport_intent(st.session_state) == "playing"
+        ):
+            # A Play's take is installed and waiting for its player (cached-take fix 2026-12-07): the song id settled
+            # on this run after a return, so this is the same playback session -- open it here instead of cancelling.
+            initialize_backing_presentation(st.session_state, _bpm_sync_id)
+            _backing_presentation_open = True
+    except Exception:
+        pass
     if not _backing_presentation_open:
         # Navigation/song selection alone is setup, not an active playback
         # session. This also closes stale Lead Sheet state from another source.
@@ -24605,6 +24658,27 @@ elif _studio_page == "backing":
             snapshot_backing_identity(st.session_state, "play_clicked")
         except Exception:
             pass
+        # Responsive playback (user 2026-12-07): a Play the browser already started from the loaded take carries
+        # that take's name. Judged once per command: "ok" (it is exactly the take the server last made, nothing
+        # waiting to rebuild it) or "reject" (the card silences it at once and waits for the take made now).
+        try:
+            from backing_card_commands import (
+                card_command_for_this_run as _fs_command,
+                pending_card_play_take as _fs_take,
+            )
+            from backing_track_state import BACKING_FAST_START_KEY as _FS_KEY, fast_start_verdict as _fs_verdict
+
+            _fs_token = _fs_command(st.session_state)[1]
+            _fs_prev = st.session_state.get(_FS_KEY)
+            if not (isinstance(_fs_prev, dict) and _fs_prev.get("token") == _fs_token):
+                _fs_req = _fs_take(st.session_state)
+                _fs_v = _fs_verdict(st.session_state, _fs_req)
+                if _fs_v:
+                    st.session_state[_FS_KEY] = {"take": _fs_req, "token": _fs_token, "verdict": _fs_v}
+                else:
+                    st.session_state.pop(_FS_KEY, None)
+        except Exception:
+            st.session_state.pop("_backing_fast_start", None)
         _backing_presentation_open = True
         st.session_state.pop("_backing_transport_user_stopped", None)
         st.session_state[BACKING_AUTOPLAY] = True
@@ -25619,12 +25693,36 @@ elif _studio_page == "backing":
         and not _backing_audio_ready
         and backing_chords
     )
+    # Liveness (cached-take fix 2026-12-07): the intent is Play and this playback session's take is waiting for its
+    # player, but no take is ready (dropped between the install and the mount) -- make it again (the WAV cache makes
+    # that instant). At most twice per playback session, so a take that keeps vanishing cannot loop reruns.
+    _mount_liveness = False
+    try:
+        from songs.key_state import BACKING_TAKE_MOUNT_RETRIES as _MOUNT_RETRIES, take_awaiting_mount as _awaiting_mount2
+        from backing_transport_intent import transport_generation as _tgen_now
+
+        if (
+            _awaiting_mount2(st.session_state)
+            and playback_allowed(st.session_state)
+            and transport_intent(st.session_state) == "playing"
+            and not _backing_audio_ready
+            and backing_chords
+        ):
+            _retries = st.session_state.get(_MOUNT_RETRIES)
+            _gen_now = int(_tgen_now(st.session_state) or 0)
+            _n = int(_retries.get("n", 0)) if isinstance(_retries, dict) and _retries.get("gen") == _gen_now else 0
+            if _n < 2:
+                st.session_state[_MOUNT_RETRIES] = {"gen": _gen_now, "n": _n + 1}
+                _mount_liveness = True
+    except Exception:
+        _mount_liveness = False
     _play_needs_generate = bool(
         (_play_clicked and not _backing_audio_ready) or _async_wav_ready
         or (playback_allowed(st.session_state)
             and st.session_state.get("_backing_play_request")
             and st.session_state.get(BACKING_NEEDS_REGEN))
         or _rebuild_while_playing
+        or _mount_liveness
     )
     # Settings pending (BPM/feel/scope) must always rebuild on Play — even if a
     # sticky dual-buffer URL is still audibly playing the prior arrangement.
@@ -26490,6 +26588,9 @@ elif _studio_page == "backing":
                 )
                 if _karaoke_auto_gen or _play_needs_generate or _cycle_continue_play:
                     st.session_state["_backing_play_request"] = True
+                    from songs.key_state import arm_take_awaiting_mount as _arm_mount
+
+                    _arm_mount(st.session_state)  # protected until a player mounts it (cached-take fix 2026-12-07)
             # Keep Key cycling Off/On seeded across the post-generate remount.
             try:
                 from backing_key_cycle import is_cycle_active as _kc_reseed_active
@@ -26509,6 +26610,7 @@ elif _studio_page == "backing":
                 )
                 st.session_state[BACKING_AUTOPLAY] = False
                 st.session_state.pop("_backing_play_request", None)
+                st.session_state.pop("_backing_take_awaiting_mount", None)
                 try:
                     from songs.key_state import BACKING_NEEDS_REGEN
 
@@ -26609,6 +26711,7 @@ elif _studio_page == "backing":
         # silently for Play / Resume: settings never decide that audio plays.
         st.session_state[BACKING_AUTOPLAY] = False
         st.session_state.pop("_backing_play_request", None)
+        st.session_state.pop("_backing_take_awaiting_mount", None)
     _backing_presentation_open = backing_presentation_is_initialized(
         st.session_state, _bpm_sync_id
     )
@@ -27536,12 +27639,35 @@ elif _studio_page == "backing":
     # one element, so the Lead Sheet below keeps its position from run to run. When the
     # player was dropped on the run after the sheet took over (4 elements gone), the
     # sheet moved up, Streamlit re-created it and the music stopped.
+    # Responsive playback (user 2026-12-07): after Stop, the take of the current selection stays loaded in the page
+    # player -- paused at 0:00 and never autoplaying -- so the next Play starts it in the browser at once (count-in
+    # first) instead of waiting for a server round trip to mount it again. Only the plain page player: the Lead
+    # Sheet, Voice / Karaoke and Key Cycling keep their own players and starts.
+    _stopped_take_loaded = False
+    try:
+        if st.session_state.get("_backing_transport_user_stopped") and not _surface_owns_audio:
+            from pathlib import Path as _StlPath
+            from backing_key_cycle import is_cycle_active as _stl_kc_active
+
+            _stl_path = str(st.session_state.get("_last_backing_wav_path") or "").strip()
+            _stopped_take_loaded = bool(
+                _stl_path
+                and _StlPath(_stl_path).is_file()
+                and backing_signatures_equal(
+                    st.session_state.get("_last_backing_signature"), _current_backing_signature
+                )
+                and not st.session_state.get(BACKING_NEEDS_REGEN)
+                and not _stl_kc_active(st.session_state)
+                and not km.is_karaoke_session_active(st.session_state)
+            )
+    except Exception:
+        _stopped_take_loaded = False
     with st.container(key="backing_page_player_slot"):
-        if _backing_audio_ready and (
+        if (_backing_audio_ready and (
             not _surface_owns_audio or _sheet_taking_over
         ) and not st.session_state.get(
             "_backing_transport_user_stopped"
-        ):
+        )) or _stopped_take_loaded:
             st.markdown("#### Audio player")
             record_backing_timing_event(st.session_state, "audio_load_complete")
             _cycle_compact_mounted = False
@@ -27599,9 +27725,24 @@ elif _studio_page == "backing":
                 _wav_path = str(st.session_state.get("_last_backing_wav_path") or "").strip()
                 _mounted = False
                 # Same take, same props: a prop change re-creates the sounding player.
-                from backing_track_state import page_player_autoplay
+                from backing_track_state import (
+                    BACKING_FAST_START_KEY as _FS_KEY_MOUNT,
+                    backing_take_id as _take_id,
+                    page_player_autoplay,
+                )
 
-                _page_autoplay = page_player_autoplay(st.session_state, _wav_path)
+                # Responsive playback: the browser already started THIS take on the card's Play -- keep the props
+                # it was loaded with (autoplay off), or Streamlit re-creates the sounding element at 0:00.
+                _mount_take = _take_id(st.session_state.get("_last_backing_signature"))
+                _fs_now = st.session_state.get(_FS_KEY_MOUNT)
+                _client_started = bool(
+                    isinstance(_fs_now, dict)
+                    and _fs_now.get("verdict") == "ok"
+                    and _fs_now.get("take") == _mount_take
+                )
+                _page_autoplay = page_player_autoplay(
+                    st.session_state, _wav_path, client_started=_client_started
+                )
                 if _wav_path:
                     try:
                         from pathlib import Path as _WavPath
@@ -27636,12 +27777,56 @@ elif _studio_page == "backing":
                     # entries mounted paused at 0:00 with autoplay off, although this
                     # run sent autoplay). The card transport starts a player this
                     # marker says should play; the sheet's player owns an open sheet.
+                    # It also names the take and says whether the card's Play may start it in the browser
+                    # (responsive playback, user 2026-12-07), with the count-in for that take.
+                    _fast_ok = False
+                    _fast_ci = None
+                    try:
+                        from backing_count_in import backing_count_in_for_card as _fs_ci
+                        from backing_key_cycle import is_cycle_active as _fs_kc_active
+                        from backing_track_state import fast_start_allowed as _fs_allowed
+                        from backing_transport_intent import transport_intent as _fs_intent
+
+                        _fs_karaoke = bool(km.is_karaoke_session_active(st.session_state))
+                        _fs_cycle = bool(_fs_kc_active(st.session_state))
+                        _fast_ok = _fs_allowed(
+                            take_matches_selection=backing_signatures_equal(
+                                st.session_state.get("_last_backing_signature"), _current_backing_signature
+                            ),
+                            needs_regen=bool(st.session_state.get(BACKING_NEEDS_REGEN)),
+                            wav_on_disk=bool(_wav_path) and _WavPath(_wav_path).is_file(),
+                            transport=_fs_intent(st.session_state),
+                            leadsheet_open=bool(_leadsheet_open),
+                            sheet_opens_on_play=bool(backing_lead_sheet_preference(st.session_state)),
+                            karaoke_active=_fs_karaoke,
+                            cycle_active=_fs_cycle,
+                            voice_surface=bool(_karaoke_needs_surface),
+                        )
+                        if _fast_ok:
+                            _fast_ci = _fs_ci(st.session_state, karaoke=_fs_karaoke, cycle_active=_fs_cycle)
+                    except Exception:
+                        _fast_ok = False
+                    from backing_track_state import page_player_marker_html as _marker_html
+
                     st.markdown(
-                        '<span class="backing-page-player-intent" hidden data-autoplay="'
-                        + ("1" if _page_autoplay and not _leadsheet_open else "0")
-                        + '"></span>',
+                        _marker_html(
+                            autoplay=bool(_page_autoplay and not _leadsheet_open),
+                            take=_mount_take,
+                            fast=_fast_ok,
+                            count_in=_fast_ci,
+                        ),
                         unsafe_allow_html=True,
                     )
+                if _mounted and _client_started:
+                    # The browser-started take is in place with its own props: the start is complete.
+                    st.session_state.pop(_FS_KEY_MOUNT, None)
+                    st.session_state.pop("_backing_play_request", None)
+                    st.session_state.pop("_backing_take_awaiting_mount", None)
+                    try:
+                        from music_activity import observe_backing_practice
+                        observe_backing_practice(st)
+                    except Exception:
+                        pass
                 if _mounted and _page_autoplay:
                     try:
                         from music_activity import observe_backing_practice
@@ -27650,6 +27835,7 @@ elif _studio_page == "backing":
                         pass
                     # The take is mounted to play: the one-shot request is spent.
                     st.session_state.pop("_backing_play_request", None)
+                    st.session_state.pop("_backing_take_awaiting_mount", None)
                 if _mounted:
                     try:
                         from backing_key_cycle import (
@@ -27667,6 +27853,51 @@ elif _studio_page == "backing":
                 st.caption(
                     "Audio ready — press **▶ Play Backing Track** on the song card."
                 )
+        elif _leadsheet_open and not _karaoke_needs_surface:
+            # Responsive playback (browser run 2026-12-07): the take sounds through the open Lead Sheet's own player.
+            # This marker names that take and says whether the card's Play may start the sheet's player in the
+            # browser; the sheet keeps its frame on that Play (see the Lead Sheet mount below).
+            try:
+                from pathlib import Path as _SfsPath
+                from backing_count_in import backing_count_in_for_card as _sfs_ci
+                from backing_key_cycle import is_cycle_active as _sfs_kc
+                from backing_track_state import (
+                    backing_take_id as _sfs_take_id,
+                    fast_start_allowed as _sfs_allowed,
+                    page_player_marker_html as _sfs_marker,
+                )
+                from backing_transport_intent import transport_intent as _sfs_intent
+
+                _sfs_karaoke = bool(km.is_karaoke_session_active(st.session_state))
+                _sfs_cycle = bool(_sfs_kc(st.session_state))
+                _sfs_path = str(st.session_state.get("_last_backing_wav_path") or "").strip()
+                _sfs_ok = _sfs_allowed(
+                    take_matches_selection=backing_signatures_equal(
+                        st.session_state.get("_last_backing_signature"), _current_backing_signature
+                    ),
+                    needs_regen=bool(st.session_state.get(BACKING_NEEDS_REGEN)),
+                    wav_on_disk=bool(_sfs_path) and _SfsPath(_sfs_path).is_file(),
+                    transport=_sfs_intent(st.session_state),
+                    leadsheet_open=True,
+                    sheet_opens_on_play=bool(backing_lead_sheet_preference(st.session_state)),
+                    karaoke_active=_sfs_karaoke,
+                    cycle_active=_sfs_cycle,
+                )
+                st.markdown(
+                    _sfs_marker(
+                        autoplay=False,
+                        take=_sfs_take_id(st.session_state.get("_last_backing_signature")),
+                        fast=_sfs_ok,
+                        count_in=(
+                            _sfs_ci(st.session_state, karaoke=_sfs_karaoke, cycle_active=_sfs_cycle)
+                            if _sfs_ok else None
+                        ),
+                        surface="sheet",
+                    ),
+                    unsafe_allow_html=True,
+                )
+            except Exception:
+                pass
 
     _stored_timeline = (
         st.session_state.get("_last_backing_timeline")
@@ -28511,6 +28742,35 @@ elif _studio_page == "backing":
                 _ls_tgen(st.session_state),
                 st.session_state.get("_karaoke_playback_generation", ""),
             )
+            # Responsive playback (2026-12-07): the card already started THIS sheet's player on Play. The new
+            # playback session keeps the take string the sheet was drawn with while stopped, so its props (autoplay
+            # off) and HTML stay the same and Streamlit keeps the sounding frame instead of re-creating it at 0:00.
+            # The alias lasts for this playback session only (the next Play / Stop makes a new take string).
+            try:
+                from backing_sheet_mount import RENDERED_TAKE as _LS_RENDERED
+                from backing_track_state import (
+                    BACKING_FAST_START_KEY as _LS_FS_KEY,
+                    backing_take_id as _ls_take_id,
+                )
+
+                _ls_alias = st.session_state.get("_ls_client_started_alias")
+                _ls_fs = st.session_state.get(_LS_FS_KEY)
+                if (
+                    isinstance(_ls_fs, dict)
+                    and _ls_fs.get("verdict") == "ok"
+                    and _ls_fs.get("take") == _ls_take_id(st.session_state.get("_last_backing_signature"))
+                    and st.session_state.get(_LS_RENDERED)
+                ):
+                    _ls_alias = {"take": _ls_take, "drawn": str(st.session_state.get(_LS_RENDERED))}
+                    st.session_state["_ls_client_started_alias"] = _ls_alias
+                    st.session_state.pop(_LS_FS_KEY, None)  # the browser start is complete
+                if isinstance(_ls_alias, dict):
+                    if _ls_alias.get("take") == _ls_take:
+                        _ls_take = str(_ls_alias.get("drawn") or _ls_take)
+                    else:
+                        st.session_state.pop("_ls_client_started_alias", None)
+            except Exception:
+                pass
         # The props stay as first drawn while this take is mounted (the one-shot
         # "sheet just opened" hand-off flag too: it flipped off on the next run and
         # re-created the player from 0:00). Reopening the sheet is a new mount.
@@ -28734,6 +28994,7 @@ elif _studio_page == "backing":
                 pass
             # The take is mounted to play: the one-shot request is spent.
             st.session_state.pop("_backing_play_request", None)
+            st.session_state.pop("_backing_take_awaiting_mount", None)
         st.markdown("</div>", unsafe_allow_html=True)
 
     # Melodies under the Lead Sheet (backing_melody_modes.py): Practice Melody and My Uploaded Melodies are two

@@ -75,7 +75,19 @@ def render_backing_card_transport(
     its "Starting…" state for exactly that Play instead of any later rerun.
     ``now_singing`` is the Karaoke entry this render is for: the destination
     shown on Next / Previous stays up until the render for that entry arrives.
+
+    ``fast_reject`` (responsive playback, 2026-12-07): the token of a Play the browser started from the loaded take
+    when that take is no longer the selection's. The card silences it at once and waits for the take made now.
     """
+    fast_reject = ""
+    try:
+        from backing_track_state import BACKING_FAST_START_KEY
+
+        _fast = session.get(BACKING_FAST_START_KEY)
+        if isinstance(_fast, dict) and _fast.get("verdict") == "reject":
+            fast_reject = str(_fast.get("token") or "")
+    except Exception:
+        fast_reject = ""
     _backing_transport_component(
         key=BACKING_CARD_TRANSPORT_KEY,
         enabled=bool(enabled),
@@ -91,6 +103,7 @@ def render_backing_card_transport(
         # The newest command the server applied (it is committed a little later
         # for Play: once armed).
         consumed=_echo_token(session),
+        fast_reject=fast_reject,
         render_id=uuid.uuid4().hex[:10],
         default=None,
     )

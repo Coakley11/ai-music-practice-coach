@@ -627,23 +627,84 @@ _BACKING_CACHE_KEYS = (
 BACKING_PRESERVE_GENERATED_WAV = "_backing_preserve_generated_wav"
 
 
+# A take installed for Play (fresh render or the WAV cache) waits for its player: the transport generation of that
+# Play. Spent when a player mounts it; cleared by Stop and a source change. 2026-12-07 (browser, Return to Custom Song
+# -> Play): a CACHED take was installed and the run reran; the mount run's "first run after the return" work dropped it
+# (the old guard only knew in-memory bytes, and the take had been spilled to disk) and nothing ever made it again --
+# the card said Stop and nothing sounded.
+BACKING_TAKE_AWAITING_MOUNT = "_backing_take_awaiting_mount"
+BACKING_TAKE_MOUNT_RETRIES = "_backing_take_mount_retries"
+
+
+def _current_transport_generation(session: Any) -> int:
+    try:
+        from backing_transport_intent import transport_generation
+
+        return int(transport_generation(session) or 0)
+    except Exception:
+        return 0
+
+
+def arm_take_awaiting_mount(session: Any) -> None:
+    """The take just installed belongs to the Play of this transport generation until a player mounts it."""
+    try:
+        session[BACKING_TAKE_AWAITING_MOUNT] = _current_transport_generation(session)
+    except Exception:
+        pass
+
+
+def take_awaiting_mount(session: Any) -> bool:
+    """A Play's take is installed (or must be) and no player has mounted it yet -- for THIS playback session only."""
+    try:
+        mark = session.get(BACKING_TAKE_AWAITING_MOUNT)
+        return mark is not None and int(mark) == _current_transport_generation(session)
+    except Exception:
+        return False
+
+
+def clear_take_awaiting_mount(session: Any) -> None:
+    try:
+        session.pop(BACKING_TAKE_AWAITING_MOUNT, None)
+        session.pop(BACKING_TAKE_MOUNT_RETRIES, None)
+    except Exception:
+        pass
+
+
+def _installed_backing_audio(session: Any) -> bool:
+    """The installed take's audio exists: bytes in the session, or the file they were spilled to."""
+    if session.get("_last_backing_wav"):
+        return True
+    path = str(session.get("_last_backing_wav_path") or "").strip()
+    if not path:
+        return False
+    try:
+        from pathlib import Path
+
+        return Path(path).is_file()
+    except Exception:
+        return False
+
+
 def generated_backing_audio_inflight(session: Any) -> bool:
-    """True when Play just generated a WAV that the next rerun must keep.
+    """True when Play just generated (or took from the cache) a WAV that the next rerun must keep.
 
     Phantom identity/sync-id resets and canonical widget reseeds must not drop
     that audio before the player mounts. A later user Stop or Practice Key
-    edit clears the preserve flag and may invalidate normally.
+    edit clears the preserve flag and may invalidate normally. The audio counts whether it is held as bytes or was
+    spilled to disk, and a Play waiting for its player (:func:`take_awaiting_mount`) counts as well as the one-shot
+    request (prepare_backing_transport_for_session spends that before the mount).
     """
     if session is None:
         return False
     try:
-        if not session.get("_last_backing_wav"):
+        if not _installed_backing_audio(session):
             return False
         if session.get("_backing_transport_user_stopped"):
             return False
         return bool(
             session.get("_backing_play_request")
             or session.get(BACKING_PRESERVE_GENERATED_WAV)
+            or take_awaiting_mount(session)
         )
     except Exception:
         return False

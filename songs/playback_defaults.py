@@ -47,6 +47,16 @@ except ImportError:
     pass
 
 
+def _session_key_names(session: Any) -> list[str]:
+    """Key names without Streamlit rebuilding every value (see session_key_names.py)."""
+    try:
+        from session_key_names import session_key_names
+
+        return session_key_names(session)
+    except ImportError:
+        return list(session.keys())
+
+
 def _heuristic_bpm_for_song_data(song_data: dict[str, Any] | None) -> int:
     """Fallback BPM when card metadata is unavailable."""
     song_data = song_data or {}
@@ -161,7 +171,7 @@ def retarget_backing_tempo_ownership(session: dict[str, Any], sync_id: str) -> N
     # A song's leftover Quick BPM slider value must not come back as "Current" when the musician returns to it
     # later: a new visit starts at the song's default (user rule 2026-11-30). Generated jams keep theirs (their
     # tempo belongs to the jam, not to a song visit). Deleting -- never assigning -- a widget key is safe here.
-    for key in [k for k in list(session.keys()) if str(k).startswith("backing_track_bpm::")]:
+    for key in [k for k in _session_key_names(session) if str(k).startswith("backing_track_bpm::")]:
         if "creative_" in str(key):
             continue
         session.pop(key, None)
