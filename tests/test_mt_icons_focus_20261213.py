@@ -154,7 +154,11 @@ class SavedProjectIconTests(unittest.TestCase):
                 {"chart_instrument": "Flute"},
             ],
         }
-        self.assertEqual(project_icon_strip(payload), "✍️ 🪈 🥁 🎷")
+        # 12-17: each icon now carries its instrument's name, once per instrument.
+        self.assertEqual(project_icon_strip(payload), "✍️ 🪈 Flute · 🥁 Drums · 🎷 Tenor saxophone (Bb)")
+        clar = project_icon_strip({"tracks": [{"chart_instrument": "Clarinet"}]})
+        self.assertIn("Clarinet", clar)
+        self.assertNotIn("\U0001F3B6", clar)      # never the generic note for a clarinet
 
 
 class ButtonIconTests(unittest.TestCase):

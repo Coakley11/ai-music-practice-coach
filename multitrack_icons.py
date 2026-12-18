@@ -145,7 +145,13 @@ def project_icon_strip(payload: Mapping[str, Any] | None) -> str:
     for track in payload.get("tracks") or []:
         if not isinstance(track, Mapping):
             continue
-        icon = instrument_icon_text(track_instrument(track))
-        if icon not in seen:
-            seen.append(icon)
-    return " ".join(bits + seen)
+        # 12-17 owner: the instrument's own icon AND its name ("♪ Clarinet", not a generic note), only for
+        # instruments actually recorded in this project. instrument_option_label is the one shared icon rule
+        # (the clarinet is a font glyph in text, which is what the dropdowns use too).
+        name = track_instrument(track)
+        if not name:
+            continue
+        label = instrument_option_label(name)
+        if label not in seen:
+            seen.append(label)
+    return " ".join(bits) + (" " if bits and seen else "") + " · ".join(seen)
