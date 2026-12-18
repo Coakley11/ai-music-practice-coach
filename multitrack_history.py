@@ -96,19 +96,22 @@ _AUTOMATIC_NAME_RE = re.compile(
 )
 
 
-def _now_local() -> datetime:
-    """Now, in the time the musician reads (America/New_York, like the rest of the app's times)."""
+def _now_local(session_state: Any = None) -> datetime:
+    """Now, in the time the musician reads (the account's zone, America/New_York by default)."""
     try:
-        from activity_time import to_display_local
+        from activity_time import to_display
 
-        return to_display_local(datetime.now(timezone.utc))
+        return to_display(datetime.now(timezone.utc), session_state) or datetime.now(timezone.utc)
     except Exception:
         return datetime.now(timezone.utc)
 
 
 def default_project_name(session_state: dict[str, Any], *, song_title: str = "") -> str:
     song = str(song_title or session_state.get("active_song_title") or "Multitrack").strip()
-    return f"{song} — {_now_local().strftime('%Y-%m-%d %H:%M')}"
+    # "<song> — YYYY-MM-DD HH:MM" in the account's zone (the shape _AUTOMATIC_NAME_RE recognises).
+    from activity_time import display_stamp
+
+    return f"{song} — {display_stamp(datetime.now(timezone.utc), session_state)}"
 
 
 def automatic_name_parts(name: str) -> tuple[str, str] | None:
@@ -151,7 +154,9 @@ def refresh_new_project_name(session_state: dict[str, Any], *, song_title: str) 
         parts = automatic_name_parts(name)
         if parts is None:
             return False
-        if parts == (song, _now_local().strftime("%Y-%m-%d")):
+        from activity_time import display_today
+
+        if parts == (song, display_today(session_state, now=datetime.now(timezone.utc)).isoformat()):
             return False
     session_state["mt_history_save_name"] = default_project_name(session_state, song_title=song)
     return True

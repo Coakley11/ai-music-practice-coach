@@ -717,14 +717,10 @@ def format_tone_take_display_time(created_at: str) -> str:
     text = str(created_at or "").strip()
     if not text:
         return "—"
-    try:
-        if text.endswith("Z"):
-            text = text[:-1] + "+00:00"
-        ts = datetime.fromisoformat(text)
-        hour = ts.strftime("%I").lstrip("0") or "12"
-        return f"{ts.strftime('%Y-%m-%d')} {hour}:{ts.strftime('%M %p')}"
-    except ValueError:
-        return text[:16]
+    # Stored UTC; shown in the account's zone (time standard 2026-12-07).
+    from activity_time import format_display_datetime
+
+    return format_display_datetime(text, fallback=text[:16])
 
 
 def cache_pending_tone_take(

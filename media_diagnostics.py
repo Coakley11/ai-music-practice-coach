@@ -247,7 +247,10 @@ def render_media_diagnostics(st: Any, session_state: dict[str, Any], *, page: st
         st.text(f"title/filename: {stats.get('last_upload_title')}")
         st.text(f"song: {stats.get('last_upload_song')}")
         st.text(f"instrument: {stats.get('last_upload_instrument')}")
-        st.text(f"date: {stats.get('last_upload_date')}")
+        from activity_time import format_display_datetime
+
+        _last_up = stats.get("last_upload_date")
+        st.text(f"date: {format_display_datetime(_last_up, session_state, fallback=str(_last_up))}")
         try:
             from media_storage import playback_status_label, recording_playback_status
 
@@ -281,7 +284,8 @@ def render_media_diagnostics(st: Any, session_state: dict[str, Any], *, page: st
             st.markdown("**Multitrack project load (?dev=1)**")
             load_diag = stats.get("mt_catalog_load_diag") if isinstance(stats.get("mt_catalog_load_diag"), dict) else {}
             trace = session_state.get("_mt_project_load_trace") if isinstance(session_state.get("_mt_project_load_trace"), dict) else {}
-            st.text(f"trace_started_at: {trace.get('started_at')}")
+            _started = trace.get("started_at")
+            st.text(f"trace_started_at: {format_display_datetime(_started, session_state, fallback=str(_started))}")
             st.text(f"requested_multitrack_id: {load_diag.get('requested_multitrack_id')}")
             st.text(f"loaded_multitrack_id: {load_diag.get('loaded_multitrack_id')}")
             st.text(f"active_catalog_multitrack_id: {load_diag.get('active_catalog_multitrack_id')}")

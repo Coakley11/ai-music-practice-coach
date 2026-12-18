@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+from activity_time import display_today, utc_now_iso
 from music_workspace_paths import music_data_path
 
 SOURCE_METRICS_UPLOAD = "Metrics & AI Upload Analysis"
@@ -94,8 +94,9 @@ def build_performance_record(
                 recommendations.append(str(tip))
 
     return {
-        "recorded_at": datetime.now().isoformat(timespec="seconds"),
-        "date": date.today().isoformat(),
+        # The moment in UTC, the calendar day in the account's zone (time standard 2026-12-07; older rows keep theirs).
+        "recorded_at": utc_now_iso(),
+        "date": display_today().isoformat(),
         "source": source or SOURCE_UPLOAD,
         "analysis_type": "multitrack" if is_mt else "single",
         "multitrack": is_mt,

@@ -175,7 +175,7 @@ def _compact_header(session_state: dict[str, Any], summary: dict[str, Any]) -> s
 
             updated = format_practice_analysis_updated_label(created_at)
         except Exception:
-            updated = created_at[:19].replace("T", " ")
+            updated = ""
         if updated:
             parts.append(f"Last updated {updated}")
     return " · ".join(parts)

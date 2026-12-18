@@ -10,6 +10,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from activity_time import display_today, utc_now_iso
+
 from practice_studio import build_practice_session_from_logs
 
 ANALYSIS_HISTORY_FILE = Path("analysis_history.json")  # legacy; prefer ai_performance_history
@@ -104,8 +106,9 @@ def analysis_snapshot_from_result(
     strongest = ranked[-1][0] if ranked else ""
     is_mt = bool(result.get("multitrack"))
     return {
-        "date": date.today().isoformat(),
-        "recorded_at": datetime.now().isoformat(timespec="seconds"),
+        # Calendar day in the account's zone; the moment in UTC (time standard 2026-12-07; older rows keep theirs).
+        "date": display_today().isoformat(),
+        "recorded_at": utc_now_iso(),
         "multitrack": is_mt,
         "recording_type": result.get("recording_type") or ctx.get("recording_type", "practice"),
         "filename": result.get("filename", ""),
@@ -253,7 +256,7 @@ def _aggregate_log_stats(logs: list[dict[str, Any]]) -> dict[str, Any]:
         skill_mentions.update(_skill_mentions_from_text(str(entry.get("what_was_hard") or "")))
 
     dated.sort(key=lambda x: x[0])
-    today = date.today()
+    today = display_today()  # the account's calendar day, not the server's (UTC on Cloud)
     last_14 = [e for d, e in dated if (today - d).days <= 14]
     last_30 = [e for d, e in dated if (today - d).days <= 30]
 
@@ -357,7 +360,7 @@ def _mission_history_stats(history: list[dict[str, Any]]) -> dict[str, Any]:
     if not history:
         return {"has_data": False}
 
-    today = date.today()
+    today = display_today()  # the account's calendar day, not the server's (UTC on Cloud)
     recent_rows = [
         h
         for h in history

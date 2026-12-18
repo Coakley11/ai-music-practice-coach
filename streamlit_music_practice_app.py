@@ -32820,8 +32820,13 @@ elif _studio_page == "multitrack":
                             _mt_tech.append(f"{st.session_state.get(f'mt_name_{_s}') or _s} ({_s}): {_line}")
                 except Exception:
                     pass
+                # Stored UTC; shown in the account's zone (time standard 2026-12-07).
+                from activity_time import format_display_datetime as _mt_fdt
+
+                _mt_prep_raw = st.session_state.get('mt_backing_prepared_at')
+                _mt_prep = _mt_fdt(_mt_prep_raw, st.session_state, fallback=str(_mt_prep_raw or '')) or 'not this session'
                 _mt_tech.append(f"Backing: {'none' if not monitor_wav else f'{len(monitor_wav) // 1024} KB'}, "
-                                f"prepared {st.session_state.get('mt_backing_prepared_at') or 'not this session'}")
+                                f"prepared {_mt_prep}")
                 try:
                     from multitrack_project_audio_restore import SAVE_STATUS_KEY as _MT_SSK
 

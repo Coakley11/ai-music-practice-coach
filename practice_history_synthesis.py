@@ -67,10 +67,24 @@ def _parse_date(raw: Any) -> date | None:
         return None
     try:
         if "T" in text:
-            return datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+            dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            if dt.tzinfo is not None:
+                # A stored UTC moment: the account's calendar day (an 11:30 PM Eastern take is that day, not the next).
+                from activity_time import display_date
+
+                return display_date(dt)
+            return dt.date()
         return date.fromisoformat(text[:10])
     except ValueError:
         return None
+
+
+def _local_day_text(raw: Any) -> Any:
+    """'2026-12-07' -- the account's calendar day of a stored UTC time; the raw value when unreadable."""
+    if raw is None or str(raw).strip() == "":
+        return raw
+    d = _parse_date(raw)
+    return d.isoformat() if d is not None else raw
 
 
 def _coerce_float(raw: Any) -> float | None:
@@ -631,7 +645,8 @@ def _score_trend_rows(analyses: list[dict[str, Any]], score_key: str) -> list[di
             continue
         rows.append(
             {
-                "date": row.get("created_at"),
+                # The account's calendar day for AMI; the raw value when it cannot be read.
+                "date": _local_day_text(row.get("created_at")),
                 "song": row.get("song_title") or row.get("song"),
                 "score": round(val, 1),
             }

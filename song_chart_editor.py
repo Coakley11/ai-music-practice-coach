@@ -207,7 +207,10 @@ def _render_chart_source_banner(st: Any, song_data: dict[str, Any]) -> None:
     user_ov = song_data.get("user_override") or {}
     if kind == "override":
         saved_at = user_ov.get("saved_at", "?")
-        st.success(f"✅ {label} · saved {saved_at}")
+        from activity_time import format_display_datetime
+
+        # Shown in the account's zone; the stored saved_at (UTC) is not changed.
+        st.success(f"✅ {label} · saved {format_display_datetime(saved_at, getattr(st, 'session_state', None), fallback=str(saved_at))}")
     else:
         st.info(label)
 

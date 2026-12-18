@@ -1510,7 +1510,9 @@ def build_practice_session_from_logs(
     minutes: int = 45,
 ) -> dict[str, str]:
     """AI-style session plan from practice history."""
-    today = date.today()
+    from activity_time import display_today, format_display_date
+
+    today = display_today()  # the account's calendar day, not the server's (UTC on Cloud)
     recent = [e for e in logs if e.get("song")][-20:]
 
     def pick_song(prefer_easy: bool = False, avoid: set[str] | None = None):
@@ -1542,6 +1544,9 @@ def build_practice_session_from_logs(
     cooldown_title, _ = pick_song(prefer_easy=True, avoid=used)
 
     block = max(5, minutes // 5)
+    since_raw = recent[0].get("date", today) if recent else today
+    # "December 7, 2026"; a stored log day ("2026-12-07") is shown as that day, never re-read as UTC midnight.
+    since_txt = format_display_date(since_raw, fallback=str(since_raw))
     return {
         "warmup": f"**{warmup_title}** — {block} min easy groove, one section only.",
         "technique": f"**{tech_focus}** — {block} min scales / changes from your recent logs.",
@@ -1550,7 +1555,7 @@ def build_practice_session_from_logs(
         "cooldown": f"**{cooldown_title}** — {block} min slow tempo, dynamics down.",
         "summary": (
             f"Session (~{minutes} min) built from **{len(recent)}** recent log entries "
-            f"since {recent[0].get('date', today) if recent else today}."
+            f"since {since_txt}."
         ),
     }
 

@@ -11,6 +11,19 @@ PRACTICE_ANALYSIS_CC_ROUTE = "practice_history_analysis"
 _LAST_CC_HANDOFF_TRACE_KEY = "_practice_log_cc_handoff_trace"
 
 
+def _report_day(raw: Any) -> str:
+    """'2026-12-07': the account's calendar day of a full stored UTC timestamp (time standard 2026-12-07); a bare
+    day or anything unreadable keeps its first ten characters, as before."""
+    text = str(raw or "").strip()
+    if "T" in text or " " in text:
+        from activity_time import display_date
+
+        d = display_date(text)
+        if d is not None:
+            return d.isoformat()
+    return text[:10]
+
+
 def enrich_practice_analysis_handoff_context(payload: dict[str, Any]) -> dict[str, Any]:
     """Structured handoff fields Command Center and AMI Continue expect."""
     safety = payload.get("safety_checks") if isinstance(payload.get("safety_checks"), dict) else {}
@@ -144,7 +157,7 @@ def submit_practice_analysis_command_center_handoff(
         "action_url": result.get("action_url"),
         "updated_at": result.get("report_generated_at") or result.get("submitted_at"),
         "generated_at": result.get("report_generated_at"),
-        "report_date": str(result.get("report_generated_at") or "")[:10],
+        "report_date": _report_day(result.get("report_generated_at")),
         "resume_upsert_result": bool(result.get("resume_upsert_ok")),
         "music_resume_upsert_result": bool(result.get("music_resume_ok")),
         "activity_record_result": bool(result.get("activity_recorded")),

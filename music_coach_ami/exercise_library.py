@@ -481,8 +481,12 @@ def handle(question: str, session_ref: Any) -> Any:
         if m:
             rec = reopen(session_ref, _resolve(session_ref, m.group("ref"))["key"])
             sections = list(rec["sections"])
+            from activity_time import format_display_date
+
+            # The account's calendar day of the stored UTC saved_at (time standard 2026-12-07).
+            saved_day = format_display_date(rec.get("saved_at"), fallback=str(rec.get("saved_at") or "")[:10])
             return _response(f"**Reopened:** {rec.get('title')} — exactly as saved.",
-                             [f"Saved {rec.get('saved_at', '')[:10]}" + (f" for {rec['song_title']}" if rec.get("song_title") else "")
+                             [f"Saved {saved_day}" + (f" for {rec['song_title']}" if rec.get("song_title") else "")
                               + (f", {rec['instrument']}" if rec.get("instrument") else "") + ".",
                               "Nothing was regenerated: these are the saved notes, rhythm and notation. Undo goes back to what you had."],
                              abc=sections[0], sections=sections,

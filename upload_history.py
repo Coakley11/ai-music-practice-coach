@@ -89,7 +89,10 @@ def default_upload_title(session_state: dict[str, Any]) -> str:
         if summary:
             return summary[:80]
     rec = str(session_state.get("analysis_recording_type") or "Practice take")
-    return f"{rec} — {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')}"
+    # Same "YYYY-MM-DD HH:MM" layout; the account's local time, not UTC (time standard 2026-12-07).
+    from activity_time import display_stamp
+
+    return f"{rec} — {display_stamp(datetime.now(timezone.utc), session_state)}"
 
 
 def build_upload_history_payload(

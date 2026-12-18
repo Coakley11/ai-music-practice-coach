@@ -159,8 +159,13 @@ def note_active_song(session: dict[str, Any], op: str, *, mark: bool = False, **
         if not changed and not mark:
             return False
         why_txt = " ".join(f"{k}={_short(v)}" for k, v in why.items() if v not in (None, "", [], {}))
+        from activity_time import format_display_clock
+
+        ts = time.time()
         row = {
-            "t": time.strftime("%H:%M:%S"),
+            # "ts" is the epoch (UTC); "t" is kept for older readers, now in the account's zone, not the server's.
+            "ts": ts,
+            "t": format_display_clock(ts, session, seconds=True),
             "op": str(op)[:48],
             "from": before,
             "to": now,

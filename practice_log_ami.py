@@ -113,13 +113,18 @@ def _active_song_context(session_state: dict[str, Any]) -> dict[str, Any]:
 
 
 def _recording_analysis_context_from_summary(upload_summary: dict[str, Any]) -> list[dict[str, Any]]:
+    from activity_time import display_date
+
     out: list[dict[str, Any]] = []
     for row in upload_summary.get("recent_analyses") or []:
         if not isinstance(row, dict):
             continue
+        # The account's calendar day of the stored UTC time (the raw value when it cannot be read).
+        created = row.get("created_at")
+        local_day = display_date(created)
         out.append(
             {
-                "date": row.get("created_at"),
+                "date": local_day.isoformat() if local_day is not None else created,
                 "song": row.get("song_title") or row.get("song"),
                 "instrument": row.get("instrument"),
                 "weakest_category": row.get("weakest_category"),

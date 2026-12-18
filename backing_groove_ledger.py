@@ -89,9 +89,12 @@ def last_change(session: Mapping[str, Any], field: str) -> dict[str, Any] | None
 
 
 def ledger_lines(session: Mapping[str, Any], limit: int = 12) -> list[str]:
+    from activity_time import format_display_clock
+
     out = []
     for row in list(session.get(LEDGER_KEY) or [])[-limit:][::-1]:
-        parts = [time.strftime("%H:%M:%S", time.localtime(float(row.get("t") or 0))), str(row.get("component"))]
+        # row["t"] stays an epoch; shown in the account's zone (not the server's, which is UTC on Cloud).
+        parts = [format_display_clock(float(row.get("t") or 0), session, seconds=True), str(row.get("component"))]
         if row.get("reason"):
             parts.append(f"({row['reason']})")
         if row.get("groove"):

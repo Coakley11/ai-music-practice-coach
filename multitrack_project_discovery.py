@@ -342,6 +342,8 @@ def render_all_projects_view(st: Any, rows: Sequence[Mapping[str, Any]]) -> None
     groups = group_projects_by_song_and_key(payloads)
     if not groups:
         return
+    from activity_time import format_display_date
+
     with st.expander(f"All projects ({sum(g['project_count'] for g in groups)})",
                      expanded=False):
         for group in groups:
@@ -349,7 +351,10 @@ def render_all_projects_view(st: Any, rows: Sequence[Mapping[str, Any]]) -> None
             for entry in group["projects"]:
                 instruments = ", ".join(entry["instruments"]) or "no recorded layers"
                 backing = "backing saved" if entry["has_backing"] else "no backing saved"
-                saved = (entry["updated_at"] or "")[:10]
+                # The account's calendar date of the stored UTC time (time standard 2026-12-07).
+                saved = format_display_date(
+                    entry["updated_at"], getattr(st, "session_state", None), fallback=(entry["updated_at"] or "")[:10]
+                )
                 st.caption(
                     f"{entry['title']} - {entry['layer_count']} layer(s) - "
                     f"{instruments} - {backing}"
