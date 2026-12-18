@@ -547,9 +547,11 @@ def missions_smoke_allowed(session: dict[str, Any]) -> bool:
 
 def render_dev_deploy_verification_panel(st: Any, session: dict[str, Any]) -> None:
     try:
-        dev = bool(st.query_params.get("dev"))
+        from suite_workspace import is_developer_mode_enabled
+
+        dev = bool(is_developer_mode_enabled(st=st))
     except Exception:
-        dev = bool(session.get("developer_mode"))
+        dev = False
     if not dev:
         return
     ident = session.get(SESSION_DEPLOY_IDENTITY_KEY) or ensure_session_deploy_identity(session)

@@ -46,16 +46,23 @@ def test_the_room_is_part_of_the_take(monkeypatch):
 def test_a_horn_player_gets_more_rests_shorter_runs_and_a_lower_level():
     for style in ch.HORN_STYLES:
         pol = ch.policy(style)
+        if pol is None:  # the Jewish grooves have no planner policy: the song arranger plays them (backing_song_arranger)
+            continue
         roomy = ch.space_policy(pol, ch.SPACE_HORN)
-        # 2026-12-07 rebalance: the style's own runs, a few more rests, about 2 LU lower, lighter writing.
-        assert roomy.max_run == pol.max_run and pol.min_rest < roomy.min_rest <= pol.min_rest + 0.05 + 1e-9
-        assert roomy.extra_lu == pytest.approx(pol.extra_lu - 2.0) and roomy.velocity < pol.velocity
-        assert not set(roomy.palettes[ch.MELODY]) & {"riff", "call", "hits", "staggered"}  # nothing busy over the tune
+        # 2026-12-12 rebalance (owner: not excessively suppressed, not another 5-10 dB): the style's own runs, a few
+        # more rests, 0.5 LU lower, busy figures over the tune rarer (not gone).
+        assert roomy.max_run == pol.max_run and pol.min_rest < roomy.min_rest <= pol.min_rest + 0.03 + 1e-9
+        assert roomy.extra_lu == pytest.approx(pol.extra_lu - 0.5) and roomy.velocity < pol.velocity
+        for tex in ("riff", "call", "hits", "staggered"):
+            if tex in pol.palettes[ch.MELODY]:
+                assert roomy.palettes[ch.MELODY][tex] < pol.palettes[ch.MELODY][tex]  # rarer over the tune
         assert roomy.palettes[ch.MELODY].get("solo_pad", 0) > 0 and roomy.palettes[ch.MELODY].get("response", 0) > 0
-        for group in (ch.MELODY, ch.SOLO):
-            w0, w1 = pol.palettes[group], roomy.palettes[group]
-            share = lambda w: w.get("rest", 0.0) / sum(w.values())  # noqa: E731
-            assert share(w1) > share(w0) or share(w0) == 1.0, (style, group)  # a Ballad solo already only rests
+        # The room is a lighter hand, not more silence (2026-12-12): busy figures take a smaller share over the tune,
+        # and a solo leaves a little more space.
+        busy = lambda w: sum(v for t, v in w.items() if t in ("riff", "call", "hits", "staggered")) / sum(w.values())  # noqa: E731
+        assert busy(roomy.palettes[ch.MELODY]) <= busy(pol.palettes[ch.MELODY]) + 1e-9, style
+        rest = lambda w: w.get("rest", 0.0) / sum(w.values())  # noqa: E731
+        assert rest(roomy.palettes[ch.SOLO]) >= rest(pol.palettes[ch.SOLO]) - 1e-9, style
         assert roomy.palettes[ch.CHORUS] == pol.palettes[ch.CHORUS]  # ensemble moments keep their writing
         assert ch.space_policy(pol, "") is pol
 

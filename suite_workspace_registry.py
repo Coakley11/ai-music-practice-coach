@@ -29,7 +29,9 @@ UPDATED_AT_KEY = "updated_at"
 SESSION_OWNED_WORKSPACE_KEY = "_suite_owned_workspace_id"
 SESSION_OWNED_WORKSPACE_LABEL_KEY = "_suite_owned_workspace_label"
 
-# Authorized admin accounts — email local-part is the immutable identity key.
+# Admin identities for the auth-OFF path only (local / offline runs).
+# When sign-in is enabled (hosted), is_admin_user ignores these and admits only
+# operator-listed Supabase Auth user ids (suite_access_policy.admin_user_ids).
 # Resolved suite external_id ``daniel`` is NOT an admin grant by itself; it only
 # describes the workspace/profile id inferred for daniel.cohen11@… emails.
 ADMIN_EMAIL_LOCAL_PARTS = frozenset({"coakley11", "daniel.cohen11"})
@@ -87,8 +89,14 @@ def is_admin_user(
     """
     Server-side admin authorization for developer / diagnostics / ops tools.
 
-    Grants access only when a **verified email local-part** is ``coakley11`` or
-    ``daniel.cohen11``. Fail-safe: returns False when identity cannot be
+    Sign-in enabled (hosted): admin ONLY when the session is authenticated and
+    its Supabase Auth user id is operator-listed
+    (:func:`suite_access_policy.is_admin_auth_user`). Email, external_id,
+    workspace and any other session field are ignored on this path.
+
+    Sign-in disabled (local / offline): falls back to a verified email
+    local-part of ``coakley11`` or ``daniel.cohen11``, then the configured
+    suite user. Fail-safe on both paths: returns False when identity cannot be
     determined — never defaults to admin.
 
     Workspace ids, display names, account slugs, query params, unsigned/demo

@@ -39,7 +39,10 @@ from typing import Any, Iterable, Sequence
 #    the song's last neutral block -- an AABA standard's horns otherwise never played together; a generic "wind"
 #    player (the take knows only that the musician plays a horn) gets a wind player's room; a trio band enters as a
 #    duo (its lead and one other) and plays as a trio on every second harmonised section and at the end.
-PLAN_VERSION = 2
+# 3: the 2026-12-12 rebalance (owner): more sections play (solo backgrounds, more verse colour), a wind player keeps
+#    the harmonised sections and hears its own family in the band (the practice instrument never removes an
+#    instrument), the Rock palette gets an accent section (choruses / ending only).
+PLAN_VERSION = 3
 
 # Instruments: winds are backing_horns.HORNS keys; guitars are pack folder names under assets/instruments.
 TRUMPET, TROMBONE = "trumpet", "trombone"
@@ -110,10 +113,11 @@ _POP = Palette(
     harmonised_roles=(CHORUS, OUTRO),
 )
 _ROCK = Palette(
-    horns=(), colour=(), guitars=(ELECTRIC, STEEL),
-    section_max=0, guitar_textures={INTRO: CLEAN_ARP, VERSE: CHUG, PRE: CHUG, CHORUS: CHUG, BRIDGE: CLEAN_ARP,
+    # 2026-12-12: selective accents only -- a horn section in the choruses and the ending, no colour lines.
+    horns=(TRUMPET, TENOR, TROMBONE), colour=(), guitars=(ELECTRIC, STEEL),
+    section_max=3, guitar_textures={INTRO: CLEAN_ARP, VERSE: CHUG, PRE: CHUG, CHORUS: CHUG, BRIDGE: CLEAN_ARP,
                                     SOLO: CHUG, OUTRO: CHUG},
-    harmonised_roles=(),
+    harmonised_roles=(CHORUS, OUTRO),
 )
 _LATIN = Palette(
     horns=(TRUMPET, TROMBONE, TENOR, ALTO), colour=(FLUTE, TRUMPET, TENOR), guitars=(NYLON,),
@@ -179,10 +183,11 @@ def musician_room(instrument: Any) -> dict[str, float]:
     if fam or str(instrument or "").strip().lower() in ("wind", "horn"):
         # Rebalanced 2026-12-07 (was 0.35 / -3 dB): the room comes from level, placement and lighter parts, not
         # from removing whole sections (a tenor player still hears a musically interesting band).
-        return {"rest_bias": 0.12, "level_db": -2.0}
+        # 2026-12-12 (owner: 70-85 % of the section, not another 5-10 dB): a light touch.
+        return {"rest_bias": 0.04, "level_db": -0.5}
     low = str(instrument or "").lower()
     if any(k in low for k in ("violin", "viola", "cello", "voice", "vocal", "sing", "harmonica")):
-        return {"rest_bias": 0.15, "level_db": -1.5}
+        return {"rest_bias": 0.06, "level_db": -0.5}
     return {"rest_bias": 0.0, "level_db": 0.0}
 
 
@@ -229,8 +234,8 @@ def _choose_band(pal: Palette, rng, available: set[str], musician_fam: str) -> t
     section = tuple(sorted(horns[:n], key=pal.horns.index)) if n >= 2 else ()
     colours = [c for c in pal.colour if c in available]
     rng.shuffle(colours)
-    # The musician's own family does not carry the solo colour lines over the tune (it may still sit in a section).
-    colours.sort(key=lambda c: _FAMILY_OF.get(c, "") == musician_fam)
+    # 2026-12-12 (owner: "Selecting a practice instrument should not automatically prevent the user from hearing that
+    # instrument in the backing band"): the musician's own family is chosen like any other colour.
     return section, tuple(colours[:2])
 
 
@@ -267,12 +272,12 @@ def plan_song(
     neutral_at = [i for i, r in enumerate(roles) if r == NEUTRAL]
     harmonised_neutral = set()
     if INTERLUDE in pal.harmonised_roles:
-        harmonised_neutral = {i for k, i in enumerate(neutral_at) if k % 2 == 1}
-        if len(neutral_at) >= 2:
-            harmonised_neutral.add(neutral_at[-1])
-    answer_neutral = harmonised_neutral if wp else set()
-    if wp:
-        harmonised_neutral = set()
+        # 2026-12-12: every lettered section of a horn-section idiom may be harmonised (was every second one and the
+        # last): the horn plan decides how much plays; the two-in-a-row limit below still brings a colour in between.
+        harmonised_neutral = set(neutral_at[1:])  # the first one stays a colour: the section enters, not starts
+    # 2026-12-12: a wind player keeps the harmonised sections (a full horn section to practise with); the room is in
+    # the horn plan's lighter hand over the tune, not in removed sections.
+    answer_neutral: set[int] = set()
     seen_roles: dict[str, int] = {}
     for i, role in enumerate(roles):
         repeat_index = seen_roles.get(role, 0)
@@ -284,8 +289,14 @@ def plan_song(
         part = REST
         if role == SOLO:
             # Room for the improviser: at most a sparse pad or an occasional answer, by one instrument.
-            if section_horns and rng.random() < (0.35 - busy_rest * 0.5):
-                winds, part = (section_horns[0],), (PAD if rng.random() < 0.6 else RESPONSE)
+            # 2026-12-12: a solo is one block, so one coin toss used to silence every background in it. The section's
+            # first two horns are always there for backgrounds (pads, answers, now and then a riff); the horn plan
+            # decides which phrases play (its solo rests and "never two solo phrases running" keep the soloist room).
+            if section_horns:
+                r = rng.random()
+                winds, part = tuple(section_horns[:2]), (PAD if r < 0.45 else RESPONSE if r < 0.85 else RIFF)
+            elif colours:
+                winds, part = (colours[0],), RESPONSE
         elif role == INTRO:
             if colours and rng.random() < 0.3:
                 winds, part = (colours[0],), FILL  # one pickup into the tune
@@ -295,7 +306,7 @@ def plan_song(
             pool = [w for w in section_horns + colours if _FAMILY_OF.get(w, "") != mfam] or list(section_horns + colours)
             winds, part = (pool[colour_i % len(pool)],), (RESPONSE if rng.random() < 0.6 else PAD)
         elif ((role in pal.harmonised_roles or i in harmonised_neutral) and section_horns and horn_run < 2
-              and rng.random() > busy_rest * 0.6 and not (wp and role == PRE)):  # a wind player carries the tune into the chorus: no riff over it
+              and rng.random() > busy_rest * 0.6):
             winds, part = section_horns, (HARMONISED if role != PRE else RIFF)
             if len(section_horns) >= 3 and not (n_harm % 2 == 1 or role == OUTRO or last):
                 # Instruments enter and leave: the trio's lead with one of the others, the full trio next time.
@@ -303,7 +314,7 @@ def plan_song(
                 winds = (section_horns[0], other)
             n_harm += 1
         elif role in (VERSE, NEUTRAL, PRE):
-            if colours and rng.random() > 0.35 + busy_rest:
+            if colours and rng.random() > 0.2 + busy_rest:
                 c = colours[colour_i % len(colours)]
                 winds, part = (c,), (FILL if rng.random() < 0.6 or wp else COUNTER)
         elif role == BRIDGE:
@@ -323,7 +334,7 @@ def plan_song(
                  BREAKDOWN: 3, OUTRO: 2}.get(role, 0)
         bass = {CHORUS: 1, REFRAIN: 1, SOLO: 1, BRIDGE: 2, INTRO: 2}.get(role, 0)
         fill = bool(nxt and nxt != role) or last
-        level = room["level_db"] + ({SOLO: -3.0, VERSE: -1.0, INTRO: -1.5, CHORUS: 0.5, OUTRO: 0.5}.get(role, 0.0))
+        level = room["level_db"] + ({SOLO: -1.5, VERSE: -0.5, INTRO: -1.0, CHORUS: 0.5, OUTRO: 0.5}.get(role, 0.0))
         out.append(SectionPlan(index=i, role=role, winds=winds, wind_part=part, guitar=guitar,
                                guitar_texture=gtex, drum_variation=drums, fill_into_next=fill,
                                bass_variation=bass, level_db=level, repeat_index=repeat_index))

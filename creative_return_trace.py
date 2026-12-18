@@ -481,11 +481,20 @@ def trace_improv_selector_restore(
 
 
 def should_show_trace_ui(session: dict[str, Any], st_module: Any | None = None) -> bool:
-    if session.get("developer_mode"):
-        return True
+    # Admin-only: developer mode, or an admin asking with ?creative_return_trace=1.
+    try:
+        from suite_workspace import is_admin_session, is_developer_mode_enabled
+    except ImportError:
+        return False
+    try:
+        if is_developer_mode_enabled(st=st_module):
+            return True
+    except Exception:
+        return False
     if st_module is not None:
         try:
-            if str(st_module.query_params.get("creative_return_trace") or "").strip() in ("1", "true", "yes"):
+            asked = str(st_module.query_params.get("creative_return_trace") or "").strip() in ("1", "true", "yes")
+            if asked and is_admin_session(st=st_module):
                 return True
         except Exception:
             pass

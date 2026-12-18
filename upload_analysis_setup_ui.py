@@ -246,10 +246,13 @@ def render_upload_analysis_setup(
         and _rtype_for_instruments == RECORDING_TYPE_MT_LAYER
     )
 
+    from music_feature_icons import instrument_option_label
+
     if is_multitrack_workflow(session_state):
         st.multiselect(
             "Project instruments" if _is_mt_layer_ui else "Instrument(s) / parts in this mix",
             options=options,
+            format_func=instrument_option_label,
             key=ANALYSIS_EVAL_INSTRUMENTS_KEY,
             disabled=identity_locked,
             help=(
@@ -284,6 +287,7 @@ def render_upload_analysis_setup(
             st.selectbox(
                 "Layer being analyzed",
                 options=_layer_options,
+                format_func=instrument_option_label,
                 key=ANALYSIS_TARGET_LAYER_KEY,
                 disabled=identity_locked,
                 help=(
@@ -299,6 +303,7 @@ def render_upload_analysis_setup(
         picked_inst = st.selectbox(
             "Instrument to evaluate",
             options,
+            format_func=instrument_option_label,
             index=inst_idx,
             key=ANALYSIS_EVAL_INSTRUMENT_KEY,
             disabled=identity_locked,

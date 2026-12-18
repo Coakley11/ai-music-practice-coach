@@ -60,9 +60,15 @@ def test_horn_grooves_in_4_4_are_offered_when_the_horns_can_play(style):
     assert not ch.eligible(style, "4/4", playable=False)
 
 
-@pytest.mark.parametrize("style", ["Pop groove", "Rock groove", "Jewish groove", "Klezmer groove", "Auto", ""])
+@pytest.mark.parametrize("style", ["Jewish hora", "Reggae", "Auto", ""])  # Jewish groove / Klezmer: song arranger
 def test_other_grooves_are_not_offered(style):
     assert not ch.eligible(style, "4/4", playable=True)
+
+
+@pytest.mark.parametrize("style", ["Pop groove", "Rock groove", "Latin jazz", "Samba"])
+def test_pop_rock_and_latin_grooves_are_offered_with_their_own_policy(style):
+    # 2026-12-12 rebalance (owner): Pop / Rock selective accents and hooks, Latin tasteful rhythmic phrases.
+    assert ch.eligible(style, "4/4", playable=True) and ch.policy(style) is not None
 
 
 @pytest.mark.parametrize("meter", ["3/4", "6/8", "12/8", "5/4"])
@@ -103,7 +109,7 @@ def test_the_horns_rest_and_never_play_on_and_on(style, seed):
     phrases, tex = _plan(style, seed)
     pol = ch.policy(style)
     assert ch.rest_share(phrases, tex) >= pol.min_rest - 1e-9
-    assert ch.longest_run(tex) <= pol.max_run <= 2  # never two choruses' worth of continuous playing
+    assert ch.longest_run(tex) <= pol.max_run <= 3  # 2026-12-12: runs of up to three phrases, never on and on
     assert tex[0] == "rest"  # the rhythm section sets the song up
     assert any(t != "rest" for t in tex)  # ... and the horns do play
 
@@ -186,7 +192,7 @@ def test_render_setup_needs_horns_a_horn_groove_and_playable_packs(monkeypatch):
     assert ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing") is None
     monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: True)
     assert ch.render_setup((), cl, n, style="Jazz swing") is None
-    assert ch.render_setup(("trumpet", "tenor"), cl, n, style="Pop groove") is None
+    assert ch.render_setup(("trumpet", "tenor"), cl, n, style="Reggae") is None
     plan, arr = ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing")
     assert plan.plays("horns") and not plan.plays("keys") and plan.horns == ("trumpet", "tenor")
     assert plan.intensity == "Medium"
@@ -223,7 +229,12 @@ def test_the_approved_horn_levels_are_unchanged():
     assert ba.HORN_STYLE_OFFSET_LU == {"Ballad": -3.0, "Bossa nova": -1.5, "Latin jazz": -0.5}
     assert ba.HORN_INTENSITY_OFFSET_LU == {"Light": -1.0, "Medium": 0.0, "Heavy": 1.0}
     assert ba.HORN_CEILING_LU == -5.0
-    assert ba.TWO_HORNS_BALANCE == 0.42 and ba.TWO_HORN_TRIM == {"trumpet": 1.0, "tenor": 0.9, "trombone": 0.9}
+    assert ba.TWO_HORNS_BALANCE == 0.42 and {k: ba.TWO_HORN_TRIM[k] for k in ("trumpet", "tenor", "trombone")} == {
+        "trumpet": 1.0, "tenor": 0.9, "trombone": 0.9}
+    # A song's Horn section has its own, higher table (2026-12-12 rebalance, owner); the jams keep the one above.
+    assert ba.horn_phrase_target_lu("", "riff", style="Funk groove", song=True) == ba.HORN_TARGET_LU_SONG[("other", "lead")]
+    assert ba.horn_phrase_target_lu("head", "soli", style="", intensity="Heavy", extra_lu=5.0, song=True) == ba.HORN_CEILING_LU_SONG
+    assert all(ba.HORN_TARGET_LU_SONG[k] > ba.HORN_TARGET_LU[k] for k in ba.HORN_TARGET_LU)
     # Without the song-only offset every target is what it was; with it, still never over the ceiling.
     assert ba.horn_phrase_target_lu("", "riff", style="Funk groove") == -8.5
     assert ba.horn_phrase_target_lu("head", "soli", style="Ballad") == -9.5
@@ -293,7 +304,8 @@ def test_the_take_tag_is_unchanged_off_and_changes_on():
     assert ch.take_tag(()) == "" and ch.take_tag(("tenor",)) == ""
     # Version 2 (2026-11-30): the phrases are written as horn-section phrases; a take made before is not replayed.
     # Version 3 (BE2 batch 2, 2026-12-07): who plays each section comes from the song's instrumentation plan.
-    assert ch.CATALOG_HORNS_VERSION == 3
+    # Version 4 (2026-12-12): the owner's rebalance (denser policies, the wind player's room, Latin / Pop / Rock).
+    assert ch.CATALOG_HORNS_VERSION == 4
     assert f"+cathorns{ch.CATALOG_HORNS_VERSION}" in ch.take_tag(("trumpet", "tenor"))
 
 
@@ -687,6 +699,8 @@ def test_the_trombone_plays_a_third_part_only_where_it_belongs():
 
 
 def test_the_trombone_needs_its_pack(monkeypatch):
+    # The phrase planner of the recoverable checkpoint (SONG_ARRANGER off); the song arranger seats its band itself.
+    monkeypatch.setattr(ch, "SONG_ARRANGER", False)
     cl, n = _events(JAZZ_AABA)
     monkeypatch.setattr(ch, "horns_playable", lambda names=ch.HORN_SECTION: tuple(names) != (ch.TROMBONE,))
     _plan, arr = ch.render_setup(("trumpet", "tenor"), cl, n, style="Jazz swing")

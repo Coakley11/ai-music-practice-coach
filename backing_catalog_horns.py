@@ -55,7 +55,9 @@ from typing import Any, Sequence
 # 3: BE2 batch 2 -- who plays each section comes from the song's instrumentation plan (section_winds): duos / trios of
 #    the server's winds, single-wind fills, countermelodies, answers and pads; a phrase plays only when both plans
 #    agree (combine_with_instrumentation).
-CATALOG_HORNS_VERSION = 3
+# 4: the 2026-12-12 rebalance (owner: "far too quiet ... occasional sound effects"): denser style policies, a wind
+#    player keeps 70-85 % of the section, Latin jazz / Samba and Pop / Rock accent policies.
+CATALOG_HORNS_VERSION = 4
 # Seeds which phrases play and which rest (plan_textures): kept at 1, so the same phrases play as in version 1 (the
 # horns are not more present: only what those phrases play changed).
 PLAN_VERSION = 1
@@ -66,11 +68,15 @@ HORN_SECTION_LABEL = "Horns and woodwinds"
 # harmonised passages of the grooves a three-horn front line belongs in; only while its pack is present. A Ballad or
 # a Bossa keeps the lighter two-horn sound.
 TROMBONE = "trombone"
-TROMBONE_STYLES: tuple[str, ...] = ("Jazz swing", "Blues groove", "Funk groove")
+TROMBONE_STYLES: tuple[str, ...] = ("Jazz swing", "Blues groove", "Funk groove", "Latin jazz", "Rock groove")
 
 # The grooves a horn section belongs in. Pop / Rock / Jewish grooves are not offered: a horn section there is a
 # different arrangement (and would compete with the guitar / the tune). Soul and R&B charts play the Funk groove.
-HORN_STYLES: tuple[str, ...] = ("Jazz swing", "Blues groove", "Funk groove", "Ballad", "Bossa nova")
+HORN_STYLES: tuple[str, ...] = ("Jazz swing", "Blues groove", "Funk groove", "Ballad", "Bossa nova", "Latin jazz", "Samba",
+                                 "Pop groove", "Rock groove", "Jewish ballad", "Klezmer groove", "Jewish groove")
+# The song arranger (backing_song_arranger, owner 2026-12-12): a band chosen for the song and sections arranged as a
+# whole. False keeps the phrase planner of version 4 (the recoverable checkpoint 21374c91).
+SONG_ARRANGER = True
 HORN_METERS: tuple[str, ...] = ("4/4",)
 # A Pop / Rock song on the Ballad groove (a pop ballad) is not a horn-section song; a jazz ballad is. A Pop song the
 # musician moves to Jazz swing / Blues / Funk is offered: that groove is the musician's choice.
@@ -97,70 +103,129 @@ class StylePolicy:
 
 
 _POLICIES: dict[str, StylePolicy] = {
+    # 2026-12-12 rebalance (owner: "the horns should sound like musicians participating in a real band, rather than
+    # occasional sound effects"): fewer rests everywhere (the instrumentation plan's rests multiply with these), runs
+    # of up to three phrases, backgrounds behind solos (riffs / pads / answers, still never two phrases running there).
     "Jazz swing": StylePolicy(
         palettes={
-            MELODY: {"rest": 3.0, "solo_pad": 1.5, "response": 2.0, "staggered": 1.0},
-            PRE: {"staggered": 2.0, "solo_pad": 1.0, "rest": 1.0},
-            CHORUS: {"pad": 2.0, "response": 1.5, "call": 1.5, "riff": 1.0, "rest": 1.0},
-            BRIDGE: {"staggered": 2.0, "solo_pad": 1.5, "rest": 1.5},
-            SOLO: {"rest": 4.0, "response": 1.5, "solo_pad": 1.0},
+            MELODY: {"rest": 1.5, "solo_pad": 1.5, "response": 2.0, "staggered": 1.0, "call": 0.5},
+            PRE: {"staggered": 2.0, "solo_pad": 1.0, "rest": 0.5},
+            CHORUS: {"pad": 2.0, "response": 1.5, "call": 1.5, "riff": 1.5, "rest": 0.4},
+            BRIDGE: {"staggered": 2.0, "solo_pad": 1.5, "rest": 0.8},
+            SOLO: {"rest": 2.0, "response": 1.5, "solo_pad": 1.0, "riff": 1.0},
             INTERLUDE: {"call": 2.0, "riff": 1.5, "staggered": 1.0},
             OUTRO: {"pad": 2.0, "staggered": 1.0, "response": 1.0},
         },
-        max_run=2, min_rest=0.40, intro_figure="response", ending="pad", setups=False, velocity=0.0,
+        max_run=3, min_rest=0.25, intro_figure="response", ending="pad", setups=False, velocity=0.0,
     ),
     "Blues groove": StylePolicy(
         palettes={
-            MELODY: {"rest": 2.5, "hits": 2.0, "call": 2.0, "riff": 1.5},
+            MELODY: {"rest": 1.2, "hits": 2.0, "call": 2.0, "riff": 1.5},
             PRE: {"hits": 2.0, "riff": 1.0},
-            CHORUS: {"riff": 3.0, "hits": 2.0, "call": 1.5, "rest": 0.5},
-            BRIDGE: {"hits": 1.5, "solo_pad": 1.0, "rest": 1.5},
-            SOLO: {"rest": 3.0, "response": 1.5, "hits": 1.0},
+            CHORUS: {"riff": 3.0, "hits": 2.0, "call": 1.5, "rest": 0.3},
+            BRIDGE: {"hits": 1.5, "solo_pad": 1.0, "rest": 0.8},
+            SOLO: {"rest": 1.5, "response": 1.5, "hits": 1.0, "riff": 1.0},
             INTERLUDE: {"riff": 2.0, "call": 1.5, "hits": 1.0},
             OUTRO: {"hits": 2.0, "riff": 1.0},
         },
-        max_run=2, min_rest=0.35, intro_figure="hits", ending="hits", setups=True, velocity=0.03, short="hits",
+        max_run=3, min_rest=0.25, intro_figure="hits", ending="hits", setups=True, velocity=0.03, short="hits",
         # Short shots: their 400 ms-block loudness under-reads how they cut, so a hits / riff phrase set to the
         # same target as a held one sounds forward of it. A little lower keeps them inside the band.
         extra_lu=-1.5,
     ),
     "Funk groove": StylePolicy(
         palettes={
-            MELODY: {"rest": 3.0, "hits": 2.5, "riff": 1.0},
+            MELODY: {"rest": 1.2, "hits": 2.5, "riff": 1.0},
             PRE: {"hits": 2.0, "riff": 1.5},
-            CHORUS: {"hits": 3.0, "riff": 2.5, "rest": 0.5},
-            BRIDGE: {"hits": 2.0, "rest": 2.0},
-            SOLO: {"rest": 4.0, "hits": 1.0},
+            CHORUS: {"hits": 3.0, "riff": 2.5, "rest": 0.3},
+            BRIDGE: {"hits": 2.0, "rest": 1.0},
+            SOLO: {"rest": 2.0, "hits": 1.0, "riff": 1.0},
             INTERLUDE: {"riff": 2.5, "hits": 2.0},
             OUTRO: {"hits": 2.0, "riff": 1.5},
         },
-        max_run=2, min_rest=0.40, intro_figure="hits", ending="hits", setups=True, velocity=0.05, extra_lu=-1.5,
+        max_run=3, min_rest=0.25, intro_figure="hits", ending="hits", setups=True, velocity=0.05, extra_lu=-1.5,
         short="hits",
     ),
     "Ballad": StylePolicy(
         palettes={
-            MELODY: {"rest": 4.0, "solo_pad": 2.0, "staggered": 1.0},
-            PRE: {"staggered": 1.5, "rest": 1.5},
-            CHORUS: {"rest": 2.0, "pad": 2.0, "staggered": 1.5, "solo_pad": 1.0},
-            BRIDGE: {"rest": 2.0, "solo_pad": 1.5, "staggered": 1.0},
-            SOLO: {"rest": 1.0},
+            MELODY: {"rest": 2.5, "solo_pad": 2.0, "staggered": 1.0},
+            PRE: {"staggered": 1.5, "rest": 1.0},
+            CHORUS: {"rest": 1.0, "pad": 2.0, "staggered": 1.5, "solo_pad": 1.0},
+            BRIDGE: {"rest": 1.2, "solo_pad": 1.5, "staggered": 1.0},
+            SOLO: {"rest": 1.5, "solo_pad": 1.0},
             INTERLUDE: {"staggered": 1.5, "solo_pad": 1.0},
             OUTRO: {"pad": 1.0, "solo_pad": 1.0},
         },
-        max_run=1, min_rest=0.55, intro_figure="rest", ending="solo_pad", setups=False, velocity=-0.08,
+        max_run=2, min_rest=0.40, intro_figure="rest", ending="solo_pad", setups=False, velocity=-0.08,
         short="solo_pad",
     ),
     "Bossa nova": StylePolicy(
         palettes={
-            MELODY: {"rest": 4.0, "solo_pad": 2.0, "response": 1.5},
-            PRE: {"staggered": 1.5, "rest": 1.5},
-            CHORUS: {"rest": 2.0, "pad": 1.5, "staggered": 1.5, "response": 1.0},
-            BRIDGE: {"rest": 2.0, "staggered": 1.5, "solo_pad": 1.0},
-            SOLO: {"rest": 3.0, "response": 1.0},
+            MELODY: {"rest": 2.0, "solo_pad": 2.0, "response": 1.5},
+            PRE: {"staggered": 1.5, "rest": 1.0},
+            CHORUS: {"rest": 1.0, "pad": 1.5, "staggered": 1.5, "response": 1.0},
+            BRIDGE: {"rest": 1.2, "staggered": 1.5, "solo_pad": 1.0},
+            SOLO: {"rest": 2.0, "response": 1.0, "solo_pad": 1.0},
             INTERLUDE: {"staggered": 1.5, "response": 1.0},
             OUTRO: {"solo_pad": 1.5, "pad": 1.0},
         },
-        max_run=1, min_rest=0.50, intro_figure="response", ending="solo_pad", setups=False, velocity=-0.05,
+        max_run=2, min_rest=0.35, intro_figure="response", ending="solo_pad", setups=False, velocity=-0.05,
+    ),
+    # Latin jazz / Samba (with MUSIC_LATIN_GROOVES): tasteful rhythmic phrases and countermelodies -- syncopated
+    # section hits and riffs in the choruses, answers and pads around the tune, straight eighths.
+    "Latin jazz": StylePolicy(
+        palettes={
+            MELODY: {"rest": 1.5, "response": 2.0, "solo_pad": 1.0, "hits": 1.0},
+            PRE: {"hits": 2.0, "staggered": 1.0},
+            CHORUS: {"riff": 2.0, "hits": 2.0, "pad": 1.0, "rest": 0.4},
+            BRIDGE: {"staggered": 1.5, "solo_pad": 1.0, "rest": 1.0},
+            SOLO: {"rest": 2.0, "response": 1.0, "hits": 1.0},
+            INTERLUDE: {"riff": 2.0, "hits": 1.5},
+            OUTRO: {"hits": 2.0, "riff": 1.0},
+        },
+        max_run=3, min_rest=0.30, intro_figure="hits", ending="hits", setups=True, velocity=0.02, extra_lu=-1.0,
+        short="hits",
+    ),
+    "Samba": StylePolicy(
+        palettes={
+            MELODY: {"rest": 2.0, "response": 1.5, "solo_pad": 1.0},
+            PRE: {"hits": 1.5, "staggered": 1.0},
+            CHORUS: {"riff": 1.5, "hits": 1.5, "pad": 1.0, "rest": 0.6},
+            BRIDGE: {"staggered": 1.5, "rest": 1.2},
+            SOLO: {"rest": 2.5, "response": 1.0},
+            INTERLUDE: {"riff": 1.5, "hits": 1.5},
+            OUTRO: {"hits": 2.0, "pad": 1.0},
+        },
+        max_run=2, min_rest=0.35, intro_figure="response", ending="hits", setups=True, velocity=0.0, extra_lu=-1.0,
+        short="response",
+    ),
+    # Pop / Rock: selective accents and melodic hooks -- the choruses, the turnarounds and the ending; the verses and
+    # the solo stay the band's (a short answer at most).
+    "Pop groove": StylePolicy(
+        palettes={
+            MELODY: {"rest": 4.0, "response": 1.0},
+            PRE: {"hits": 1.5, "rest": 1.5},
+            CHORUS: {"hits": 2.0, "staggered": 1.5, "riff": 1.0, "rest": 1.0},
+            BRIDGE: {"rest": 2.0, "solo_pad": 1.0},
+            SOLO: {"rest": 4.0, "hits": 0.5},
+            INTERLUDE: {"riff": 1.5, "hits": 1.5},
+            OUTRO: {"hits": 2.0, "pad": 1.0},
+        },
+        max_run=2, min_rest=0.50, intro_figure="rest", ending="hits", setups=True, velocity=0.0, extra_lu=-1.0,
+        short="hits",
+    ),
+    "Rock groove": StylePolicy(
+        palettes={
+            MELODY: {"rest": 5.0, "hits": 0.5},
+            PRE: {"hits": 1.5, "rest": 1.5},
+            CHORUS: {"hits": 2.0, "riff": 1.0, "rest": 1.5},
+            BRIDGE: {"rest": 3.0, "hits": 0.5},
+            SOLO: {"rest": 5.0},
+            INTERLUDE: {"hits": 2.0, "riff": 1.0},
+            OUTRO: {"hits": 2.0},
+        },
+        max_run=2, min_rest=0.60, intro_figure="rest", ending="hits", setups=True, velocity=0.03, extra_lu=-1.5,
+        short="hits",
     ),
 }
 
@@ -315,12 +380,13 @@ def space_policy(pol: "StylePolicy | None", space: str) -> "StylePolicy | None":
     if pol is None or space not in (SPACE_HORN, SPACE_MELODIC):
         return pol
     horn = space == SPACE_HORN
-    # Rebalanced 2026-12-07 (user: "Do not make the horn accompaniment excessively sparse ... find an appropriate
-    # balance"): a wind player's room comes mainly from register, level, placement (answers in the gaps, pads under
-    # the tune) and lighter writing, not from removing phrases -- a tenor player hears ~70-85 % of a pianist's horn
-    # phrases (was ~30-60 %).
-    busy_scale = 0.7 if horn else 0.75
-    rest_scale = 1.15 if horn else 1.25
+    # Rebalanced 2026-12-12 (owner: "Do not excessively suppress horns when the user selects tenor saxophone ... A
+    # saxophone player should still be able to practice with a full horn section ... at least 70-85 % of the normal
+    # horn arrangement activity ... Do not unnecessarily reduce their volume by another 5-10 dB"): the room is a
+    # lighter hand over the tune (busy figures less likely, answers in the gaps more likely) and a little more space
+    # under a solo -- not removed phrases, and only a touch softer.
+    busy_scale = 0.85 if horn else 0.9
+    rest_scale = 1.0
     palettes: dict[str, dict[str, float]] = {}
     for group, weights in pol.palettes.items():
         w = dict(weights)
@@ -329,11 +395,12 @@ def space_policy(pol: "StylePolicy | None", space: str) -> "StylePolicy | None":
                 if tex in _BUSY_TEXTURES:
                     w[tex] = w[tex] * busy_scale
             if horn and group == MELODY:
-                # Over the tune itself never a riff, a call or shots: answers in its gaps and pads under it.
+                # Over the tune itself: busy figures are rarer (not gone); answers in its gaps and pads under it.
                 for tex in _OVER_THE_TUNE:
-                    w.pop(tex, None)
+                    if tex in w:
+                        w[tex] = w[tex] * 0.6
                 w["solo_pad"] = max(float(w.get("solo_pad", 0.0)), 1.0)
-            w["rest"] = float(w.get("rest", 0.5)) * rest_scale + (1.0 if group == SOLO and horn else 0.0)
+            w["rest"] = float(w.get("rest", 0.5)) * rest_scale + (0.3 if group == SOLO and horn else 0.0)
             if horn and group != SOLO:
                 w["response"] = max(float(w.get("response", 0.0)), 1.0)  # answers in the gaps, not over the line
         palettes[group] = w
@@ -341,9 +408,9 @@ def space_policy(pol: "StylePolicy | None", space: str) -> "StylePolicy | None":
         pol,
         palettes=palettes,
         max_run=pol.max_run,  # the style's own (a solo never gets two phrases running: combine_with_instrumentation)
-        min_rest=min(0.70, pol.min_rest + (0.05 if horn else 0.08)),
-        velocity=pol.velocity - (0.03 if horn else 0.02),
-        extra_lu=pol.extra_lu - (2.0 if horn else 1.5),
+        min_rest=min(0.70, pol.min_rest + (0.02 if horn else 0.03)),
+        velocity=pol.velocity - 0.01,
+        extra_lu=pol.extra_lu - 0.5,  # 2026-12-12: a touch, not another 5-10 dB (was -2.0 / -1.5)
     )
 
 
@@ -357,12 +424,18 @@ def take_tag(horns: Sequence[str]) -> str:
     tb = "tb" if trombone_playable() else ""  # the third part plays (Jazz / Blues / Funk) only with its pack
     # roomh2: the 2026-12-07 rebalance (a wind player hears most of the band's phrases, written lighter): a take
     # rendered with the sparser room is never replayed as this one. A pianist's take keeps its identity.
-    sp = {SPACE_HORN: "+roomh2", SPACE_MELODIC: "+roomm"}.get(space, "")
+    # roomh3 / roomm2: the 2026-12-12 rebalance (70-85 % of the section for a wind player, -0.5 LU).
+    sp = {SPACE_HORN: "+roomh3", SPACE_MELODIC: "+roomm2"}.get(space, "")
     # vib1: a wind on this server sings its long pad / countermelody notes with a recorded vibrato (the flute's
     # susvib, backing_horns.choose_vibrato). '' while no pack has vibrato: no take changes.
     vb = "+vib1" if vibrato_winds() else ""
+    sa = ""
+    if SONG_ARRANGER:
+        import backing_song_arranger as _sa
+
+        sa = f"+songarr{_sa.ARRANGER_VERSION}"
     return (f"+cathorns{CATALOG_HORNS_VERSION}{tb}" + arranger_tag(names[0], names[1]) + band_tag(split_player(horns))
-            + sp + vb)
+            + sp + vb + sa)
 
 
 def vibrato_winds() -> frozenset[str]:
@@ -720,13 +793,16 @@ def combine_with_instrumentation(phrases: Sequence[HornPhrase], textures: Sequen
             out_t.append("rest")
             out_f.append(Figure("rest"))
             out_w.append(())
-        elif len(winds) >= 2:
+        elif len(winds) >= 2 and not (ph.group == SOLO and tex in ("hits", "riff", "call", "staggered")):
+            # Behind a soloist two horns play only soft beds and answers (2026-12-12 rebalance: backgrounds, room for
+            # the improviser); a busy figure there is one wind's short answer (the single-wind branch below).
             parts = fig.parts if fig.parts <= 1 else len(winds)
             out_t.append(tex)
             out_f.append(replace(fig, parts=parts))
             out_w.append(winds)
         else:
-            name = SINGLE_FIGURES.get(sp.wind_part, "wind_fill")
+            name = SINGLE_FIGURES.get(sp.wind_part, "wind_fill") if len(winds) == 1 else "wind_response"
+            winds = winds[:1]
             out_t.append(SINGLE_TEXTURES[name])
             out_f.append(Figure(name, lead="trumpet", parts=1))  # the top seat: the section's one wind
             out_w.append(winds)
@@ -838,7 +914,7 @@ def build_arrangement(chord_list: Sequence[dict], cycle_len: int, *, style: str,
 
 
 def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: int, *, style: str, seed: int = 0,
-                 instrumentation: Any = None):
+                 instrumentation: Any = None, song_title: Any = "", genre: Any = "", song_artist: Any = ""):
     """``(plan, arrangement)`` for ``backing_audio._horn_background``, or None (no horns: render as before).
     ``instrumentation``: the take's plan from :func:`take_instrumentation` (made once, early in the render, and played
     by the whole band); None plans it here, with the same inputs (identical result)."""
@@ -848,9 +924,15 @@ def render_setup(horns: Sequence[str], chord_list: Sequence[dict], cycle_len: in
         return None
     # Who plays each section: the song's instrumentation plan over every wind this server can play (BE2 batch 2).
     # Only the winds it chooses are rendered, so only their packs are opened (backing_horns._pack, per instrument).
-    arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
-                                    trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space,
-                                    player=player, available=available_winds(), instrumentation=instrumentation)
+    if SONG_ARRANGER:
+        import backing_song_arranger as _sa
+
+        arrangement = _sa.build(chord_list, cycle_len, style=str(style), seed=seed, title=song_title, genre=genre,
+                                space=space, player=player, available=available_winds(), artist=song_artist)
+    else:
+        arrangement = build_arrangement(chord_list, cycle_len, style=style, seed=seed,
+                                        trombone=str(style) in TROMBONE_STYLES and trombone_playable(), space=space,
+                                        player=player, available=available_winds(), instrumentation=instrumentation)
     if arrangement is None:
         return None
     return CatalogHornPlan(horns=horns), arrangement

@@ -168,9 +168,9 @@ def _guarded_snapshot_assign(
             if entry not in blocked:
                 blocked.append(entry)
         try:
-            import streamlit as st
+            from suite_workspace import is_developer_mode_enabled
 
-            if st.query_params.get("dev"):
+            if is_developer_mode_enabled():
                 _dev_workflow_restore_diag(session).setdefault("blocked_widget_keys", []).append(entry)
         except Exception:
             pass

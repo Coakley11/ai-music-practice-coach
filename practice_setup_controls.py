@@ -32,6 +32,8 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
         "Double Stops",
         "Lead Guitar",
         "Soloing",
+        "Chord Accuracy",
+        "Articulation",
         "Pentatonics",
         "Dynamics",
         "Ear Training",
@@ -43,6 +45,8 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
         "Voice Leading",
         "Inversions",
         "Reharmonization",
+        "Chord Accuracy",
+        "Articulation",
         "Pentatonics",
         "Dynamics",
         "Ear Training",
@@ -59,6 +63,7 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
     ],
     "Saxophone": [
         "Tone",
+        "Intonation",
         "Scales",
         "Articulation",
         "Bebop Phrasing",
@@ -70,6 +75,7 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
     ],
     "Flute": [
         "Tone",
+        "Intonation",
         "Scales",
         "Articulation",
         "Breath Support",
@@ -81,6 +87,7 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
     ],
     "Trumpet": [
         "Tone",
+        "Intonation",
         "Endurance",
         "Articulation",
         "Range",
@@ -92,6 +99,7 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
     ],
     "Clarinet": [
         "Tone",
+        "Intonation",
         "Scales",
         "Articulation",
         "Breath Support",
@@ -107,11 +115,72 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
         "Emotional Delivery",
         "Harmony Singing",
         "Vibrato",
+        "Articulation",
         "Pentatonics",
         "Dynamics",
         "Ear Training",
     ],
+    # Drums (owner 2026-12-13): rhythm first -- a drummer is never asked about Melody by default.
+    "Drums": [
+        "Rhythm",
+        "Groove",
+        "Timing",
+        "Dynamics",
+        "Coordination",
+        "Technique",
+        "Fills",
+        "Pocket",
+        "Syncopation",
+        "Consistency",
+        "Musical Interaction",
+    ],
+    "Violin": [
+        "Intonation",
+        "Tone",
+        "Bowing",
+        "Phrasing",
+        "Articulation",
+        "Vibrato",
+        "Scales",
+        "Dynamics",
+        "Ear Training",
+    ],
 }
+
+# Shared coaching focuses that make no sense for an unpitched instrument.
+_UNPITCHED_SKIP_FOCUSES: frozenset[str] = frozenset({"Melody", "Harmony"})
+
+
+def focus_family(instrument: str) -> str:
+    """The Practice Focus list an instrument name uses ("Tenor saxophone (Bb)" -> "Saxophone",
+    "Bb Trumpet" -> "Trumpet", "Drum kit" -> "Drums"); "" when none fits."""
+    name = str(instrument or "").strip()
+    if name in FOCUS_OPTIONS_BY_INSTRUMENT:
+        return name
+    low = name.lower()
+    if not low:
+        return ""
+    if "sax" in low:
+        return "Saxophone"
+    if "clarinet" in low:
+        return "Clarinet"
+    if "trumpet" in low or "cornet" in low or "flugel" in low:
+        return "Trumpet"
+    if "flute" in low or "piccolo" in low:
+        return "Flute"
+    if "drum" in low or "percussion" in low:
+        return "Drums"
+    if "violin" in low or "viola" in low or "fiddle" in low:
+        return "Violin"
+    if "voice" in low or "vocal" in low or "singer" in low:
+        return "Voice"
+    if "piano" in low or "keyboard" in low or "keys" in low:
+        return "Piano"
+    if "guitar" in low:
+        return "Guitar"
+    if "bass" in low:
+        return "Bass"
+    return ""
 
 GLOBAL_CONTROL_TRACE_KEY = "_global_control_widget_trace"
 
@@ -133,16 +202,10 @@ def _is_drum_instrument(name: str) -> bool:
 
 
 def focus_options_for_instrument(instrument: str) -> list[str]:
-    name = str(instrument or "").strip()
-    if name in FOCUS_OPTIONS_BY_INSTRUMENT:
-        opts = list(FOCUS_OPTIONS_BY_INSTRUMENT[name])
-    elif _is_drum_instrument(name):
-        # A drum kit has no melody, harmony or pitch: its Practice Focuses are about time, feel and interplay.
-        # Nothing melodic is added to this list (see DRUM_FOCUS_OPTIONS).
-        return list(DRUM_FOCUS_OPTIONS)
-    elif "sax" in name.lower():
-        # Canonical sax display names (Alto/Tenor/…) share Saxophone Practice Focuses.
-        opts = list(FOCUS_OPTIONS_BY_INSTRUMENT["Saxophone"])
+    family = focus_family(instrument)
+    if family:
+        # Canonical display names (Tenor saxophone (Bb), Bb Trumpet, Drums...) share their family's list.
+        opts = list(FOCUS_OPTIONS_BY_INSTRUMENT[family])
     else:
         opts = [
             "Melody",
@@ -157,7 +220,10 @@ def focus_options_for_instrument(instrument: str) -> list[str]:
     try:
         from practice_focus_policy import append_shared_coaching_focuses
 
-        return append_shared_coaching_focuses(opts)
+        out = append_shared_coaching_focuses(opts)
+        if family == "Drums":
+            out = [o for o in out if o not in _UNPITCHED_SKIP_FOCUSES]
+        return out
     except ImportError:
         return opts
 
@@ -434,10 +500,13 @@ def render_setup_quick_controls(
     with st_module.container(key=f"{key_prefix}_qc_row"):
         c1, c2, c3 = st_module.columns(3)
         with c1:
+            from music_feature_icons import instrument_option_label
+
             st_module.selectbox(
                 "Instrument",
                 instruments,
                 key=ik,
+                format_func=instrument_option_label,
                 on_change=_apply_instrument,
                 label_visibility="visible",
             )

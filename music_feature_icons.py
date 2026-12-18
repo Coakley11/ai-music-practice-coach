@@ -17,6 +17,9 @@ import html as _html
 # Diagonal tube + flared bell + mouthpiece barrel + tone holes (not a pen/nib).
 CLARINET_ICON_SVG = """<svg class="ui-instrument-icon-clarinet" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><path fill="#111827" d="M2.2 16.8c-.3 1.6 1.2 2.9 2.8 2.4l3.4-1.2c.6-.2.8-.9.4-1.4l-1.3-1.8c-.3-.5-1-.6-1.5-.2l-3.8 2.2z"/><path fill="#111827" d="M6.8 15.6 17.2 5.2c.5-.5 1.2-.5 1.7 0l1.4 1.4c.5.5.5 1.2 0 1.7L9.9 18.5c-.3.3-.7.3-1 .1l-1.9-.7c-.5-.2-.6-.8-.2-1.3z"/><path fill="#111827" d="M18.2 4.8 20 3c.4-.4 1-.4 1.4 0l1 1c.4.4.4 1 0 1.4l-1.8 1.8-2.4-2.4z"/><rect fill="#111827" x="17.2" y="4.3" width="2.4" height="0.75" rx="0.2" transform="rotate(-45 18.4 4.7)"/><circle fill="#f8fafc" cx="14.8" cy="8" r="0.6"/><circle fill="#f8fafc" cx="13.2" cy="9.6" r="0.6"/><circle fill="#f8fafc" cx="11.6" cy="11.2" r="0.6"/><circle fill="#f8fafc" cx="10" cy="12.8" r="0.6"/><circle fill="#f8fafc" cx="8.4" cy="14.4" r="0.6"/></svg>"""
 
+# Brass slide trombone: mouthpiece, double slide tube with its brace, bell flaring to the right.
+TROMBONE_ICON_SVG = """<svg class="ui-instrument-icon-trombone" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><path fill="#b7791f" d="M1.6 8.3h12.6v1.3H2.9v2.1h8.4V13H1.6z"/><rect fill="#b7791f" x="5.6" y="8.3" width="1.1" height="4.7" rx="0.3"/><path fill="#b7791f" d="M14 8.1c2.6-.2 5-1.6 7.2-3.6.5-.4 1.2-.1 1.2.6v8.6c0 .7-.7 1-1.2.6-2.2-2-4.6-3.4-7.2-3.6z"/><rect fill="#b7791f" x="11.3" y="11.7" width="3.6" height="1.3" rx="0.3"/><rect fill="#7c4a03" x="14.6" y="11.2" width="1.2" height="2.3" rx="0.4"/></svg>"""
+
 # Major product concepts — keep values unique across this map.
 FEATURE_ICONS: dict[str, str] = {
     "home": "🏠",
@@ -121,8 +124,18 @@ INSTRUMENT_ICONS: dict[str, str] = {
     # Black clarinet SVG (no Unicode clarinet emoji).
     "Clarinet": CLARINET_ICON_SVG,
     "Voice": "🎤",
+    "Drums": "🥁",
+    "Violin": "🎻",
+    # The bowed-strings glyph is the closest Unicode instrument for the larger violin family.
+    "Cello": "🎻",
+    # Brass slide SVG (no Unicode trombone emoji; never the Trumpet glyph).
+    "Trombone": TROMBONE_ICON_SVG,
     "Other": "✨",
 }
+
+# Neutral music glyph for an instrument the app has no icon for (Multitrack, 2026-12-13): never
+# borrow another instrument's icon (an unknown instrument once showed the piano).
+NEUTRAL_INSTRUMENT_ICON = "🎶"
 
 # Semantic meta-badge fields — Songs / Custom / Composition / Karaoke / Backing.
 # Same field → same glyph everywhere. Source logos (✍️/🪶/🎼) stay on left art.
@@ -277,10 +290,19 @@ def _normalize_instrument_family(instrument: str) -> str:
         return "Saxophone"
     if "clarinet" in low:
         return "Clarinet"
-    if "trumpet" in low or "flugel" in low:
+    if "trombone" in low:
+        return "Trombone"
+    if "trumpet" in low or "flugel" in low or "cornet" in low:
         return "Trumpet"
-    if "flute" in low:
+    if "flute" in low or "piccolo" in low:
         return "Flute"
+    # Before "bass": a bass drum is a drum.
+    if "drum" in low or "percussion" in low:
+        return "Drums"
+    if "cello" in low:
+        return "Cello"
+    if "violin" in low or "viola" in low or "fiddle" in low:
+        return "Violin"
     if "guitar" in low:
         return "Guitar"
     if "bass" in low:
@@ -298,6 +320,71 @@ def instrument_icon(instrument: str) -> str:
     if family in INSTRUMENT_ICONS:
         return INSTRUMENT_ICONS[family]
     return INSTRUMENT_ICONS["Other"]
+
+
+def instrument_icon_or_neutral(instrument: str) -> str:
+    """The instrument's own icon, or the neutral music glyph -- never another instrument's icon."""
+    family = _normalize_instrument_family(instrument)
+    if family in INSTRUMENT_ICONS and family != "Other":
+        return INSTRUMENT_ICONS[family]
+    return NEUTRAL_INSTRUMENT_ICON
+
+
+def instrument_icon_text(instrument: str) -> str:
+    """Plain-text icon for places that cannot draw markup (dropdown options, captions).
+
+    SVG instruments (Clarinet, Trombone) fall back to the neutral glyph, not to a look-alike.
+    """
+    icon = instrument_icon_or_neutral(instrument)
+    return NEUTRAL_INSTRUMENT_ICON if icon_is_markup(icon) else icon
+
+
+# The clarinet has no emoji, and a dropdown cannot draw the SVG: a one-glyph font made from that SVG does
+# (static/instrument_icons, same approach and glyph as the Song-Aware Coaching preview's sidebar).
+# The note sign: where the font is missing or blocked, the browser draws a music note, never an empty box.
+CLARINET_OPTION_GLYPH = chr(0x266A)
+
+
+def instrument_option_label(instrument: object) -> str:
+    """"🎷 Tenor Saxophone" for a dropdown: use as ``format_func`` in every instrument selector.
+
+    Presentation only: the widget, session state and saved data keep the plain instrument name. "All
+    instruments" style filters and empty values pass through; an instrument without an icon gets the
+    neutral music glyph, never another instrument's.
+    """
+    text = str(instrument if instrument is not None else "")
+    name = text.strip()
+    if not name or name.lower().startswith("all "):
+        return text
+    family = _normalize_instrument_family(name)
+    if family == "Clarinet":
+        return f"{CLARINET_OPTION_GLYPH} {name}"
+    icon = INSTRUMENT_ICONS["Other"] if family == "Other" else instrument_icon_text(name)
+    return f"{icon} {name}"
+
+
+def render_instrument_option_font(st) -> None:
+    """Make the clarinet glyph available to every dropdown (closed value, chips and the open list).
+
+    The font holds that one glyph and is limited to its code point; all other text keeps the app's font.
+    """
+    import base64
+    from pathlib import Path
+
+    try:
+        raw = (Path(__file__).resolve().parent / "static" / "instrument_icons" / "clarinet.ttf").read_bytes()
+    except OSError:  # display only: the label still names the instrument
+        return
+    st.html(
+        "<style>@font-face{font-family:MPCInstrumentIcons;src:url(data:font/ttf;base64,"
+        + base64.b64encode(raw).decode("ascii")
+        + ") format('truetype');unicode-range:U+266A;}"
+        # The selected value is a text input and chips are tags: each needs the rule, and !important, because
+        # Streamlit sets the font on those elements itself (the first version missed the closed value).
+        "[data-testid='stSelectbox'] input,[data-testid='stSelectbox'] *,[data-testid='stMultiSelect'] *,"
+        "[data-baseweb='popover'] *,[role='option'] *,ul[role='listbox'] *"
+        "{font-family:MPCInstrumentIcons,'Source Sans','Source Sans Pro',sans-serif !important;}</style>"
+    )
 
 
 def icon_is_markup(icon: str) -> bool:

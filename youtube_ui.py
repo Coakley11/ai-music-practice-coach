@@ -316,9 +316,12 @@ def render_practice_learning_video_panel(
 
         c1, c2, c3 = st.columns([2, 2, 3])
         with c1:
+            from music_feature_icons import instrument_option_label
+
             sel_instrument = st.selectbox(
                 "Instrument",
                 _opts_inst,
+                format_func=instrument_option_label,
                 key=inst_widget_key,
                 on_change=_on_inst_change,
                 help="Syncs across the whole app — sidebar, Practice, Backing Track, etc.",

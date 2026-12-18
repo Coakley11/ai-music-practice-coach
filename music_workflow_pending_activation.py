@@ -57,12 +57,13 @@ def _next_seq(session: dict[str, Any]) -> int:
 
 
 def _dev_mode(session: dict[str, Any]) -> bool:
+    """Admin-only developer mode; fail closed."""
     try:
-        import streamlit as st
+        from suite_workspace import is_developer_mode_enabled
 
-        return bool(st.query_params.get("dev"))
+        return bool(is_developer_mode_enabled())
     except Exception:
-        return bool(session.get("_music_dev_mode"))
+        return False
 
 
 def queue_pending_workflow_activation(

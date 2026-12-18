@@ -150,9 +150,11 @@ def render_rerun_loop_blocked_notice(st_module: Any, session: dict[str, Any]) ->
 
 def render_rerun_loop_dev_notice(st_module: Any, session: dict[str, Any]) -> None:
     try:
-        dev = bool(st_module.query_params.get("dev"))
+        from suite_workspace import is_developer_mode_enabled
+
+        dev = bool(is_developer_mode_enabled(st=st_module))
     except Exception:
-        dev = bool(session.get("developer_mode"))
+        dev = False
     if not dev:
         return
     if not session.get(RERUN_LOOP_BLOCKED_KEY) and not _diag(session).get("last"):

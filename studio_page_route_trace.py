@@ -221,7 +221,8 @@ def should_show_route_trace_ui(session: dict[str, Any], st_module: Any | None = 
 
         return bool(should_show_trace_ui(session, st_module))
     except ImportError:
-        pass
+        # Fail closed: without the shared admin-only gate, never show the trace UI.
+        return False
     if session.get("developer_mode"):
         return True
     if st_module is not None:

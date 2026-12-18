@@ -7,19 +7,15 @@ from typing import Any
 
 def music_dev_mode_enabled(*, st: Any | None = None) -> bool:
     """
-    True when explicit developer mode is on.
+    True only for an authorized admin session that asked for developer mode.
 
-    Enabled via ``?dev=1`` or session dev flags (``developer_mode``, etc.).
-    Normal users without dev mode see a clean product UI.
+    ``?dev=1`` or a session dev flag (``developer_mode``, etc.) is a request,
+    not a grant: non-admin and signed-out sessions always get False.
     """
     try:
         from suite_workspace import is_developer_mode_enabled
 
         return is_developer_mode_enabled(st=st)
     except ImportError:
-        if st is not None:
-            try:
-                return bool(st.session_state.get("developer_mode"))
-            except Exception:
-                pass
+        # Fail closed: without the admin check, developer mode stays off.
         return False

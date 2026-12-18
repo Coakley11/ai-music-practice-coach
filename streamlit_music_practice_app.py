@@ -205,6 +205,12 @@ try:
             "run_seq": st.session_state.get("_script_run_seq"),
         }
     apply_suite_auth_gate(st)
+    try:  # sign-in is now resolved: re-check that developer flags stay admin-only
+        from suite_workspace import sync_developer_mode_session_flags
+
+        sync_developer_mode_session_flags(st)
+    except Exception:
+        st.session_state.pop("developer_mode", None)
     try:
         exit_run_phase(st.session_state, "authentication")
     except ImportError:
@@ -270,7 +276,7 @@ def _developer_mode_enabled() -> bool:
 
             return is_developer_mode_enabled(st=st)
         except ImportError:
-            return bool(st.session_state.get("developer_mode", False))
+            return False
 
 
 def _render_workflow_architecture_dev_panel() -> None:
@@ -1181,7 +1187,9 @@ if not _APP_UI_LOADED:
         with c3:
             st.selectbox("Level", ["Beginner", "Intermediate", "Advanced"], key="level", format_func=level_label)
         with c4:
-            st.selectbox("Instrument", instrument_options, key="instrument")
+            from music_feature_icons import instrument_option_label as _inst_label
+
+            st.selectbox("Instrument", instrument_options, key="instrument", format_func=_inst_label)
         with c5:
             st.selectbox(feature_label("practice_focus", "Focus"), focus_options, key="focus")
         if kwargs.get("show_bpm"):
@@ -4391,9 +4399,12 @@ def render_transposition_helper(concert_key, instrument, key_prefix, wrap_expand
             st.markdown("#### Transposing instrument helper")
         col_a, col_b, col_c = st.columns([1.2, 1.2, 1])
         with col_a:
+            from music_feature_icons import instrument_option_label as _inst_label
+
             instrument_key = st.selectbox(
                 "Transposing instrument",
                 options,
+                format_func=_inst_label,
                 key=f"{key_prefix}::transposing_instrument",
             )
         written_key = transposed_key_for_instrument(concert_key, instrument_key)
@@ -19878,10 +19889,15 @@ def _on_global_level_change() -> None:
 
 
 sidebar_section("Your practice setup", icon=FEATURE_ICONS["practice_setup"], tone="session", target=_working_sidebar)
+# Every instrument dropdown shows the instrument's own icon (owner 2026-12-17); values stay plain names.
+from music_feature_icons import instrument_option_label, render_instrument_option_font
+
+render_instrument_option_font(st)
 _working_sidebar.selectbox(
     "Instrument",
     _instrument_options,
     key="instrument",
+    format_func=instrument_option_label,
     on_change=_on_global_instrument_change,
     help="Applies on every page — Practice, Backing Track, Song Selection.",
 )
@@ -30126,7 +30142,8 @@ elif _studio_page == "analysis":
                     max_upload_size=UPLOAD_MAX_SIZE_MB,
                 )
                 if st.button(
-                    "Analyze ensemble",
+                    # Same analysis icon as the single-recording "Run AI coach analysis" button.
+                    action_label("analyze", "Analyze ensemble"),
                     type="primary",
                     key="analysis_mt_btn",
                     use_container_width=True,
@@ -31555,11 +31572,13 @@ elif _studio_page == "multitrack":
 
                     layer_name = _mt_short_name(layer_instrument(st.session_state, slot))
                 try:
-                    from music_feature_icons import format_icon_html, instrument_icon
+                    # The instrument the musician chose for this layer, never its storage slot (a Drums
+                    # layer in the "Piano / Keys" slot showed a piano). Unknown -> neutral music glyph.
+                    from multitrack_icons import layer_icon_html as _mt_layer_icon_html
 
-                    _layer_ico = format_icon_html(instrument_icon(slot))
+                    _layer_ico = _mt_layer_icon_html(st.session_state, slot)
                 except Exception:
-                    _layer_ico = "\u2728"
+                    _layer_ico = "\U0001F3B6"
                 _mt_take_kept = _slot_ready and is_take_saved(st.session_state, slot)
                 _mt_chip = (
                     ("\u2713 Kept", "#166534", "#dcfce7") if _mt_take_kept
@@ -31604,9 +31623,12 @@ elif _studio_page == "multitrack":
                                 max_chars=40,
                             )
                             if _mt_layer_chords_ok:
+                                from multitrack_icons import instrument_option_label as _mt_inst_label
+
                                 st.selectbox(
                                     "Instrument",
                                     layer_instrument_options(),
+                                    format_func=_mt_inst_label,
                                     key=_mt_sync_editor(
                                         st.session_state, LAYER_INSTRUMENT_KEY_PREFIX, slot,
                                         layer_instrument(st.session_state, slot),
@@ -32266,6 +32288,7 @@ elif _studio_page == "multitrack":
             with st.container(key="mt_add_instrument_row", border=False):
                 if len(_mt_shown) < _MT_MAX_INSTRUMENTS:
                     from multitrack_layer_chords import layer_instrument_options as _mt_inst_options
+                    from multitrack_icons import instrument_option_label as _mt_add_label
 
                     def _mt_add_picked():
                         _pick = st.session_state.get("mt_add_instrument_pick")
@@ -32280,6 +32303,7 @@ elif _studio_page == "multitrack":
                         index=None,
                         placeholder="Choose an instrument",
                         key="mt_add_instrument_pick",
+                        format_func=_mt_add_label,
                     )
                     _ad_b.button(
                         action_label("add", "Add"),

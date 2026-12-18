@@ -12,18 +12,26 @@ SUITE_BUILD_MARKER = "unknown-deploy-marker"
 
 
 def developer_mode(st: Any) -> bool:
-    return bool(st.session_state.get("developer_mode"))
+    """Admin-only developer mode (a session flag alone is not enough)."""
+    try:
+        from suite_workspace import is_developer_mode_enabled
+
+        return bool(is_developer_mode_enabled(st=st))
+    except Exception:
+        return False
 
 
 def init_developer_mode_from_query(st: Any) -> None:
+    """Admin-only: ``?dev=1`` turns developer mode on for authorized admins only."""
     try:
-        raw = st.query_params.get("dev")
-        if isinstance(raw, list):
-            raw = raw[0] if raw else ""
-        if str(raw or "").strip().lower() in {"1", "true", "yes", "on"}:
-            st.session_state["developer_mode"] = True
+        from suite_workspace import sync_developer_mode_session_flags
+
+        sync_developer_mode_session_flags(st)
     except Exception:
-        pass
+        try:
+            st.session_state.pop("developer_mode", None)
+        except Exception:
+            pass
 
 
 def _git_short() -> str:
