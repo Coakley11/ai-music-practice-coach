@@ -26,7 +26,7 @@ from typing import Any, Callable, Mapping
 
 import numpy as np
 
-from multitrack_stem_coaching import coach_signal, other_tempo_line
+from multitrack_stem_coaching import coach_signal, other_tempo_line, unsure_tempo_line
 from multitrack_time_feel import settle_shared_tempo
 from multitrack_stem_ensemble import ensemble_measures, stem_signal
 from multitrack_stem_manifest import (
@@ -218,6 +218,12 @@ def analyze_session_stems(
             instruments.append({**base, "status": "unavailable", "note": _COULD_NOT_READ})
     # Coached together: recordings made at another tempo than the project's are recognised first.
     other_tempo = settle_shared_tempo(signals, bpm)
+    try:
+        from multitrack_time_feel import unsure_tempo_names
+
+        unsure = [] if other_tempo else unsure_tempo_names(signals, bpm)
+    except Exception:
+        unsure = []
     for entry, sig, layer in heard:
         try:
             entry.update(coach_signal(sig, level=level, bpm=bpm, meter=meter, focuses=entry["focuses"]))
@@ -235,7 +241,7 @@ def analyze_session_stems(
         try:
             from multitrack_song_coaching import conversation_lines
 
-            talk = [] if other_tempo else conversation_lines(signals, level=level, bpm=bpm)
+            talk = [] if (other_tempo or unsure) else conversation_lines(signals, level=level, bpm=bpm)
         except Exception:
             talk = []
         well = (talk + [x for x in ens["well"] if not talk or "take turns" not in x and "converse" not in x])
@@ -254,6 +260,8 @@ def analyze_session_stems(
     else:
         ensemble = {"well": [], "improve": [], "findings": [_ONLY_ONE]}
     tempo_line = other_tempo_line(other_tempo, level=level, bpm=bpm, everyone=len(other_tempo) == len(signals))
+    if not tempo_line and unsure:
+        tempo_line = unsure_tempo_line(unsure, level=level, bpm=bpm, everyone=len(unsure) == len(signals))
     if tempo_line:
         ensemble["improve"] = [tempo_line] + list(ensemble["improve"])
         ensemble["findings"] = [tempo_line] + [x for x in ensemble["findings"] if x != _ONLY_ONE]
@@ -270,6 +278,7 @@ def analyze_session_stems(
         "reason": "",
         "source": "separate_recordings",
         "other_tempo": list(other_tempo),
+        "tempo_unsure": list(unsure),
         "level": level,
         "bpm": bpm,
         "meter": meter,

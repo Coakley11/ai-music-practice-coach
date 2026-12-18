@@ -177,6 +177,17 @@ def observations(result: Mapping[str, Any]) -> list[Observation]:
             f"Play the first eight bars with the click at {t.practice} BPM, then once without it, and compare.",
             "Count two bars in your head before you start, and check the tempo again at each new section.",
         ), scope))
+    elif verdict == "tempo_unsure":
+        out.append(Observation("tempo_unsure", False, 1.5, _say(
+            f"{We} did not sit exactly on the speed you set, so the timing is not judged.",
+            f"{We} sat a little off the {t.practice} BPM you set. That cannot be told from a different tempo, so timing is not judged.",
+            f"The pulse sits off the {t.practice} BPM you set by a margin that fits a different tempo as well as rushing or "
+            "dragging, so none is claimed.",
+        ), _say(
+            "Play along with the metronome once more. If you chose another speed, set it and send again.",
+            f"Check the take against the click at {t.practice} BPM, or set the tempo you played and send again.",
+            f"Record against the click at {t.practice} BPM, or set your actual tempo, and send again.",
+        ), scope))
     elif verdict == "moves":
         out.append(Observation("unsteady", False, 2.4, _say(
             "The beat moved around a little.",
@@ -441,7 +452,7 @@ def build_stem_report(result: Mapping[str, Any], stem: Mapping[str, Any]) -> dic
     best = next(iter(band.get("well") or []), "")
     todo = [(str(e.get("name") or ""), dict(i)) for e in rows for i in list(e.get("improve") or []) + list(e.get("song_improve") or [])]
     together = next(iter(band.get("improve") or []), "")
-    if together and stem.get("other_tempo"):
+    if together and (stem.get("other_tempo") or stem.get("tempo_unsure")):
         main = together                                  # what could not be compared, and what to do about it
     elif together:
         main = f"Work on this together first: {together}"
@@ -451,7 +462,7 @@ def build_stem_report(result: Mapping[str, Any], stem: Mapping[str, Any]) -> dic
         main = f"The first thing to work on is for {todo[0][0]}: {what[:1].lower()}{what[1:]}"
     else:
         main = "Nothing big stood out as a problem in this take."
-    tempo = f"Recorded at {t.practice} BPM." if t.practice and level != "Beginner" and not stem.get("other_tempo") else ""
+    tempo = f"Recorded at {t.practice} BPM." if t.practice and level != "Beginner" and not stem.get("other_tempo") and not stem.get("tempo_unsure") else ""
     # The next session points to the exercises above instead of writing them out again.
     nxt: list[str] = []
     if together and re.search(r"\d:\d\d", together):

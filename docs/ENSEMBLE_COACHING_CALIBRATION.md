@@ -93,3 +93,30 @@ with its beat, bars or chords, and the report says so in one sentence.
 Limits: at some ratios (for example 4:3 or 7:5) the notes also fit the project's triplets or sixteenths and can still
 be read as slightly slow or fast. When one recording of a session clearly follows another tempo and none is steady in
 the project's, the others are not compared with it either.
+
+## A recording close to, but not on, the project's tempo (2026-12-17)
+
+The "another tempo" rule above only catches clear cases. A take played at, say, 3-5 % off the project's tempo (or at a
+tempo that happens to alias with its beat, such as 4/3) still looked like "slightly fast" or "slightly slow" - and was
+reported as rushing or dragging. Rhythm and tempo-setting cannot be told apart from the notes alone.
+
+`TimeFeel.peak_off` is how far the take's strongest even pulse sits from a whole multiple of the project's beat.
+Real players in the project's tempo keep it within 2 % (124 of 124 drummers, 83 % of 108 jazz soloists; the other
+soloists are rhythmically free, not steady). A steady constant offset is therefore reported as `tempo_unsure`
+("cannot be told from a different tempo, so timing is not judged"), never as rushing/dragging; `moves`/`loose` are
+withheld when the pulse is more than 6 % off the beat. Speeding up or slowing down *through* the take is still
+reported (the pulse smears; a 12 % slow-down was found in 96 % of drummers, 32-37 % of soloists, unchanged).
+
+Same real performances, the project tempo set to a multiple of the real tempo (a timing complaint per 100 takes):
+
+| Project tempo x | drummers before | after | soloists before | after |
+|---|---|---|---|---|
+| 0.75 / 0.80 / 0.85 | 17 / 26 / 57 | 2 / 3 / 0 | 4 / 1 / 7 | 1 / 0 / 1 |
+| 0.95 / 1.03 / 1.05 | 72 / 100 / 100 | 0 / 3 / 0 | 47 / 42 / 44 | 2 / 1 / 1 |
+| 1.30 / 1.40 | 67 / 67 | 0 / 1 | 4 / 5 | 0 / 1 |
+| in tempo | 0 | 0 | 2 | 2 |
+
+The cost: a take that is really 2-6 % fast or slow all the way through is now told "cannot tell" instead of "you
+rush". An honest "cannot tell" was chosen over a confident claim that is wrong most of the time.
+
+The "another tempo" rule's second branch (sixteenths that look like triplets) also requires that the project's own pulse is not the stronger one: a drummer who slows down or rushes through a swung pattern smears the beat and was mistaken for another tempo (known-truth case: 7 % slower over the second half of 46 s). Cost on real data: recognised at x1.40 33 % -> 25 %, nothing else changes.

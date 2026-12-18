@@ -216,6 +216,11 @@ def line_facts(sig: Mapping[str, Any], chart: Chart | None, bpm: float | None) -
         return LineFacts(why="too few clear notes")
     if getattr(sig.get("feel"), "other_tempo", False):
         return LineFacts(why="this recording follows another tempo than the project")
+    if sig.get("feel") is not None:
+        from multitrack_time_feel import time_verdict
+
+        if time_verdict(sig["feel"], lead=True) == "tempo_unsure":
+            return LineFacts(why="this recording's tempo cannot be told from the project's")
     beat = 60.0 / float(bpm)
     offset = float(sig.get("placement_sec") or 0.0)
     pos = (np.asarray([n["t"] for n in notes]) + offset) / beat

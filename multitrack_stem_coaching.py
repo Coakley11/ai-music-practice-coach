@@ -91,6 +91,8 @@ def time_rows(feel: Any, *, level: str, bpm: float | None, kind: str) -> list[di
             say(level, "Tap your foot with the recording for a few bars before you start to play.",
                 "Count two bars with the recording before you enter, and check yourself at each new section.",
                 "Find the first bar where you no longer meet the other parts, and loop the two bars before it."))]
+    if verdict == "tempo_unsure":
+        return []                       # said once for the report (unsure_tempo_line), never as a fault of this player
     if verdict == "moves":
         return [_row("time", False, 2.2, say(
             level, "Your beat moves around a little.", "Your tempo moves back and forth between phrases.",
@@ -224,8 +226,10 @@ def drum_rows(sig: Mapping[str, Any], *, level: str, bpm: float | None,
     song_on = np.asarray(sig.get("song_onsets"), dtype=float)
     env = np.asarray(sig.get("env"), dtype=float)
     feel = sig["feel"]
+    from multitrack_time_feel import time_verdict
     rows: list[dict[str, Any]] = []
     measures: dict[str, Any] = {"hits": int(on.size)}
+    unsure = time_verdict(feel, lead=False) == "tempo_unsure"
     if on.size >= 60 and feel.ok and not feel.confident and not feel.other_tempo:
         rows.append(_row("time", False, 2.4, say(
             level, "It is hard to hear one steady beat in the drums.", "The hits do not settle on one clear beat.",
@@ -253,7 +257,7 @@ def drum_rows(sig: Mapping[str, Any], *, level: str, bpm: float | None,
             rows.append(_row("accents", True, 1.7, say(
                 level, "Your strong hits stand out clearly.", "Good contrast between accents and lighter hits.",
                 "Accents and softer notes are clearly apart, which gives the groove depth.")))
-    if bpm and level != "Beginner" and not feel.other_tempo:         # bar numbers only mean something in tempo
+    if bpm and level != "Beginner" and not feel.other_tempo and not unsure:   # bar numbers only mean something in tempo
         bar_len = _beats_per_bar(meter) * 60.0 / float(bpm)
         bars = np.floor(song_on[song_on >= 0] / bar_len).astype(int)
         counts = np.bincount(bars) if bars.size else np.zeros(0, int)
@@ -311,7 +315,7 @@ def focus_notes(focuses: list[str], rows: list[dict[str, Any]], *, level: str, i
 # --------------------------------------------------------------------------- one recording
 def coach_signal(sig: dict[str, Any], *, level: str, bpm: float | None, meter: str, focuses: list[str]) -> dict[str, Any]:
     """Turn one recording's measurements into a few useful, level-appropriate lines."""
-    from multitrack_time_feel import time_feel
+    from multitrack_time_feel import time_feel, time_verdict
 
     kind = str(sig.get("kind") or "other")
     sig.setdefault("feel", time_feel(sig["song_onsets"], bpm))
@@ -347,6 +351,9 @@ def coach_signal(sig: dict[str, Any], *, level: str, bpm: float | None, meter: s
             not_judged.append("time (too few clear notes)")
     if other_tempo:
         not_judged.append("time (this recording follows another tempo than the project)")
+    elif time_verdict(feel, lead=kind == "lead") == "tempo_unsure":
+        not_judged.append("time (this recording's tempo is close to the project's but not on it: a different tempo cannot "
+                          "be told from rushing or dragging)")
     if clear_time:
         measures.update(tempo_difference_pct=feel.tempo_pct, tempo_change_pct=round(feel.end_pct - feel.start_pct, 1),
                         on_beat_spread_ms=feel.beat_spread_ms)
@@ -389,4 +396,24 @@ def other_tempo_line(names: list[str], *, level: str, bpm: float | None, everyon
                "the project to the tempo you played at, then send it again.")
 
 
-__all__ = ["coach_signal", "drum_rows", "focus_notes", "lead_rows", "other_tempo_line", "say", "time_rows", "touch_rows"]
+def unsure_tempo_line(names: list[str], *, level: str, bpm: float | None, everyone: bool) -> str:
+    """One honest sentence when a take's tempo cannot be told apart from the project's: neither blame nor praise."""
+    if not names or not bpm:
+        return ""
+    who = ("These recordings do" if len(names) > 1 else "This recording does") if everyone else (
+        f"{', '.join(names[:-1])} and {names[-1]} do" if len(names) > 1 else f"{names[0]} does")
+    speed = f"{int(round(bpm))} BPM"
+    return say(level,
+               f"{who} not sit exactly on the speed of this project ({speed}). It cannot be heard whether you played at a "
+               "different speed or ran a little ahead or behind, so your timing is not judged. Play along with the project "
+               "once more to check. If you chose another speed, set the project to it and send it again.",
+               f"{who} not sit exactly on the project's tempo ({speed}). A take at a slightly different tempo cannot be told "
+               "from rushing or dragging, so timing is not judged. Check it against the click at "
+               f"{speed}, or set the project to the tempo you played and send it again.",
+               f"{who} sit off the project's beat ({speed}) by a margin that fits a different tempo setting as well as a "
+               "timing habit, so no rush or drag is claimed, and bars and chords are not compared. Record against the click, "
+               "or set the project to your tempo, and send it again.")
+
+
+__all__ = ["coach_signal", "drum_rows", "focus_notes", "lead_rows", "other_tempo_line", "say", "time_rows", "touch_rows",
+           "unsure_tempo_line"]
