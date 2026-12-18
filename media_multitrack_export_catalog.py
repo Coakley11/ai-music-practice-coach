@@ -537,9 +537,10 @@ def delete_multitrack_export_entry(st: Any | None, export_id: str, *, row: dict[
             if isinstance(candidate, dict) and str(candidate.get("export_id") or "") == eid:
                 row = migrate_multitrack_export(candidate)
                 break
-    if row:
-        delete_mix_export_files(row, st=st)
-    return delete_multitrack_export(st, eid)
+    from media_file_use import delete_entry_then_files
+
+    return delete_entry_then_files(row, st=st, remove_entry=lambda: delete_multitrack_export(st, eid),
+                                   delete_files=lambda own: delete_mix_export_files(own, st=st))
 
 
 def _export_filename_from_meta(meta: dict[str, Any]) -> str:

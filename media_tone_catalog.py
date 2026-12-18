@@ -946,9 +946,10 @@ def delete_tone_take_entry(st: Any | None, tone_take_id: str, *, row: dict[str, 
             if isinstance(candidate, dict) and str(candidate.get("tone_take_id") or "") == tid:
                 row = migrate_tone_take(candidate)
                 break
-    if row:
-        delete_tone_take_files(row, st=st)
-    return delete_tone_take(st, tid)
+    from media_file_use import delete_entry_then_files
+
+    return delete_entry_then_files(row, st=st, remove_entry=lambda: delete_tone_take(st, tid),
+                                   delete_files=lambda own: delete_tone_take_files(own, st=st))
 
 
 def load_tone_take_for_playback(
