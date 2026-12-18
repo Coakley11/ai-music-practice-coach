@@ -515,6 +515,59 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
         musician_html = ""
     detail_open = "" if musician_html else " open"
 
+    # Owner 2026-12-17: when every instrument was heard from its own recording, the report above already says
+    # what each did. The finished-mix block below then keeps ONLY what the mix itself can support (nothing that
+    # repeats an instrument's finding, no proxy scores worded as findings, no practice plan that disagrees with
+    # the report's own tempo), so opening it adds facts instead of a second, contradicting report.
+    stems_in_report = bool(musician_html) and isinstance((result.get("stem_analysis") or {}), dict) \
+        and bool((result.get("stem_analysis") or {}).get("available"))
+    hero_title = "\U0001F393 AI Coach Summary"
+    hero_text = _esc(result.get("coach_summary", ""))
+    hero_pills = f"""
+      {tempo_line}
+      {mission_line}
+      {ref_line}
+      <span class="ra-pill">{duration_text} · {instrument_text}</span>
+      {target_pill}
+      <span class="ra-pill issue">⚠ {_esc(result.get('biggest_issue', ''))}</span>
+      <span class="ra-pill focus">→ {_esc(result.get('next_focus', ''))}</span>"""
+    plan_card = f"""
+  <div class="ra-card">
+    <h3>Recommended next practice</h3>
+    <ul class="ra-plan">{plan_items}</ul>
+    {"" if mission_html else (f'<p class="ra-muted">{_esc(result.get("mission_next_recommendation", ""))}</p>' if result.get("mission_next_recommendation") else "")}
+  </div>"""
+    categories_card = f"""
+  <div class="ra-card" style="margin-bottom:14px">
+    <h3>Deep dive by category</h3>
+    {categories_html}
+  </div>"""
+    radar_card = f"""
+    <div class="ra-card">
+      <h3>Skill radar</h3>
+      <div class="ra-radar-wrap">{_radar_svg(scores)}</div>
+      <p class="ra-muted"><strong>Strongest assessed area:</strong> {_esc(result.get('most_improved', '') or 'none - not enough evidence to score')}</p>
+    </div>"""
+    if stems_in_report:
+        focus_blocks_html = ""
+        ensemble_html = ""
+        plan_card = ""
+        categories_card = ""
+        radar_card = ""
+        hero_title = "\U0001F39A\uFE0F The finished mix"
+        withheld = [str(v) for v in (result.get("scores_withheld") or {}).values() if str(v).strip()]
+        hero_text = _esc(
+            "This section is about the finished mix only. Each instrument is coached from its own recording in the "
+            "report above, so nothing here repeats it. The scores below are rough estimates from the mixed sound "
+            "(they cannot tell the instruments apart) and are not used for any advice."
+            + (" " + withheld[0] if withheld else "")
+        )
+        hero_pills = f"""
+      {tempo_line}
+      {mission_line}
+      {ref_line}
+      <span class="ra-pill">{duration_text} · {instrument_text}</span>"""
+
     return _compact_html(f"""
 {ANALYSIS_CSS}
 <div class="ra-dashboard">
@@ -522,16 +575,9 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
   <details class="ra-detail"{detail_open}>
   <summary>Detailed analysis: scores, measurements and timeline</summary>
   <div class="ra-hero">
-    <h2>🎓 AI Coach Summary</h2>
-    <p>{_esc(result.get('coach_summary', ''))}</p>
-    <div class="ra-pills">
-      {tempo_line}
-      {mission_line}
-      {ref_line}
-      <span class="ra-pill">{duration_text} · {instrument_text}</span>
-      {target_pill}
-      <span class="ra-pill issue">⚠ {_esc(result.get('biggest_issue', ''))}</span>
-      <span class="ra-pill focus">→ {_esc(result.get('next_focus', ''))}</span>
+    <h2>{hero_title}</h2>
+    <p>{hero_text}</p>
+    <div class="ra-pills">{hero_pills}
     </div>
   </div>
 
@@ -555,25 +601,14 @@ def render_analysis_dashboard(result: dict[str, Any]) -> str:
       {score_rows}
       <p class="ra-muted">{score_caption}</p>
     </div>
-    <div class="ra-card">
-      <h3>Skill radar</h3>
-      <div class="ra-radar-wrap">{_radar_svg(scores)}</div>
-      <p class="ra-muted"><strong>Strongest assessed area:</strong> {_esc(result.get('most_improved', '') or 'none - not enough evidence to score')}</p>
-    </div>
+    {radar_card}
   </div>
 
-  <div class="ra-card" style="margin-bottom:14px">
-    <h3>Deep dive by category</h3>
-    {categories_html}
-  </div>
+  {categories_card}
 
   {mission_html}
 
-  <div class="ra-card">
-    <h3>Recommended next practice</h3>
-    <ul class="ra-plan">{plan_items}</ul>
-    {"" if mission_html else (f'<p class="ra-muted">{_esc(result.get("mission_next_recommendation", ""))}</p>' if result.get("mission_next_recommendation") else "")}
-  </div>
+  {plan_card}
   </details>
 </div>""")
 

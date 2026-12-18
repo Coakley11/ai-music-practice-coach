@@ -475,10 +475,13 @@ def build_stem_report(result: Mapping[str, Any], stem: Mapping[str, Any]) -> dic
         if name not in [n.split(":")[0] for n in named]:
             named.append(f"{name}: start with {kind}.")
     nxt += named[: 1 if level == "Beginner" else 2]
-    if any(n.get("drill") for e in rows for n in (e.get("focus_notes") or [])):
-        nxt.append("Each player: five minutes on your own \u201cTry this\u201d exercise.")
-    nxt.append("Record the song again and listen for one thing that got better." if level == "Beginner" else
-               "Record the same section again and compare the two takes.")
+    # Owner 12-17: three useful lines at most, never filler. The re-record line closes the list only when
+    # there is room (a report with two specific exercises does not also need it).
+    if len(nxt) < 2 and any(n.get("drill") for e in rows for n in (e.get("focus_notes") or [])):
+        nxt.append("Each player: five minutes on the practice exercise above.")
+    if len(nxt) < 2:
+        nxt.append("Record the song again and listen for one thing that got better." if level == "Beginner" else
+                   "Record the same section again and compare the two takes.")
     return {
         "level": level, "overall": " ".join(x for x in (opening, best, main, tempo) if x),
         "did_well": [], "improve": [], "instruments": [], "ensemble": [], "stems": True,

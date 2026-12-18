@@ -16,6 +16,8 @@ Pure, deterministic, numpy only.
 
 from __future__ import annotations
 
+import re
+
 from typing import Any
 
 import numpy as np
@@ -89,6 +91,15 @@ def score_evidence(features: Any, ctx: dict[str, Any] | None, instrument: str = 
     if duration < MIN_SECONDS_TIMING or active < MIN_ACTIVE_SECONDS or attacks < MIN_ATTACKS_TIMING // 2:
         out["musicality"] = (f"Not enough to score: shape and dynamics need several seconds of real playing "
                              f"(this recording has about {active:.0f} seconds of it).")
+    players = ctx.get("instruments")
+    if isinstance(players, (list, tuple)) and len([p for p in players if str(p).strip()]) >= 2:
+        # Several instruments in one file: loudness and note density say nothing about any one player's shape or
+        # energy, and one pitch tracker cannot follow several lines. Each instrument is judged from its own
+        # recording when it exists, so these are not given as scores (and the 94/100 of a 4-second take is not
+        # repeated for a 2-minute duet).
+        why = "Not scored: this is a mix of several instruments, so one number would say nothing about any one player."
+        for k in ("musicality", "confidence", "pitch"):
+            out[k] = why
     if is_unpitched(instrument):
         out["pitch"] = "Not scored: a drum kit has no pitch."
     elif str(getattr(features, "pitch_evidence", "high")) not in ("high", "limited"):
@@ -109,4 +120,48 @@ def unscored_note(withheld: dict[str, str]) -> str:
     return f"Not scored: {what}. {first.replace('Not enough to score: ', '').replace('Not scored: ', '').capitalize()}"
 
 
-__all__ = ["score_evidence", "tempo_agrees", "unscored_note", "is_unpitched"]
+# ----------------------------------------------------------------------------------------- one story, not two
+_GROOVE_PAT = [
+    (re.compile(r"(?i)prioritize ensemble timing, groove, and interaction\.?"), "prioritize balance and interaction."),
+    (re.compile(r"(?i)Most reliable ensemble opportunity: tighten groove/interaction while preserving[^.]*\."),
+     "Next step: record again at the project's tempo so timing and groove can be judged."),
+    (re.compile(r"(?i)Most reliable ensemble opportunity: tighten [a-z /]+ while preserving[^.]*\."),
+     "Next step: record again at the project's tempo so timing and groove can be judged."),
+    (re.compile(r"(?i)Ensemble findings prioritize timing cohesion, groove, balance, interaction/space, and musical shape\.?"),
+     "Ensemble findings cover balance, interaction/space and musical shape."),
+    (re.compile(r"(?i)prioritize ensemble timing, groove, and interaction"), "prioritize balance and interaction"),
+]
+
+
+def reconcile_withheld(result: dict[str, Any]) -> dict[str, Any]:
+    """Make the text agree with the scores that were withheld.
+
+    Fixed sentences elsewhere ("prioritize groove", "tighten groove/interaction", "strong musicality 94/100") were
+    written for results that HAD those scores. When timing or groove could not be scored, or a mix-level shape
+    estimate is not trusted, those sentences contradicted the report (owner 12-17, Blue Bossa).
+    """
+    withheld = result.get("scores_withheld") or {}
+    if not isinstance(withheld, dict):
+        return result
+    timing_off = bool({"timing", "groove"} & set(withheld))
+    for key in ("coach_summary", "biggest_issue", "next_focus"):
+        text = result.get(key)
+        if not isinstance(text, str) or not text:
+            continue
+        if timing_off:
+            for pat, repl in _GROOVE_PAT:
+                text = pat.sub(repl, text)
+        if "musicality" in withheld:
+            text = re.sub(r"(?i)Ensemble strengths include musicality \(mix-level estimate \d+/100\)\.\s*", "", text)
+            text = re.sub(r"(?i)musical shape \(mix-level estimate \d+/100\)", "musical shape", text)
+        result[key] = re.sub(r"\s{2,}", " ", text).strip()
+    if "musicality" in withheld and str(result.get("most_improved") or "").lower().startswith("musicality"):
+        result["most_improved"] = ""
+    if timing_off:
+        plan = result.get("practice_plan")
+        if isinstance(plan, list):
+            result["practice_plan"] = [p for p in plan if not (isinstance(p, str) and re.search(r"(?i)\b(shared pulse|groove clash|tighten)", p))]
+    return result
+
+
+__all__ = ["reconcile_withheld", "score_evidence", "tempo_agrees", "unscored_note", "is_unpitched"]

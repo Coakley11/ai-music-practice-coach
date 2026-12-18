@@ -58,7 +58,22 @@ def _details(entry: Mapping[str, Any]) -> str:
             "Details</summary><p class='ra-muted' style='font-size:0.8rem'>" + "<br>".join(lines) + "</p></details>")
 
 
-def _instrument_card(entry: Mapping[str, Any]) -> str:
+def _first(rows: Any, *, ideas: bool | None = None) -> Mapping[str, Any] | None:
+    for row in rows or []:
+        if isinstance(row, Mapping) and str(row.get("what") or "").strip() and (ideas is None or bool(row.get("idea")) == ideas):
+            return row
+    return None
+
+
+def _instrument_card(entry: Mapping[str, Any], seen_drills: set[str] | None = None) -> str:
+    """One instrument, three plain lines: what went well, the most important improvement, one exercise.
+
+    Owner 12-17: a musician reads this in seconds. The strongest evidence-based point of each kind is kept; the
+    rest of what the analysis found stays in the numbers under Details. A practice-focus exercise that is the
+    same as one already given to another instrument is not repeated (it was advice about the focus, not about
+    this player).
+    """
+    seen_drills = seen_drills if seen_drills is not None else set()
     name = str(entry.get("name") or entry.get("instrument") or "Instrument")
     inst = str(entry.get("instrument") or "")
     heading = _esc(name) + (f" <span class='ra-muted'>({_esc(inst)})</span>" if inst and inst != name else "")
@@ -66,23 +81,35 @@ def _instrument_card(entry: Mapping[str, Any]) -> str:
     if status in ("excluded", "unavailable"):
         return (f"<div class='ra-stem-card ra-stem-{_esc(status)}'><h4 style='margin:10px 0 4px'>{heading}</h4>"
                 f"<p class='ra-muted'>{_esc(entry.get('note') or '')}</p></div>")
-    items = [f"<li>{_esc(x)}</li>" for x in (entry.get("well") or []) if str(x).strip()]
-    for row in entry.get("improve") or []:
-        if isinstance(row, Mapping) and str(row.get("what") or "").strip():
-            how = str(row.get("how") or "").strip()
-            label = "An idea for next time:" if row.get("idea") else "Work on:"
-            items.append(f"<li><strong>{label}</strong> {_esc(row['what'])}" + (f" {_esc(how)}" if how else "") + "</li>")
-    items += [f"<li>{_esc(x)}</li>" for x in (entry.get("song_well") or []) if str(x).strip()]
-    for row in entry.get("song_improve") or []:
-        if isinstance(row, Mapping) and str(row.get("what") or "").strip():
-            items.append(f"<li><strong>Work on:</strong> {_esc(row['what'])} {_esc(row.get('how') or '')}</li>")
-    for fn in entry.get("focus_notes") or []:
-        if not isinstance(fn, Mapping):
-            continue
-        note, drill = str(fn.get("note") or "").strip(), str(fn.get("drill") or "").strip()
-        if note or drill:
-            items.append(f"<li><strong>{_esc(fn.get('focus') or 'Focus')}:</strong> {_esc(note)}"
-                         + (f" <em>Try this:</em> {_esc(drill)}" if drill else "") + "</li>")
+    items: list[str] = []
+    # Went well: a named moment over the song's chords is the most specific; else the first measured good point.
+    well = next((str(x) for x in (entry.get("song_well") or []) if str(x).strip()), "") \
+        or next((str(x) for x in (entry.get("well") or []) if str(x).strip()), "")
+    if well:
+        items.append(f"<li><strong>Went well:</strong> {_esc(well)}</li>")
+    # Most important improvement: a real finding (song-specific first), else the first idea.
+    row = _first(entry.get("song_improve")) or _first(entry.get("improve"), ideas=False) or _first(entry.get("improve"), ideas=True)
+    exercise_in_row = False
+    if row:
+        how = str(row.get("how") or "").strip()
+        label = "Next step" if row.get("idea") else "Most important improvement"
+        items.append(f"<li><strong>{label}:</strong> {_esc(row['what'])}" + (f" {_esc(how)}" if how else "") + "</li>")
+        exercise_in_row = bool(how) and not row.get("idea")
+    elif well:
+        items.append("<li><strong>Most important improvement:</strong> nothing clear stood out in this take.</li>")
+    # One exercise: the improvement's own when it has one; else the practice-focus exercise (once per exercise).
+    if not exercise_in_row:
+        for fn in entry.get("focus_notes") or []:
+            if not isinstance(fn, Mapping):
+                continue
+            drill = str(fn.get("drill") or "").strip()
+            note = str(fn.get("note") or "").strip()
+            if not drill or drill in seen_drills:
+                continue
+            seen_drills.add(drill)
+            items.append(f"<li><strong>Practice exercise ({_esc(fn.get('focus') or 'Focus')}):</strong> "
+                         + (f"{_esc(note)} " if note else "") + f"{_esc(drill)}</li>")
+            break
     if not items:
         items = ["<li>This recording did not give enough clear evidence for specific feedback.</li>"]
     return (f"<div class='ra-stem-card'><h4 style='margin:10px 0 4px'>{heading}</h4>"
@@ -103,7 +130,8 @@ def render_stem_sections_html(stem: Mapping[str, Any] | None, *, already_said: A
         return (f"<div class='ra-card ra-stem-unavailable' style='margin-bottom:14px'>"
                 f"<p class='ra-muted' style='margin:0'>{_esc(reason)}</p></div>")
 
-    cards = "".join(_instrument_card(e) for e in (stem.get("instruments") or []) if isinstance(e, Mapping))
+    seen_drills: set[str] = set()
+    cards = "".join(_instrument_card(e, seen_drills) for e in (stem.get("instruments") or []) if isinstance(e, Mapping))
     ens = stem.get("ensemble") if isinstance(stem.get("ensemble"), Mapping) else {}
     ens_items = "".join(f"<li>{_esc(x)}</li>" for x in (ens.get("findings") or [])
                         if str(x).strip() and x not in set(already_said))

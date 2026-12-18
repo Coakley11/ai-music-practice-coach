@@ -1953,6 +1953,12 @@ def enrich_mix_analysis_result(
                 f"{out['coach_summary']} Biggest growth edge: {issue}"
             ).strip()
 
+    try:
+        from recording_evidence import reconcile_withheld
+
+        reconcile_withheld(out)
+    except Exception:
+        pass
     return out
 
 
