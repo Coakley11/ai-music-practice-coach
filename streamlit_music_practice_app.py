@@ -19538,6 +19538,10 @@ def _on_backing_filter_change() -> None:
             note_playback_settings_changed(st.session_state, reason="backing_filter")
             return
         sync_backing_scope_widgets_after_user_edit(st.session_state, scope_switched=_scope_switch)
+        if _feel_click:
+            from song_visit_groove import note_groove
+
+            note_groove(st.session_state, st.session_state.get("backing_groove_style"))  # the song visit's Feel
         mark_backing_user_edit(st.session_state)
         try:
             from backing_source_navigation import capture_live_backing_scope_override

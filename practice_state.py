@@ -535,6 +535,11 @@ def resolve_practice_groove_style(session: dict[str, Any], *, default_groove: st
     authoritative default) and ignores every cache below for that call,
     instead of risking any of them being the stale one.
     """
+    from song_visit_groove import active_groove, enabled
+
+    visit_feel = active_groove(session) if enabled(session) else ""
+    if visit_feel:
+        return visit_feel  # the active song's Feel: this visit's choice, else the song's own default
     current_identity = str(session.get("_active_song_identity") or "").strip()
     resolved_for = str(session.get(_PRACTICE_GROOVE_RESOLVED_FOR_SONG_KEY) or "").strip()
     song_changed = bool(current_identity) and current_identity != resolved_for

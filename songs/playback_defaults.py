@@ -196,6 +196,21 @@ def resolve_backing_bpm_for_slider(
     if slider_key in st.session_state:
         existing_slider = normalize_backing_bpm(st.session_state[slider_key])
 
+    from song_visit_bpm import song_visit_governs_backing
+
+    from .practice_key_state import consume_force_bpm_sync
+
+    if song_visit_governs_backing(st.session_state):
+        # The active song's own Backing: the visit already says which tempo applies (the musician's choice, else the
+        # song's default), so the control is put on it. A pending one-time reset has nothing left to decide.
+        from backing_play_session import current_backing_play_bpm
+
+        consume_force_bpm_sync(st.session_state, sync_id)
+        val = int(normalize_backing_bpm(current_backing_play_bpm(st.session_state, default=int(default_bpm))))
+        for key in (slider_key, backing_bpm_slider_widget_key(sync_id), BPM_WIDGET_KEY, "bpm", "backing_track_bpm"):
+            st.session_state[key] = val
+        return val
+
     if song_just_reset:
         # True new-source reset only. An existing play-session Current (e.g. 111)
         # must not be wiped by sync-id flicker / style-label churn reseeding 98.
@@ -234,6 +249,16 @@ def resolve_backing_bpm_for_slider(
         st.session_state[BPM_WIDGET_KEY] = canonical
         st.session_state["bpm"] = canonical
         return canonical
+
+    # A one-time reset outranks a leftover control, but not a tempo the play session holds as Current.
+    if consume_force_bpm_sync(st.session_state, sync_id):
+        from backing_play_session import backing_play_session_has_override
+
+        if not backing_play_session_has_override(st.session_state, "bpm"):
+            canonical = normalize_backing_bpm(default_bpm)
+            for key in (slider_key, BPM_WIDGET_KEY, "bpm", "backing_track_bpm"):
+                st.session_state[key] = canonical
+            return canonical
 
     # Existing play-session Current seeds the slider before widget create —
     # unless Streamlit already wrote a non-default widget value for this run
@@ -361,19 +386,6 @@ def resolve_backing_bpm_for_slider(
         st.session_state["bpm"] = int(play_current)
         st.session_state["backing_track_bpm"] = int(play_current)
         return int(play_current)
-    try:
-        from songs.practice_key_state import consume_force_bpm_sync
-
-        if consume_force_bpm_sync(st.session_state, sync_id):
-            canonical = normalize_backing_bpm(default_bpm)
-            st.session_state[slider_key] = canonical
-            st.session_state[BPM_WIDGET_KEY] = canonical
-            st.session_state["bpm"] = canonical
-            st.session_state["backing_track_bpm"] = canonical
-            return canonical
-    except ImportError:
-        pass
-
     if tracked_sync and tracked_sync != sync_id:
         try:
             from songs.practice_key_state import (
@@ -495,6 +507,18 @@ def sync_backing_bpm_from_slider(st: Any, *, slider_bpm: int, user_edit: bool = 
     not be captured as a Current override on a later rerun.
     """
     bpm = int(slider_bpm)
+    from song_visit_bpm import note_song_visit_bpm, song_visit_governs_backing
+
+    if song_visit_governs_backing(st.session_state):
+        from backing_play_session import capture_backing_play_session_overrides, current_backing_play_bpm
+
+        if user_edit:
+            note_song_visit_bpm(st.session_state, bpm)  # any tempo is a choice, the song's own included
+        bpm = int(current_backing_play_bpm(st.session_state, default=bpm) or bpm)
+        for key in (BPM_WIDGET_KEY, "bpm", "backing_track_bpm"):
+            st.session_state[key] = bpm
+        capture_backing_play_session_overrides(st.session_state)
+        return bpm
     try:
         from backing_play_session import _known_source_default_bpms, current_backing_play_bpm
 
@@ -521,9 +545,9 @@ def sync_backing_bpm_from_slider(st: Any, *, slider_bpm: int, user_edit: bool = 
     try:
         from backing_play_session import capture_backing_play_session_overrides
 
-        capture_kw: dict[str, int] = {}
+        capture_kw: dict[str, Any] = {}
         if user_edit and not (lock > 0 and bpm in source and lock != bpm):
-            capture_kw["bpm"] = bpm
+            capture_kw = {"bpm": bpm, "user_edit": True}
         capture_backing_play_session_overrides(st.session_state, **capture_kw)
     except ImportError:
         pass
