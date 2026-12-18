@@ -31687,16 +31687,51 @@ elif _studio_page == "multitrack":
                                     loops=mt_loops,
                                     count_in_sec=_mt_count_in_sec,
                                 )
-                                components.html(
-                                    layer_chord_strip_html(
-                                        _layer_cells,
-                                        layer_id=slot,
-                                        key_label=layer_key_label(concert_key, _layer_inst, st.session_state),
-                                        instrument=_layer_inst,
-                                    ),
-                                    height=108,
-                                    scrolling=False,
-                                )
+                                _layer_key_label = layer_key_label(concert_key, _layer_inst, st.session_state)
+                                _nav_done = False
+                                try:
+                                    # 12-17 owner: section, bar numbers, repeats, what is coming and which key - one
+                                    # position map, read against the clock the transport / recorder publish.
+                                    from song_position_map import build_position_map as _sp_build
+                                    from song_position_strip import song_position_strip_html as _sp_html
+
+                                    def _sp_project(_c, _inst=_layer_inst):
+                                        return project_chords_for_layer(
+                                            [_c], concert_key=concert_key, instrument=_inst,
+                                            session_state=st.session_state)[0]
+
+                                    _sp_map = _sp_build(
+                                        _mt_concert_bars, _mt_bar_sections,
+                                        bar_sec=_mt_bar_sec, beats_per_bar=mt_beats_per_bar,
+                                        count_in_sec=_mt_count_in_sec, loops=mt_loops, project_chord=_sp_project,
+                                    )
+                                    _sp_concert = f"Concert key: {concert_key}"
+                                    _sp_written = _layer_key_label if not _layer_key_label.startswith("Concert") else "plays in concert pitch"
+                                    components.html(
+                                        _sp_html(_sp_map, layer_id=slot, concert_label=_sp_concert, key_label=_sp_written,
+                                                 instrument=_layer_inst),
+                                        height=214,
+                                        scrolling=False,
+                                    )
+                                    if len(_mt_concert_bars) != len(mt_events):
+                                        st.caption(
+                                            f"Note: the chord display has {len(_mt_concert_bars)} bars but the backing track "
+                                            f"was built from {len(mt_events)} bars; the display may drift from what you hear."
+                                        )
+                                    _nav_done = True
+                                except Exception:
+                                    _nav_done = False
+                                if not _nav_done:
+                                    components.html(
+                                        layer_chord_strip_html(
+                                            _layer_cells,
+                                            layer_id=slot,
+                                            key_label=_layer_key_label,
+                                            instrument=_layer_inst,
+                                        ),
+                                        height=108,
+                                        scrolling=False,
+                                    )
                             _mt_live_take = None
                             _mt_live_ok = False
                             try:
