@@ -151,7 +151,9 @@ def project_icon_strip(payload: Mapping[str, Any] | None) -> str:
         name = track_instrument(track)
         if not name:
             continue
-        label = instrument_option_label(name)
+        from music_feature_icons import instrument_text_label
+
+        label = instrument_text_label(name)
         if label not in seen:
             seen.append(label)
     return " ".join(bits) + (" " if bits and seen else "") + " · ".join(seen)

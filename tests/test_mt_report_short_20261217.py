@@ -109,3 +109,22 @@ class Refinements1218(unittest.TestCase):
         out = _instrument_card({"name": "Tenor", "status": "analysed", "well": ["Steady."], "improve": [],
                                 "focus_notes": [{"focus": "Tone", "note": "n", "drill": "d"}]}, set())
         self.assertIn("not a fault found in this take", out)
+
+
+class RelatedTempoDoesNotHide(unittest.TestCase):
+    def test_a_related_ratio_is_named_not_hidden(self):
+        from recording_evidence import tempo_relation_note
+        self.assertIn("4:3", tempo_relation_note(178, 135))
+        self.assertEqual(tempo_relation_note(136, 135), "")
+        self.assertEqual(tempo_relation_note(144, 82), "")          # unrelated: still withheld elsewhere
+
+
+class ClarinetGlyphOutsideDropdowns(unittest.TestCase):
+    def test_text_label_uses_the_clarinet_glyph_and_the_font_carries_it(self):
+        from music_feature_icons import instrument_text_label, CLARINET_TEXT_GLYPH
+        self.assertTrue(instrument_text_label("Bb Clarinet").startswith(CLARINET_TEXT_GLYPH))
+        self.assertNotIn("\U0001F3B6", instrument_text_label("Bb Clarinet"))
+        from fontTools.ttLib import TTFont
+        from pathlib import Path
+        cmap = TTFont(Path(__file__).resolve().parents[1] / "static" / "instrument_icons" / "clarinet.ttf").getBestCmap()
+        self.assertIn(ord(CLARINET_TEXT_GLYPH), cmap)

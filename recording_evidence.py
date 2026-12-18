@@ -61,6 +61,26 @@ def tempo_agrees(detected: float | None, reference: float | None) -> bool | None
     return any(abs(d / r / f - 1.0) <= _TEMPO_TOLERANCE for f in _TEMPO_FAMILY)
 
 
+def tempo_relation_note(detected: float | None, reference: float | None) -> str:
+    """A plain note when the detected beat is only RELATED to the project tempo (2:3, 3:4, 4:3, 3:2, half, double).
+
+    Accepting those ratios keeps a swing or bossa line from being called "off tempo", but it must not hide a real
+    tempo problem, so the report says what was heard and leaves the musician to confirm it (owner 12-18)."""
+    try:
+        d, r = float(detected), float(reference)
+    except (TypeError, ValueError):
+        return ""
+    if d <= 0 or r <= 0 or abs(d / r - 1.0) <= _TEMPO_TOLERANCE:
+        return ""
+    names = {0.5: "half", 2.0 / 3.0: "2:3", 0.75: "3:4", 4.0 / 3.0: "4:3", 1.5: "3:2", 2.0: "double"}
+    for f, label in names.items():
+        if abs(d / r / f - 1.0) <= _TEMPO_TOLERANCE:
+            return (f"The beat heard here (about {d:.0f} BPM) is {label} of the project's {r:.0f} BPM. That is normal for a "
+                    "triplet or swing feel; if you actually played faster or slower than the project tempo, set the "
+                    "practice tempo to match and record again so timing can be judged.")
+    return ""
+
+
 def score_evidence(features: Any, ctx: dict[str, Any] | None, instrument: str = "") -> dict[str, str]:
     """``{score name: why it is not given}`` for every score this recording cannot support."""
     ctx = ctx or {}
@@ -210,4 +230,4 @@ def explain_mix_tempo_with_stems(result: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-__all__ = ["explain_mix_tempo_with_stems", "stems_confirm_project_tempo", "reconcile_withheld", "score_evidence", "tempo_agrees", "unscored_note", "is_unpitched"]
+__all__ = ["tempo_relation_note", "explain_mix_tempo_with_stems", "stems_confirm_project_tempo", "reconcile_withheld", "score_evidence", "tempo_agrees", "unscored_note", "is_unpitched"]

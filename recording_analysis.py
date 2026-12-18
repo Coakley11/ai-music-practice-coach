@@ -1678,6 +1678,15 @@ def analyze_recording(
             if _k in categories:
                 categories[_k] = {**categories[_k], "score": None, "withheld": _why, "findings": [_why], "tips": []}
         scores = {k: v for k, v in scores.items() if k not in scores_withheld}
+        try:
+            from recording_evidence import tempo_relation_note
+
+            _ref_for_note = next((ctx.get(k) for k in ("mission_tempo_bpm", "practice_bpm", "reference_bpm") if ctx.get(k) not in (None, "", 0)), None)
+            _rel = tempo_relation_note(getattr(features, "tempo", None), _ref_for_note)
+            if _rel and "timing" in categories and "timing" not in scores_withheld:
+                categories["timing"] = {**categories["timing"], "findings": [_rel] + list(categories["timing"].get("findings") or [])}
+        except Exception:
+            pass
         if _specific:
             import librosa as _lr
 
