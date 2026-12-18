@@ -148,7 +148,9 @@ FOCUS_OPTIONS_BY_INSTRUMENT: dict[str, list[str]] = {
 }
 
 # Shared coaching focuses that make no sense for an unpitched instrument.
-_UNPITCHED_SKIP_FOCUSES: frozenset[str] = frozenset({"Melody", "Harmony"})
+_UNPITCHED_SKIP_FOCUSES: frozenset[str] = frozenset({
+    "Melody", "Harmony", "Pentatonics", "Tone", "Intonation", "Ear Training", "Guide Tones", "Scales", "Pitch Accuracy",
+})
 
 
 def focus_family(instrument: str) -> str:
