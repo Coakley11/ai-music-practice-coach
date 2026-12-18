@@ -115,6 +115,8 @@ class TestMusicalStateIsUntouched(unittest.TestCase):
             "studio_page",
             "_home_catalog_browse",
             "_home_catalog_request",
+            "_home_jazz_pop_genre",
+            "_home_select_all_genres",
             "_home_open_key_cycle",
             "workspace_genre_filters",
             "_genre_filters_user_touched",
@@ -140,18 +142,34 @@ class TestMusicalStateIsUntouched(unittest.TestCase):
 
 
 class TestGenreCards(unittest.TestCase):
-    def test_a_genre_card_opens_browse_with_that_genre_ticked(self):
+    def test_jazz_card_opens_songs_with_the_jazz_showcase_preselected(self):
+        """The showcase is a transient view ON Song Selection ("picker"),
+        never a second page - the Songs nav indicator must be the one lit,
+        not Practice or anything else."""
         session = _musical_state()
         hd.apply_home_navigation(session, hd.destination_by_key("discover_jazz"),
                                  navigate=_fake_navigate)
         self.assertEqual(session["studio_page"], "picker")
-        self.assertEqual(session["_home_catalog_request"], "Jazz")
+        self.assertEqual(session["_home_jazz_pop_genre"], "Jazz")
 
-    def test_browse_everything_adds_no_filter(self):
+    def test_pop_card_opens_songs_with_the_pop_showcase_preselected(self):
+        session = _musical_state()
+        hd.apply_home_navigation(session, hd.destination_by_key("discover_pop"),
+                                 navigate=_fake_navigate)
+        self.assertEqual(session["studio_page"], "picker")
+        self.assertEqual(session["_home_jazz_pop_genre"], "Pop")
+
+    def test_browse_everything_opens_the_normal_songs_page_with_no_browsing_mode(self):
+        """Browse Entire Catalog must never raise the old "Return to active
+        song view" banner - it asks the picker to select every genre, not to
+        enter the special _home_catalog_browse state."""
         session = _musical_state()
         hd.apply_home_navigation(session, hd.BROWSE_ALL, navigate=_fake_navigate)
         self.assertEqual(session["studio_page"], "picker")
-        self.assertEqual(session["_home_catalog_request"], "all")
+        self.assertTrue(session["_home_select_all_genres"])
+        self.assertNotIn("_home_catalog_browse", session)
+        self.assertNotIn("_home_catalog_request", session)
+        self.assertNotIn("_home_jazz_pop_genre", session)
 
     def test_a_genre_card_does_not_select_or_activate_a_song(self):
         session = _musical_state()
@@ -160,12 +178,14 @@ class TestGenreCards(unittest.TestCase):
         self.assertEqual(session["selected_song"]["title"], "Blue Bossa")
         self.assertEqual(session["active_catalog_pick"], "Jazz::Blue Bossa")
 
-    def test_an_existing_genre_filter_is_not_duplicated(self):
+    def test_a_genre_card_does_not_touch_browse_genre_filters_at_click_time(self):
+        # The merge into workspace_genre_filters happens later, when the
+        # showcase's own Return to Songs is pressed - not at the Home click.
         session = _musical_state()
-        session["workspace_genre_filters"] = ["Jazz"]
+        session["workspace_genre_filters"] = ["Reggae"]
         hd.apply_home_navigation(session, hd.destination_by_key("discover_jazz"),
                                  navigate=_fake_navigate)
-        self.assertEqual(session["_home_catalog_request"], "Jazz")
+        self.assertEqual(session["workspace_genre_filters"], ["Reggae"])
 
 
 class TestReturnValue(unittest.TestCase):

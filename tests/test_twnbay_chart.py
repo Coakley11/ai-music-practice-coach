@@ -309,12 +309,15 @@ class SavedChartsAreProtected(unittest.TestCase):
 
 
 class WhatIsStillNotEstablished(unittest.TestCase):
-    def test_tempo_and_groove_are_left_unset_and_said_to_be(self) -> None:
-        """They were never set, and this correction did not invent them."""
+    def test_tempo_and_groove_are_a_disclosed_practice_default(self) -> None:
+        """2026-12-17: a catalog-wide audit found this record silently falling
+        back to a neutral 100 BPM Pop groove. A practice default was added and
+        disclosed as such, rather than left silently generic or invented as a
+        verified source figure."""
         ext = rec()["extensions"]
-        self.assertIsNone(ext.get("default_bpm"))
-        self.assertIsNone(ext.get("default_groove"))
-        self.assertIn("Tempo and groove are still unset",
+        self.assertEqual(ext.get("default_bpm"), 152)
+        self.assertEqual(ext.get("default_groove"), "Jazz swing")
+        self.assertIn("still not source-verified",
                       ext["arrangement_notes"])
 
     def test_the_notes_name_the_reference_and_the_correction(self) -> None:

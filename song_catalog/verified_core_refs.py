@@ -442,6 +442,7 @@ _REFERENCE_BY_KEY: dict[tuple[str, str], dict[str, Any]] = {
         "key": "D",
         "genre": "Pop",
         "default_bpm": 128,
+        "default_groove": "Pop groove",
         "sections": _UPTOWN_SECTIONS,
         "beginner": _UPTOWN_BEGINNER,
         "lyric_cues": _UPTOWN_LYRIC_CUES,
@@ -462,7 +463,9 @@ _REFERENCE_BY_KEY: dict[tuple[str, str], dict[str, Any]] = {
         },
         "arrangement_notes": (
             "Verified core reference in D: doo-wop pop with D/F# bass, "
-            "bridge Am7b5–D7, and full slash-chord bass motion preserved."
+            "bridge Am7b5–D7, and full slash-chord bass motion preserved. "
+            "default_groove added 2026-12-17 (catalog audit found it missing, silently "
+            "falling back to a neutral Pop groove anyway, but undocumented)."
         ),
     },
     ("Kiss Me", "Sixpence None the Richer"): {

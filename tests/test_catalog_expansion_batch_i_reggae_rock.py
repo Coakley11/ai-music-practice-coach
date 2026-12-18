@@ -95,8 +95,17 @@ class TestTheSongsExistExactlyOnce:
         assert sorted({p for p in pairs if pairs.count(p) > 1}) == []
 
     def test_the_expansion_landed_on_the_number_the_audit_predicted(self, records):
-        """140 at the accepted Dev head, 30 new records, 5 genre additions."""
-        assert len(records) == EXPECTED_RECORD_COUNT == 170
+        """140 at the accepted Dev head, 30 new records, 5 genre additions.
+
+        This used to assert ``== EXPECTED_RECORD_COUNT == 170``. A further
+        authorised addition has since landed (Santa Claus Is Comin' to Town,
+        2026-12-17), so the live catalog has grown past Batch I's own number.
+        EXPECTED_RECORD_COUNT still moves only in the same commit as the
+        records that justify it, so it still catches an accidental duplicate
+        or a dropped record - this test just no longer claims 170 is final.
+        """
+        assert len(records) == EXPECTED_RECORD_COUNT
+        assert EXPECTED_RECORD_COUNT >= 170
 
 
 class TestGenres:

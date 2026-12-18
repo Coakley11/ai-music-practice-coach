@@ -49,6 +49,7 @@ def test_studio_page_order_includes_all_pages():
         "multitrack",
         "analysis",
         "log",
+        "jazz_pop_library",
         "openai",
     }
     assert expected == set(STUDIO_PAGE_IDS)
@@ -255,6 +256,35 @@ def test_quick_nav_rows_cover_all_top_nav_pages():
     from app_ui import QUICK_NAV_ROW_PRIMARY, QUICK_NAV_ROW_SECONDARY, TOP_NAV_PAGE_IDS
 
     assert set(QUICK_NAV_ROW_PRIMARY + QUICK_NAV_ROW_SECONDARY) == set(TOP_NAV_PAGE_IDS)
+
+
+def test_jazz_pop_library_is_not_a_standalone_nav_destination():
+    """The showcase is a transient VIEW on Song Selection ("picker"), not a
+    second page - Home > Explore Jazz/Pop Songs are the only entry points,
+    and no nav surface offers it directly. Its old page id's metadata
+    (icon/colour/STUDIO_PAGE_IDS membership) stays registered as inert
+    history - nothing sets studio_page to it any more."""
+    from app_ui import (
+        QUICK_NAV_ROW_PRIMARY,
+        QUICK_NAV_ROW_SECONDARY,
+        SIMPLE_NAV_PAGE_IDS,
+        STUDIO_PAGE_META,
+        TOP_NAV_PAGE_IDS,
+        sidebar_studio_page_items,
+        studio_page_accent,
+    )
+
+    assert "jazz_pop_library" not in QUICK_NAV_ROW_PRIMARY + QUICK_NAV_ROW_SECONDARY
+    assert "jazz_pop_library" not in SIMPLE_NAV_PAGE_IDS
+    assert "jazz_pop_library" not in TOP_NAV_PAGE_IDS
+    assert "jazz_pop_library" not in [pid for pid, _ in sidebar_studio_page_items(ai_enabled=False)]
+    assert "jazz_pop_library" not in [pid for pid, _ in sidebar_studio_page_items(ai_enabled=True)]
+
+    # Inert metadata only - kept so an old history/back-forward entry still
+    # resolves a label/colour rather than crashing; nothing navigates here.
+    assert "jazz_pop_library" in STUDIO_PAGE_IDS
+    assert STUDIO_PAGE_META["jazz_pop_library"]["label"] == "Jazz & Pop Library"
+    assert studio_page_accent("jazz_pop_library").startswith("#")
 
 
 def test_floating_nav_history_renders_side_buttons():

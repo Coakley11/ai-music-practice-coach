@@ -10658,6 +10658,7 @@ STUDIO_PAGE_META: dict[str, dict[str, str]] = {
     "analysis": {"label": "Upload Analysis", "icon": page_feature_icon("analysis"), "nav_class": "analysis"},
     "multitrack": {"label": "Multitrack", "icon": page_feature_icon("multitrack"), "nav_class": "multitrack"},
     "log": {"label": "Practice Log", "icon": page_feature_icon("log"), "nav_class": "log"},
+    "jazz_pop_library": {"label": "Jazz & Pop Library", "icon": "🎷", "nav_class": "jazz_pop_library"},
     "openai": {"label": "OpenAI", "icon": "✨", "nav_class": "openai"},
 }
 
@@ -10673,6 +10674,7 @@ STUDIO_PAGE_ACCENTS: dict[str, str] = {
     "multitrack": "#c2410c",
     "analysis": "#e11d48",
     "log": "#0d9488",
+    "jazz_pop_library": "#7c3aed",
     "openai": "#0891b2",
 }
 
@@ -10835,9 +10837,16 @@ try:
 except ImportError:  # pragma: no cover - studio_nav_state always ships with app_ui
     _DEFAULT_STUDIO_PAGE = "home"
 
+# Reachable only via Home > Explore Jazz/Pop Songs - never a standalone
+# top-nav destination (sidebar list, quick-nav row, or simple-nav fallback).
+# Its own metadata, icon and accent colour stay registered in
+# STUDIO_PAGE_META for the page's own header and history breadcrumbs.
+_HOME_ONLY_PAGE_IDS: frozenset[str] = frozenset({"jazz_pop_library"})
+
 STUDIO_PAGES: list[tuple[str, str]] = [
     (page_id, f"{meta['icon']} {meta['label']}")
     for page_id, meta in STUDIO_PAGE_META.items()
+    if page_id not in _HOME_ONLY_PAGE_IDS
 ]
 
 # Top quick nav — core workspaces only (OpenAI lives in the sidebar when configured).
@@ -12059,6 +12068,10 @@ _DECORATIVE_HEADER_SCRIPT: dict[str, str] = {
     "multitrack": "Multitrack",
     "log": "Log",
     "openai": "Coach",
+    # Jazz & Pop Library showcase - the script word follows whichever genre
+    # is selected, not the page's own static title.
+    "jazz_pop_library_jazz": "Jazz",
+    "jazz_pop_library_pop": "Pop",
 }
 
 _DECORATIVE_HEADER_KICKER: dict[str, str] = {
@@ -12072,6 +12085,8 @@ _DECORATIVE_HEADER_KICKER: dict[str, str] = {
     "multitrack": "Layer studio",
     "log": "Session history",
     "openai": "AI coaching",
+    "jazz_pop_library_jazz": "Jazz library",
+    "jazz_pop_library_pop": "Pop library",
 }
 
 

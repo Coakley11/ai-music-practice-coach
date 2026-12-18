@@ -8390,6 +8390,7 @@ def _core_chart_overrides() -> dict[tuple[str, str], dict[str, Any]]:
             },
             extensions=_ext(
                 default_bpm=42,
+                default_groove="Ballad",
                 time_signature="6/8",
                 arrangement_notes=(
                     "Gravity: written in 6/8, slowly 'in 2' (two dotted-quarter beats per bar), "
@@ -8397,7 +8398,9 @@ def _core_chart_overrides() -> dict[tuple[str, str], dict[str, Any]]:
                     "dotted-quarter = 40, Musicnotes Easy Guitar TAB MN0100066 marks 6/8 = 42, "
                     "Hooktheory 6/8 at 125 eighth-note pulses = 41.7 dotted-quarters). "
                     "Chart is a rehearsal skeleton (16/16/32 bars, one chord per 6/8 bar); the 4:05 "
-                    "album form is longer and its bar counts are not verified, so the form is unchanged."
+                    "album form is longer and its bar counts are not verified, so the form is unchanged. "
+                    "**default_groove added 2026-12-17** (catalog audit found it missing, which was "
+                    "silently falling back to Pop groove for this slow blues-rock soul ballad); Ballad fits."
                 ),
             ),
         ),
@@ -8588,13 +8591,17 @@ def _core_chart_overrides() -> dict[tuple[str, str], dict[str, Any]]:
             },
             extensions=_ext(
                 default_bpm=129,
+                default_groove="Pop groove",
                 time_signature="4/4",
                 arrangement_notes=(
                     "A major, ~129 BPM (quarter-note pulse). Form HELD (W3-13): the original "
                     "bridge alternates 11/8, 4/4 and 7/8 bars (three-bar phrase, five times, "
                     "then a 4/4 V ending) and the last refrain bar before it is 7/8, which the "
                     "fixed 4/4 bar grid cannot represent; the chart below is the verse/refrain "
-                    "skeleton with the bridge approximated in 4/4."
+                    "skeleton with the bridge approximated in 4/4. **default_groove added "
+                    "2026-12-17** (catalog audit found it missing, silently falling back to Pop "
+                    "groove anyway, but undocumented); Pop groove matches this bright acoustic "
+                    "track better than a heavy Rock groove would."
                 ),
             ),
         ),
@@ -8702,11 +8709,19 @@ def _core_chart_overrides() -> dict[tuple[str, str], dict[str, Any]]:
                     "(its iReal chart graphic prints G7#11 / Gb7#11 and "
                     "D7b9b5 / C7b9b5); **nothing is taken from the other two**. "
                     "The A section was already correct and is unchanged. "
-                    "**Tempo, meter and groove remain unset** and are not "
-                    "verified here. No melody is reproduced; not checked by ear."
+                    "No melody is reproduced; not checked by ear. "
+                    "**default_bpm/default_groove added 2026-12-17** (catalog-wide "
+                    "audit found this record was silently falling back to a "
+                    "neutral 100 BPM Pop groove): bossa nova tempo sources for "
+                    "this tune disagree sharply (120-151 BPM depending on "
+                    "recording and half/double-time reading); 126 is a practice "
+                    "tempo within that range, still unverified against a single "
+                    "specific recording."
                 ),
+                default_bpm=126,
+                default_groove="Bossa nova",
                 chart_confidence={"chords": "medium-high", "timing": "medium",
-                                  "tempo": "unset"},
+                                  "tempo": "practice-default"},
             ),
         ),
         ("Wave", "Antonio Carlos Jobim"): _wave_chart_pack(),
@@ -8749,9 +8764,15 @@ def _core_chart_overrides() -> dict[tuple[str, str], dict[str, Any]]:
                     "A7b9 on the last beat of bars 8/24, Fdim7 in bar 15, "
                     "and a coda (Fm7 - Bb7 - B7 - C6/9 Basie tag); those are "
                     "single-source or beat-placement-uncertain and are not "
-                    "encoded."
+                    "encoded. **default_bpm/default_groove added 2026-12-17** "
+                    "(catalog audit found both missing, silently falling back to "
+                    "a neutral 100 BPM Pop groove): the Sinatra/Basie big-band "
+                    "reading commonly used in jazz education runs 120-128 BPM "
+                    "swing; 126 is a practice tempo in that range."
                 ),
                 full_form_levels=["Beginner", "Intermediate"],
+                default_bpm=126,
+                default_groove="Jazz swing",
             ),
         ),
         ("So Nice (Summer Samba)", "Marcos Valle"): pack(
@@ -9196,10 +9217,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             composer="Red Hot Chili Peppers",
             lyric_cues={"Intro / Verse Riff": ["low conversational riff entry"], "Chorus": ["wide melodic hook over C-G-Dm-Am"], "Guitar Solo": ["relative minor solo color"]},
             guitar_tabs={"Am": "x02210", "Fmaj7": "1x2210", "C": "x32010", "G": "320003", "Dm": "xx0231", "Gmaj7": "320002", "Dm9": "x5355x"},
+            default_bpm=96,
+            default_groove="Rock groove",
             notes=(
                 "Chorus and Outro follow C-Gmaj7-Dm9-Am then C-G-Dm9-Am (Wikipedia; Dm9 on the 2nd line, final Am kept to hold the "
                 "8-bar grid). The catalog Pre-Chorus (C G Fmaj7 Dm x2) is really the second half of the verse and keeps its name. "
-                "One chord cell equals one bar."
+                "One chord cell equals one bar. **Added 2026-12-17:** this record had no default_bpm/default_groove despite its "
+                "practice_level_verified status, so it was silently falling back to a neutral 100 BPM Pop groove. Two independent "
+                "tempo-analysis sites agree on 96-97 BPM; 96 is stored with a Rock groove, matching the recording's laid-back rock feel."
             ),
         ),
         v(
@@ -9234,24 +9259,74 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             "John Denver",
             "Country",
             "A",
+            # BEGINNER - plain triads, but the borrowed G and the full form stay:
+            # they are what makes the song recognisable, not decoration.
             {
-                "Intro": ["A", "A", "F#m", "F#m", "E", "E", "D", "A"],
-                "Verse": ["A", "F#m", "E", "D", "A", "A", "E", "E"],
-                "Chorus": ["A", "E", "F#m", "D", "A", "E", "D", "A"],
-                "Bridge": ["F#m", "E/G#", "A", "D", "A", "E", "D", "A"],
-                "Outro": ["A", "E", "D", "A"],
+                "Intro": ["A", "A", "A", "A"],
+                "Verse": ["A", "A", "F#m", "F#m", "E", "E", "D", "A",
+                          "A",
+                          "A", "A", "F#m", "F#m", "E", "E", "D", "A"],
+                "Chorus": ["A", "A", "E", "E", "F#m", "F#m", "D", "D",
+                           "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Bridge": ["F#m", "E", "A", "A", "D", "A", "E", "E",
+                           "F#m", "G", "D", "A", "E", "E", "E", "N.C."],
+                "Final Chorus": ["A", "A", "E", "E", "F#m", "F#m", "D", "D",
+                                 "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Outro": ["E", "E", "A", "A", "E", "E", "A", "A"],
             },
+            # INTERMEDIATE - the sourced chart, one cell per bar at 164 BPM.
             {
-                "Intro": ["A", "A", "F#m7", "F#m7", "E", "E", "D", "A"],
-                "Verse": ["A", "F#m7", "E", "D", "A", "A", "E", "E"],
-                "Chorus": ["A", "E/G#", "F#m7", "D", "A", "E", "D", "A"],
-                "Bridge": ["F#m7", "E/G#", "A", "D", "A", "E", "D", "A"],
-                "Outro": ["A", "E/G#", "D", "A"],
+                "Intro": ["A", "A", "A", "A"],
+                "Verse": ["A", "A", "F#m", "F#m", "E", "E", "D", "A",
+                          "A",
+                          "A", "A", "F#m", "F#m", "E", "E", "D", "A"],
+                "Chorus": ["A", "A", "E", "E", "F#m", "F#m", "D", "D",
+                           "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Bridge": ["F#m", "E", "A", "A", "D", "A", "E", "E",
+                           "F#m", "G", "D", "A", "E", "E", "E7", "N.C."],
+                "Final Chorus": ["A", "A", "E", "E", "F#m", "F#m", "D", "D",
+                                 "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Outro": ["E", "E", "A", "A", "E", "E", "A", "A"],
+            },
+            # ADVANCED - the bass motion the sources describe, and the dominant
+            # seventh. No jazz substitutions: this is a country song.
+            advanced={
+                "Intro": ["A", "A", "A", "A"],
+                "Verse": ["A", "A", "F#m", "F#m", "E", "E", "D", "A",
+                          "A",
+                          "A", "A", "F#m", "F#m", "E", "E", "D", "A"],
+                "Chorus": ["A", "A", "E/G#", "E/G#", "F#m", "F#m", "D", "D",
+                           "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Bridge": ["F#m", "E/G#", "A", "A", "D", "A", "E", "E",
+                           "F#m", "G", "D/F#", "A", "E", "E", "E7", "N.C."],
+                "Final Chorus": ["A", "A", "E/G#", "E/G#", "F#m", "F#m", "D", "D",
+                                 "A", "A", "E", "E", "D", "D", "A", "A"],
+                "Outro": ["E", "E", "A", "A", "E", "E", "A", "A"],
             },
             composer="John Denver, Bill Danoff & Taffy Nivert",
-            lyric_cues={"Intro": ["acoustic pickup / establish tempo"], "Verse": ["place-name storytelling"], "Chorus": ["homeward title hook"], "Bridge": ["memory swell before final chorus"], "Outro": ["final home cadence"]},
-            guitar_tabs={"A": "x02220", "F#m7": "242222", "E/G#": "4x2400", "D": "xx0232", "E": "022100"},
-            notes="Original-key country chart in A; chorus keeps E/G# bass motion for the stepwise lift into F#m.",
+            lyric_cues={"Intro": ["acoustic pickup / establish tempo"], "Verse": ["place-name storytelling"], "Chorus": ["homeward title hook"], "Bridge": ["memory swell before final chorus"], "Final Chorus": ["repeated hook, as on the record"], "Outro": ["final home cadence"]},
+            guitar_tabs={"A": "x02220", "F#m": "244222", "E/G#": "4x2400", "D": "xx0232", "D/F#": "2x0232", "E": "022100", "E7": "020100", "G": "320003"},
+            chart_status="sourced_harmony_verified_timing",
+            default_bpm=164,
+            default_groove="Pop groove",
+            section_order=["Intro", "Verse", "Chorus", "Verse", "Chorus",
+                           "Bridge", "Chorus", "Final Chorus", "Outro"],
+            full_form_levels=["Beginner", "Intermediate", "Advanced"],
+            notes=(
+                "**Sourced harmony, verified timing - not yet listened to.** Concert **A major**, "
+                "**4/4**, **164 BPM**, 126 bars (~3:04). **Sourced:** the bar-lined chart from two "
+                "independent references that agree on key, meter, the 17-bar verse with its extra "
+                "tonic bar, 16-bar choruses, the 16-bar bridge and its borrowed **G** (bVII of A, "
+                "also analysable as IV/IV), and the 8-bar dominant-to-tonic outro. A third reference "
+                "supplies the bridge's closing **E7 | N.C.** break. **The 164/82 question:** the "
+                "sounding pulse is ~82 BPM; 164 is the same music counted in a quick two, which is "
+                "how the sheet music marks it. 164 is stored because a 17-bar verse at 164 is 8.5 "
+                "bars at 82, and a half-bar is not expressible. **Ours:** nothing in the harmony. "
+                "**Corrected 2026-12-17** from a chart that had an 8-bar verse ending A-A-E-E (no IV, "
+                "no resolution), an 8-bar bridge with **no G at all**, and a non-tonic intro. "
+                "**Groove:** the engine has no country/folk groove; **Pop groove is a temporary "
+                "substitute** pending one from Backing - the Country genre is unchanged."
+            ),
         ),
         v(
             "How Deep Is Your Love",
@@ -9284,7 +9359,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Barry Gibb, Robin Gibb & Maurice Gibb",
             lyric_cues={"Intro": ["soft electric-piano color"], "Verse": ["soft falsetto setup"], "Pre-Chorus": ["gentle lift into question hook"], "Chorus": ["question-hook phrase"], "Bridge": ["tender dynamic dip"], "Outro": ["fade with warm maj7 color"]},
-            notes="Practice-level Bee Gees ballad chart in Eb; maj7 and slash-bass colors preserve the soft harmonic motion.",
+            default_bpm=105,
+            default_groove="Ballad",
+            notes=(
+                "Practice-level Bee Gees ballad chart in Eb; maj7 and slash-bass colors preserve the soft harmonic motion. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove. A tempo-analysis source gives about 105 BPM; stored "
+                "with a Ballad groove to match the soft, unhurried feel (this is not a disco-era Bee Gees track)."
+            ),
         ),
         v(
             "Isn't She Lovely",
@@ -9314,7 +9396,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Stevie Wonder",
             lyric_cues={"Intro / Harmonica Vamp": ["harmonica pickup over main cycle"], "Verse": ["joyful newborn celebration"], "Chorus": ["title-hook smile"], "Solo Vamp": ["harmonica / vocal ad-lib space"], "Outro": ["repeat groove with ad-lib feel"]},
-            notes="Soul-funk cycle with ii-V motion into E; advanced chart keeps dominant colors for comping.",
+            default_bpm=118,
+            default_groove="Funk groove",
+            notes=(
+                "Soul-funk cycle with ii-V motion into E; advanced chart keeps dominant colors for comping. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove - a real misrepresentation of this tune's harmonica-"
+                "led funk character. Tempo-analysis sources cluster around 118-119 BPM; 118 is stored with a Funk groove."
+            ),
         ),
         v(
             "Just the Two of Us",
@@ -9351,10 +9440,15 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Bill Withers, William Salter & Ralph MacDonald",
             lyric_cues={"Intro / Groove": ["electric piano and sax texture"], "Verse": ["smooth conversational phrase"], "Chorus": ["two-person hook"], "Bridge": ["brighter harmonic lift"], "Solo": ["sax lead over main groove"], "Outro": ["fade on main groove"]},
+            default_bpm=96,
+            default_groove="Funk groove",
             notes=(
                 "Soul-jazz practice chart in Db; keeps the Dbmaj7-C7-Fm7 color and ii-V movement "
                 "into Db. The turnaround is four bars with Ebm7 and Ab7 sharing the fourth "
-                "(two beats each), so each section holds whole passes of it."
+                "(two beats each), so each section holds whole passes of it. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove. A tempo-analysis source gives 95.8 BPM; stored as "
+                "96 with a Funk groove to match the Rhodes-and-sax soul-funk feel (the engine has no dedicated smooth-jazz groove)."
             ),
         ),
         v(
@@ -9432,9 +9526,15 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
                 "Key Bb (concert). Reference chart: verse opens Gm7–C9 twice, then "
                 "Eb–Bb/D–Cm–Cm/Bb–F/A–F/C–F bass walkdown (slash chords retained). "
                 "Chorus: Bb↔Eb with Bb/D–C9 tag. Advanced adds 9/11/13 colors and "
-                "C13sus4→C9 while keeping all slash bass motion. Not AI-verified."
+                "C13sus4→C9 while keeping all slash bass motion. Not AI-verified. "
+                "**default_bpm/default_groove added 2026-12-17** (catalog audit found "
+                "both missing, silently falling back to a neutral 100 BPM Pop groove); "
+                "tempo-analysis sources cluster around 137 BPM, with a 91.9 reading set "
+                "aside as a half-time artifact; Pop groove fits this piano-driven ballad-pop."
             ),
             chart_status="user_corrected_reference",
+            default_bpm=137,
+            default_groove="Pop groove",
         ),
         v(
             "In My Life",
@@ -9483,9 +9583,13 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
                 "(~2:26): Intro 4, Verse 8, Bridge 8, Transition 2, Verse 8, Bridge 8, "
                 "Piano Solo 8 (verse harmony), Bridge 8, Transition 2, Coda 6. "
                 "The bridge is F#m-D-G-A | F#m-B7-Dm-A (Dm, not E, in bar 7); "
-                "verse keeps the A7-to-D and Dm6 modal-mixture color."
+                "verse keeps the A7-to-D and Dm6 modal-mixture color. "
+                "**default_groove added 2026-12-17** (catalog audit found it missing, "
+                "silently falling back to Pop groove); Ballad fits this reflective, "
+                "mid-tempo nostalgic song better than a driving rock feel."
             ),
             default_bpm=102,
+            default_groove="Ballad",
             section_order=[
                 "Intro", "Verse 1", "Bridge 1", "Transition 1", "Verse 2", "Bridge 2",
                 "Piano Solo", "Bridge 3", "Transition 2", "Coda",
@@ -9530,7 +9634,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Robert Hazard",
             lyric_cues={"Intro": ["bright synth/guitar pickup"], "Verse": ["phone-call story setup"], "Pre-Chorus": ["parent-response lift"], "Chorus": ["big title hook"], "Bridge": ["dance-break contrast"], "Outro": ["repeat hook vamp"]},
-            notes="Synth-pop chart in F#; add9 colors and F#/A# slash bass keep the bright chorus lift playable.",
+            default_bpm=120,
+            default_groove="Pop groove",
+            notes=(
+                "Synth-pop chart in F#; add9 colors and F#/A# slash bass keep the bright chorus lift playable. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM - too slow for this upbeat track. Two tempo-analysis sources "
+                "agree on about 120 BPM; stored as 120 with a Pop groove."
+            ),
         ),
         v(
             "Every Breath You Take",
@@ -9553,7 +9664,14 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Sting",
             lyric_cues={"Intro / Verse Arpeggio": ["fingerpicked/arpeggio entry"], "Pre-Chorus": ["minor-to-major tension"], "Chorus": ["title observation hook"], "Bridge": ["darker harmonic contrast"], "Outro Vamp": ["repeat arpeggio fade"]},
-            notes="Arpeggio song reduced to harmonic bars; add9 colors preserve the recorded guitar texture.",
+            default_bpm=117,
+            default_groove="Rock groove",
+            notes=(
+                "Arpeggio song reduced to harmonic bars; add9 colors preserve the recorded guitar texture. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove. A tempo-analysis source gives 117.4 BPM; stored as "
+                "117 with a Rock groove."
+            ),
         ),
         v(
             "Careless Whisper",
@@ -9590,7 +9708,11 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
                 "D minor pop-sax chart; keeps Bbmaj7 and A7 dominant tension for the "
                 "signature loop. About 76 BPM. Also filed under **Soul** - the record is "
                 "a soul-pop ballad and the sax hook is the reason saxophonists learn it. "
-                "The chart itself is unchanged by that second genre membership."
+                "The chart itself is unchanged by that second genre membership. "
+                "**Checked 2026-12-17:** no explicit default_groove is needed - genre "
+                "inference (default_groove_for_song) already resolves this to Pop groove, "
+                "which a prior batch-E review certified and a regression test protects; "
+                "left as-is rather than overriding with a personal judgment call."
             ),
             default_bpm=76,
             additional_genres=["Soul"],
@@ -9618,7 +9740,16 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             },
             composer="Magne Furuholmen, Morten Harket & Pal Waaktaar",
             lyric_cues={"Synth Intro": ["iconic synth-riff entry"], "Verse": ["quick synth-pop verse"], "Pre-Chorus": ["rising pickup"], "Chorus": ["high title hook"], "Bridge": ["brief breakdown before return"], "Outro": ["riff tag"]},
-            notes="Original-key A synth-pop chart; slash bass and add9 colors support the bright keyboard riff movement.",
+            default_bpm=169,
+            default_groove="Pop groove",
+            notes=(
+                "Original-key A synth-pop chart; slash bass and add9 colors support the bright keyboard riff movement. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM - far too slow for this famously driving track. Tempo-analysis "
+                "sources measure 84 BPM, which is the well-known half-time reading of this song's actual 168-169 BPM pulse "
+                "(the same double-time ambiguity already handled for Silhouette/The Moment); 169 is stored to match the "
+                "fast, driving feel everyone knows this song by."
+            ),
         ),
         v(
             "Take On Me (MTV Unplugged Version)",
@@ -9803,9 +9934,13 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
                 "are outliers), and Musicnotes prints the original published key as F# minor. "
                 "The chart is a rehearsal skeleton — Advanced is 86 bars, about 2:56 at 117, "
                 "against a 4:54 recording — so the form is shorter than the record and is "
-                "left as it stands, because the chords are user-corrected."
+                "left as it stands, because the chords are user-corrected. "
+                "**default_groove added 2026-12-17** (catalog audit found it missing, "
+                "silently falling back to Pop groove for this song's iconic bassline funk "
+                "feel); Funk groove is the clear fit."
             ),
             default_bpm=117,
+            default_groove="Funk groove",
             chart_status="user_corrected_reference",
         ),
         v(
@@ -10059,7 +10194,16 @@ def _requested_verified_song_records() -> list[dict[str, Any]]:
             composer="Randy Newman",
             lyric_cues={"Verse": ["friendly conversational entry"], "Chorus": ["loyalty hook"], "Bridge": ["ragtime-style contrast"]},
             guitar_tabs={"C": "x32010", "E7": "020100", "Am7": "x02010", "C7": "x32310", "F": "133211", "G7": "320001", "Dm7": "xx0211"},
-            notes="Swing-pop/jazz practice chart with secondary dominants and diminished passing harmony retained.",
+            default_bpm=116,
+            default_groove="Jazz swing",
+            notes=(
+                "Swing-pop/jazz practice chart with secondary dominants and diminished passing harmony retained. "
+                "**Added 2026-12-17:** had no default_bpm/default_groove despite practice_level_verified status, so it was "
+                "silently falling back to a neutral 100 BPM Pop groove. Sources disagree more than usual here - readings "
+                "range from 96 to 116 BPM depending on recording/arrangement - so this is flagged as a practice default, "
+                "not a settled fact; 116 (the published sheet-music tempo marking) is stored with a Jazz swing groove to "
+                "match the ragtime-tinged bridge."
+            ),
         ),
         v(
             "So Nice (Summer Samba)",
@@ -12002,6 +12146,7 @@ def _jazz_standards_expansion_songs() -> list[dict[str, Any]]:
                 "Eb7", "Eb7", "Db7", "Db7", "C7", "C7", "Fm7", "Fm7",
             ],
         }, composer="Horace Silver",
+          chart_status="sourced_harmony_verified_timing",
           section_order=["A1", "A2", "B", "Solo"],
           chart_versions=_levels(
               beginner={
@@ -12045,20 +12190,27 @@ def _jazz_standards_expansion_songs() -> list[dict[str, Any]]:
               additional_genres=["Latin"],
               arrangement_notes=(
                   "**A practice arrangement, not a transcription.** "
-                  "**Sourced and high confidence:** **24 bars in AAB form**, "
-                  "**4/4**, composed in **F minor**, in a **bossa nova** style "
-                  "over a bass ostinato, and built on a very small chord "
-                  "vocabulary - published descriptions give just **Fm, Eb, Db and "
-                  "C** (as ninth chords), which is exactly the vocabulary used "
-                  "here. **Ours:** the bar-by-bar placement, in particular the "
-                  "eight-bar B section, which stretches the same descent rather "
-                  "than introducing new harmony; the 24-bar solo chorus; the tier "
-                  "colours; and the practice tempo of **140 BPM**, chosen inside "
-                  "the 138-145 range the listings cluster in. **Not reproduced:** "
-                  "the second-chorus reharmonisation in fourths that the "
-                  "recording introduces, and the melody. Filed under **Jazz and "
-                  "Latin** - the first record in the catalog to carry the Latin "
-                  "genre."
+                  "**Sourced and high confidence, cross-verified 2026-12-17 "
+                  "against two independent published sources (Wikipedia's "
+                  "article on the composition, citing Owens 1996, and "
+                  "standardrepertoire.com), which agree with each other and "
+                  "with this chart:** **24 bars in AAB form (8+8+8)**, **4/4**, "
+                  "composed in **F minor**, in a **bossa nova** style over a "
+                  "bass ostinato, and built on a very small chord vocabulary - "
+                  "both sources give just **Fm, Eb, Db and C** (Wikipedia "
+                  "specifies these as ninth chords: Fm9-Eb9-Db9-C9), which is "
+                  "exactly the vocabulary used here. **Ours:** the bar-by-bar "
+                  "placement, in particular the eight-bar B section, which "
+                  "stretches the same descent rather than introducing new "
+                  "harmony; the 24-bar solo chorus; the tier colours; and the "
+                  "practice tempo of **140 BPM**, chosen inside the 138-145 "
+                  "range the listings cluster in (neither source states a "
+                  "tempo). **Not reproduced, confirmed from Wikipedia:** the "
+                  "second-chorus reharmonisation in fourths that the recording "
+                  "introduces starting at bar 25 of the solo chorus; a rhythm-"
+                  "section break at measure 6 of every section; and the melody. "
+                  "Filed under **Jazz and Latin** - the first record in the "
+                  "catalog to carry the Latin genre."
               ),
               default_bpm=140,
               default_groove="Bossa nova",
@@ -12705,7 +12857,20 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Verse": ["C#m", "A", "E", "B"],
             "Chorus": ["A", "E", "B", "C#m"],
             "Solo": ["C#m", "A", "E", "B"],
-        }),
+        }, extensions=_ext(
+            default_bpm=67,
+            default_groove="Ballad",
+            arrangement_notes=(
+                "default_bpm/default_groove added 2026-12-17 (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove). Sources "
+                "disagree sharply here: two tools give 134 BPM (one claims a 5/4 meter, "
+                "which does not match this chart's 4/4 and is not trusted), while another "
+                "gives 80 as an 'unhurried mid-tempo' read. This is a slow, dragging "
+                "blues-rock ballad by ear and by title; 67 (roughly half of 134, treating "
+                "134 as a double-time count) is used as a practice default, not a "
+                "verified source figure."
+            ),
+        )),
 
         # --- Ed Sheeran ---
         _s(
@@ -12819,9 +12984,10 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Bridge": ["G", "A", "Bm", "D"],
         }, extensions=_ext(
             default_bpm=126,
+            default_groove="Pop groove",
             time_signature="4/4",
             arrangement_notes=(
-                'Bad Habits: ~126 BPM, 4/4 (Hooktheory 126, Wikipedia citing the published sheet music 126). Chart is a rehearsal skeleton (Advanced 16 bars); the 3:51 single form is longer and its bar counts are not verified, so the form is unchanged.'
+                'Bad Habits: ~126 BPM, 4/4 (Hooktheory 126, Wikipedia citing the published sheet music 126). Chart is a rehearsal skeleton (Advanced 16 bars); the 3:51 single form is longer and its bar counts are not verified, so the form is unchanged. default_groove added 2026-12-17 (catalog audit found it missing, silently falling back to Pop groove anyway, but undocumented).'
             ),
         )),
         _s("Castle on the Hill", "Ed Sheeran", "Pop", "D", {
@@ -12831,9 +12997,10 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Bridge": ["G", "D", "A", "Bm"],
         }, extensions=_ext(
             default_bpm=135,
+            default_groove="Rock groove",
             time_signature="4/4",
             arrangement_notes=(
-                'Castle on the Hill: ~135 BPM, 4/4 (Hooktheory 135, Karaoke-Version 135, Musicnotes TutorialsByHugo 135, piano-lesson site 135, klang.io 136). Chart is a rehearsal skeleton (Advanced 16 bars); the 4:21 album form is longer and its bar counts are not verified, so the form is unchanged.'
+                'Castle on the Hill: ~135 BPM, 4/4 (Hooktheory 135, Karaoke-Version 135, Musicnotes TutorialsByHugo 135, piano-lesson site 135, klang.io 136). Chart is a rehearsal skeleton (Advanced 16 bars); the 4:21 album form is longer and its bar counts are not verified, so the form is unchanged. default_groove added 2026-12-17 (catalog audit found it missing, silently falling back to Pop groove); Rock groove matches this anthemic, driving track better.'
             ),
         )),
         _s("Shivers", "Ed Sheeran", "Pop", "Bm", {
@@ -12842,16 +13009,28 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Chorus": ["Bm", "G", "D", "A"],
         }, extensions=_ext(
             default_bpm=141,
+            default_groove="Pop groove",
             time_signature="4/4",
             arrangement_notes=(
-                "Shivers: ~141 BPM, 4/4 (Hooktheory 141, Musicnotes official Ed Sheeran edition MN0241810 'fast driving beat' 141, several other Musicnotes arrangements 141). Chart is a rehearsal skeleton (Advanced 12 bars); the 3:27 single form is longer and its bar counts are not verified, so the form is unchanged."
+                "Shivers: ~141 BPM, 4/4 (Hooktheory 141, Musicnotes official Ed Sheeran edition MN0241810 'fast driving beat' 141, several other Musicnotes arrangements 141). Chart is a rehearsal skeleton (Advanced 12 bars); the 3:27 single form is longer and its bar counts are not verified, so the form is unchanged. default_groove added 2026-12-17 (catalog audit found it missing, silently falling back to Pop groove anyway, but undocumented)."
             ),
         )),
         _s("The A Team", "Ed Sheeran", "Pop", "A", {
             "Verse": ["A", "E", "F#m", "D"],
             "Chorus": ["A", "E", "F#m", "D"],
             "Bridge": ["D", "A", "E", "E"],
-        }),
+        }, extensions=_ext(
+            default_bpm=85,
+            default_groove="Ballad",
+            time_signature="4/4",
+            arrangement_notes=(
+                "The A Team: ~85-90 BPM (sources cluster there; one outlier of 168 is roughly "
+                "double, a double-time reading of the same pulse). **default_bpm/"
+                "default_groove added 2026-12-17** (catalog audit found both missing, "
+                "silently falling back to a neutral 100 BPM Pop groove); Ballad fits this "
+                "fingerstyle acoustic song better than a driving Pop groove."
+            ),
+        )),
 
         # --- Coldplay (guitar-friendly, rehearsal-level form) ---
         _s("Viva La Vida", "Coldplay", "Pop", "Ab", {
@@ -12866,9 +13045,10 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Outro": ["E", "B", "F#sus4", "B"],
         }, extensions=_ext(
             default_bpm=87,
+            default_groove="Ballad",
             time_signature="4/4",
             arrangement_notes=(
-                'Yellow: ~87 BPM, 4/4 (Hooktheory 87, Wikipedia 88, tab sites 86). Chart is a rehearsal skeleton (24/28/28 bars); the 4:29 album form is longer and its bar counts are not verified, so the form is unchanged.'
+                'Yellow: ~87 BPM, 4/4 (Hooktheory 87, Wikipedia 88, tab sites 86). Chart is a rehearsal skeleton (24/28/28 bars); the 4:29 album form is longer and its bar counts are not verified, so the form is unchanged. default_groove added 2026-12-17 (catalog audit found it missing, silently falling back to Pop groove); Ballad fits this slow-building, atmospheric track better.'
             ),
         )),
         _s("Fix You", "Coldplay", "Pop", "Eb", {
@@ -12905,9 +13085,10 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Solo / Outro Riff": ["Eb", "Bbm", "Fm", "Fm"],
         }, extensions=_ext(
             default_bpm=131,
+            default_groove="Rock groove",
             time_signature="4/4",
             arrangement_notes=(
-                'Clocks: ~131 BPM, 4/4 (Hooktheory 131, songbpm 131, Waterloo audio-feature DB 131.0). Chart is a rehearsal skeleton (12/16/20 bars); the 5:07 album form is longer and its bar counts are not verified, so the form is unchanged.'
+                'Clocks: ~131 BPM, 4/4 (Hooktheory 131, songbpm 131, Waterloo audio-feature DB 131.0). Chart is a rehearsal skeleton (12/16/20 bars); the 5:07 album form is longer and its bar counts are not verified, so the form is unchanged. default_groove added 2026-12-17 (catalog audit found it missing, silently falling back to Pop groove); Rock groove matches this driving piano-rock anthem better.'
             ),
         )),
         _s("A Sky Full of Stars", "Coldplay", "Pop", "F", {
@@ -12917,7 +13098,18 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Chorus": ["F", "Am", "Dm", "Bb"],
             "Bridge": ["Bb", "C", "Dm", "F"],
             "Outro": ["F", "Am", "Dm", "Bb"],
-        }),
+        }, extensions=_ext(
+            default_bpm=125,
+            default_groove="Pop groove",
+            time_signature="4/4",
+            arrangement_notes=(
+                "A Sky Full of Stars: ~125 BPM, 4/4 (most tempo-analysis sources agree; one "
+                "outlier gives 123). **default_bpm/default_groove added 2026-12-17** (catalog "
+                "audit found both missing, silently falling back to a neutral 100 BPM Pop "
+                "groove); Pop groove is the closest fit for this euphoric dance-pop anthem "
+                "(the engine has no dedicated EDM/four-on-the-floor groove)."
+            ),
+        )),
         _s("Paradise", "Coldplay", "Pop", "F", {
             "Intro (Synth Theme)": ["F", "Gm", "Bb", "Dm"],
             "Verse": ["F", "Gm", "Bb", "Dm"],
@@ -12927,9 +13119,10 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Outro": ["Bb", "F", "C", "Dm"],
         }, extensions=_ext(
             default_bpm=140,
+            default_groove="Rock groove",
             time_signature="4/4",
             arrangement_notes=(
-                'Paradise: ~140 BPM, 4/4 (Hooktheory 140, UBC audio-feature DB 139.7). Chart is a rehearsal skeleton (20/24/24 bars); the 4:37 album form is longer and its bar counts are not verified, so the form is unchanged.'
+                'Paradise: ~140 BPM, 4/4 (Hooktheory 140, UBC audio-feature DB 139.7). Chart is a rehearsal skeleton (20/24/24 bars); the 4:37 album form is longer and its bar counts are not verified, so the form is unchanged. default_groove added 2026-12-17 (catalog audit found it missing, silently falling back to Pop groove); Rock groove matches this anthemic, epic pop-rock track better.'
             ),
         )),
 
@@ -13033,7 +13226,18 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Pre-Chorus": ["Dm7", "G", "Em7", "Am7", "Fmaj7", "G", "C", "G"],
             "Chorus": ["C", "Am7", "Fmaj7", "G", "C/E", "Am7", "Fmaj7", "G"],
             "Bridge": ["Fmaj7", "G", "Em7", "Am7", "Dm7", "G", "C", "G"],
-        }, composer="Billy Joel"),
+        }, composer="Billy Joel", extensions=_ext(
+            default_bpm=72,
+            default_groove="Ballad",
+            arrangement_notes=(
+                "**default_bpm/default_groove added 2026-12-17** (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove). The only "
+                "tempo source found (a community chord-analysis site) gives 165 BPM but also "
+                "mixes 6/8 and 3/4 sections, which makes that figure unreliable for this "
+                "record's fixed 4/4 grid; 72/Ballad is a practice default matching this slow "
+                "contemplative piano ballad's real character, not a verified source figure."
+            ),
+        )),
         _s(
             "Just the Way You Are",
             "Billy Joel",
@@ -13123,7 +13327,20 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Ballad Intro": ["F", "Dm7", "Bb", "C", "F", "Dm7", "Gm7", "C7"],
             "Groove Section": ["F7", "Bb7", "Eb7", "Ab7"],
             "Outro Vamp": ["F", "Bb", "F", "C7"],
-        }, composer="Billy Joel"),
+        }, composer="Billy Joel", extensions=_ext(
+            default_bpm=98,
+            default_groove="Rock groove",
+            arrangement_notes=(
+                "**default_bpm/default_groove added 2026-12-17** (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove). This is a "
+                "multi-movement ~7-minute suite with several distinct sections at different "
+                "tempos and feels (slow piano ballad intro, uptempo rock groove, waltz-like "
+                "'Brenda and Eddie' section, etc.); this simplified 3-section practice chart "
+                "cannot and does not represent all of that. 98 BPM (a tempo-analysis measurement) "
+                "and Rock groove are used as a single practice default for the 'Groove Section', "
+                "not a claim covering the whole suite."
+            ),
+        )),
         _s("Uptown Girl", "Billy Joel", "Pop", "D", {
             "Intro": ["D", "Em", "D/F#", "G", "A"],
             "Verse": ["D", "Em", "D/F#", "G", "A", "D", "Em", "D/F#", "G", "A"],
@@ -13135,7 +13352,16 @@ def curated_song_records() -> list[dict[str, Any]]:
         _s("She's Always a Woman", "Billy Joel", "Pop", "Eb", {
             "Verse": ["Eb", "Gm7", "Cm7", "Ab", "Eb", "Gm7", "Cm7", "Bb"],
             "Chorus": ["Ab", "Bb", "Gm7", "Cm7", "Ab", "Bb", "Eb", "Bb"],
-        }, composer="Billy Joel"),
+        }, composer="Billy Joel", extensions=_ext(
+            default_bpm=102,
+            default_groove="Ballad",
+            arrangement_notes=(
+                "**default_bpm/default_groove added 2026-12-17** (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove); a "
+                "tempo-analysis source gives 101.6 BPM, rounded to 102, with Ballad matching "
+                "this classic Billy Joel piano ballad."
+            ),
+        )),
 
         # --- The Beatles ---
         _s("Let It Be", "The Beatles", "Rock", "C", {
@@ -13145,7 +13371,15 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Bridge": ["F", "C/E", "Dm7", "C", "Bb", "F/A", "G", "G7"],
             "Guitar Solo (Over Verse)": ["C", "G/B", "Am7", "Fmaj7", "C/G", "G", "F", "C/E"],
             "Final Chorus / Outro": ["C", "G", "F", "C", "F", "C/E", "Dm7", "C"],
-        }, composer="John Lennon & Paul McCartney", extensions=_ext(default_groove="Ballad")),
+        }, composer="John Lennon & Paul McCartney", extensions=_ext(
+            default_groove="Ballad",
+            default_bpm=72,
+            arrangement_notes=(
+                "**default_bpm added 2026-12-17** (catalog audit found it missing, silently "
+                "falling back to a neutral 100 BPM); 72 matches this slow piano ballad's "
+                "well-known tempo."
+            ),
+        )),
         _s("Hey Jude", "The Beatles", "Rock", "F", {
             "Intro": ["F", "C", "C7", "F"],
             "Verse": ["F", "C", "C7", "F"],
@@ -13172,12 +13406,28 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Bridge (I Don't Want to Leave)": ["A", "A/G", "F#m7", "F", "D", "G", "C", "C"],
             "Guitar Solo (Verse Form)": ["F", "Eb", "G", "C"],
             "Final Verse / Outro": ["F", "Eb", "G", "C"],
-        }, composer="George Harrison"),
+        }, composer="George Harrison", extensions=_ext(
+            default_bpm=66,
+            default_groove="Ballad",
+            arrangement_notes=(
+                "**default_bpm/default_groove added 2026-12-17** (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove); 66 and "
+                "Ballad match this slow, romantic song."
+            ),
+        )),
         _s("Blackbird", "The Beatles", "Rock", "G", {
             "Intro / Verse": ["G", "Am7", "G/B", "C", "G", "Am7", "G/B", "C"],
             "Middle": ["C", "Cm/Eb", "G/D", "A7/C#"],
             "Return": ["G", "Am7", "G/B", "C", "G/D", "D7", "G", "G"],
-        }, composer="Lennon–McCartney", extensions=_ext(default_groove="Ballad")),
+        }, composer="Lennon–McCartney", extensions=_ext(
+            default_groove="Ballad",
+            default_bpm=96,
+            arrangement_notes=(
+                "**default_bpm added 2026-12-17** (catalog audit found it missing, silently "
+                "falling back to a neutral 100 BPM); 96 matches the commonly-cited tempo of "
+                "this fingerstyle acoustic solo piece, which has no steady drum pulse of its own."
+            ),
+        )),
         _s("In My Life", "The Beatles", "Rock", "A", {
             "Verse": ["A", "E", "F#m", "A7", "D", "Dm", "A", "A"],
             "Chorus": ["F#m", "D", "E", "A", "F#m", "B7", "E", "E"],
@@ -13316,6 +13566,7 @@ def curated_song_records() -> list[dict[str, Any]]:
             section_order=list(_wmggw_sections()),
             extensions=_ext(
                 default_bpm=114,
+                default_groove="Rock groove",
                 time_signature="4/4",
                 full_form_levels=["Beginner", "Intermediate"],
                 arrangement_notes=(
@@ -13323,7 +13574,9 @@ def curated_song_records() -> list[dict[str, Any]]:
                     "Verse 16, Bridge 16 (A major, 8-bar phrase twice), Verse 16, "
                     "Guitar Solo 16 (verse form), Bridge 16, Verse 16, Outro ~32 fade "
                     "(two verse cycles). Verse = Am Am/G D/F# F | Am G D E | "
-                    "Am Am/G D/F# F | Am G C E."
+                    "Am Am/G D/F# F | Am G C E. **default_groove added 2026-12-17** "
+                    "(catalog audit found it missing, silently falling back to Pop groove); "
+                    "Rock groove matches the clear backbeat and Clapton guitar solo."
                 ),
             ),
         ),
@@ -13331,27 +13584,77 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Verse": ["Em", "Em", "C", "Em"],
             "Chorus": ["Em", "C", "Em", "C"],
             "Bridge": ["Am", "Em", "C", "Em"],
-        }, composer="Lennon–McCartney", extensions=_ext(default_groove="Ballad")),
+        }, composer="Lennon–McCartney", extensions=_ext(
+            default_groove="Ballad",
+            default_bpm=137,
+            arrangement_notes=(
+                "**default_bpm added 2026-12-17** (catalog audit found it missing, silently "
+                "falling back to a neutral 100 BPM); 137 matches a tempo-analysis measurement "
+                "of the recording (string octet, no drum kit, so Ballad groove already set here "
+                "fits better than a driving beat)."
+            ),
+        )),
         _s("Twist and Shout", "The Beatles", "Rock", "D", {
             "Verse": ["D", "G", "A", "G"],
             "Chorus": ["D", "G", "A", "G"],
             "Break": ["D", "D", "A", "A"],
-        }, composer="Bert Russell & Phil Medley"),
+        }, composer="Bert Russell & Phil Medley", extensions=_ext(
+            default_bpm=124,
+            default_groove="Rock groove",
+            arrangement_notes=(
+                "**default_bpm/default_groove added 2026-12-17** (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove); 124 and "
+                "Rock groove match this fast, driving early rock-and-roll cover."
+            ),
+        )),
         _s("A Day in the Life", "The Beatles", "Rock", "G", {
             "Verse": ["G", "Bm", "Em", "Em7"],
             "Orchestral Bridge": ["E", "E", "E", "E"],
             "Final": ["G", "Bm", "Em", "C"],
-        }, composer="Lennon–McCartney", extensions=_ext(full_form_levels=["Beginner"])),
+        }, composer="Lennon–McCartney", extensions=_ext(
+            full_form_levels=["Beginner"],
+            default_bpm=85,
+            default_groove="Ballad",
+            arrangement_notes=(
+                "**default_bpm/default_groove added 2026-12-17** (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove). This song's "
+                "verses sit around 85 BPM, but the full recording moves through a famous "
+                "freeform orchestral crescendo and a final sustained chord with no fixed pulse "
+                "at all - this simplified practice chart cannot and does not represent that; "
+                "85/Ballad only covers the verse sections."
+            ),
+        )),
         _s("Help!", "The Beatles", "Rock", "A", {
             "Verse": ["A", "C#m", "F#m", "D"],
             "Chorus": ["E", "A", "D", "D"],
             "Bridge": ["Bm", "G", "A", "A"],
-        }, composer="Lennon–McCartney"),
+        }, composer="Lennon–McCartney", extensions=_ext(
+            default_bpm=95,
+            default_groove="Rock groove",
+            arrangement_notes=(
+                "**default_bpm/default_groove added 2026-12-17** (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove). One hobbyist "
+                "measurement gives 190 BPM, which is almost exactly double 95 - treated here as "
+                "a double-time reading of the same pulse, consistent with this catalog's "
+                "handling of similar cases (e.g. Take On Me); 95 matches the song's actual felt "
+                "tempo better."
+            ),
+        )),
         _s("All You Need Is Love", "The Beatles", "Rock", "G", {
             "Verse": ["G", "D", "Em", "D"],
             "Chorus": ["C", "D", "G", "G"],
             "Bridge": ["Em", "A7", "D", "D"],
-        }, composer="Lennon–McCartney"),
+        }, composer="Lennon–McCartney", extensions=_ext(
+            default_bpm=97,
+            default_groove="Pop groove",
+            arrangement_notes=(
+                "**default_bpm/default_groove added 2026-12-17** (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove). The verses "
+                "are famously in 7/4 before the chorus settles into 4/4; this chart's fixed "
+                "4/4 grid cannot represent that meter change, so 97/Pop groove is a practice "
+                "approximation of the chorus feel, not a claim about the verse's true meter."
+            ),
+        )),
 
         # --- Jobim & bossa ---
         _s("The Girl from Ipanema", "Antonio Carlos Jobim", "Jazz", "F", {
@@ -13501,7 +13804,16 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "descending seventh-chord shape that gives the song its "
                   "character (IV-iii-ii-I in the intro and chorus, I-vi-ii-V in "
                   "the verse). **Ours:** the bar lengths, the 4/8/4/8-bar "
-                  "sections, the turnarounds and the tier colours. "
+                  "sections, the turnarounds and the tier colours. **Checked "
+                  "2026-12-17 against a second, community-maintained chord-"
+                  "analysis site:** it independently confirms G major, 3/4, and "
+                  "the exact intro chords (Cmaj7-Bm7-Am7-Gmaj7); it also claims "
+                  "the chorus repeats the intro's progression note-for-note "
+                  "(including a borrowed Bbm7 passing chord we do not use), "
+                  "where our stored chorus instead echoes the shape but ends on "
+                  "D7. That site is user-editable, so this is treated as a "
+                  "lead worth another look, not an instruction to rewrite the "
+                  "chorus from a single unverified source. "
                   "**Meter note:** the source notates 3/4; the record is felt "
                   "in a compound 6/8 or 12/8 lilt, and the app supports 6/8 "
                   "with a dotted-quarter pulse if that reads better - 3/4 was "
@@ -13588,9 +13900,17 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "colours. The source's chorus string decoded ambiguously, so "
                   "the chorus here is built from the song's own diatonic "
                   "material rather than guessed at - that is an arrangement "
-                  "decision, not a reading of the record. D flat suits both "
-                  "saxes (alto reads B flat, tenor reads E flat) and sits well "
-                  "for flute."
+                  "decision, not a reading of the record. **Checked 2026-12-17 "
+                  "against a second, community-maintained chord-analysis site:** "
+                  "it corroborates our verse opening (Db-Gb-Bbm-Absus4) exactly, "
+                  "and corroborates the bridge's function (a dominant pulling "
+                  "back to the relative minor), but gives a pre-chorus/chorus "
+                  "with chromatic chords (including a bVI7) not present here. "
+                  "That site is user-editable and one of its own chord symbols "
+                  "did not parse cleanly, so it is treated as corroborating, "
+                  "not correcting - the stored chorus is not rewritten from it. "
+                  "D flat suits both saxes (alto reads B flat, tenor reads "
+                  "E flat) and sits well for flute."
               ),
               default_bpm=120,
               default_groove="Ballad",
@@ -13664,6 +13984,11 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "Sourced independently: concert **B flat major**, **4/4**, "
                   "and the chorus shape IV-V-I-V-vi. **Ours:** the verse, the "
                   "bridge, every bar and section length, and the tier colours. "
+                  "**Checked 2026-12-17:** a second source independently "
+                  "confirms B flat major and 120 BPM, and user-submitted chord "
+                  "tabs give a set (Bb, F, Eb, Cm, plus a Dm we do not use) "
+                  "that largely overlaps ours - no source contradicts the key "
+                  "or the overall chord vocabulary. "
                   "**Tempo flag:** the source states 120 BPM, but this is a "
                   "slow ballad and 120 looks like a double-time notation, so "
                   "the default here is a slower **practice** tempo. Treat "
@@ -13937,6 +14262,205 @@ def curated_song_records() -> list[dict[str, Any]]:
               repertoire_tags=["Christmas", "Rock and Roll", "Shuffle",
                                "Saxophone Friendly", "Practice Arrangement"],
           )),
+        _s("Santa Claus Is Comin' to Town", "Frank Sinatra", "Jazz", "Bb", {
+            "Verse": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+            "Verse 2": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+            "Bridge": ["Bb7", "Ebmaj7", "Edim7", "Bb7", "Ebmaj7", "C7", "Gm7", "C7|F7"],
+            "Final Verse": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+            "Solo": [
+                "Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7",
+                "Bb7", "Ebmaj7", "Edim7", "Bb7", "Ebmaj7", "C7", "Gm7", "C7|F7",
+            ],
+        }, composer="J. Fred Coots & Haven Gillespie",
+          section_order=["Verse", "Verse 2", "Bridge", "Final Verse", "Solo"],
+          chart_versions=_levels(
+              beginner={
+                  "Verse": ["Bb", "Eb", "Eb", "Bb", "Eb", "Ab", "Gm", "Cm|F7"],
+                  "Verse 2": ["Bb", "Eb", "Eb", "Bb", "Eb", "Ab", "Gm", "Cm|F7"],
+                  "Bridge": ["Bb7", "Eb", "Eb", "Bb7", "Eb", "C7", "Gm", "C7|F7"],
+                  "Final Verse": ["Bb", "Eb", "Eb", "Bb", "Eb", "Ab", "Gm", "Cm|F7"],
+                  "Solo": [
+                      "Bb", "Eb", "Eb", "Bb", "Eb", "Ab", "Gm", "Cm|F7",
+                      "Bb7", "Eb", "Eb", "Bb7", "Eb", "C7", "Gm", "C7|F7",
+                  ],
+              },
+              intermediate={
+                  "Verse": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+                  "Verse 2": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+                  "Bridge": ["Bb7", "Ebmaj7", "Edim7", "Bb7", "Ebmaj7", "C7", "Gm7", "C7|F7"],
+                  "Final Verse": ["Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7"],
+                  "Solo": [
+                      "Bb", "Ebmaj7", "Edim7", "Bb", "Ebmaj7", "Ab7", "Gm7", "Cm7|F7",
+                      "Bb7", "Ebmaj7", "Edim7", "Bb7", "Ebmaj7", "C7", "Gm7", "C7|F7",
+                  ],
+              },
+              advanced={
+                  "Verse": ["Bb6", "Eb6", "Edim7", "Bb6", "Eb6", "Ab7", "Gm7", "Cm9|F13"],
+                  "Verse 2": ["Bb6", "Eb6", "Edim7", "Bb6", "Eb6", "Ab7", "Gm7", "Cm9|F13"],
+                  "Bridge": ["Bb7", "Eb6", "Edim7", "Bb7", "Eb6", "C13", "Gm7", "C13|F13"],
+                  "Final Verse": ["Bb6", "Eb6", "Edim7", "Bb6", "Eb6", "Ab7", "Gm7", "Cm9|F13"],
+                  "Solo": [
+                      "Bb6", "Eb6", "Edim7", "Bb6", "Eb6", "Ab7", "Gm7", "Cm9|F13",
+                      "Bb7", "Eb6", "Edim7", "Bb7", "Eb6", "C13", "Gm7", "C13|F13",
+                  ],
+              },
+          ),
+          lyric_cues={
+              "Verse": ["Vocal entrance - 'You better watch out...', ending on the title hook"],
+              "Verse 2": ["'He's making a list...' - same shape as the first verse"],
+              "Bridge": ["'He sees you when you're sleeping...' - the color lifts to the dominant"],
+              "Final Verse": ["Reprise of the verse to close"],
+              "Solo": ["16-bar solo chorus (Verse + Bridge shape) - loop for more"],
+          },
+          extensions=_ext(
+              additional_genres=["Holiday"],
+              arrangement_notes=(
+                  "**A practice arrangement, not a transcription.** "
+                  "**Chord shape sourced** from two independent chord-analysis "
+                  "sites covering different recordings: the **Sinatra** "
+                  "arrangement (**B flat major**, **120 BPM**, 4/4) gives a "
+                  "verse built on **I - IV - #ivdim (passing) - I - IV - "
+                  "bVII7 (backdoor dominant) - ii - V**, and a bridge that "
+                  "moves the same I-IV-#ivdim shape onto the dominant before "
+                  "resolving; a second analysis (the **Burl Ives** recording) "
+                  "independently confirms a borrowed **minor iv** color "
+                  "appears somewhere in this song's bridge/chorus passage, "
+                  "though its own chart places it in a different-sounding "
+                  "section than Sinatra's bridge - the two recordings clearly "
+                  "reharmonize this spot differently, and nothing here claims "
+                  "one is more correct than the other. **Ours:** the exact "
+                  "chord-to-bar placement - the Sinatra source's verse runs "
+                  "longer than 8 bars with denser harmonic rhythm (two chords "
+                  "per bar in places) for a full lyric verse, which is "
+                  "condensed to a standard 8-bar practice phrase here, keeping "
+                  "the distinctive passing-diminished and backdoor-dominant "
+                  "color rather than the exact beat-by-beat voicings. The "
+                  "recording also modulates up a half step for its final "
+                  "chorus; that modulation is not reproduced. **Credited to "
+                  "Frank Sinatra** because his reading is the one this chart's "
+                  "structure is sourced from; the song was written in 1934 by "
+                  "J. Fred Coots (music) and Haven Gillespie (lyrics)."
+              ),
+              default_bpm=120,
+              default_groove="Jazz swing",
+              time_signature="4/4",
+              form="AABA 8+8+8+8 (verse condensed from a longer source phrase; bar grouping arranged)",
+              full_form_levels=["Beginner", "Intermediate", "Advanced"],
+              chart_confidence={
+                  "chords": "sourced-shape",
+                  "timing": "arrangement",
+                  "tempo": "source-figure",
+                  "form": "arrangement",
+              },
+              repertoire_tags=["Christmas", "Jazz Standard", "Medium Swing",
+                               "Saxophone Friendly", "Practice Arrangement"],
+          )),
+        _s("It's Beginning to Look a Lot Like Christmas", "Perry Como", "Jazz", "G", {
+            "Verse": [
+                "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+            ],
+            "Verse 2": [
+                "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+            ],
+            "Outro": ["G", "Em", "Am7", "D7", "G"],
+            "Solo": [
+                "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+            ],
+        }, composer="Meredith Willson",
+          section_order=["Verse", "Verse 2", "Outro", "Solo"],
+          chart_versions=_levels(
+              beginner={
+                  "Verse": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am",
+                      "D7", "Bm", "Em", "D", "D#dim", "A7", "Am", "D7",
+                  ],
+                  "Verse 2": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am",
+                      "D7", "Bm", "Em", "D", "D#dim", "A7", "Am", "D7",
+                  ],
+                  "Outro": ["G", "Em", "Am", "D7", "G"],
+                  "Solo": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am",
+                      "D7", "Bm", "Em", "D", "D#dim", "A7", "Am", "D7",
+                  ],
+              },
+              intermediate={
+                  "Verse": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                      "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+                  ],
+                  "Verse 2": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                      "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+                  ],
+                  "Outro": ["G", "Em", "Am7", "D7", "G"],
+                  "Solo": [
+                      "D", "G", "C", "G", "B7", "C", "E7", "Am7",
+                      "D7", "Bm7", "Em", "D", "D#dim7", "A7", "Am7", "D7",
+                  ],
+              },
+              advanced={
+                  "Verse": [
+                      "D9", "Gmaj9", "Cmaj9", "Gmaj9", "B7b9", "Cmaj9", "E7b9", "Am9",
+                      "D13", "Bm9", "Em9", "D9", "D#dim7", "A13", "Am9", "D13",
+                  ],
+                  "Verse 2": [
+                      "D9", "Gmaj9", "Cmaj9", "Gmaj9", "B7b9", "Cmaj9", "E7b9", "Am9",
+                      "D13", "Bm9", "Em9", "D9", "D#dim7", "A13", "Am9", "D13",
+                  ],
+                  "Outro": ["Gmaj9", "Em9", "Am9", "D13", "Gmaj9"],
+                  "Solo": [
+                      "D9", "Gmaj9", "Cmaj9", "Gmaj9", "B7b9", "Cmaj9", "E7b9", "Am9",
+                      "D13", "Bm9", "Em9", "D9", "D#dim7", "A13", "Am9", "D13",
+                  ],
+              },
+          ),
+          lyric_cues={
+              "Verse": ["Vocal entrance - 'It's beginning to look a lot like Christmas...'"],
+              "Verse 2": ["'A pair of hop-a-long boots...' - same shape as the first verse"],
+              "Outro": ["Closing turnaround and cadence"],
+              "Solo": ["16-bar solo chorus (verse shape) - loop for more"],
+          },
+          extensions=_ext(
+              additional_genres=["Holiday"],
+              arrangement_notes=(
+                  "**A practice arrangement, not a transcription.** "
+                  "**Chord shape sourced** from an independent chord-analysis "
+                  "of the **Perry Como** recording: **G major**, **112 BPM**, "
+                  "4/4, a 16-chord verse walking **V - I - IV - I - V7/vi - IV "
+                  "- V7/ii - ii7 - V7 - iii7 - vi - V - passing #ivdim - V7/V "
+                  "- ii7 - V7**. A second analysis (the Michael Buble "
+                  "recording) gives a short, differently-harmonized fragment "
+                  "in a different key (E) for what it labels a 'chorus lead-"
+                  "out' - the two readings do not share a comparable section, "
+                  "so nothing from that second source is used here; it is "
+                  "recorded as a disagreement, not resolved. **Ours:** the "
+                  "repeat of the sourced 16-bar verse for 'Verse 2' (the real "
+                  "second verse's lyric follows the same pattern), the 5-bar "
+                  "outro turnaround, and the tier colours. **No bridge is "
+                  "charted:** this song may have a distinct middle section in "
+                  "the original sheet music, but no reliable source for its "
+                  "harmony was found, and inventing one was avoided rather "
+                  "than risk a section that does not fit the real tune - the "
+                  "sourced verse is repeated instead."
+              ),
+              default_bpm=112,
+              default_groove="Jazz swing",
+              time_signature="4/4",
+              form="Verse 16 + Verse 2 16 + Outro 5 (repeat and outro arranged)",
+              full_form_levels=["Beginner", "Intermediate", "Advanced"],
+              chart_confidence={
+                  "chords": "sourced-shape",
+                  "timing": "arrangement",
+                  "tempo": "source-figure",
+                  "form": "partial-sourced-no-bridge",
+              },
+              repertoire_tags=["Christmas", "Jazz Standard", "Medium Swing",
+                               "Saxophone Friendly", "Flute Friendly", "Practice Arrangement"],
+          )),
         _s("White Christmas", "Bing Crosby", "Jazz", "A", {
             "A1": ["Amaj7", "D/A", "Amaj7", "Bm7", "D#dim7", "E7", "Amaj7", "E7"],
             "A2": ["Amaj7", "D/A", "Amaj7", "Bm7", "D#dim7", "E7", "Amaj7", "E7"],
@@ -13999,8 +14523,21 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "all bar lengths, the AABA grouping and the tier colours - "
                   "no source gave the bridge, so it is built from the song's "
                   "own diatonic material and is an arrangement decision, not a "
-                  "reading of the record. Play it as a slow ballad with room "
-                  "for long phrases."
+                  "reading of the record. **Open question, checked 2026-12-17 "
+                  "and not yet resolved:** more than one description of the "
+                  "song calls its form ABAC rather than AABA - i.e. the "
+                  "second 8 bars may carry its own melody rather than repeat "
+                  "the first, and the third 8 bars may return to the OPENING "
+                  "melody rather than introduce new material. No accessible "
+                  "source gives bar-by-bar chords for those middle sections "
+                  "either way, so this arrangement's AABA grouping (identical "
+                  "A1/A2, then an invented Bridge at bars 17-24) is not "
+                  "confirmed against the real form, and the invented Bridge "
+                  "could sit under the wrong part of the tune if the third "
+                  "phrase really does return to the opening melody. A "
+                  "verified bar-by-bar transcription of the published lead "
+                  "sheet would resolve this. Play it as a slow ballad with "
+                  "room for long phrases."
               ),
               default_bpm=90,
               default_groove="Ballad",
@@ -14630,13 +15167,33 @@ def curated_song_records() -> list[dict[str, Any]]:
             "A Section": ["Fmaj7", "G7", "Gm7", "C7", "Am7", "D7", "Gm7", "C7"],
             "B Section": ["Fmaj7", "F#dim7", "Gm7", "C7", "Fmaj7", "D7", "Gm7", "C7"],
         }, composer="Antonio Carlos Jobim",
-          extensions=_ext(additional_genres=["Latin"])),
+          extensions=_ext(
+              additional_genres=["Latin"],
+              default_bpm=128,
+              default_groove="Bossa nova",
+              arrangement_notes=(
+                  "Added 2026-12-17: had no default_bpm/default_groove, so it was silently falling back "
+                  "to a neutral 100 BPM Pop groove. Sources disagree sharply here (75-144 BPM, a mix of "
+                  "half-time and double-time readings of the same recording); 128 is a practice tempo "
+                  "within the commonly-cited moderate-bossa range for this tune."
+              ),
+          )),
         _s("Corcovado", "Antonio Carlos Jobim", "Jazz", "C", {
             "Intro": ["Cmaj9", "D9", "Dm9", "G13"],
             "A Section": ["Cmaj9", "D9", "Dm9", "G13", "Cmaj9", "D9", "Dm9", "G13"],
             "B Section": ["Em9", "A7b9", "Dm9", "G13", "Cmaj9", "Cmaj9"],
         }, composer="Antonio Carlos Jobim",
-          extensions=_ext(additional_genres=["Latin"])),
+          extensions=_ext(
+              additional_genres=["Latin"],
+              default_bpm=104,
+              default_groove="Bossa nova",
+              arrangement_notes=(
+                  "Added 2026-12-17: had no default_bpm/default_groove, so it was silently falling back "
+                  "to a neutral 100 BPM Pop groove. Also known as 'Quiet Nights of Quiet Stars'; it is "
+                  "one of the more introspective, slower-feeling Jobim bossa novas, so 104 is used as a "
+                  "practice tempo rather than the brisker tempo of 'The Girl from Ipanema' or 'Wave'."
+              ),
+          )),
         _s("Meditation", "Antonio Carlos Jobim", "Jazz", "C", {
             # Published form (Learn Jazz Standards / Guitar Composer's Toolbox /
             # standardrepertoire.com): A A B A, D.C. al Coda, 56 bars. One list
@@ -14657,7 +15214,16 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Coda": ["Em7|A7", "Dm7|G7", "Cmaj7", "Dm7|G7"],
         }, composer="Antonio Carlos Jobim",
           # Whole 56-bar form at every level: trimming would drop the B or the Coda.
-          extensions=_ext(full_form_levels=["Beginner", "Intermediate"]),
+          extensions=_ext(
+              full_form_levels=["Beginner", "Intermediate"],
+              default_bpm=120,
+              default_groove="Bossa nova",
+              arrangement_notes=(
+                  "Added 2026-12-17: had no default_bpm/default_groove, so it was silently falling back "
+                  "to a neutral 100 BPM Pop groove. 120 matches the practice tempo already used for this "
+                  "catalog's other Jobim bossa nova, 'Wave', pending a more specific source."
+              ),
+          ),
           chart_versions={
               "Beginner": {
                   "A Section": [
@@ -14712,7 +15278,16 @@ def curated_song_records() -> list[dict[str, Any]]:
             "A Section": ["Am7", "D7", "Am7", "D7", "Am7", "D7", "Gmaj7", "Gmaj7"],
             "B Section": ["Bm7b5", "E7", "Am7", "Am7", "Dm7", "G7", "Cmaj7", "E7"],
         }, composer="Antonio Carlos Jobim",
-          extensions=_ext(additional_genres=["Latin"])),
+          extensions=_ext(
+              additional_genres=["Latin"],
+              default_bpm=130,
+              default_groove="Bossa nova",
+              arrangement_notes=(
+                  "Added 2026-12-17: had no default_bpm/default_groove, so it was silently falling back "
+                  "to a neutral 100 BPM Pop groove. This is one of the brisker, more upbeat Jobim bossa "
+                  "novas; 130 is a practice tempo within the commonly-cited range."
+              ),
+          )),
         _s("How Insensitive", "Antonio Carlos Jobim", "Jazz", "Dm", {
             # Published 32-bar AB form (standardrepertoire.com: 32 bars; Guitar
             # Composer's Toolbox "How Insensitive" in D, two charts agree on the
@@ -14728,7 +15303,17 @@ def curated_song_records() -> list[dict[str, Any]]:
                 "Cm7", "F7", "Bm7", "E7b9", "Bbmaj7", "A7b9", "Dm7", "Dm7",
             ],
         }, composer="Antonio Carlos Jobim",
-          extensions=_ext(full_form_levels=["Beginner", "Intermediate"]),
+          extensions=_ext(
+              full_form_levels=["Beginner", "Intermediate"],
+              default_bpm=84,
+              default_groove="Bossa nova",
+              arrangement_notes=(
+                  "Added 2026-12-17: had no default_bpm/default_groove, so it was silently falling back "
+                  "to a neutral 100 BPM Pop groove - a real mismatch for this tune's famously slow, "
+                  "melancholic character (also known as 'Insensatez'). 84 is used as a practice tempo "
+                  "to reflect that, rather than the brisker tempo of this catalog's other Jobim bossa novas."
+              ),
+          ),
           chart_versions={
               "Beginner": {
                   "A Section": [
@@ -14975,11 +15560,16 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "**Cmaj7 - E7 - A7 - Dm7** (E7 and A7 are secondary "
                   "dominants); B: **E7 - Am7 - D7 - Dm7 | G7**; C: **F6 - Fm6 - "
                   "Em7 - A7 - Dm7 - G7 - C6|Ebdim7 - Dm7|G7**. Bar 27 "
-                  "(Em7) and the bar 31-32 turnaround vary by edition."
+                  "(Em7) and the bar 31-32 turnaround vary by edition. "
+                  "default_bpm/default_groove added 2026-12-17 (catalog audit found both "
+                  "missing, silently falling back to a neutral 100 BPM Pop groove); 126 and "
+                  "Jazz swing are a practice default for this standard."
               ),
               # Beginner would otherwise keep only A and B and stop on a
               # dominant; the C section carries the Fm6 and resolution.
               full_form_levels=["Beginner"],
+              default_bpm=126,
+              default_groove="Jazz swing",
           ),
           chart_status="practice_level_verified"),
         _s("Fly Me to the Moon", "Bart Howard", "Jazz", "C", {
@@ -14999,11 +15589,17 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "**AABA**, 32 bars: A Section and A2 on **Dm7**, Bridge on "
                   "**Ebm7** (the whole chorus shifts up a half step), Final A "
                   "back on **Dm7**. Each chord holds the full 8 bars. The "
-                  "rubato piano/bass introduction is not charted."
+                  "rubato piano/bass introduction is not charted. "
+                  "default_bpm/default_groove added 2026-12-17 (catalog audit found both "
+                  "missing, silently falling back to a neutral 100 BPM Pop groove); the "
+                  "Kind of Blue recording's medium-up swing feel is commonly cited around "
+                  "136-140, 136 is used here."
               ),
               # Beginner would otherwise keep only the first two A sections and
               # lose the Ebm7 bridge, the defining harmonic move.
               full_form_levels=["Beginner"],
+              default_bpm=136,
+              default_groove="Jazz swing",
           )),
         _s("Take the A Train", "Duke Ellington", "Jazz", "C", {
             # AABA, 32 bars. A (first ending) turns around on G7; A2 (second
@@ -15041,9 +15637,16 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "**AABA**, 32 bars: A (first-ending turnaround on G7), A2 "
                   "(second ending **Cmaj7 | C7** into the bridge), Bridge on "
                   "**Fmaj7** then the **D7 - Dm7 - G7** return, and a final A "
-                  "that resolves to **Cmaj7**. D7 is often colored #11 or b5."
+                  "that resolves to **Cmaj7**. D7 is often colored #11 or b5. "
+                  "default_bpm/default_groove added 2026-12-17 (catalog audit found both "
+                  "missing, silently falling back to a neutral 100 BPM Pop groove). This "
+                  "tune is played across a very wide tempo range depending on the band "
+                  "(big-band readings often 160-190+); 160 is used here as a moderate "
+                  "combo/practice tempo, not a claim about any single recording."
               ),
               full_form_levels=["Beginner"],
+              default_bpm=160,
+              default_groove="Jazz swing",
           )),
         _s("There Will Never Be Another You", "Harry Warren", "Jazz", "Eb", {
             # 32-bar ABAC. The old chart was 16 bars whose "A Section" ran
@@ -15137,10 +15740,15 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "second source for these chords and nothing is taken from it. "
                   "**Tempo and groove are still unset** and are not "
                   "source-verified here. No melody is reproduced; not checked by "
-                  "ear."
+                  "ear. **default_bpm/default_groove added 2026-12-17** (catalog audit "
+                  "found both missing, which was silently falling back to a neutral "
+                  "100 BPM Pop groove): a medium swing of 152 is used as a practice "
+                  "tempo, still not source-verified."
               ),
               chart_confidence={"chords": "medium-high", "timing": "medium",
-                                "tempo": "unset"},
+                                "tempo": "practice-default"},
+              default_bpm=152,
+              default_groove="Jazz swing",
           )),
         _s("All the Things You Are", "Jazz Standard", "Jazz", "Ab", {
             "A": ["Fm7", "Bbm7", "Eb7", "Abmaj7"],
@@ -15433,10 +16041,15 @@ def curated_song_records() -> list[dict[str, Any]]:
                   "(first ending) or Eb6 (second ending). Bridge: **Bbm7 - "
                   "Eb7 - Abmaj7 - Am7 - D7 - Gm7|C7 - Fm7|Bb7**. The bridge "
                   "bars 6-7 have richer printed variants (D7|F7, Gm7b5|C7b9) "
-                  "that are not used here."
+                  "that are not used here. default_bpm/default_groove added "
+                  "2026-12-17 (catalog audit found both missing, silently falling "
+                  "back to a neutral 100 BPM Pop groove); this is a slow jazz "
+                  "ballad, commonly cited around 60-66 BPM, 63 is used here."
               ),
               # Beginner would otherwise keep only A and A2 and drop the bridge.
               full_form_levels=["Beginner"],
+              default_bpm=63,
+              default_groove="Ballad",
           ),
           chart_status="practice_level_verified"),
         _s("Satin Doll", "Duke Ellington", "Jazz", "C", {
@@ -15561,16 +16174,47 @@ def curated_song_records() -> list[dict[str, Any]]:
             "Main Groove": ["Ebm7", "Ebm7", "Ebm7", "Ebm7"],
             "Chorus": ["Ab7", "Gb7", "Ebm7", "Ebm7"],
             "Final Groove": ["Ebm7", "Ebm7", "Ebm7", "Ebm7"],
-        }, extensions=_ext(full_form_levels=["Beginner"])),
+        }, extensions=_ext(
+            full_form_levels=["Beginner"],
+            default_bpm=100,
+            default_groove="Funk groove",
+            arrangement_notes=(
+                "default_bpm/default_groove added 2026-12-17 (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove for this "
+                "song's iconic clavinet funk riff); 100 BPM and Funk groove are the "
+                "commonly-cited practice tempo and obvious groove fit."
+            ),
+        )),
         _s("Cissy Strut", "The Meters", "Funk", "C", {
             "Main Funk Vamp": ["C7", "C7", "C7", "C7"],
             "Turnaround": ["F7", "Eb7", "C7", "C7"],
-        }),
+        }, extensions=_ext(
+            default_bpm=100,
+            default_groove="Funk groove",
+            arrangement_notes=(
+                "default_bpm/default_groove added 2026-12-17 (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove); this "
+                "New Orleans funk instrumental's moderate groove is captured by 100 BPM "
+                "and Funk groove."
+            ),
+        )),
         _s("12-Bar Blues in F", "Traditional", "Blues", "F", {
             "Bars 1-4": ["F7", "Bb7", "F7", "F7"],
             "Bars 5-8": ["Bb7", "Bb7", "F7", "F7"],
             "Bars 9-12": ["C7", "Bb7", "F7", "C7"],
-        }, extensions=_ext(full_form_levels=["Beginner", "Intermediate"])),
+        }, extensions=_ext(
+            full_form_levels=["Beginner", "Intermediate"],
+            default_bpm=96,
+            default_groove="Blues groove",
+            arrangement_notes=(
+                "default_bpm/default_groove added 2026-12-17 (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove). This is "
+                "a generic pedagogical 12-bar blues exercise, not tied to any specific "
+                "recording, so 96 BPM is simply a sensible medium-shuffle practice tempo "
+                "rather than a sourced figure; Blues groove is the obvious fit, already "
+                "available in the engine."
+            ),
+        )),
         *_funk_expansion_songs(),
         *_soul_pop_expansion_songs(),
         *_jazz_blues_expansion_songs(),
@@ -15582,7 +16226,20 @@ def curated_song_records() -> list[dict[str, Any]]:
         _s("Ode to Joy", "Beethoven", "Classical", "D", {
             "Main Theme": ["D", "A", "D", "G", "D", "A", "D"],
             "Practice Variation": ["D", "G", "A", "D"],
-        }, composer="Ludwig van Beethoven"),
+        }, composer="Ludwig van Beethoven", extensions=_ext(
+            default_bpm=108,
+            default_groove="Ballad",
+            arrangement_notes=(
+                "default_bpm/default_groove added 2026-12-17 (catalog audit found both "
+                "missing, silently falling back to a neutral 100 BPM Pop groove). This is "
+                "a simplified beginner practice arrangement of the famous melody, not a "
+                "performance of the full Ninth Symphony movement (whose own tempo marking, "
+                "Presto, applies to a different passage); 108 is a sensible moderate "
+                "practice tempo for this melody-only arrangement, and Ballad (a steady, "
+                "unhurried feel) is the closest available groove for a piece with no beat "
+                "or drum pattern of its own."
+            ),
+        )),
     ]
     # Apply verified-record replacements FIRST, then core chart overrides LAST so
     # the override always wins. Previously the order was reversed, which caused

@@ -43,7 +43,9 @@ from songs.picker_session import compose_browse_results
 
 from ._catalog_census import EXPECTED_RECORD_COUNT
 
-# The seven that really do carry a secondary genre, and the artwork each wears.
+# The songs that really do carry a secondary genre, and the artwork each
+# wears. Nine as of 2026-12-17 (Santa Claus Is Comin' to Town and It's
+# Beginning to Look a Lot Like Christmas added).
 CHRISTMAS_TITLES = {
     "White Christmas",
     "Have Yourself a Merry Little Christmas",
@@ -52,6 +54,8 @@ CHRISTMAS_TITLES = {
     "Winter Wonderland",
     "Jingle Bell Rock",
     "Rockin' Around the Christmas Tree",
+    "Santa Claus Is Comin' to Town",
+    "It's Beginning to Look a Lot Like Christmas",
 }
 
 # Every genre the catalog offers, as the primary/secondary pairs below use them.

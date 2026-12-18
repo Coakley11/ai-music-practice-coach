@@ -351,11 +351,17 @@ class SavedChartsAreProtected(unittest.TestCase):
 
 
 class WhatIsStillNotEstablished(unittest.TestCase):
-    def test_tempo_meter_and_groove_are_left_unset(self) -> None:
+    def test_tempo_and_groove_are_a_disclosed_practice_default(self) -> None:
+        """2026-12-17: a catalog-wide audit found this record silently falling
+        back to a neutral 100 BPM Pop groove. A practice default was added and
+        disclosed as such. Meter is still unset - it was never part of this
+        defect and nothing here claims to have verified it."""
         ext = rec()["extensions"]
-        for field in ("default_bpm", "time_signature", "default_groove"):
-            self.assertIsNone(ext.get(field), f"{field} was filled in")
-        self.assertIn("Tempo, meter and groove remain unset", ext["arrangement_notes"])
+        self.assertEqual(ext.get("default_bpm"), 126)
+        self.assertEqual(ext.get("default_groove"), "Bossa nova")
+        self.assertIsNone(ext.get("time_signature"))
+        self.assertIn("still unverified against a single specific recording",
+                      ext["arrangement_notes"])
 
 
 if __name__ == "__main__":

@@ -106,6 +106,8 @@ FEATURE_ICONS: dict[str, str] = {
     "my_compositions": "📁",
     "chord_builder": "🧱",
     "melody_refinement": "🪄",
+    # Jazz & Pop Library showcase page - distinct from Songs (🎼).
+    "jazz_pop_library": "🎷",
 }
 
 # Instrument identity glyphs — same instrument → same icon across Practice,
@@ -445,6 +447,7 @@ PAGE_FEATURE_KEYS: dict[str, str] = {
     "multitrack": "multitrack",
     "analysis": "upload_analysis",
     "log": "practice_log",
+    "jazz_pop_library": "jazz_pop_library",
 }
 
 
