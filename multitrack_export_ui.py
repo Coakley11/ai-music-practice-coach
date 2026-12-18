@@ -222,8 +222,12 @@ def render_multitrack_export_library(
                         use_container_width=True,
                     )
             with bc3:
-                if st_module.button(action_label("analyze", "Send to AI Coaching"), key=f"mt_export_analyze_{eid}"):
+                from multitrack_press import button as press_button, done as press_done
+
+                if press_button(st_module, action_label("send_to_analysis", "Send to AI Coaching"), ss=session_state,
+                                key=f"mt_export_analyze_{eid}", note="Opening your recording in Upload Analysis."):
                     ok, err = send_export_to_upload_analysis(session_state, eid, st=st_module)
+                    press_done(session_state, f"mt_export_analyze_{eid}")
                     if ok:
                         try:
                             from studio_nav_history import navigate_studio_page
@@ -302,6 +306,8 @@ def send_finished_mix_to_coaching(
         ok, err = send_export_to_upload_analysis(session_state, eid, st=st_module)
         if ok:
             session_state[MT_SEND_TO_COACHING_STATUS_KEY] = {"ok": True, "export_id": eid, "kept": True}
+            _write_stem_manifest(session_state, track_items, export_id=eid, mix_wav=wav_bytes,
+                                 include_backing=include_backing)
             return True, ""
         save_err = err or save_err
     # The copy could not be kept: hand the same audio over for this visit only.
@@ -329,4 +335,25 @@ def send_finished_mix_to_coaching(
                                                      "error": str(save_err or err or "")}
     if not ok:
         return False, "Your recording could not be prepared for AI Coaching. Try again, or download it instead."
+    _write_stem_manifest(session_state, track_items, export_id=fields["export_id"], mix_wav=wav_bytes,
+                         include_backing=include_backing)
     return True, ""
+
+
+def _write_stem_manifest(
+    session_state: dict[str, Any],
+    track_items: list[dict[str, Any]],
+    *,
+    export_id: str,
+    mix_wav: bytes,
+    include_backing: bool,
+) -> None:
+    """Package 4: note which separate recordings this mix was made from (session only, no audio copied),
+    so Analyze ensemble can coach each instrument from its own recording. Never blocks the send."""
+    try:
+        from multitrack_stem_manifest import write_send_manifest
+
+        write_send_manifest(session_state, track_items, export_id=export_id, mix_wav=mix_wav,
+                            include_backing=include_backing)
+    except Exception:
+        pass

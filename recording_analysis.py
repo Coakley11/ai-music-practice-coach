@@ -245,7 +245,9 @@ def _pyin_features(y: np.ndarray, sr: int, *, midi_range: tuple[int, int] | None
             y = librosa.resample(np.asarray(y, dtype=float), orig_sr=int(sr), target_sr=_PYIN_SR)
         # Search one semitone below the range so frames that pile up at the search floor
         # (energy from below the instrument, e.g. bass bleed) are recognisable and dropped.
-        f0, _flag, prob = librosa.pyin(
+        from fast_pitch_track import pyin as _pyin
+
+        f0, _flag, prob = _pyin(  # librosa.pyin, same result, faster decoder
             y,
             fmin=float(librosa.midi_to_hz(lo_midi - 1)),
             fmax=float(librosa.midi_to_hz(hi_midi)),
