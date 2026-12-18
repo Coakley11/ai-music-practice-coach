@@ -23,7 +23,7 @@ import numpy as np
 MIN_SECONDS_TIMING = 12.0
 MIN_ACTIVE_SECONDS = 8.0
 MIN_ATTACKS_TIMING = 16
-MIN_BEATS_TIMING = 12
+MIN_BEATS_TIMING = 8
 MIN_SECONDS_ANY = 8.0
 #: The detected tempo may be the project's tempo or a whole/triple feel of it; anything else is a mismatch.
 _TEMPO_FAMILY = (0.5, 2.0 / 3.0, 1.0, 1.5, 2.0)
@@ -73,12 +73,14 @@ def score_evidence(features: Any, ctx: dict[str, Any] | None, instrument: str = 
             out[k] = f"Not enough to score: {short}."
         return out
 
-    reference = ctx.get("reference_bpm") if ctx.get("reference_bpm") not in (None, "") else ctx.get("practice_bpm")
+    # The tempo the musician was asked to play at comes first (a Mission's practice tempo), then the practice tempo,
+    # and only then the song's own reference.
+    reference = next((ctx.get(k) for k in ("mission_tempo_bpm", "practice_bpm", "reference_bpm") if ctx.get(k) not in (None, "", 0)), None)
     agrees = tempo_agrees(getattr(features, "tempo", None), reference)
     beat_reason = ""
     if duration < MIN_SECONDS_TIMING or attacks < MIN_ATTACKS_TIMING or beats < MIN_BEATS_TIMING:
-        beat_reason = (f"Not enough to score: a beat needs at least {int(MIN_SECONDS_TIMING)} seconds with a dozen or more "
-                       f"clear attacks (this recording has {duration:.0f} seconds and {attacks} attacks).")
+        beat_reason = (f"Not enough to score: timing needs at least {int(MIN_SECONDS_TIMING)} seconds with {MIN_ATTACKS_TIMING}+ clear attacks "
+                       f"and {MIN_BEATS_TIMING}+ steady beats (this recording has {duration:.0f} seconds, {attacks} attacks, {beats} steady beats).")
     elif agrees is False:
         beat_reason = (f"Not scored: the beat heard in this recording (about {float(features.tempo):.0f} BPM) does not match the "
                        f"project's tempo ({float(reference):.0f} BPM), so poor timing cannot be told from a different tempo.")
