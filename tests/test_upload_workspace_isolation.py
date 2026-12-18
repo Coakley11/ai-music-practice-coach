@@ -136,14 +136,20 @@ class AMissingOrForbiddenWorkspaceFailsClosed(IsolationCase):
 
     def test_a_workspace_this_account_may_not_use_is_refused(self):
         did = self.saved["row"]["document_id"]
-        signed_in = {suite_workspace.SESSION_KEY: "ariel"}
-        with mock.patch.object(suite_auth, "is_auth_enabled", lambda: True), \
-                mock.patch.object(suite_auth, "is_authenticated", lambda s: True), \
-                mock.patch.object(suite_auth, "allowed_workspaces_for_session", lambda s: ("coakley11",)):
-            with self.assertRaises(guard.WorkspaceUnavailable):
-                guard.authorized_workspace_id(signed_in)
-            self.assertEqual(sdc.load_song_document_bytes(did, st=signed_in), (None, "workspace_unavailable"))
-            self.assertEqual(sdc.delete_song_document(did, st=signed_in)["error"], "workspace_unavailable")
+        before = self.raw_rows("ariel")
+        for allowed, workspace, answer in ((("coakley11",), "coakley11", "document_not_found"), ((), None, "workspace_unavailable")):
+            signed_in = {suite_workspace.SESSION_KEY: "ariel"}  # an active workspace the account does not own
+            with mock.patch.object(suite_auth, "is_auth_enabled", lambda: True), \
+                    mock.patch.object(suite_auth, "is_authenticated", lambda s: True), \
+                    mock.patch.object(suite_auth, "allowed_workspaces_for_session", lambda s: allowed):
+                if workspace:
+                    self.assertEqual(guard.authorized_workspace_id(signed_in), workspace)  # its own one, not the one named
+                else:
+                    with self.assertRaises(guard.WorkspaceUnavailable):
+                        guard.authorized_workspace_id(signed_in)
+                self.assertEqual(sdc.load_song_document_bytes(did, st=signed_in), (None, answer))
+                self.assertEqual(sdc.delete_song_document(did, st=signed_in)["error"], answer)
+        self.assertEqual(self.raw_rows("ariel"), before)
         self.assertEqual(sdc.load_song_document_bytes(did, st=self.ariel), (PDF, ""))
 
     def test_the_guard_itself(self):

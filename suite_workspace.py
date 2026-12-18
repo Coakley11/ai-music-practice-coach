@@ -1,7 +1,9 @@
 """
-Suite workspace profiles — Phase 1 local isolation (no auth).
+Suite workspace profiles.
 
-Command Center owns the active workspace. Apps inherit via query param or persisted file.
+Which workspace a session may use is decided in ``suite_workspace_access`` (server side). With sign-in on it is the
+account's own; with sign-in off every browser session gets its own temporary one. The presets, the global pointer file
+and the ``?suite_workspace=`` choice between presets exist only in local single-user mode and for admins.
 """
 
 from __future__ import annotations
@@ -72,23 +74,51 @@ def normalize_workspace_id(raw: str | None) -> str:
 
 def workspace_label(workspace_id: str) -> str:
     wid = normalize_workspace_id(workspace_id)
+    from suite_workspace_access import NO_WORKSPACE_ID, VISITOR_LABEL, is_visitor_workspace_id
+
+    if is_visitor_workspace_id(wid):
+        return VISITOR_LABEL  # the id itself is never shown
+    if wid == NO_WORKSPACE_ID:
+        return "Not signed in"
     for preset in WORKSPACE_PRESETS:
         if preset["id"] == wid:
             return preset["label"]
     return wid.replace("_", " ").title()
 
 
-def workspace_dir(workspace_id: str | None = None) -> Path:
-    ws = normalize_workspace_id(workspace_id)
+def workspace_dir(workspace_id: str | None = None, *, session_state: Any = None) -> Path:
+    """The folder of a workspace THIS session may use (``suite_workspace_access.authorize_workspace_id``).
+
+    Raises ``WorkspaceAccessDenied`` (a ``PermissionError``) for any other one. ``session_state`` matters only outside a
+    script run; inside one the run's own session decides.
+    """
+    from suite_workspace_access import authorize_workspace_id, touch_visitor_folder
+
+    ws = authorize_workspace_id(workspace_id, session_state=session_state)
+    touch_visitor_folder(ws)
     return DATA_DIR / "workspaces" / ws
 
 
-def _load_legacy_persisted_workspace_id() -> str:
-    """Legacy global workspace path — no account awareness, never delegates."""
+def _load_legacy_persisted_workspace_id(session_state: Any = None) -> str:
+    """Global workspace pointer: local single-user mode only. Everyone else gets their own workspace or none."""
+    from suite_workspace_access import shared_files_allowed
+
+    if not shared_files_allowed():
+        return _session_workspace_or_none(session_state)
     raw = _read_json(_PERSISTED_FILE)
     if isinstance(raw, dict):
         return normalize_workspace_id(str(raw.get("workspace_id") or raw.get("active_workspace_id") or ""))
     return DEFAULT_WORKSPACE_ID
+
+
+def _session_workspace_or_none(session_state: Any, explicit: Any = None) -> str:
+    """``authorize_workspace_id`` with ``NO_WORKSPACE_ID`` instead of an error when the session has no workspace."""
+    from suite_workspace_access import NO_WORKSPACE_ID, WorkspaceAccessDenied, authorize_workspace_id
+
+    try:
+        return authorize_workspace_id(explicit, session_state=session_state)
+    except WorkspaceAccessDenied:
+        return NO_WORKSPACE_ID
 
 
 # --- restart-safe workspace preference (cloud) -------------------------------------------
@@ -233,6 +263,10 @@ def load_persisted_workspace_id(*, session_state: dict[str, Any] | None = None) 
             return load_persisted_workspace_for_account(session_state=session_state)
         except ImportError:
             pass
+    from suite_workspace_access import shared_files_allowed
+
+    if not shared_files_allowed():
+        return _session_workspace_or_none(session_state)
     remembered = cloud_workspace_pref_allowed(session_state)
     if remembered:
         return remembered
@@ -256,6 +290,10 @@ def _persist_active_workspace_local(ws: str, *, session_state: dict[str, Any] | 
             return True
     except ImportError:
         pass
+    from suite_workspace_access import shared_files_allowed
+
+    if not shared_files_allowed():
+        return False
     payload = {
         "workspace_id": ws,
         "label": workspace_label(ws),
@@ -264,6 +302,21 @@ def _persist_active_workspace_local(ws: str, *, session_state: dict[str, Any] | 
 
 
 def resolve_workspace_id(*, st: Any | None = None, explicit: str | None = None) -> str:
+    """The workspace this session uses; ``NO_WORKSPACE_ID`` when it has none.
+
+    Outside local single-user mode ``explicit`` and the session's active id are only requests: the answer is always a
+    workspace the session owns. An explicit id that a signed-in account does not own raises ``WorkspaceAccessDenied``.
+    """
+    from suite_workspace_access import MODE_ACCOUNT, MODE_LOCAL, access_mode, authorize_workspace_id
+
+    mode = access_mode()
+    if mode != MODE_LOCAL:
+        passed = getattr(st, "session_state", None) if st is not None else None
+        if mode != MODE_ACCOUNT:
+            return _session_workspace_or_none(passed)
+        if explicit not in (None, ""):
+            return authorize_workspace_id(explicit, session_state=passed)
+        return _account_active_workspace_id(passed)
     if explicit not in (None, ""):
         return normalize_workspace_id(explicit)
     ss: dict[str, Any] | None = None
@@ -285,6 +338,22 @@ def resolve_workspace_id(*, st: Any | None = None, explicit: str | None = None) 
     return load_persisted_workspace_id(session_state=ss)
 
 
+def _account_active_workspace_id(passed: Any) -> str:
+    """Sign-in on: the session's chosen workspace when the account may use it, else its own one, else none."""
+    from suite_workspace_access import NO_WORKSPACE_ID, allowed_workspace_ids, server_session_state
+
+    ss = server_session_state(passed)
+    allowed = allowed_workspace_ids(ss)
+    if not allowed:
+        return NO_WORKSPACE_ID
+    raw = str(ss.get(SESSION_KEY) or "").strip()
+    if not raw:
+        raw = str(load_persisted_workspace_id(session_state=ss) or "").strip()
+    if raw and normalize_workspace_id(raw) in allowed:
+        return normalize_workspace_id(raw)
+    return _session_workspace_or_none(ss)
+
+
 def get_active_workspace_id(st: Any | None = None) -> str:
     return resolve_workspace_id(st=st)
 
@@ -298,6 +367,14 @@ def _sync_workspace_selector_widget(st: Any, workspace_id: str) -> None:
 
 
 def set_active_workspace_id(st: Any, workspace_id: str) -> str:
+    from suite_workspace_access import MODE_VISITOR, NO_WORKSPACE_ID, access_mode, allowed_workspace_ids
+
+    mode = access_mode()
+    if mode == MODE_VISITOR:
+        workspace_id = _session_workspace_or_none(st.session_state)
+    if workspace_id == NO_WORKSPACE_ID or not allowed_workspace_ids(st.session_state):
+        st.session_state.pop(SESSION_KEY, None)  # nothing is chosen and nothing is written before sign-in
+        return NO_WORKSPACE_ID
     ws = normalize_workspace_id(workspace_id)
     try:
         from suite_workspace_registry import workspace_access_allowed
@@ -536,6 +613,15 @@ def bootstrap_suite_workspace(st: Any) -> str:
     return init_suite_workspace(st)
 
 
+def _signed_in(session_state: Any) -> bool:
+    try:
+        from suite_auth import is_authenticated
+
+        return bool(is_authenticated(session_state))
+    except Exception:
+        return False
+
+
 def init_suite_workspace(st: Any) -> str:
     """
     Apply ?suite_workspace=, else session/persisted choice.
@@ -548,6 +634,26 @@ def init_suite_workspace(st: Any) -> str:
             enforce_workspace_ownership(st.session_state)
     except ImportError:
         pass
+    from suite_workspace_access import (
+        MODE_ACCOUNT,
+        MODE_LOCAL,
+        NO_WORKSPACE_ID,
+        access_mode,
+        cleanup_visitor_folders,
+        visitor_workspace_id,
+    )
+
+    mode = access_mode()
+    if mode not in (MODE_ACCOUNT, MODE_LOCAL):
+        # Sign-in is off: this session's own temporary workspace. The URL and any stored id are not consulted.
+        own = visitor_workspace_id(st.session_state)
+        st.session_state[SESSION_KEY] = own
+        st.session_state[_INITIALIZED_KEY] = True
+        cleanup_visitor_folders(own=own)
+        return own
+    if mode == MODE_ACCOUNT and not _signed_in(st.session_state):
+        st.session_state.pop(SESSION_KEY, None)
+        return NO_WORKSPACE_ID
     from_url = _qp_get(st, _QUERY_PARAM)
     if from_url:
         incoming = normalize_workspace_id(from_url)
@@ -600,7 +706,11 @@ def legacy_state_file_path(app_id: str) -> Path:
 
 
 def migrate_legacy_app_state_to_daniel(app_id: str) -> bool:
-    """Copy legacy flat file into Daniel workspace once."""
+    """Copy legacy flat file into Daniel workspace once (never for a visitor: ``workspace_dir`` is their own)."""
+    from suite_workspace_access import visitor_mode
+
+    if visitor_mode():
+        return False
     legacy = legacy_state_file_path(app_id)
     if not legacy.is_file():
         return False
@@ -621,15 +731,26 @@ def append_suite_workspace_param(url: str, workspace_id: str | None = None) -> s
     base = str(url or "").strip()
     if not base:
         return ""
-    ws = normalize_workspace_id(workspace_id if workspace_id not in (None, "") else load_persisted_workspace_id())
+    from suite_workspace_access import NO_WORKSPACE_ID, is_visitor_workspace_id, visitor_mode
+
     parsed = urlparse(base)
     params = parse_qs(parsed.query, keep_blank_values=True)
-    params[_QUERY_PARAM] = [ws]
+    ws = normalize_workspace_id(workspace_id if workspace_id not in (None, "") else load_persisted_workspace_id())
+    if visitor_mode() or ws == NO_WORKSPACE_ID or is_visitor_workspace_id(ws):
+        params.pop(_QUERY_PARAM, None)  # a temporary workspace is never named in a link
+    else:
+        params[_QUERY_PARAM] = [ws]
     new_query = urlencode(params, doseq=True)
     return urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, new_query, parsed.fragment))
 
 
 def _workspace_presets_for_session(st: Any) -> tuple[dict[str, str], ...]:
+    from suite_workspace_access import MODE_ACCOUNT, MODE_LOCAL, MODE_VISITOR, access_mode, allowed_workspace_ids
+
+    mode = access_mode()
+    allowed_now = () if mode == MODE_LOCAL else allowed_workspace_ids(st.session_state)
+    if mode == MODE_VISITOR or (mode == MODE_ACCOUNT and not allowed_now):
+        return tuple({"id": w, "label": workspace_label(w)} for w in allowed_now)
     presets: tuple[dict[str, str], ...] = WORKSPACE_PRESETS
     try:
         from suite_auth import allowed_workspaces_for_session, is_auth_enabled, is_authenticated
@@ -670,9 +791,9 @@ def build_workspace_ownership_diagnostics(*, st: Any) -> dict[str, Any]:
         "allowed_workspaces": [],
         "owned_workspace_id": "",
         "active_workspace_id": get_active_workspace_id(st),
-        "can_switch_workspaces": True,
-        "workspace_picker_visible": True,
-        "workspace_picker_reason": "Legacy preset picker",
+        "can_switch_workspaces": False,
+        "workspace_picker_visible": False,
+        "workspace_picker_reason": "Not checked",
         "deploy_commit": "unknown",
         "deploy_branch": "unknown",
     }

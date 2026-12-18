@@ -958,12 +958,18 @@ def _active_workspace_id(st: Any) -> str:
 
 
 def get_music_device_id(st: Any) -> str:
-    """Stable per-install device id (persisted under data/music_device_id.txt)."""
+    """Stable per-install device id (persisted under data/music_device_id.txt). A visitor gets one per session."""
     return _get_device_id(st)
 
 
 def _get_device_id(st: Any) -> str:
     try:
+        from suite_workspace_access import visitor_mode
+
+        if visitor_mode():
+            import uuid
+
+            return str(st.session_state.setdefault("_music_visitor_device_id", str(uuid.uuid4())))
         from pathlib import Path
 
         path = Path("data") / "music_device_id.txt"

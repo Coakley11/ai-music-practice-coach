@@ -28,6 +28,9 @@ def get_external_user_id() -> str:
             return "unresolved_account"
     except Exception:
         pass
+    visitor = _visitor_account_id()
+    if visitor is not None:
+        return visitor
     env_id = os.environ.get("SUITE_USER_ID", "").strip()
     if env_id:
         return env_id
@@ -52,7 +55,19 @@ def get_external_user_id() -> str:
     return "default"
 
 
+def _visitor_account_id() -> str | None:
+    """With sign-in off: the visitor's own id, so nobody acts as (or sees) the account named in the settings.
+
+    ``None`` in local single-user mode and with sign-in on.
+    """
+    from suite_workspace_access import MODE_VISITOR, NO_WORKSPACE_ID, access_mode, visitor_workspace_id
+
+    return (visitor_workspace_id() or NO_WORKSPACE_ID) if access_mode() == MODE_VISITOR else None
+
+
 def get_user_email() -> str:
+    if _visitor_account_id() is not None:
+        return ""
     env = os.environ.get("SUITE_USER_EMAIL", "").strip()
     if env:
         return env
@@ -76,6 +91,8 @@ def get_user_email() -> str:
 
 
 def get_display_name() -> str:
+    if _visitor_account_id() is not None:
+        return "Visitor"
     env = os.environ.get("SUITE_USER_DISPLAY_NAME", "").strip()
     if env:
         return env

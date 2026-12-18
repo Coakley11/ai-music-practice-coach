@@ -52,6 +52,13 @@ class PracticeLogInsights:
     data_notes: list[str] = field(default_factory=list)
 
 
+def _legacy_history_allowed() -> bool:
+    """The old file has no owner: local single-user mode only."""
+    from suite_workspace_access import shared_files_allowed
+
+    return shared_files_allowed()
+
+
 def load_analysis_history() -> list[dict[str, Any]]:
     """Load unified AI performance history (all coach analysis sources)."""
     try:
@@ -59,7 +66,7 @@ def load_analysis_history() -> list[dict[str, Any]]:
 
         return load_performance_history()
     except Exception:
-        if not ANALYSIS_HISTORY_FILE.exists():
+        if not _legacy_history_allowed() or not ANALYSIS_HISTORY_FILE.exists():
             return []
         try:
             data = json.loads(ANALYSIS_HISTORY_FILE.read_text(encoding="utf-8"))
@@ -74,6 +81,8 @@ def save_analysis_history(entries: list[dict[str, Any]]) -> None:
 
         save_performance_history(entries)
     except Exception:
+        if not _legacy_history_allowed():
+            return
         ANALYSIS_HISTORY_FILE.write_text(
             json.dumps(entries[-80:], indent=2),
             encoding="utf-8",

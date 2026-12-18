@@ -395,6 +395,10 @@ def delete(session: Any, key: str) -> str:
 def status_text(status: str) -> str:
     if status == STATUS_CLOUD:
         return "Saved to your account."
+    from suite_workspace_access import visitor_mode
+
+    if visitor_mode():
+        return "Kept in this tab only - it is lost when you refresh or close the tab, or when the app restarts."
     return ("Saved on this server only - saving to your account isn't available yet, so it won't follow you to another device, "
             "and a redeploy or reboot of the hosted app can erase it.")
 

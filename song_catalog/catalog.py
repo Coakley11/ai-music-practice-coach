@@ -12,6 +12,7 @@ Optional JSON merge can be wired in here later.
 from __future__ import annotations
 
 import re
+from collections import OrderedDict
 from typing import Any
 
 from .bulk_songs import bulk_song_records
@@ -158,9 +159,7 @@ def _merge_records() -> list[dict[str, Any]]:
 
 
 def clear_catalog_cache() -> None:
-    global _CACHE, _CACHE_DISK_REV
-    _CACHE = None
-    _CACHE_DISK_REV = None
+    _CACHE.clear()
 
 
 def reload_song_catalog():
@@ -231,32 +230,44 @@ def build_libraries(records: list[dict[str, Any]]):
     return library, picker, genres, records
 
 
-_CACHE: tuple | None = None
-_CACHE_DISK_REV: tuple[str, str] | None = None
+# The catalog as each workspace sees it: its own chart and lyric edits are merged in, so one visitor's entry is never
+# handed to another. Workspaces without edits share one entry. Bounded; the least recently used one goes first.
+_CACHE: "OrderedDict[tuple[tuple[str, str], tuple[str, str]], tuple]" = OrderedDict()
+_CACHE_MAX_ENTRIES = 4
 
 
-def _user_disk_revision() -> tuple[str, str]:
-    """Invalidate in-process catalog cache when user override files change on disk."""
+def _user_disk_revision() -> tuple[tuple[str, str], tuple[str, str]]:
+    """Cache key: which user override files apply and when they last changed (no file -> no edits)."""
     from .user_overrides import overrides_path
     from .user_song_content import user_content_path
 
-    def _mtime_ns(path) -> str:
+    def _revision(path_of) -> tuple[str, str]:
         try:
-            return str(path.stat().st_mtime_ns)
-        except OSError:
-            return "0"
+            path = path_of()
+            return str(path), str(path.stat().st_mtime_ns)
+        except OSError:  # no edits saved, or this session has no workspace
+            return "", "0"
 
-    return _mtime_ns(overrides_path()), _mtime_ns(user_content_path())
+    return _revision(overrides_path), _revision(user_content_path)
 
 
 def load_song_catalog():
-    global _CACHE, _CACHE_DISK_REV
-    disk_rev = _user_disk_revision()
-    if _CACHE is None or _CACHE_DISK_REV != disk_rev:
-        records = _merge_records()
-        _CACHE = build_libraries(records)
-        _CACHE_DISK_REV = disk_rev
-    return _CACHE
+    key = _user_disk_revision()
+    catalog = _CACHE.get(key)
+    if catalog is None:
+        catalog = build_libraries(_merge_records())
+        _CACHE[key] = catalog
+        while len(_CACHE) > _CACHE_MAX_ENTRIES:
+            try:
+                _CACHE.popitem(last=False)
+            except KeyError:
+                break
+    else:
+        try:
+            _CACHE.move_to_end(key)
+        except KeyError:  # another session evicted it meanwhile
+            pass
+    return catalog
 
 
 def build_search_blob(r: dict[str, Any]) -> str:

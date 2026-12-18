@@ -6,8 +6,9 @@ previous release (``sys.modules``). The suite_sid fix lives in ``suite_auth_brow
 ``suite_storage_supabase``, so a process that loaded them before the fix would keep the old behaviour
 until a reboot.
 
-``refresh_pre_fix_modules()`` runs first in the entry script. When the loaded ``suite_auth_browser`` is
-a pre-fix copy (it has no ``url_auth_restore_enabled``), every module loaded from this app's directory
+``refresh_pre_fix_modules()`` runs first in the entry script. When a loaded module is older than the release on
+disk (``FIX_MARKERS``: ``suite_auth_browser`` without ``url_auth_restore_enabled``, or ``suite_workspace`` from before
+workspaces were authorised per session), every module loaded from this app's directory
 is dropped from ``sys.modules`` so the following imports load the files on disk, as a restart would.
 Otherwise it does nothing. It never raises.
 """
@@ -18,14 +19,18 @@ import os
 import sys
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
-FIX_MARKER = ("suite_auth_browser", "url_auth_restore_enabled")
+FIX_MARKERS = (
+    ("suite_auth_browser", "url_auth_restore_enabled"),
+    ("suite_workspace", "_session_workspace_or_none"),
+)
 DROPPED: list[str] = []  # names dropped in this process (diagnostics)
 
 
 def pre_fix_auth_loaded() -> bool:
-    """True when the process holds a ``suite_auth_browser`` loaded before the fix."""
-    module = sys.modules.get(FIX_MARKER[0])
-    return module is not None and not hasattr(module, FIX_MARKER[1])
+    """True when the process holds one of the marked modules from before its fix."""
+    return any(
+        sys.modules.get(name) is not None and not hasattr(sys.modules[name], marker) for name, marker in FIX_MARKERS
+    )
 
 
 def app_module_names(app_dir: str = APP_DIR) -> list[str]:

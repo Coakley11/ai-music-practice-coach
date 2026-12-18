@@ -3651,13 +3651,16 @@ def persist_key_cycle_position(session: dict[str, Any]) -> bool:
         # even if suite_workspace.DATA_DIR was imported early in tests.
         try:
             from suite_workspace import _resolve_data_dir, resolve_workspace_id
+            from suite_workspace_access import authorize_workspace_id
 
             path = (
                 _resolve_data_dir()
                 / "workspaces"
-                / resolve_workspace_id()
+                / authorize_workspace_id(resolve_workspace_id())
                 / "music_user_state.json"
             )
+        except PermissionError:
+            return False
         except Exception:
             from suite_user_persistence import state_file_path
 

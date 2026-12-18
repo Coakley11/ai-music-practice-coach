@@ -13,7 +13,7 @@ import suite_security_module_refresh as refresh
 class SecurityModuleRefreshTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.saved = {n: sys.modules.get(n) for n in ("suite_auth_browser", "_qa_app_mod", "_qa_outside_mod")}
+        self.saved = {n: sys.modules.get(n) for n in ("suite_auth_browser", "suite_workspace", "_qa_app_mod", "_qa_outside_mod")}
 
     def tearDown(self):
         for name, module in self.saved.items():
@@ -40,6 +40,13 @@ class SecurityModuleRefreshTests(unittest.TestCase):
         self.assertNotIn("suite_auth_browser", sys.modules)
         self.assertNotIn("_qa_app_mod", sys.modules)
         self.assertIn("_qa_outside_mod", sys.modules)
+
+    def test_a_workspace_module_from_before_per_session_workspaces_is_dropped(self):
+        self._fake("suite_auth_browser", self.tmp, url_auth_restore_enabled=lambda: False)
+        self._fake("suite_workspace", self.tmp)
+        self._fake("_qa_app_mod", self.tmp)
+        self.assertIn("suite_workspace", refresh.refresh_pre_fix_modules(self.tmp))
+        self.assertNotIn("_qa_app_mod", sys.modules)
 
     def test_fixed_auth_module_is_left_alone(self):
         self._fake("suite_auth_browser", self.tmp, url_auth_restore_enabled=lambda: False)

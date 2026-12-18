@@ -537,6 +537,10 @@ def _section_summary(payload: dict[str, Any]) -> str:
 
 
 def encode_payload_b64(payload: dict[str, Any]) -> str:
+    from suite_workspace_access import is_visitor_workspace_id
+
+    if is_visitor_workspace_id(payload.get("workspace_id")):
+        payload = {k: v for k, v in payload.items() if k != "workspace_id"}  # never named in a link
     raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
 

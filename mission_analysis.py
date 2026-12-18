@@ -20,7 +20,13 @@ try:
 except ImportError:
     librosa = None  # type: ignore[assignment]
 
-MISSION_HISTORY_FILE = Path("mission_analysis_history.json")
+MISSION_HISTORY_FILE = Path("mission_analysis_history.json")  # legacy, no owner: local single-user mode only
+
+
+def _legacy_history_allowed() -> bool:
+    from suite_workspace_access import shared_files_allowed
+
+    return shared_files_allowed()
 
 # ---------------------------------------------------------------------------
 # Mission catalog
@@ -1254,7 +1260,7 @@ def load_mission_history() -> list[dict[str, Any]]:
             return rows
     except Exception:
         pass
-    if not MISSION_HISTORY_FILE.exists():
+    if not _legacy_history_allowed() or not MISSION_HISTORY_FILE.exists():
         return []
     try:
         data = json.loads(MISSION_HISTORY_FILE.read_text(encoding="utf-8"))
@@ -1264,6 +1270,8 @@ def load_mission_history() -> list[dict[str, Any]]:
 
 
 def save_mission_history(entries: list[dict[str, Any]]) -> None:
+    if not _legacy_history_allowed():
+        return
     MISSION_HISTORY_FILE.write_text(
         json.dumps(entries[-100:], indent=2),
         encoding="utf-8",
@@ -1306,7 +1314,7 @@ def append_mission_history(
         "filename": result.get("filename", ""),
     }
     hist = []
-    if MISSION_HISTORY_FILE.exists():
+    if _legacy_history_allowed() and MISSION_HISTORY_FILE.exists():
         try:
             data = json.loads(MISSION_HISTORY_FILE.read_text(encoding="utf-8"))
             hist = data if isinstance(data, list) else []

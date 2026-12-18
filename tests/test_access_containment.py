@@ -254,6 +254,7 @@ class TestAuthorisationPrecedesEveryPrivilegedCall(Base):
         ss = login("someone@example.com", UID_B)
         # the caller's workspace is a DIFFERENT one, so logical "music" resolves to their own key; explicit
         # foreign keys and a forged active workspace are both exercised
+        own = f"music__{OWN_B}"
         for forged in (None, "daniel", "ariel"):
             if forged:
                 ss["_suite_active_workspace_id"] = forged
@@ -268,7 +269,13 @@ class TestAuthorisationPrecedesEveryPrivilegedCall(Base):
                             pass
                         except Exception:
                             pass
-                        req.assert_not_called()
+                        if app == "music":  # a forged active workspace: still the caller's own key, never the forged one
+                            for sent in req.call_args_list:
+                                named = [str((sent.kwargs.get(part) or {}).get("app") or "") for part in ("params", "json_body")]
+                                self.assertTrue(all(n in ("", own, f"eq.{own}", f"in.({own})") for n in named), (name, forged, named))
+                                self.assertTrue(any(named), (name, forged, sent))
+                        else:
+                            req.assert_not_called()
 
     def test_list_queries_never_include_a_foreign_key(self):
         ss = login("someone@example.com", UID_B)

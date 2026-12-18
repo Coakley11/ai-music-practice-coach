@@ -58,9 +58,10 @@ def state_file_path(app_id: str, workspace_id: str | None = None) -> Path:
 
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in str(app_id or "app"))
     ws = resolve_workspace_id(explicit=workspace_id) if workspace_id else resolve_workspace_id()
+    folder = workspace_dir(ws)  # refuses a workspace this session does not own
     if ws == normalize_workspace_id("daniel"):
         migrate_legacy_app_state_to_daniel(app_id)
-    path = workspace_dir(ws) / f"{safe}_user_state.json"
+    path = folder / f"{safe}_user_state.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -93,6 +94,11 @@ def _write_json(path: Path, payload: dict[str, Any]) -> bool:
 
 
 def _migrate_legacy_combined(app_id: str) -> dict[str, Any] | None:
+    """Seed a workspace from the old shared file. That file has no owner, so: local single-user mode only."""
+    from suite_workspace_access import shared_files_allowed
+
+    if not shared_files_allowed():
+        return None
     combined = _read_json(_LEGACY_COMBINED_FILE)
     if not combined:
         return None

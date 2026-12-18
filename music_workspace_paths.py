@@ -66,10 +66,17 @@ def music_data_path(file_key: str, workspace_id: str | None = None) -> Path:
         workspace_id if workspace_id not in (None, "") else resolve_workspace_id()
     )
     target = workspace_dir(ws) / filename
-    if ws == DEFAULT_WORKSPACE_ID and file_key not in _migrated_keys:
+    if ws == DEFAULT_WORKSPACE_ID and file_key not in _migrated_keys and _legacy_files_allowed():
         _migrate_legacy_to_workspace(target, legacy_paths)
         _migrated_keys.add(file_key)
     return target
+
+
+def _legacy_files_allowed() -> bool:
+    """The pre-workspace files belong to the ``daniel`` workspace; a visitor never reads them."""
+    from suite_workspace_access import visitor_mode
+
+    return not visitor_mode()
 
 
 def _migrate_legacy_to_workspace(target: Path, legacy_paths: tuple[Path, ...]) -> None:

@@ -381,6 +381,7 @@ def _enforce_owned_app_key(app_key: str) -> str:
     application is the only gate. With sign-in enabled, a workspace key (``music``, ``music__<slug>``) is
     allowed only for an authenticated session whose allowed workspaces contain that slug (an ordinary
     user: exactly their own; an operator-authorised admin: the admin set). No session -> refused.
+    Refused too when the check cannot be made, or when a store is configured without sign-in.
     Internal non-workspace apps (names starting with ``_``) are scoped by ``user_id`` and exempt.
     """
     if str(app_key or "").startswith("_"):
@@ -388,10 +389,13 @@ def _enforce_owned_app_key(app_key: str) -> str:
     try:
         import streamlit as st  # noqa: WPS433
         from suite_auth import allowed_workspaces_for_session, is_auth_enabled, is_authenticated
+        from suite_storage_config import cloud_identity_misconfigured
         from suite_workspace import normalize_workspace_id
-    except ImportError:
-        return app_key
+    except ImportError as exc:
+        raise PermissionError("cloud state access could not be checked") from exc
     if not is_auth_enabled():
+        if cloud_identity_misconfigured():
+            raise PermissionError("cloud storage is off while sign-in is not enabled")
         return app_key
     ss = st.session_state
     if not is_authenticated(ss):
