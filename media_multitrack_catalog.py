@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from datetime import datetime, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from media_persistence import (
     add_multitrack_session,
@@ -425,8 +425,14 @@ def build_multitrack_catalog_fields(
     notes: str = "",
     song_title: str = "",
     st: Any | None = None,
+    key_fields: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
-    """Build canonical multitrack_sessions fields from the live session (metadata only)."""
+    """Build canonical multitrack_sessions fields from the live session (metadata only).
+
+    ``key_fields`` (2026-12-13): the project's own key fields, used instead of the live sidebar's.
+    Saving a workspace after the musician moved to another song or key must file it under the
+    key it was recorded in, never the key now open.
+    """
     payload, _build_err = build_multitrack_history_payload(
         session_state,
         project_name=project_name,
@@ -437,7 +443,11 @@ def build_multitrack_catalog_fields(
     if not payload:
         return None
 
-    key_fields = _gather_key_fields(session_state)
+    key_fields = (
+        {str(k): str(v or "") for k, v in key_fields.items()}
+        if isinstance(key_fields, Mapping)
+        else _gather_key_fields(session_state)
+    )
     instrument, instrument_family = _gather_instrument(session_state)
     song = str(song_title or payload.get("song_title") or session_state.get("active_song_title") or "").strip()
 
@@ -1113,6 +1123,15 @@ def persist_prepared_multitrack_backing(
     scope_label: str = "",
 ) -> tuple[bool, str]:
     """Store prepared backing in session; update active catalog project when one is loaded."""
+    # 12-14: a link to a project this workspace was detached from (a new song / key session) is
+    # not "the project that is loaded" - never write this workspace's backing into it.
+    try:
+        from multitrack_session_context import guard_detached_project_link, guard_save_target
+
+        guard_detached_project_link(session_state, where="prepare_backing")
+        guard_save_target(session_state, st=st, where="prepare_backing")
+    except ImportError:
+        pass
     # MT-2: a layer recorded against the backing being replaced keeps that exact audio.
     try:
         from multitrack_backing_versions import retain_current_before_replacing
@@ -1167,17 +1186,48 @@ def save_multitrack_session_with_notes(
     song_title: str = "",
     st: Any | None = None,
     save_mode: str = "auto",
+    key_fields: Mapping[str, Any] | None = None,
+    drafts_filed_under: Mapping[str, str] | None = None,
 ) -> tuple[bool, str, str]:
     """Save current multitrack project to catalog; optionally mirror legacy cloud history.
 
     save_mode: auto | update | new
+
+    ``key_fields`` / ``drafts_filed_under`` (2026-12-13): the workspace's own key fields and the
+    identity its drafts were filed under, for a save made after the musician moved to another
+    song or key (``multitrack_session_context``). Omitted, both are read from the live session.
     """
+    # 12-14: a new song / key workspace was detached from the project it replaced; a link to that
+    # project that came back by any other route than opening it must not turn this save into an
+    # update of it. Saving the new workspace creates a new, independent project.
+    try:
+        from multitrack_session_context import guard_detached_project_link, guard_save_target
+
+        guard_detached_project_link(session_state, where="save")
+        # 12-14: and never into a project of another song or key, whatever the entry check did -
+        # the link is dropped and this save creates a new project.
+        before = active_catalog_multitrack_id(session_state)
+        if guard_save_target(session_state, st=st, where="save",
+                             key_fields=key_fields if isinstance(key_fields, Mapping) else None):
+            # 12-17: a new project must not carry the name of the one it was kept out of.
+            rows = load_media_catalog(st=st).get("multitrack_sessions") or []
+            old = next((str(r.get("title") or "") for r in rows
+                        if isinstance(r, dict) and str(r.get("multitrack_id") or "") == before), "")
+            if old and str(project_name or "").strip() == old.strip():
+                from multitrack_history import default_project_name
+
+                project_name = default_project_name(session_state, song_title=song_title)
+                # The name box is usually on the page already, so it takes the new name before it is drawn again.
+                session_state["_mt_project_name_next"] = project_name
+    except ImportError:
+        pass
     fields = build_multitrack_catalog_fields(
         session_state,
         project_name=project_name,
         notes=notes,
         song_title=song_title,
         st=st,
+        key_fields=key_fields,
     )
     if not fields:
         if not session_has_saveable_multitrack_content(session_state):
@@ -1207,7 +1257,10 @@ def save_multitrack_session_with_notes(
     try:
         from multitrack_draft_store import draft_identity as _draft_identity
 
-        drafts_filed_under = _draft_identity(session_state)
+        if isinstance(drafts_filed_under, Mapping) and drafts_filed_under:
+            drafts_filed_under = {str(k): str(v) for k, v in drafts_filed_under.items()}
+        else:
+            drafts_filed_under = _draft_identity(session_state)
     except Exception:
         drafts_filed_under = None
     existing_session: dict[str, Any] | None = None
@@ -1286,6 +1339,14 @@ def save_multitrack_session_with_notes(
         session_state[_LAST_CATALOG_MULTITRACK_KEY] = mid
         session_state[_ACTIVE_CATALOG_MULTITRACK_KEY] = mid
         session_state["multitrack_catalog_active_id"] = mid
+        try:
+            # 12-14: the workspace is this project now, in the song + key it was saved in.
+            from multitrack_session_context import bind_project
+
+            bind_project(session_state, mid,
+                         key_fields=key_fields if isinstance(key_fields, Mapping) else None)
+        except ImportError:
+            pass
         try:
             from multitrack_mixer_state import claim_reverb_for_project
 
@@ -1579,6 +1640,14 @@ def apply_multitrack_catalog_ui_state(session_state: dict[str, Any], row: dict[s
         from multitrack_work_state import mark_project_saved
 
         mark_project_saved(session_state)
+    except ImportError:
+        pass
+    # 2026-12-13: an opened project is a deliberate choice of song and key. The next Multitrack
+    # check adopts it, rather than treating its song or its restored key as a reason to clear it.
+    try:
+        from multitrack_session_context import note_project_loaded
+
+        note_project_loaded(session_state, mid)
     except ImportError:
         pass
 
@@ -1912,6 +1981,11 @@ def apply_pending_multitrack_catalog_load(
                 session_state[MT_FLASH_KEY] = f"Loaded multitrack project ({msg.replace('_', ' ')})."
             else:
                 session_state[MT_FLASH_KEY] = "Loaded multitrack project with audio."
+            from multitrack_open_song import opened_song_note
+
+            _song_note = opened_song_note(session_state)
+            if _song_note:
+                session_state[MT_FLASH_KEY] = f"{session_state[MT_FLASH_KEY]} {_song_note}"
         except ImportError:
             pass
         try:

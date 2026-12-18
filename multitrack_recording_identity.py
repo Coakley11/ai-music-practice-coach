@@ -351,6 +351,7 @@ def note_layer_recorded(
     slot: str,
     *,
     concert_key: str = "",
+    new_take: bool = True,
 ) -> str:
     """Stamp the Concert Key one layer was just recorded in, and return it.
 
@@ -386,6 +387,15 @@ def note_layer_recorded(
         session_state[MT_LAYER_RECORDING_KEYS_KEY] = keys
     # The first layer still seeds the project-level facts (level, song, focus).
     freeze_recording_identity(session_state)
+    # 12-17: which song and key this take is for, when a saved project is open (never saved into another's).
+    # ``new_take=False``: the musician only named the key of a take that was already there.
+    if new_take:
+        try:
+            from multitrack_session_context import note_new_take
+
+            note_new_take(session_state, slot, key)
+        except Exception:
+            pass
     return key
 
 

@@ -516,7 +516,7 @@ def _discard_workspace_drafts(session_state: dict[str, Any], slots: Any) -> None
             pass
 
 
-def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
+def clear_multitrack_persisted_state(session_state: dict[str, Any], *, discard_drafts: bool = True) -> None:
     """Clear live multitrack layers and persisted blobs so stale audio cannot restore.
 
     MT-2: Clear All empties the WORKSPACE only. It also drops every source a cleared layer used to come
@@ -524,6 +524,10 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
     page snapshot) - and records that the workspace is deliberately empty, so the automatic restore
     and the workspace save respect it. It never deletes a saved project or its stored audio: the
     project stays in the Library and can be loaded again.
+
+    ``discard_drafts=False`` (2026-12-13, a new song / key workspace): the caller has already dealt
+    with the drafts under the identity they were filed under; looking them up here would use the
+    song open NOW.
     """
     try:
         from multitrack_history import clear_multitrack_widget_keys
@@ -539,7 +543,8 @@ def clear_multitrack_persisted_state(session_state: dict[str, Any]) -> None:
         )
         clear_multitrack_widget_keys = lambda _ss: None  # type: ignore[misc, assignment]
 
-    _discard_workspace_drafts(session_state, MULTITRACK_SLOTS)
+    if discard_drafts:
+        _discard_workspace_drafts(session_state, MULTITRACK_SLOTS)
     clear_multitrack_widget_keys(session_state)
     session_state["mt_tracks"] = {slot: None for slot in MULTITRACK_SLOTS}
     session_state["mt_track_filenames"] = {

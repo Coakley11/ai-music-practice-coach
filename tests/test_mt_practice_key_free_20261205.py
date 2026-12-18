@@ -9,6 +9,8 @@
    major to match your recording."); Backing's tempo, Feel and time signature are not written.
 4. Back on Multitrack in another key (Tenor Madness in Bb, recording in C), three choices:
    Continue recording in C major / Start a new recording in Bb major / Open a saved project.
+   (Refined 2026-12-13: on ENTRY a different key now means a new recording - see
+   test_mt_session_by_song_key_20261213.py; the card stays for a key moved on Multitrack.)
 5. A prepared backing track with no instrument recorded is not unsaved work.
 """
 
@@ -315,6 +317,15 @@ class OpeningAProjectSaysWhichKey(unittest.TestCase):
 
 
 class BackOnMultitrackInAnotherKey(unittest.TestCase):
+    """The key card's own rules (unchanged as a unit).
+
+    Owner refinement 2026-12-13: coming BACK to Multitrack in another key no longer reaches this
+    card - each song + Practice Key is its own recording, and the entry check
+    (multitrack_session_context, pinned in tests/test_mt_session_by_song_key_20261213.py) gives a
+    clean workspace, asking first over unsaved work, before the card is drawn. The card remains
+    for a Practice Key moved while staying on Multitrack, which is what these tests now cover.
+    """
+
     def setUp(self):
         owner = mock.patch.object(w, "_song_owner_keys", return_value=(f"catalog|{TENOR}",))
         owner.start()

@@ -22,7 +22,7 @@ from multitrack_navigation_guard import (
     song_commit_is_user_selection,
 )
 from multitrack_slots import MULTITRACK_SLOTS
-from multitrack_switch_intent import PENDING_KEY, pending_switch, switch_is_pending
+from multitrack_switch_intent import PENDING_KEY, switch_is_pending
 from multitrack_work_state import mark_project_saved
 
 SLOT = MULTITRACK_SLOTS[4]
@@ -74,13 +74,22 @@ class OnlyARealSelectionCounts(unittest.TestCase):
             session(pick=PICK_A), pick_key=f"  {PICK_A} ", reason="song_pick"))
 
 
-class TheCommitIsHeldOnlyWhenWorkIsAtRisk(unittest.TestCase):
-    def test_a_selection_with_an_unsaved_take_is_held(self):
+class SongCommitsAreNeverHeld(unittest.TestCase):
+    """Owner refinement 2026-12-13: changing songs on any page never asks about Multitrack.
+
+    These replace the Issue 64 tests that pinned the commit being HELD over an unsaved take
+    (and its one-shot approval / one-question-at-a-time rules). Each song + Practice Key is now
+    its own recording; the previous one is settled when Multitrack next opens
+    (tests/test_mt_session_by_song_key_20261213.py), so the song commit itself always proceeds.
+    """
+
+    def test_a_selection_with_an_unsaved_take_is_not_held(self):
         state = session()
-        self.assertTrue(hold_song_commit_if_needed(
+        self.assertFalse(hold_song_commit_if_needed(
             state, pick_key=PICK_B, reason="song_pick", song_title="Eleanor Rigby"))
-        self.assertTrue(switch_is_pending(state))
-        self.assertEqual(pending_switch(state)["target"], "Eleanor Rigby")
+        self.assertFalse(switch_is_pending(state))
+        self.assertNotIn(PENDING_KEY, state)
+        self.assertEqual(state["mt_tracks"][SLOT], WAV)      # the take is not touched here either
 
     def test_a_selection_with_a_clean_workspace_is_not_held(self):
         state = session(tracks=False)
@@ -95,8 +104,7 @@ class TheCommitIsHeldOnlyWhenWorkIsAtRisk(unittest.TestCase):
         self.assertFalse(hold_song_commit_if_needed(
             state, pick_key=PICK_B, reason="song_pick"))
 
-    def test_a_restore_is_never_held_even_with_an_unsaved_take(self):
-        """Holding a restore would leave the session with no active song at all."""
+    def test_a_restore_is_never_held(self):
         for reason in sorted(RESTORE_REASONS):
             with self.subTest(reason=reason):
                 state = session()
@@ -104,55 +112,30 @@ class TheCommitIsHeldOnlyWhenWorkIsAtRisk(unittest.TestCase):
                     state, pick_key=PICK_B, reason=reason))
                 self.assertNotIn(PENDING_KEY, state)
 
-    def test_the_held_request_keeps_the_whole_call_for_replay(self):
-        state = session()
-        sentinel = object()
-        hold_song_commit_if_needed(
-            state, pick_key=PICK_B, reason="song_pick", song_title="Eleanor Rigby",
-            replay={"st": sentinel, "pick_key": PICK_B, "reason": "song_pick"})
-        payload = pending_switch(state)["payload"]
-        self.assertEqual(payload["pick_key"], PICK_B)
-        self.assertIs(payload["replay"]["st"], sentinel)
-
-    def test_the_title_is_used_for_the_prompt_and_the_pick_as_a_fallback(self):
-        state = session()
-        hold_song_commit_if_needed(state, pick_key=PICK_B, reason="song_pick")
-        self.assertEqual(pending_switch(state)["target"], PICK_B)
-
-
-class ApprovalLetsExactlyOneCommitThrough(unittest.TestCase):
-    def test_an_approved_pick_is_not_held(self):
+    def test_a_left_over_approval_is_consumed_not_leaked(self):
         state = session()
         approve_song_commit(state, PICK_B)
         self.assertFalse(hold_song_commit_if_needed(
             state, pick_key=PICK_B, reason="song_pick"))
-
-    def test_the_approval_is_consumed(self):
-        state = session()
-        approve_song_commit(state, PICK_B)
-        hold_song_commit_if_needed(state, pick_key=PICK_B, reason="song_pick")
         self.assertNotIn(APPROVED_PICK_KEY, state)
-        # A second commit of the same pick is held again.
-        self.assertTrue(hold_song_commit_if_needed(
-            state, pick_key=PICK_B, reason="song_pick"))
 
-    def test_an_approval_for_one_song_does_not_cover_another(self):
+    def test_the_catalog_song_commit_no_longer_calls_the_guard(self):
+        import pathlib
+
+        root = pathlib.Path(__file__).resolve().parent.parent
+        text = (root / "songs" / "music_source.py").read_text(encoding="utf-8")
+        self.assertNotIn("hold_song_commit_if_needed(", text)
+
+    def test_a_held_song_question_left_in_a_session_is_dropped_not_shown(self):
+        from multitrack_switch_intent import KIND_SONG, request_switch
+        from multitrack_switch_prompt_ui import render_switch_prompt
+
         state = session()
-        approve_song_commit(state, PICK_B)
-        self.assertTrue(hold_song_commit_if_needed(
-            state, pick_key="catalog::something-else", reason="song_pick"))
-        self.assertEqual(state.get(APPROVED_PICK_KEY), PICK_B)
-
-
-class OnlyOneQuestionAtATime(unittest.TestCase):
-    def test_a_second_destination_does_not_replace_the_first(self):
-        state = session()
-        hold_song_commit_if_needed(state, pick_key=PICK_B, reason="song_pick",
-                                   song_title="Eleanor Rigby")
-        held = hold_song_commit_if_needed(state, pick_key="catalog::third",
-                                          reason="song_pick", song_title="Third Song")
-        self.assertTrue(held)                               # still not committed
-        self.assertEqual(pending_switch(state)["target"], "Eleanor Rigby")
+        state["studio_page"] = "backing"
+        request_switch(state, kind=KIND_SONG, target="Eleanor Rigby")
+        self.assertTrue(switch_is_pending(state))
+        self.assertFalse(render_switch_prompt(object(), state, where="sidebar"))
+        self.assertFalse(switch_is_pending(state))
 
 
 class APracticeKeyChangeCannotRewriteARecordedKey(unittest.TestCase):
