@@ -17,13 +17,19 @@ from unittest import mock
 
 from jazz_pop_library_ui import (
     SHOWCASE_GENRES,
+    card_thumbnail_src,
+    card_visual_identity,
+    difficulty_badge,
     group_by_subgenre,
     harmonic_characteristics,
+    musical_description,
     open_showcase_song_in_songs,
     pick_key_for_showcase_record,
     practice_benefits,
+    practice_levels,
     showcase_card,
     showcase_records,
+    subgenre_accent,
     subgenre_for_record,
 )
 from song_catalog.catalog import curated_song_records, format_pick_key
@@ -68,16 +74,29 @@ class TestShowcaseIsReadOnlyCatalogData(unittest.TestCase):
         self.assertEqual(subgenre_for_record(rec), "Pop")
 
     def test_practice_benefit_tags_are_not_also_counted_as_harmonic_character(self):
+        """"Bossa Nova" is a style label (and already the shelf heading), not a
+        harmonic fact - only a real theory term like "Minor Key" belongs here."""
         rec = {
             "genre": "Jazz",
             "extensions": {
-                "repertoire_tags": ["Bossa Nova", "Saxophone Friendly", "Beginner Friendly"]
+                "repertoire_tags": ["Bossa Nova", "Minor Key", "Saxophone Friendly", "Beginner Friendly"]
             },
         }
-        self.assertEqual(harmonic_characteristics(rec), ["Bossa Nova"])
+        self.assertEqual(harmonic_characteristics(rec), ["Minor Key"])
         self.assertEqual(
             set(practice_benefits(rec)), {"Saxophone Friendly", "Beginner Friendly"}
         )
+
+    def test_a_style_label_or_artist_name_tag_is_not_a_harmonic_characteristic(self):
+        """The catalog tags several songs with an occasion, era, franchise or
+        the artist's/composer's own name - none of that is a harmonic fact."""
+        rec = {
+            "genre": "Pop",
+            "extensions": {
+                "repertoire_tags": ["Wedding Song", "Love Song", "Piano Ballad", "John Mayer"]
+            },
+        }
+        self.assertEqual(harmonic_characteristics(rec), [])
 
     def test_card_pick_key_matches_the_canonical_format(self):
         rec = RECORDS[0]
@@ -89,6 +108,89 @@ class TestShowcaseIsReadOnlyCatalogData(unittest.TestCase):
             card = showcase_card(rec)
             self.assertEqual(card["title"], rec["title"])
             self.assertIn(card["genre"], ("Jazz", "Pop"))
+
+
+class TestVisualIterationFields(unittest.TestCase):
+    """The second showcase iteration: artwork identity, subgenre colour,
+    a derived description and an honestly-sourced (never guessed) difficulty
+    badge - all still pure functions of the record alone."""
+
+    def test_every_subgenre_has_an_accent_and_it_is_a_hex_colour(self):
+        for genre in SHOWCASE_GENRES:
+            for rec in showcase_records(RECORDS, genre):
+                accent = subgenre_accent(subgenre_for_record(rec))
+                self.assertTrue(accent.startswith("#"))
+
+    def test_unknown_subgenre_still_gets_a_usable_accent(self):
+        self.assertTrue(subgenre_accent("Nonsense Subgenre").startswith("#"))
+
+    def test_difficulty_badge_only_fires_on_an_explicit_catalog_tag(self):
+        advanced = {"extensions": {"repertoire_tags": ["Advanced Harmony"]}}
+        beginner = {"extensions": {"repertoire_tags": ["Beginner Friendly"]}}
+        neither = {"extensions": {"repertoire_tags": ["Bossa Nova", "Saxophone Friendly"]}}
+        self.assertEqual(difficulty_badge(advanced), "Advanced Harmony")
+        self.assertEqual(difficulty_badge(beginner), "Beginner Friendly")
+        self.assertEqual(difficulty_badge(neither), "")
+
+    def test_difficulty_is_never_guessed_from_chord_count(self):
+        """Autumn Leaves has nine distinct chord roots but is not hard to play -
+        no formula here is trusted to grade it, only the catalog's own tag."""
+        autumn_leaves = next(r for r in RECORDS if r["title"] == "Autumn Leaves")
+        self.assertEqual(difficulty_badge(autumn_leaves), "")
+
+    def test_practice_levels_reads_full_form_levels_in_fixed_order(self):
+        rec = {"extensions": {"full_form_levels": ["Advanced", "Beginner"]}}
+        self.assertEqual(practice_levels(rec), ["Beginner", "Advanced"])
+
+    def test_practice_levels_empty_when_unset(self):
+        self.assertEqual(practice_levels({"extensions": {}}), [])
+
+    def test_description_is_derived_not_hand_authored(self):
+        """Changing the record's own fields changes the description - there is
+        no second copy of a song's identity sitting in a hand-written string."""
+        rec = {
+            "genre": "Jazz",
+            "artist": "Nobody",
+            "composer": "Somebody Else",
+            "key": "C",
+            "extensions": {"default_groove": "Jazz swing"},
+        }
+        desc = musical_description(rec)
+        self.assertIn("Somebody Else", desc)
+        self.assertIn("C", desc)
+        self.assertIn("jazz swing", desc.lower())
+
+    def test_description_never_credits_the_artist_as_a_separate_composer(self):
+        rec = {"genre": "Pop", "artist": "Same Person", "composer": "Same Person", "key": "G"}
+        desc = musical_description(rec)
+        self.assertNotIn("written by", desc)
+
+    def test_every_real_record_gets_a_nonempty_description(self):
+        for genre in SHOWCASE_GENRES:
+            for rec in showcase_records(RECORDS, genre):
+                self.assertTrue(musical_description(rec).strip())
+
+    def test_christmas_songs_get_the_christmas_artwork_identity_here_too(self):
+        """The showcase must wear the same Holiday artwork Songs and Backing
+        already show for these songs - one artwork decision, not a second one."""
+        for title in ("Santa Claus Is Comin' to Town", "It's Beginning to Look a Lot Like Christmas"):
+            rec = next(r for r in RECORDS if r["title"] == title)
+            identity = card_visual_identity(rec)
+            self.assertEqual(identity.art, "christmas")
+            self.assertIn("christmas.svg", card_thumbnail_src(identity))
+
+    def test_a_plain_jazz_song_without_special_artwork_keeps_its_genre_world(self):
+        rec = next(r for r in RECORDS if r["title"] == "Autumn Leaves")
+        identity = card_visual_identity(rec)
+        self.assertEqual(identity.art, "jazz")
+
+    def test_identity_and_thumbnail_functions_take_no_session_state(self):
+        import inspect
+
+        for fn in (card_visual_identity, card_thumbnail_src, difficulty_badge, practice_levels, musical_description):
+            params = inspect.signature(fn).parameters
+            self.assertNotIn("st", params)
+            self.assertNotIn("session_state", params)
 
 
 class TestComposeBrowseResultsPinIsAdditive(unittest.TestCase):
