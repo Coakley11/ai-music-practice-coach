@@ -371,7 +371,7 @@ class TestCreate:
 
     def test_the_stored_chart_is_the_apps_chart_and_the_thirds_and_sevenths_match_the_catalog(self):
         s = song_session("Blue Bossa")
-        ask(s, "Give me a guide-tone exercise over the chorus.")
+        ask(s, "Give me a guide-tone warmup over the chorus.")
         plan = plan_of(s)
         stored = plan["spec"]["song"]["sections"]["Section A"]
         catalog = lib_song("Blue Bossa")["sections"]["Section A"]
@@ -380,7 +380,9 @@ class TestCreate:
             ta, tb = oracle.chord_tones(a), oracle.chord_tones(b)
             assert ta[:2] == tb[:2], (a, b)               # the app's richer chart (Cm9) still has the catalog chord's third and seventh
 
-    @pytest.mark.parametrize("q", ["Give me a guide-tone exercise over the chorus.", "Practice the thirds and sevenths of these chords.",
+    # Owner 2026-12-13 (M3 guide-tone decision): "a guide-tone EXERCISE over <a section>" is now notated exercise over that section's chords
+    # (tests/test_ami_m3_guide_tones.py); a WARM-UP / routine wording stays here. This file's requests say "warmup" for that reason.
+    @pytest.mark.parametrize("q", ["Give me a guide-tone warmup over the chorus.", "Practice the thirds and sevenths of these chords.",
                                    "Give me an advanced jazz guide-tone warmup."])
     def test_the_requests_in_the_brief_build_a_guide_tone_warmup(self, q):
         s = song_session("Blue Bossa")
@@ -398,7 +400,7 @@ class TestCreate:
     @pytest.mark.parametrize("level", list(we.LEVELS))
     def test_flute_alto_and_tenor_at_every_level(self, who, sax, inst, offset, level):
         s = song_session("Autumn Leaves", instrument=inst, sax=sax, level=level)
-        ask(s, "Give me a guide-tone exercise over the chorus.", instrument=inst, level=level, key="Bm")
+        ask(s, "Give me a guide-tone warmup over the chorus.", instrument=inst, level=level, key="Bm")
         plan = plan_of(s)
         assert plan["level"] == level and plan["player"]["offset"] == offset and plan["spec"]["song"]["practice_key"] == "Bm"
         check_plan_notes(plan, offset)
@@ -409,7 +411,7 @@ class TestCreate:
 
     def test_the_chorus_word_uses_the_open_form_section_and_says_so_when_there_is_no_section_called_chorus(self):
         s = song_session("Blue Bossa")
-        resp = ask(s, "Give me a guide-tone exercise over the chorus.")
+        resp = ask(s, "Give me a guide-tone warmup over the chorus.")
         assert plan_of(s)["spec"]["song_sel"]["section"] in ("Section A", "Head") and "chorus" in resp.composed_markdown().lower()
 
     def test_an_explicit_section_name_is_honoured_including_names_like_a3_and_the_bridge(self):
@@ -438,7 +440,7 @@ class TestCreate:
 
     def test_the_practice_key_of_the_chart_decides_the_chords(self):
         s = song_session("Blue Bossa", practice_key="Dm")
-        ask(s, "Give me a guide-tone exercise over the chorus.", key="Dm")
+        ask(s, "Give me a guide-tone warmup over the chorus.", key="Dm")
         plan = plan_of(s)
         assert plan["spec"]["song"]["practice_key"] == "Dm" and plan["player"]["concert_key"] == "Dm"
         assert plan["spec"]["song"]["sections"]["Section A"][0].startswith("Dm")
@@ -477,7 +479,7 @@ class TestChartIdentityAndOwnership:
 
     def test_no_active_song_asks_for_one_and_a_general_request_still_gets_an_ordinary_warmup(self):
         s = {"instrument": "Flute", "level": "Intermediate", "_suite_auth_user_id": "u1", "_suite_active_workspace_id": "daniel"}
-        resp = ask(s, "Give me a guide-tone exercise over the chorus.", instrument="Flute")
+        resp = ask(s, "Give me a guide-tone warmup over the chorus.", instrument="Flute")
         assert wp.current(s) is None and "Select the song" in resp.direct_answer
         resp = ask(s, "Warm me up for soloing.", instrument="Flute")
         assert wp.current(s) is not None and "isn't tailored to a song's chords" in resp.composed_markdown() and "guide_tones" not in families(plan_of(s))
@@ -686,7 +688,7 @@ class TestRevisions:
 
     def test_a_chart_with_a_dim_chord_keeps_working_through_revisions(self):
         s = song_session("All the Things You Are", sax=TENOR)
-        ask(s, "Give me a guide-tone exercise over the chorus.", key="Ab")
+        ask(s, "Give me a guide-tone warmup over the chorus.", key="Ab")
         ask(s, "Only A3.", key="Ab")
         plan = plan_of(s)
         assert plan["spec"]["song_sel"]["section"] == "A3"

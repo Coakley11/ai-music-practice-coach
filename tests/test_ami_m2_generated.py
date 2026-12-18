@@ -32,10 +32,15 @@ def test_easier_has_fewer_longer_notes_on_the_same_chords_and_bars():
     after = _ex(s)
     assert len(_concert(after)) < len(_concert(before)) and _fill(after)
     assert [e["chord"] for e in _concert(after)][0] == [e["chord"] for e in _concert(before)][0]
+    # M3 (owner 2026-12-13) "easier" also simplifies pitch choices: beats 1 and 3 are chord tones, and a beat-1/3 note that already was
+    # one keeps its pitch class (the idea's skeleton); before M3 every on-beat note was kept exactly, awkward or not.
     was = {(e["bar_index"], float(e["beat"])): _midi(e) for e in _concert(before)}
-    for e in _concert(after):                                           # the note ON each beat is the original's note there
-        if float(e["beat"]) == int(float(e["beat"])):
-            assert was[(e["bar_index"], float(e["beat"]))] == _midi(e)
+    for e in _concert(after):
+        if float(e["beat"]) in (0.0, 2.0):
+            assert _midi(e) % 12 in _chord_pcs(e["chord"])
+            orig = was.get((e["bar_index"], float(e["beat"])))
+            if orig is not None and orig % 12 in _chord_pcs(e["chord"]):
+                assert _midi(e) % 12 == orig % 12
 
 
 def test_chromatic_approaches_lean_into_the_next_chord_by_a_half_step():

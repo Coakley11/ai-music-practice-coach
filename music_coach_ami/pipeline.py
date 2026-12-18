@@ -92,7 +92,15 @@ def _run_coach_submit(
     # "Make this improvisation harder" / "Use more sixteenth notes" / "Explain the harmony" / "Undo" right after a song
     # improvisation line: that line is not stored, so say so - instead of no answer, "no exercise", or a change applied
     # to an OLDER stored exercise the musician is no longer looking at.
-    from music_coach_ami.exercise_revision import unstructured_followup
+    from music_coach_ami.exercise_revision import band_tempo_command, unstructured_followup
+
+    # AMI M3 (owner 2026-12-13): on Backing with an AMI exercise shown, "slow it down / set it to 120 BPM / slow the band down by 10"
+    # change the band's tempo through Backing's own helper (None when that helper is not available, or it is not a band command).
+    band = band_tempo_command(question, session_state)
+    if band is not None:
+        req = route_question(question, session_state, ami_ctx=ami_ctx)
+        _conv.record_turn(session_state, question, band.direct_answer)
+        return req, band
 
     line_reply = unstructured_followup(question, session_state)
     if line_reply is not None:
@@ -121,49 +129,55 @@ def _run_coach_submit(
             _conv.record_turn(session_state, question, stale.direct_answer)
             return req, stale
 
+    from music_coach_ami.chord_tone_exercise import detect as _cte_detect
+
+    # AMI M3 (owner 2026-12-13): "an exercise using the roots and fifths of every chord over the bridge" is a chord-tone exercise
+    # over the chart - none of the instrument / warm-up handlers below may claim it.
+    _cte_req = _cte_detect(question) is not None
     from music_coach_ami.flute_fingering_instructor import handle as flute_fingering_request
-    flute_fingering = flute_fingering_request(question, session_state, ami_ctx)
+    flute_fingering = None if _cte_req else flute_fingering_request(question, session_state, ami_ctx)
     if flute_fingering is not None:
         req = route_question(question, session_state, ami_ctx=ami_ctx)
         _conv.record_turn(session_state, question, flute_fingering.direct_answer)
         return req, flute_fingering
 
     from music_coach_ami.clarinet_fingering_instructor import handle as clarinet_fingering_request
-    clarinet_fingering = clarinet_fingering_request(question, session_state, ami_ctx)
+    clarinet_fingering = None if _cte_req else clarinet_fingering_request(question, session_state, ami_ctx)
     if clarinet_fingering is not None:
         req = route_question(question, session_state, ami_ctx=ami_ctx)
         _conv.record_turn(session_state, question, clarinet_fingering.direct_answer)
         return req, clarinet_fingering
 
     from music_coach_ami.sax_specialized_requests import handle as specialized_request
-    specialized = specialized_request(question, session_state, ami_ctx)
+    specialized = None if _cte_req else specialized_request(question, session_state, ami_ctx)
     if specialized is not None:
         req = route_question(question, session_state, ami_ctx=ami_ctx)
         _conv.record_turn(session_state, question, specialized.direct_answer)
         return req, specialized
 
     from music_coach_ami.trumpet_fingering_instructor import handle as trumpet_fingering_request
-    trumpet_fingering = trumpet_fingering_request(question, session_state, ami_ctx)
+    trumpet_fingering = None if _cte_req else trumpet_fingering_request(question, session_state, ami_ctx)
     if trumpet_fingering is not None:
         req = route_question(question, session_state, ami_ctx=ami_ctx)
         _conv.record_turn(session_state, question, trumpet_fingering.direct_answer)
         return req, trumpet_fingering
 
     from music_coach_ami.fingering_instructor import handle as fingering_request
-    fingering = fingering_request(question, session_state, ami_ctx)
+    fingering = None if _cte_req else fingering_request(question, session_state, ami_ctx)
     if fingering is not None:
         req = route_question(question, session_state, ami_ctx=ami_ctx)
         _conv.record_turn(session_state, question, fingering.direct_answer)
         return req, fingering
 
     from music_coach_ami import flexible_single
-    single = flexible_single.handle(question, session_state, ami_ctx)
+    single = None if _cte_req else flexible_single.handle(question, session_state, ami_ctx)
     if single is not None:
         req = route_question(question, session_state, ami_ctx=ami_ctx)
         _conv.record_turn(session_state, question, single.direct_answer)
         return req, single
 
-    warm = _warmup.handle(question, session_state, ami_ctx)   # an adaptive warmup request, or a change to the warmup the conversation is about
+    # AMI M3: an exercise and a warm-up are different requests ("a guide tone exercise over the bridge" is not a warm-up plan).
+    warm = None if _cte_req else _warmup.handle(question, session_state, ami_ctx)
     if warm is not None:
         req = route_question(question, session_state, ami_ctx=ami_ctx)
         _conv.record_turn(session_state, question, warm.direct_answer)

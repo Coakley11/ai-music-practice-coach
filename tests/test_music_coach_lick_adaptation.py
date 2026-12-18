@@ -189,7 +189,8 @@ class LickIntentRoutingTests(unittest.TestCase):
         md = resp.composed_markdown()
         self.assertIn("Verse 1", md)
         self.assertTrue("lick" in md.lower())
-        self.assertIn("16-Bar Lick Over Verse 1", resp.notation_abc or "")
+        # AMI M3 (owner 2026-12-13): a lick is a short idea (2-4 bars) - here the verse's first ii-V-I - not a 16-bar solo.
+        self.assertRegex(resp.notation_abc or "", r"T:[234]-Bar Lick Over Verse 1")
         self.assertNotIn("prioritize **Full Song** first", md)
 
 

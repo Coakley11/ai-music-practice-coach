@@ -46,6 +46,13 @@ _GENERATION_VERBS = (
 
 def is_musical_idea_content_request(normalized: str, low: str) -> bool:
     text = str(low or normalized or "").lower()
+    try:  # AMI M3: "an exercise over the bridge", "... roots and fifths of every chord" = a chord-tone exercise over the chart
+        from music_coach_ami.chord_tone_exercise import detect as _cte_detect
+
+        if _cte_detect(str(normalized or low or "")) is not None:
+            return True
+    except ImportError:
+        pass
     try:  # "another one", "make it easier", "move it up" ... carry no generation verb of their own
         from music_coach_ami.exercise_followup import is_exercise_followup
 
@@ -387,10 +394,17 @@ def _transpose_composition_preserving_degrees(
         if high - low < 12:
             high = min(int(rng[1]), low + 12)
     def _place_all(low: int, high: int) -> list[MusicalEvent]:
+        # The concert line's own intervals are kept: every note moves by the same transposition, and only whole segments (between
+        # rests or phrase boundaries) are moved by octaves to fit the written window. The previous placement put every note at the
+        # nearest pitch AT OR ABOVE the one before, so each falling step became a leap of almost an octave (owner 2026-12-13: a
+        # descending bridge line read A4 Ab4 F4 E5 D4 C5 B3; 47 of 99 intervals were a fifth or more).
+        from music_coach_ami.musical_line_placement import place_line_by_intervals
+
+        placed = place_line_by_intervals(composition.events, steps=steps, low=low, high=high)
         prefer = (low + high) // 2
         prev_midi: int | None = None
         new_events: list[MusicalEvent] = []
-        for ev in composition.events:
+        for _ev_i, ev in enumerate(composition.events):
             written_chord = ""
             if ev.chord:
                 # Spelled by the instrument's interval (letters + semitones), not by the written key signature - see
@@ -433,14 +447,24 @@ def _transpose_composition_preserving_degrees(
                     match = next((t for t in tones if pitch_class_from_spelled_note(t) % 12 == pc), None)
                     if match:
                         spelled = match
-            spelled2, octv, midi = _place_spelled_note(
-                spelled,
-                prefer_midi=prefer,
-                low=low,
-                high=high,
-                direction="ascending",
-                previous_midi=prev_midi,
-            )
+            _target = placed.get(_ev_i)
+            if _target is not None:
+                from music_coach_ami.musical_line_placement import octave_for_midi
+
+                from music_coach_ami.musical_idea_engine import _midi as _eng_midi
+
+                spelled2 = spelled
+                octv = octave_for_midi(spelled, _target)
+                midi = _eng_midi(spelled, octv)
+            else:
+                spelled2, octv, midi = _place_spelled_note(
+                    spelled,
+                    prefer_midi=prefer,
+                    low=low,
+                    high=high,
+                    direction="ascending",
+                    previous_midi=prev_midi,
+                )
             new_events.append(
                 MusicalEvent(
                     spelled=spelled2,
@@ -495,6 +519,19 @@ def _transpose_composition_preserving_degrees(
         scale_spelling=tuple(written_scale) if written_scale else composition.scale_spelling,
         motif_meta=dict(getattr(composition, "motif_meta", None) or {}),
     )
+
+
+def _section_bar_slots(chart: Any, chart_sections: Any, section: str, chord_stream_list: list[Any]) -> list[str]:
+    """The section's bar slots as charted when they are exactly the given chord list with split bars kept; else the list itself."""
+    from chord_subdivisions import chord_stream
+
+    flat = [str(c) for c in chord_stream_list]
+    for src in ((chart or {}).get("chart_sections_raw"), chart_sections):
+        raw = (src or {}).get(section) if isinstance(src, dict) else None
+        slots = [str(c) for c in (raw or []) if str(c).strip()]
+        if slots and len(slots) != len(flat) and chord_stream(slots) == flat:
+            return slots
+    return list(chord_stream_list)
 
 
 def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
@@ -623,6 +660,23 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
                            "chords": [_passages.main_chord(t) for t in ami_passage.tokens], "ok": True,
                            "explicit": True, "passage": ami_passage.to_dict(), "passage_choice": _how}
 
+    # AMI M3 (owner 2026-12-13): a LICK is a short idea - about 2 to 4 bars with a beginning, development and resolution - not a
+    # 16-bar solo. Without a bar count it takes the section's first ii-V-I (2-4 bars), else the section's first four bars, as an
+    # exact passage so Practice with Backing loops just those bars.
+    if (ami_passage is None and isinstance(chart_sections, dict) and chart_sections and re.search(r"\blicks?\b", q_text or "", re.I)
+            and not re.search(r"\b(?:\d{1,2}|two|three|four|five|six|seven|eight|twelve|sixteen)[\s-]*bars?\b|\bwhole\b|\bentire\b|"
+                              r"\bthrough(?:out)?\s+the\b|\bsolo\b|\bimprovis|\bnext\b|\bchords?\b|\bbars?\b|\bthis\b|\btarget\w*|"
+                              r"\bover\s+(?:an?\s+)?[A-G][#b]?(?:m(?:aj)?|dim|aug|sus|\d)", q_text or "", re.I)):
+        _sec = str(section_resolve.get("section") or "")
+        _raw_src = chart.get("chart_sections_raw") if isinstance(chart.get("chart_sections_raw"), dict) and chart.get("chart_sections_raw") else chart_sections
+        _slots = [str(t) for t in ((_raw_src or {}).get(_sec) or []) if str(t).strip()]
+        if _sec and len(_slots) > 4:
+            _short = [p for p in _passages.find_ii_v_i({_sec: _slots}) if 2 <= p.last_bar - p.first_bar + 1 <= 4]
+            ami_passage = _short[0] if _short else _passages.Passage(_sec, 1, 4, _slots[:4], [], False, label=f"{_sec}, bars 1–4")
+            section_resolve = {**section_resolve, "section": ami_passage.section,
+                               "chords": [_passages.main_chord(t) for t in ami_passage.tokens], "ok": True,
+                               "explicit": True, "passage": ami_passage.to_dict(), "passage_choice": "short lick"}
+
     idea = resolve_musical_idea_request(
         q_text,
         default_object="lick",
@@ -637,7 +691,10 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     concert_chords_preview = list(section_resolve.get("chords") or [])
     bars_requested = bool(idea.bars)
     if not idea.bars:
-        n_ch = len([c for c in concert_chords_preview if str(c).strip()])
+        # Count BARS, not chords: a split bar ("Dm7b5|G7b9") is one bar (owner 2026-12-13: Blue Bossa's 8-bar B section became a
+        # "9-bar improvisation" whose ninth bar repeated the first chord).
+        n_ch = len(_section_bar_slots(chart, chart_sections, str(section_resolve.get("section") or active_section or ""),
+                                      [c for c in concert_chords_preview if str(c).strip()]))
         idea = replace(idea, bars=4 if n_ch <= 1 else min(16, n_ch))
     if requested_section or ami_passage is not None:
         idea = replace(idea, section=str(section_resolve.get("section") or ""), song_relative=True)
@@ -709,6 +766,15 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     if ami_passage is not None:
         exercise_intent = None   # Stage C2: the passage line is the improvisation engine's (stored, any verified instrument)
     if exercise_intent is not None and exercise_intent.engine_route == "mission_bridge":
+        from music_coach_ami.chord_tone_exercise import detect as _cte0
+        from music_coach_ami.exercise_scope import exercise_scope_guard as _guard0
+
+        # AMI M3: a whole section - the chord-tone exercise generator covers it, and "an improvisation emphasising guide tones over the
+        # bridge" is the improvisation generator's lyrical line (owner 2026-12-13); short spans stay here
+        if (_cte0(q_text) is not None or re.search(r"\bimprovis\w*\b|\bsolo\b", q_text or "", re.I)) \
+                and _guard0(q_text, exercise_intent, chart, section_resolve, session_ref) is not None:
+            exercise_intent = None
+    if exercise_intent is not None and exercise_intent.engine_route == "mission_bridge":
         from music_coach_ami.exercise_bridge import compose_exercise_payload
         from music_coach_ami.exercise_context import resolve_active_context
         from music_coach_ami.exercise_scope import exercise_scope_guard
@@ -778,7 +844,17 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     ).strip()
     concert_chords_raw = list(section_resolve.get("chords") or [])
     section_label = str(section_resolve.get("section") or active_section or "").strip()
+    # The section's BAR slots as charted ("Am7|D7" is one bar with two chords). The coach's chord list names a split bar's chords one
+    # after another, so using it as one chord per bar dropped the second chord and shifted every later bar (owner 2026-12-13: the I'll
+    # Remember April bridge ended on Am7 for the whole last bar while the band plays D7 on beat 3).
+    bar_slots = (list(ami_passage.tokens) if ami_passage is not None
+                 else _section_bar_slots(chart, chart_sections, section_label, concert_chords_raw))
     obj = str(idea.object_type or "lick").strip() or "lick"
+    from music_coach_ami import chord_tone_exercise as _cte
+
+    cte_request = _cte.detect(q_text) if concert_chords_raw else None
+    if cte_request is not None:
+        obj = "exercise"     # AMI M3: an exercise is a systematic chord-tone pattern, not a lick or a warm-up
     song_title = str(req.context.active_song_title or "").strip()
     song_style = str(idea.style or req.entities.style_genre or "").strip()
     if not song_style:
@@ -883,13 +959,20 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
                     f"_This is a key-based pattern in {key_scale.tonic} {key_scale.tonality} (your Practice Key's own mode). It does not follow the "
                     "chord changes — ask for “… over the chord changes” for a pattern that does._"
                 )
+    elif obj == "exercise" and cte_request is not None:
+        from music_coach_ami.musical_idea_engine import generate_chord_tone_exercise
+
+        composition = generate_chord_tone_exercise(idea, bar_slots, notation_instrument=notation_inst, reference_key=concert_key,
+                                                   pattern=cte_request["pattern"])
+        where = format_section_display_label(section_label) or section_label or "the active section"
+        label = f"{idea.bars}-bar exercise in {cte_request['label']} over {where}"
     elif obj == "sequence":
         composition = generate_sequence(idea, notation_instrument=notation_inst)
         label = f"{idea.bars}-bar sequence"
     elif obj == "lick" and concert_chords_raw:
         composition = generate_lick_through_section(
             idea,
-            concert_chords_raw,
+            bar_slots,
             notation_instrument=notation_inst,
             reference_key=concert_key,
             piano_role=piano_role if ("piano" in inst_low or inst_low == "keyboard") else "",
@@ -901,7 +984,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     elif piano_section:
         composition = generate_piano_section_improvisation(
             idea,
-            concert_chords_raw,
+            bar_slots,
             reference_key=concert_key,
             piano_role=piano_role,
             question=q_text,
@@ -921,12 +1004,13 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
             song_obj = obj if obj in {"lick", "phrase", "riff", "improvisation", "melody", "solo", "accompaniment"} else "phrase"
             composition = generate_idea_over_chords(
                 idea,
-                concert_chords_raw,
+                bar_slots,
                 notation_instrument=notation_inst,
                 reference_key=concert_key,
                 object_type=song_obj,
                 song_title=song_title,
                 song_style=song_style,
+                question=q_text,
             )
             where = format_section_display_label(section_label) or section_label or "the active section"
             label = f"{idea.bars}-bar {song_obj} over {where}"
@@ -937,6 +1021,10 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
         label = f"{idea.bars}-bar {obj}{ton_bit}{key_bit}".strip()
 
     timeline_concert = expand_harmony_timeline(concert_chords_raw, int(composition.bars or idea.bars or 4))
+    if bar_slots != list(concert_chords_raw):
+        from music_coach_ami.melodic_motion import _active_chord_at_beat as _first_chord
+
+        timeline_concert = [_first_chord(t, 0.0) for t in expand_harmony_timeline(bar_slots, int(composition.bars or idea.bars or 4))]
     written_ctx = build_written_music_context(
         instrument=instrument,
         practice_concert_key=concert_key if not idea.explicit_key else (
@@ -1098,7 +1186,7 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
             scale_pattern_diag = {"scale_pattern_exercise_failed": f"{type(exc).__name__}: {exc}"}
     # Stage B: a song improvisation / lick / phrase over the chart's real chords becomes a stored, revisable exercise - exactly the line
     # shown (verified to re-render byte for byte), so "make it harder", "undo" ... act on it instead of on nothing.
-    if (not pattern_kind and abc and obj in ("improvisation", "lick", "phrase", "riff", "melody", "solo") and concert_chords_raw
+    if (not pattern_kind and abc and obj in ("improvisation", "lick", "phrase", "riff", "melody", "solo", "exercise") and concert_chords_raw
             and not piano_section and (idea.song_relative or not idea.explicit_key)):
         try:
             from music_coach_ami import scale_pattern_harmony as _sph_b
@@ -1130,7 +1218,18 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
     lick_meta = dict(getattr(composition, "motif_meta", None) or {})
     motif_bars = int(lick_meta.get("motif_bars") or 0)
     core_word = "motif" if re.search(r"\bmotif", q_text, re.I) else "lick"
-    if obj == "lick" and motif_bars and idea.song_relative and section_display:
+    # A short lick (2-4 bars, owner 2026-12-13) is ONE phrase: say its real length and where it sits, not the core motif's length.
+    lick_bars = int(composition.bars or idea.bars or 0)
+    short_lick = obj == "lick" and ami_passage is not None and 0 < lick_bars <= 4   # a passage of a longer section, not a whole short one
+    short_where = (f"{section_display}, bars {ami_passage.first_bar}–{ami_passage.last_bar}"
+                   if short_lick and ami_passage is not None and ami_passage.last_bar - ami_passage.first_bar + 1 == lick_bars else section_display)
+    if short_lick and idea.song_relative and section_display:
+        direct = f"**{lick_bars}-bar {core_word} over {short_where}**"
+        if motif_bars and motif_bars < lick_bars:
+            direct += (f"\n\nIt opens with a {motif_bars}-bar idea, then develops it and resolves in bar {lick_bars}.")
+        if written_note:
+            direct = f"{direct}\n\n{written_note}"
+    elif obj == "lick" and motif_bars and idea.song_relative and section_display:
         core_label = f"{motif_bars} bar{'s' if motif_bars != 1 else ''}"
         direct = (
             f"**Core {core_word} — {core_label}**\n\n"
@@ -1186,9 +1285,12 @@ def compose_musical_idea_suggestion(req: CoachRequest) -> dict[str, Any]:
             else:
                 kind = "adapted motif"
             move_lines.append(f"{span}: {kind}")
+        head = (f"**{lick_bars}-bar {core_word} over {short_where}** — learn it as one phrase, beginning to resolution."
+                if short_lick else
+                f"**Core {core_word} — {motif_bars} bar{'s' if motif_bars != 1 else ''}** — learn this compact idea first.")
         steps = [
-            f"**Core {core_word} — {motif_bars} bar{'s' if motif_bars != 1 else ''}** — learn this compact idea first.",
-            f"**How it moves through {section_display}**",
+            head,
+            f"**How it moves through {short_where if short_lick else section_display}**",
             *move_lines,
             f"Use a comfortable register on **{display_inst}**.",
             "**How to play it**",

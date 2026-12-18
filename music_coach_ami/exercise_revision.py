@@ -408,7 +408,70 @@ def _new_tempo(rev: Revision, current: int, session_ref: Any) -> tuple[int, str]
     return new, ""
 
 
+def _band_tempo(rev: Revision, session_ref: Any) -> CoachResponse | None:
+    """AMI M3 (owner 2026-12-13): on Backing, with an AMI exercise shown, a bare tempo command changes the BAND's tempo through
+    Backing's own helper (Backing is the only tempo authority). The exercise's tempo marking then follows the band so notation,
+    follow and playback agree. None when it is not a band command or Backing's helper is not available yet."""
+    from music_coach_ami import backing_tempo_request as btr
+
+    session = cs._mutable(session_ref)
+    if session is None or not btr.on_backing_with_exercise(session):
+        return None
+    cmd = btr.parse(rev.raw)
+    if not cmd or cmd["target"] != "band":
+        return None
+    result = btr.request_band_tempo(session, cmd["request"])
+    if result is None or not result.get("applied_bpm"):
+        return None
+    ver = cs.current_version(session_ref)
+    new = int(result["applied_bpm"])
+    base = {"exercise_revision_kind": KIND_TEMPO, "utterance": rev.raw, "band_tempo": dict(result), "band_tempo_request": cmd["request"]}
+    if ver is not None and int(ver["tempo_bpm"]) != new:
+        ex = copy.deepcopy(ver["exercise"])
+        ex["tempo_bpm"] = new
+        abc = _swap_tempo(ver.get("abc") or "", new)
+        sections = [_swap_tempo(s, new) for s in (ver.get("sections") or [])]
+        cs.push_version(session_ref, ex, tempo_bpm=new, abc=abc, sections=sections, label=rev.raw, action=ver.get("action"),
+                        context=ver.get("context"))
+        base.update({"generated_exercise_id": ex.get("id"), "generated_exercise": ex, "notation_tempo": new})
+    else:
+        abc, sections = (ver or {}).get("abc") or "", list((ver or {}).get("sections") or [])
+    steps = ["The exercise's notes and rhythm are unchanged; its tempo marking now matches the band.",
+             "Say “undo that” to put the exercise's marking back (the band keeps the tempo you set until you change it on Backing or "
+             "ask again)."]
+    return _response(btr.describe(result), steps, next_action="Ask for another tempo, or a change to the notes.", abc=abc, sections=sections,
+                     diag=base)
+
+
+def _align_to_backing(session_ref: Any) -> None:
+    """On Backing, a tempo command means the exercise Backing shows (owner 2026-12-13), not a newer request not being practiced."""
+    try:
+        from ami_backing_exercise import align_revision_target
+
+        session = cs._mutable(session_ref)
+        if session is not None:
+            align_revision_target(session)
+    except Exception:
+        pass
+
+
+def band_tempo_command(question: str, session_ref: Any) -> CoachResponse | None:
+    """Pipeline entry (ahead of the other handlers): a band-tempo command on Backing, answered by Backing's helper - or None."""
+    from music_coach_ami import backing_tempo_request as btr
+
+    if btr.parse(question) is None:
+        return None
+    _align_to_backing(session_ref)
+    if cs.current_version(session_ref) is None:
+        return None
+    return _band_tempo(Revision(KIND_TEMPO, raw=str(question or "")), session_ref)
+
+
 def _apply_tempo(rev: Revision, session_ref: Any) -> CoachResponse:
+    _align_to_backing(session_ref)
+    band = _band_tempo(rev, session_ref)
+    if band is not None:
+        return band
     ver = cs.current_version(session_ref)
     cur = int(ver["tempo_bpm"])
     new, why = _new_tempo(rev, cur, session_ref)
@@ -429,6 +492,13 @@ def _apply_tempo(rev: Revision, session_ref: Any) -> CoachResponse:
     # tempo stored in the Open-in-Missions action is not shown to reach playback. The action is kept in step but never advertised.
     steps = [f"Play it at {new} BPM until it is clean, then bring it back up in small steps.",
              f"Say “undo that” to return to {cur} BPM."]
+    try:   # AMI M3: on Backing the band keeps Backing's own tempo - AMI does not change it (owner approval pending, 2026-12-13)
+        from music_coach_context import resolve_coach_source_page
+
+        if resolve_coach_source_page(session_ref) == "backing":
+            steps.insert(0, f"The backing band keeps Backing's tempo: set Backing's BPM control to {new} to play along at this speed.")
+    except Exception:
+        pass
     diag = {**base, "tempo_to": new, "generated_exercise_id": ex.get("id"), "generated_exercise": ex,
             "missions_tempo_updated": missions_updated, "notation_tempo": new}
     if action:

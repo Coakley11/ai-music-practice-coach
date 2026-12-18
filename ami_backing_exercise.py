@@ -516,6 +516,68 @@ def consume(session: MutableMapping[str, Any], *, current_song_identity: str) ->
     return active
 
 
+def follow_current_version(session: MutableMapping[str, Any], active: Mapping[str, Any]) -> dict[str, Any] | None:
+    """AMI M3 (owner 2026-12-13): a revision made while practising on Backing updates the exercise shown here, in place.
+
+    AMI's current version replaces the shown one only when it is a version of the SAME exercise (same lineage: a revision, undo or
+    redo of it), over the same section and bar passage, and still belongs to the active song. A new, separate AMI request does not
+    replace what is being practised (its card offers Practice with Backing). Backing's song, loop, section, key and tempo are not
+    touched - only the notation is redrawn, whole, on this run."""
+    from music_coach_ami import conversation_state as cs
+
+    ver = cs.current_version(session)
+    exd = (ver or {}).get("exercise")
+    shown = (active or {}).get("exercise") or {}
+    cur_id, shown_id = _clean((exd or {}).get("id")), _clean(shown.get("id"))
+    if not isinstance(exd, dict) or not cur_id or not shown_id:
+        return None
+    if cur_id == shown_id:
+        # Same exercise, new tempo marking (a tempo change keeps the notes): the shown marking must agree with the current version
+        # (cloud browser run 12-13: Backing kept drawing Q:160 after "Slow it down" made it 144).
+        if int(exd.get("tempo_bpm") or 0) and int(exd.get("tempo_bpm") or 0) != int(shown.get("tempo_bpm") or 0):
+            updated = {**dict(active), "exercise": copy.deepcopy(dict(exd))}
+            session[ACTIVE_KEY] = updated
+            return updated
+        return None
+    if not cs.same_lineage(session, cur_id, shown_id):
+        return None
+    old_p, new_p = shown.get("provenance") or {}, exd.get("provenance") or {}
+    if _clean(old_p.get("section")) != _clean(new_p.get("section")) or (old_p.get("passage") or None) != (new_p.get("passage") or None):
+        return None
+    ok, _why = eligibility(exd, active_song_title=_active_song_title(session))
+    if not ok:
+        return None
+    h = cs.history(session)
+    label = _clean((ver or {}).get("label"))
+    updated = {**dict(active), "exercise": copy.deepcopy(dict(exd)), "exercise_id": cur_id,
+               "version_note": f"AMI version {h['cursor'] + 1} of {h['versions']}" + (f" ({label})" if label else "")}
+    session[ACTIVE_KEY] = updated
+    return updated
+
+
+def align_revision_target(session: MutableMapping[str, Any]) -> bool:
+    """A revision asked FROM Backing ("make those notes simpler", "slow it down") means the exercise shown on Backing (owner
+    2026-12-13: "resolve 'this exercise' to the active AMI exercise currently displayed on Backing"). If AMI's current version is a
+    different one - another version of it, or a newer separate request the player has not chosen to practise - AMI is pointed at the
+    shown one first. Nothing in the history is dropped. Returns True when it re-pointed."""
+    try:
+        from music_coach_context import resolve_coach_source_page
+
+        if resolve_coach_source_page(session) != "backing":
+            return False
+    except Exception:
+        return False
+    from music_coach_ami import conversation_state as cs
+
+    active = session.get(ACTIVE_KEY)
+    shown_id = _clean(((active or {}).get("exercise") or {}).get("id")) if isinstance(active, dict) else ""
+    cur = cs.current_version(session)
+    cur_id = _clean(((cur or {}).get("exercise") or {}).get("id"))
+    if not shown_id or not cur_id or shown_id == cur_id:
+        return False
+    return cs.point_at(session, shown_id) is not None
+
+
 def clear(session: MutableMapping[str, Any]) -> None:
     for k in _OWNED:
         session.pop(k, None)
@@ -570,6 +632,10 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
         return False
     if not active:
         return False
+    try:
+        active = follow_current_version(session, active) or active
+    except Exception:
+        pass
     if isinstance(session.get(PK_QUEUE_KEY), dict) and session[PK_QUEUE_KEY].get("reason") == "practice_with_backing":
         st.rerun()   # Backing has taken the hand-off: the exercise's key is committed at the start of the next run
     exd = active.get("exercise") or {}
@@ -586,6 +652,8 @@ def render_on_backing(st: Any, *, song_identity: str, follow_timeline: Any, rend
              f"{'–' + str(passage['last_bar']) if passage['last_bar'] > passage['first_bar'] else ''} of {passage['section']}"
              if isinstance(passage, dict) and passage.get("first_bar") else (active.get("section") or view["section"]))
     note = f"**AMI exercise — {title}** · looping **{where}**"
+    if active.get("version_note"):
+        note += f" · showing {active['version_note']}"
     own = exercise_concert_key(exd)
     if own and not same_key(own, view["concert_key"]):
         note += f" · moved to **{view['concert_key']}** (concert) with the backing"

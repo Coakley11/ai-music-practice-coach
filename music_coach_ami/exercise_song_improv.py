@@ -784,9 +784,10 @@ _UNSUPPORTED = [
     ("move it to another register", re.compile(r"\bhigher\b|\blower\b|\boctave\b", re.I)),
     ("make this line longer", re.compile(r"\b(?:extend|lengthen|stretch)\b|\blonger\b|\b(?:to|into)\s+(?:an?\s+)?(?:\d{1,2}|two|three|four|"
                                          r"five|six|seven|eight|nine|ten|twelve|sixteen)[\s-]*bars?\b", re.I)),
-    ("make it ascend", re.compile(r"\bascend(?:ing)?\b", re.I)),
 ]
-SUPPORTED_TEXT = ("make it harder (busier rhythm) or easier (fewer, longer notes), use more sixteenth notes, add chromatic approach notes, "
+SUPPORTED_TEXT = ("make it smoother (better voice leading), start every chord on its third / fifth / seventh / root, use thirds and "
+                  "sevenths (or only chord tones), make it more scalar or ascend / descend through the chords, add some outside tension, "
+                  "make it harder (busier rhythm) or easier (fewer, longer, simpler notes), use more sixteenth notes, add chromatic approach notes, "
                   "start each phrase on the third, keep the rhythm and change the notes (another variation), make it descending, "
                   "transpose it to another key (the chords move with it), extend it into more bars of its section, explain why the notes "
                   "fit, undo, redo")
@@ -806,6 +807,10 @@ def parse(question: str) -> tuple[str, str]:
         return "", ""
     if re.search(r"\b(?:slower|faster|tempo|bpm)\b", q, re.I):
         return "", ""
+    from music_coach_ami import musical_revisions as _mr
+
+    if _mr.parse(q) is not None and not re.search(r"\bphrases?\b", q, re.I):
+        return "m3", ""
     for op, rx in _ASK_OP:
         if rx.search(q):
             return op, ""
@@ -915,10 +920,17 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
     from music_coach_ami import conversation_state as cs
     from music_coach_ami.exercise_revision import _response
 
+    op, unsupported = parse(question)
+    if (op or unsupported) and isinstance(session_ref, Mapping):
+        try:   # asked on Backing: "this exercise" is the one shown there (AMI M3, owner 2026-12-13)
+            from ami_backing_exercise import align_revision_target
+
+            align_revision_target(session_ref)
+        except Exception:
+            pass
     ver = cs.current_version(session_ref)
     if ver is None or not is_song_improv(ver.get("exercise")):
         return None
-    op, unsupported = parse(question)
     move = grow = None
     key_note = ""
     if unsupported == "make this line longer" or not op and not unsupported:
@@ -970,6 +982,50 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
                 summary = summary + "; " + inst_note[0].lower() + inst_note[1:]
             if key_note:
                 extra = {**extra, "_prov": {**dict(extra.get("_prov") or {}), "key_request": move.get("frame")}}
+        elif op == "m3":
+            from music_coach_ami import musical_revisions as _mr
+
+            want = _mr.parse(question) or {}
+            op = "m3_" + str(want.get("op"))
+            # A chord-tone EXERCISE (guide tones, roots and fifths, arpeggios) is systematic: "smoother" keeps its pattern's degrees on
+            # every note, and "use roots and fifths instead" re-patterns every note - neither turns it into a free line.
+            cte_pattern = _mr.exercise_pattern(parent)
+            if want.get("op") == "smoother" and cte_pattern:
+                from music_coach_ami.chord_tone_exercise import PATTERNS as _CTE_PATTERNS
+
+                degs = tuple(parent.provenance.get("exercise_degrees") or _CTE_PATTERNS.get(cte_pattern, (("3", "7"),))[0])
+                try:
+                    concert, summary, extra = _mr.op_exercise_smoother(parent, degs)
+                except Refused:
+                    if tuple(sorted(degs)) != ("3", "7"):
+                        raise
+                    # already as smooth as two guide tones per chord allow: the classic one-guide-tone-per-chord line
+                    concert, summary, extra = _mr.op_one_tone_per_chord(parent, degs)
+            elif want.get("op") == "smoother":
+                concert, summary, extra = _mr.op_smoother(parent)
+            elif want.get("op") == "chord_start":
+                concert, summary, extra = _mr.op_chord_start(parent, want["degree"])
+            elif want.get("op") == "chord_tones":
+                concert, summary, extra = _mr.op_chord_tones(parent, want.get("degrees"),
+                                                             every_note=bool(want.get("every_note")) or bool(cte_pattern))
+                if cte_pattern:   # the new version IS that exercise now, so a later "smoother" keeps ITS degrees
+                    degs = tuple(want.get("degrees") or ("R", "3", "5", "7"))
+                    new_pat = {("R", "5"): "root_fifth", ("5", "R"): "root_fifth", ("3", "7"): "guide_tones", ("7", "3"): "guide_tones",
+                               ("R",): "roots", ("3",): "thirds", ("R", "3", "5", "7"): "arpeggio"}.get(degs, cte_pattern)
+                    extra = {**extra, "_prov": {**dict(extra.get("_prov") or {}), "style": f"chord_tone_exercise:{new_pat}",
+                                                "exercise_degrees": list(degs)}}
+            elif want.get("op") == "scalar":
+                concert, summary, extra = _mr.op_scalar(parent, want.get("direction") or "")
+            elif want.get("op") == "outside":
+                concert, summary, extra = _mr.op_outside(parent)
+            else:
+                raise Refused("I could not tell which change you meant")
+        elif op == "easier":
+            from music_coach_ami import musical_revisions as _mr
+
+            concert, summary, extra = op_easier(parent)
+            concert = _mr.op_simplify_pitches(parent, list(concert))
+            summary += "; strong beats are on chord tones, chromatic notes are gone and the line was reconnected by step"
         else:
             concert, summary, extra = OPS["sixteenths" if op == "harder" else op](parent)
         child = _derive(parent, concert, op, summary, extra)
@@ -978,7 +1034,7 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
         reason = str(exc) if isinstance(exc, Refused) else "the result could not be verified"
         more = ([f"For a longer line over more of the song, ask for a new one - for example “Create a sixteen-bar improvisation over the "
                  f"{section}”."] if op == "extend" else [])
-        return _response(f"I can't make that change to this improvisation: {reason}. It is unchanged.",
+        return _response(f"I can't make that change to this {_clean(parent.provenance.get('object_type')) or 'improvisation'}: {reason}. It is unchanged.",
                          more + [f"What I can change on it now: {SUPPORTED_TEXT}."], next_action="Try another change, or undo / redo.",
                          diag={**base, "exercise_revision_failed": True, "exercise_revision_failure_reason": f"{type(exc).__name__}: {exc}"})
     cs.push_version(session_ref, child.to_dict(), tempo_bpm=tempo, abc=abc, sections=[abc], label=question, action=None, context=ver.get("context"))
@@ -986,7 +1042,10 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
     lead = {"harder": "**A harder version** — busier rhythm", "sixteenths": "**More sixteenth notes**",
             "start_third": "**Each phrase now starts on the third**", "new_notes": "**Same rhythm, new notes**",
             "descending": "**Descending version**", "easier": "**An easier version** — fewer, longer notes",
-            "chromatic": "**With chromatic approach notes**", "transpose": "**Transposed**", "extend": "**Longer phrase**"}[op]
+            "chromatic": "**With chromatic approach notes**", "transpose": "**Transposed**", "extend": "**Longer phrase**",
+            "m3_smoother": "**Smoother**", "m3_chord_start": "**Every chord starts on the note you asked for**",
+            "m3_chord_tones": "**Chord-tone version**", "m3_scalar": "**Scalar version**",
+            "m3_outside": "**With outside tension that resolves**"}[op]
     steps = [f"Changed: {summary}.", f"Kept: the section ({section}), " + ("the chord progression (moved with the line), " if op == "transpose"
                                                                           else "the chords, ") + "the bar lines" +
              ("" if op in ("sixteenths", "harder", "easier") else ", every note's rhythm") + "."
@@ -994,7 +1053,15 @@ def handle(question: str, session_ref: Any, ami_ctx: Any = None) -> Any:
              f"Version {h['cursor'] + 1} of {h['versions']} — say “undo” to go back exactly."]
     if key_note:
         steps.insert(1, key_note + ".")
+    try:   # AMI M3: asked on Backing while the exercise is shown there - it updates in place
+        from ami_backing_exercise import ACTIVE_KEY as _ACTIVE
+        from music_coach_context import resolve_coach_source_page as _page
+
+        if _page(session_ref) == "backing" and isinstance(session_ref.get(_ACTIVE), dict):
+            steps.insert(1, "Backing shows this version now - same song, section, loop, key and tempo; the backing is not restarted.")
+    except Exception:
+        pass
     diag = {**base, "generated_exercise_id": child.id, "generated_exercise": child.to_dict(), "last_exercise_stored": True,
             "version_index": h["cursor"] + 1, "version_count": h["versions"], "can_undo": h["can_undo"], "can_redo": h["can_redo"]}
-    return _response(f"{lead} — built from the improvisation over {section}.", steps, next_action="Undo, redo, or ask for another change.",
+    return _response(f"{lead} — built from the {_clean(parent.provenance.get('object_type')) or 'improvisation'} over {section}.", steps, next_action="Undo, redo, or ask for another change.",
                      abc=abc, sections=[abc], diag=diag)

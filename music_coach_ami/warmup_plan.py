@@ -531,6 +531,10 @@ def is_song_request(question: str) -> bool:
     warm = bool(_WARM.search(low)) or bool(re.match(r"^\s*(?:please\s+)?(?:can\s+you\s+|could\s+you\s+)?warm\s+(?:me|us|myself)\s+up\b", low))
     if re.search(r"\b(?:why|benefits?|how\s+(?:do|does|should)|what\s+(?:is|are))\b", low) and not re.search(r"\b(?:give|make|create|build|prepare|practice)\b", low):
         return False
+    # owner 2026-12-13 (M3 guide-tone decision): "an improvisation / a solo emphasising guide tones" is a lyrical line from the
+    # improvisation generator - only a warm-up wording makes it a warm-up
+    if not warm and not _PREPARE_FOR.search(low) and re.search(r"\bimprovis\w*\b|\bsolo\b", low):
+        return False
     guide, th7 = bool(_GUIDE.search(low)), bool(_THIRDS_SEVENTHS.search(low))
     scope = bool(_SONG_SCOPE.search(low))
     if warm and (_SONG_AWARE.search(low) or guide or th7 or _NAMED_OVER.search(q)):

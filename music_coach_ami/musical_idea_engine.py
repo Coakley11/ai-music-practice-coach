@@ -900,6 +900,63 @@ def chord_vocabulary_quality(chord: str) -> str:
         return ""
 
 
+def generate_chord_tone_exercise(
+    idea: MusicalIdeaRequest,
+    bar_slots: Sequence[str],
+    *,
+    notation_instrument: str,
+    reference_key: str,
+    pattern: str,
+) -> MusicalIdeaComposition:
+    """AMI M3: a systematic chord-tone EXERCISE (arpeggios / roots and fifths / guide tones) over the section's real bars."""
+    from music_coach_ami.chord_tone_exercise import generate as _cte_generate
+
+    profile = notation_profile_for_instrument(notation_instrument)
+    low, high, _prefer = generation_window(profile, instrument=notation_instrument, register=idea.register, object_type="pattern",
+                                           difficulty=idea.difficulty or idea.level)
+    c_low, c_high = lyrical_concert_window(notation_instrument, low, high)
+    bars = int(idea.bars or len(bar_slots) or 4)
+    timeline = expand_harmony_timeline(bar_slots, bars)
+    meter = idea.meter or "4/4"
+    line = _cte_generate(timeline, pattern=pattern, reference_key=_clean(reference_key) or "C", level=_level(idea), low=c_low,
+                         high=c_high, meter=meter)
+    events = _events_from_motion_line(line, role="exercise", articulation=idea.articulation)
+    return MusicalIdeaComposition(
+        events=tuple(events), reference_key=_clean(reference_key) or "C", meter=meter, bars=bars, object_type="exercise",
+        style=f"chord_tone_exercise:{pattern}", notation_profile=apply_register_override(profile, idea.register),
+        strategy=f"chord_tone_exercise:{pattern}", tonic=_clean(reference_key) or "C", tonality="", scale_spelling=(),
+        motif_meta={"melody_source": "none", "exercise_pattern": pattern, "output_bars": bars},
+    )
+
+
+_DENSE_STYLE = ("bebop", "be-bop", "sixteenth", "16th", "fast", "run", "burn", "shred")
+
+
+def lyrical_requested(idea: MusicalIdeaRequest, obj: str) -> bool:
+    """A singable line for improvisations, solos, melodies and phrases - unless the musician asked for a dense bebop/sixteenth line,
+    which stays on the eighth-note line generator."""
+    if str(obj or "").lower() not in {"improvisation", "solo", "melody", "phrase"}:
+        return False
+    words = f"{idea.style} {idea.rhythmic_character} {idea.practice_focus}".lower()
+    if any(w in words for w in _DENSE_STYLE) or str(idea.rhythm or "").lower() in {"sixteenth", "busy", "triplet"}:
+        return False
+    return True
+
+
+def lyrical_concert_window(notation_instrument: str, low: int, high: int) -> tuple[int, int]:
+    """The generation window (the instrument's written comfort window, kept inside its playable written range) in CONCERT pitch."""
+    from music_coach_ami import scale_pattern_harmony as sph
+
+    key = _clean(notation_instrument).lower()
+    offset = sph._OFFSETS.get(key)
+    lo, hi = sph.written_window(notation_instrument, int(low), int(high))
+    if hi - lo < 10:
+        lo, hi = int(low), int(high)
+    if offset is None:
+        return lo, hi
+    return lo - offset, hi - offset
+
+
 def generate_idea_over_chords(
     idea: MusicalIdeaRequest,
     chords: Sequence[str],
@@ -909,6 +966,7 @@ def generate_idea_over_chords(
     object_type: str = "phrase",
     song_title: str = "",
     song_style: str = "",
+    question: str = "",
 ) -> MusicalIdeaComposition:
     """Song-relative lick/phrase/riff over a resolved harmonic timeline."""
     obj = _clean(object_type) or _clean(idea.object_type) or "phrase"
@@ -942,6 +1000,32 @@ def generate_idea_over_chords(
     style = song_style or idea.style or ""
     seed = sum(ord(c) for c in f"{song_title}|{idea.section}|{notation_instrument}") % 7
     plan = build_section_phrase_plan(timeline, reference_key=ref)
+    if lyrical_requested(idea, obj) and meter in {"4/4", ""}:
+        # AMI M3 (owner 2026-12-13): an improvisation is a singable line - phrases with breaths, a developed motif, guide tones on
+        # the chord changes, mostly stepwise motion. Built in the instrument's concert window so the written part needs no folding.
+        from music_coach_ami.lyrical_line import generate_lyrical_line
+
+        from music_coach_ami.lyrical_line import style_for
+
+        c_low, c_high = lyrical_concert_window(notation_instrument, low, high)
+        # The musician's words pick the style; otherwise a ballad is lyrical and anything else swings (owner 2026-12-13, 2nd brief).
+        default_style = "lyrical" if ("ballad" in str(song_style).lower() or obj == "melody") else "swing"
+        line_style = style_for(f"{question} {idea.style} {idea.rhythmic_character}", default=default_style)
+        # "an improvisation emphasising guide tones" (owner 2026-12-13): still a lyrical line, its anchors on thirds and sevenths
+        guide = bool(re.search(r"\bguide[\s-]*tones?\b|\bthirds?\s+and\s+sevenths?\b", str(question or ""), re.I))
+        line = generate_lyrical_line(timeline, reference_key=ref, level=lvl, low=c_low, high=c_high, seed=seed, meter=meter,
+                                     style=line_style, guide_tones=guide)
+        apply_phrase_articulation(line, family=family, level=lvl, object_type=obj)
+        events = _events_from_motion_line(line, role=obj, articulation=idea.articulation)
+        return MusicalIdeaComposition(
+            events=tuple(events), reference_key=ref, meter=meter, bars=bars, object_type=obj, style=idea.style or f"song_{obj}",
+            notation_profile=apply_register_override(profile, idea.register),
+            strategy=f"{obj}_over_chords:{lvl}:phrase_plan:{line_style}",
+            tonic=ref, tonality="", scale_spelling=(),
+            motif_meta={"melody_source": "none", "line_style": line_style,
+                        "phrase_plan": {k: plan.get(k) for k in ("phrase_len", "cadence_bars", "melody_source", "harmonic_digest")},
+                        "song_title": song_title or "", "output_bars": bars},
+        )
     line = generate_horizontal_line(
         timeline,
         reference_key=ref,
