@@ -266,6 +266,10 @@ def build(song_plan: Any, chord_list: Sequence[dict], cycle_len: int, *, style: 
     fam = sa.style_family(style)
     total = len(places)
     walking = bool(upright)
+    # A song's form develops (a two-feel first chorus before the walk, a thinner first verse) only when the take HAS
+    # a form to develop into: a practice loop of one section (a ii-V, one 12-bar chorus, looped) plays its full line
+    # from the first bar (2026-12-09: a looped jazz ii-V never walked; a one-chorus blues lost beat 3 throughout).
+    has_form = len(keys) >= 3
     grid_bass = style not in ("Funk groove", "Bossa nova", "Samba", "Latin jazz") and not walking
     first_tune = next((k for k in keys if acc_roles[k] not in (sa.INTRO,)), None)
     out: list[SectionBar] = []
@@ -308,18 +312,18 @@ def build(song_plan: Any, chord_list: Sequence[dict], cycle_len: int, *, style: 
         # Bass: develops through the song.
         bass, bass_density, push, thin = "", 1.0, False, False
         if walking:
-            if k == first_tune and rep == 0 and role in (sa.VERSE, HEAD, sa.NEUTRAL):
+            if has_form and k == first_tune and rep == 0 and role in (sa.VERSE, HEAD, sa.NEUTRAL):
                 bass = "half"  # the tune's first section in two; the walk starts after it
             elif role == sa.INTRO:
                 bass = "half"
         elif grid_bass:
-            if role == sa.VERSE and rep == 0:
+            if role == sa.VERSE and rep == 0 and has_form:
                 thin = True
             elif role in (sa.CHORUS, sa.REFRAIN, OUT) and (rep >= 1 or is_final) and style != "Ballad":
                 push = p.bar % 2 == 1
             elif role == sa.BRIDGE and int(sp.bass_variation) == 2:
                 bass = "half"
-            if style == "Ballad" and role == sa.VERSE and rep == 0:
+            if style == "Ballad" and role == sa.VERSE and rep == 0 and has_form:
                 bass, thin = "roots", False
         else:
             bass_density = {sa.VERSE: 0.92 if rep == 0 else 1.0, sa.CHORUS: 1.08, sa.REFRAIN: 1.05, OUT: 1.06,

@@ -157,8 +157,12 @@ def test_sections_are_audibly_different(style) -> None:
     assert statistics.median(e[2] for e in _in(log, "comp", (0, 2))) > 1.5   # held chords, not stabs
     # Chorus: fuller chords than the verse; the final chorus adds a held layer.
     if pianist_on():
-        # The pianist's chords change size all the time; a chorus is fuller by playing more, the last one most.
-        assert len(_in(log, "comp", chorus)) > len(_in(log, "comp", verse))
+        # A chorus is fuller than the verse as a BAND (user 2026-12-09: not necessarily more piano chords -- the
+        # section plan may break a verse's chords into quiet arpeggios, many single notes, under block chords in the
+        # chorus): the whole band is louder and the piano's chords are at least as big on average.
+        v_comp, c_comp = _in(log, "comp", verse), _in(log, "comp", chorus)
+        assert _rms_db(audio, sr, chorus) > _rms_db(audio, sr, verse)
+        assert sum(e[3] for e in c_comp) / len(c_comp) >= sum(e[3] for e in v_comp) / len(v_comp)
     else:
         assert max(e[3] for e in _in(log, "comp", chorus)) > max(e[3] for e in _in(log, "comp", verse))
     assert len(_in(log, "comp", final)) > len(_in(log, "comp", chorus))
@@ -208,7 +212,10 @@ def test_jazz_and_bossa_keep_their_pocket() -> None:
         old, _a, _s = _render(style, _events(form), textures=False)
         rhythm = lambda lg: [(round(e[1], 4), e[3]) for e in lg if e[0] in ("bass", "kick", "snare")]  # noqa: E731
         assert rhythm(log) == rhythm(old)  # same bass line and kit, bar for bar
-        assert abs(_rms_db(audio, sr, (4, 8)) - _rms_db(audio, sr, (0, 4))) < 3.5
+        # The chorus may lift a little (user 2026-12-09: natural section dynamics are wanted, never flattened to a
+        # number), but jazz and bossa stay restrained: never quieter than the verse, at most about 5 dB above it.
+        lift = _rms_db(audio, sr, (4, 8)) - _rms_db(audio, sr, (0, 4))
+        assert -0.5 <= lift <= 5.0, (style, lift)
 
 
 def test_add_top_voice() -> None:

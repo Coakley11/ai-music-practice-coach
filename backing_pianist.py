@@ -48,6 +48,8 @@ _DEFAULT_REGISTER = (48, 76, 81)
 # Where the left hand's bass notes may go. The ballad pianist carries the low end himself.
 LEFT_HAND = {"Ballad": (36, 50), "Jewish ballad": (36, 50), "Pop groove": (43, 55), "Pop": (43, 55), "Blues groove": (45, 55)}
 _DEFAULT_LEFT_HAND = (48, 55)
+# Styles whose fills keep to the chord and its colours (no chromatic passing notes): see Pianist._figure.
+_DIATONIC_FIGURE_STYLES = frozenset({"Pop groove", "Ballad", "Rock groove"})
 # Below these notes, an interval this small turns to mud (the arranger's low-interval limits).
 LOW_INTERVAL_LIMITS = {1: 58, 2: 55, 3: 50, 4: 47, 5: 45, 6: 45, 7: 36}
 GUITAR_FLOOR = 60  # the guitar has the middle: the piano answers above it
@@ -449,7 +451,11 @@ class Pianist:
         self.recent.append(self.idea)
         self.arc = 0.92 + 0.16 * _roll(self.seed, "sarc", key, v)
         step = _roll(self.seed, "sreg", key, v)
-        self.register = (-2 if step < 0.28 else 2 if step > 0.72 else 0) + (2 if role_full else 0) + int(comp.register)
+        target = (-2 if step < 0.28 else 2 if step > 0.72 else 0) + (2 if role_full else 0) + int(comp.register)
+        prev = getattr(self, "_sec_register", None)
+        # The hand travels: at most 2 semitones from the last phrase's place (no jump between two chords).
+        self.register = target if prev is None else max(prev - 2, min(prev + 2, target))
+        self._sec_register = self.register
 
     def _vary(self, cells: list, tag, *, answer_ok: bool = True) -> list:
         """A person does not play one bar twice: sometimes a contrasting bar, a hit moved by an eighth, an answer.
@@ -609,6 +615,21 @@ class Pianist:
             if i < len(line) - 1 and i % 2 == 0 and m % 12 not in chord_tones:
                 m = min((m + d for d in (-2, -1, 1, 2) if (m + d) % 12 in chord_tones), key=lambda x: abs(x - m), default=m)
             out.append(Hit(start + i * step, step * 0.95, (m,), 0.58 + 0.05 * i, "figure", passing=m % 12 not in (h.allowed | set(goal_pcs))))
+        if self.style in _DIATONIC_FIGURE_STYLES:
+            # Pop / Ballad / Rock comping keeps to the chord and its colours (a chromatic passing note -- the b5 over a
+            # dominant -- is idiomatic in jazz, blues, funk and Latin, not here). Each such note moves to the nearest
+            # allowed note in the line's direction; a note that would repeat its neighbour is left out (2026-12-09).
+            ok = chord_tones | set(goal_pcs) | {(h.root + 2) % 12}  # chord tones, the 9th, the next chord
+            kept: list[Hit] = []
+            for hit in out:
+                m = hit.notes[0]
+                if m % 12 not in ok:
+                    steps = (-1, -2, 1, 2) if direction < 0 else (1, 2, -1, -2)
+                    m = next((m + d for d in steps if (m + d) % 12 in ok), m)
+                if kept and kept[-1].notes[0] == m:
+                    continue
+                kept.append(replace(hit, notes=(m,), passing=False))
+            out = kept
         return out
 
     def _turnaround(self, h: Harmony) -> list[Hit]:
