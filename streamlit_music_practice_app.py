@@ -18012,6 +18012,12 @@ try:
     try:
         from backing_context import get_backing_context
 
+        if str(st.session_state.get("studio_page") or "").strip().lower() == "multitrack":
+            # An open Multitrack project keeps its own song; a stale song workflow blob must not move the active Composition's key.
+            from songs.music_source import composition_song_is_active as _comp_active_mt
+
+            if _comp_active_mt(st.session_state):
+                _skip_prime_sidebar_identity = True
         if str(st.session_state.get("studio_page") or "").strip().lower() == "backing":
             _prime_ctx = get_backing_context(st.session_state)
             _prime_src = str(getattr(_prime_ctx, "source", "") or "") if _prime_ctx is not None else ""

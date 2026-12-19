@@ -145,9 +145,21 @@ def song_practice_storage_id(session: dict[str, Any]) -> tuple[str, str]:
         from studio_page_state import resolve_improv_song_source
 
         if str(resolve_improv_song_source(session) or "") == "Custom progression":
-            custom = str(
-                session.get("custom_progression_id") or session.get("cpl_active_id") or ""
-            ).strip()
+            custom = ""
+            try:
+                # The ACTIVE Custom song decides which workflow blob belongs to the song; ``custom_progression_id`` can still name
+                # the song that was active before the last Set as Active.
+                from songs.music_source import active_custom_progression
+
+                _act = active_custom_progression(session)
+                if isinstance(_act, dict):
+                    custom = str(_act.get("id") or "").strip()
+            except Exception:
+                custom = ""
+            if not custom:
+                custom = str(
+                    session.get("custom_progression_id") or session.get("cpl_active_id") or ""
+                ).strip()
             if not custom:
                 try:
                     from custom_progression_lab import CPL_ACTIVE_KEY
