@@ -88,7 +88,7 @@ ACTIVE_SONG_ACTIVATION_EPOCH_KEY = "_active_song_activation_epoch"
 # Composition editing: a composition shown there is not (yet) the Global Active song. The Custom editor and Creative are NOT
 # skipped any more: the Custom editor's song is kept apart from the active one (``active_custom_progression``), so an explicit
 # Set as Active is recognised at once, whatever page comes next (owner 2026-12-17).
-_ACTIVATION_SKIP_PAGES: frozenset[str] = frozenset({"composer"})
+_ACTIVATION_SKIP_PAGES: frozenset[str] = frozenset()
 
 
 def note_active_song_activation(session: dict[str, Any]) -> bool:

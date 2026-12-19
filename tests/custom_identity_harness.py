@@ -480,6 +480,7 @@ class Driver:
     def set_active(self) -> None:
         self.click(lambda b: str(b.key).startswith("cpl_") and "Set as Active Song" in b.label, "Custom: Set as Active Song")
         self.active = self.editor
+        self.blocked = ""  # the active song changed on purpose: the earlier "already active" row is no longer the expectation
 
     def save(self) -> None:
         self.click(lambda b: str(b.key).startswith("cpl_save_prog"), "Save to library")
@@ -503,6 +504,7 @@ class Driver:
         elif self.ss("active_catalog_pick_key") != spec("D")["pick"]:
             raise Harness("no Set as Active Song on the composition page")
         self.active = "D"
+        self.blocked = ""
 
     def practice_key(self, key: str) -> None:
         """The sidebar Practice / Concert Key."""
