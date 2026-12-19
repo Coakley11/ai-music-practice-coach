@@ -6211,6 +6211,19 @@ def restore_custom_song_backing(
     st_like: Any | None = None,
     preserve_practice_key: bool = False,
 ) -> BackingContext:
+    """Clear Creative/catalog override and restore active custom progression backing (the ACTIVE song, not the editor's)."""
+    from songs.music_source import active_song_in_editor_slot
+
+    with active_song_in_editor_slot(session):
+        return _restore_custom_song_backing(session, st_like=st_like, preserve_practice_key=preserve_practice_key)
+
+
+def _restore_custom_song_backing(
+    session: dict[str, Any],
+    *,
+    st_like: Any | None = None,
+    preserve_practice_key: bool = False,
+) -> BackingContext:
     """Clear Creative/catalog override and restore active custom progression backing."""
     try:
         from mission_pk_reclaim_trace import note_mission_pk_reclaim

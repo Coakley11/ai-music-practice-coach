@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 from typing import Any, Callable
 
@@ -5586,6 +5587,29 @@ def active_custom_progression(session_state: dict[str, Any], cpl_active_key: str
     return snap
 
 
+@contextlib.contextmanager
+def active_song_in_editor_slot(session_state: dict[str, Any], cpl_active_key: str = "cpl_active_progression"):
+    """While the body runs, the ACTIVE Custom song sits in the editor slot; afterwards the editor's own song is put back.
+
+    The routines that re-establish the active Custom song for Backing (restore / ensure) read and write the editor draft. When the
+    editor holds a different saved song (Load selected, owner 2026-12-17) they must work on the active song and leave the editor
+    alone: loading a song is never activating it. Without a copy, or when the editor holds the active song, nothing is swapped.
+    """
+    editor = session_state.get(cpl_active_key)
+    active = active_custom_progression(session_state, cpl_active_key)
+    if active is editor or not isinstance(active, dict) or not active:
+        yield
+        return
+    session_state[cpl_active_key] = active
+    try:
+        yield
+    finally:
+        if editor is None:
+            session_state.pop(cpl_active_key, None)
+        else:
+            session_state[cpl_active_key] = editor
+
+
 def custom_pick_key_for(active: dict[str, Any]) -> str:
     """Stable session pick_key for a custom progression (not a catalog pk:: id)."""
     title = str(active.get("name") or "My Progression").strip() or "My Progression"
@@ -7848,6 +7872,18 @@ def activate_catalog_pick_for_backing(
 
 
 def ensure_custom_progression_for_backing(
+    session_state: dict[str, Any],
+    *,
+    promote_to_global_active: bool = True,
+) -> str:
+    """Ensure CPL active progression exists for Custom Backing (the ACTIVE song, never the one only loaded in the editor)."""
+    if not promote_to_global_active:
+        return _ensure_custom_progression_for_backing(session_state, promote_to_global_active=False)
+    with active_song_in_editor_slot(session_state):
+        return _ensure_custom_progression_for_backing(session_state, promote_to_global_active=True)
+
+
+def _ensure_custom_progression_for_backing(
     session_state: dict[str, Any],
     *,
     promote_to_global_active: bool = True,
