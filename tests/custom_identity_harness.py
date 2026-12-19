@@ -199,7 +199,10 @@ def _swap(mod: Any, name: str, make: Any) -> None:
             pass
 
 
-def _wav() -> bytes:
+RENDERS: dict[str, dict] = {}   # sha1 of a stand-in take -> what was rendered into it (a Play that reuses a take is measured by it)
+
+
+def _wav(tag: int = 0) -> bytes:
     import wave
 
     b = io.BytesIO()
@@ -207,7 +210,7 @@ def _wav() -> bytes:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(8000)
-        w.writeframes(b"\0\0" * 8000)
+        w.writeframes(b"\0\0" * (8000 + tag))
     return b.getvalue()
 
 
@@ -254,9 +257,12 @@ def install_recorders() -> None:
     def rec_audio(orig: Any) -> Any:
         def generate_backing_track(events: Any, *a: Any, **k: Any) -> bytes:
             chords = flat({"x": [_chord_of(e) for e in (events or [])]})
-            REC["audio"].append({"chords": chords[:16], "who": who(chords), "title": k.get("song_title"),
-                                 "bpm": k.get("bpm"), "style": k.get("style"), "raw": "" if who(chords) else str(events)[:200]})
-            return _wav()
+            rec = {"chords": chords[:16], "who": who(chords), "title": k.get("song_title"),
+                   "bpm": k.get("bpm"), "style": k.get("style"), "raw": "" if who(chords) else str(events)[:200]}
+            REC["audio"].append(rec)
+            wav = _wav(len(RENDERS) + 1)
+            RENDERS[hashlib.sha1(wav).hexdigest()] = rec
+            return wav
         return generate_backing_track
 
     def rec_cache(orig: Any) -> Any:
@@ -744,6 +750,18 @@ class Driver:
         doc = self.ss("composer_active_document") or {}
         sess = self.session_copy()
         melody, audio = [dict(m) for m in REC["melody"][-2:]], [dict(a) for a in REC["audio"]]
+        if not audio and label.startswith("play"):
+            # A Play that is served by the take already built for this song renders nothing new: measure that take (what it was
+            # rendered from), so a wrong song's take is still caught by the AUDIO checks.
+            take = self.ss("_last_backing_wav")
+            if not take and self.ss("_last_backing_wav_path"):
+                try:
+                    take = Path(str(self.ss("_last_backing_wav_path"))).read_bytes()
+                except OSError:
+                    take = b""
+            used = RENDERS.get(hashlib.sha1(bytes(take)).hexdigest()) if take else None
+            if used:
+                audio = [dict(used, reused=True)]
         coach = dict(REC["coach"][-1]) if REC["coach"] else {}
         chart = dict(REC["chart"][-1]) if REC["chart"] else None
         if not coach:
