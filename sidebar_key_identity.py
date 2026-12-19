@@ -47,7 +47,7 @@ def _live_key_is_foreign_to_custom_owner(session: dict[str, Any], live: str) -> 
         return False
     try:
         pick = str(
-            custom_pick_key_for(ensure_original_structure(session.get(CPL_ACTIVE_KEY) or {})) or ""
+            custom_pick_key_for(ensure_original_structure(_acs(session, CPL_ACTIVE_KEY) or {})) or ""
         ).strip()
     except Exception:
         pick = ""
@@ -107,7 +107,7 @@ def _owning_source_practice_token(session: dict[str, Any]) -> str:
             from custom_progression_lab import CPL_ACTIVE_KEY, ensure_original_structure
             from songs.music_source import custom_pick_key_for
 
-            active = ensure_original_structure(session.get(CPL_ACTIVE_KEY) or {})
+            active = ensure_original_structure(_acs(session, CPL_ACTIVE_KEY) or {})
             pick = str(custom_pick_key_for(active) or "").strip()
             home = str(resolve_custom_saved_original_key(session, active) or "").strip()
             if not pick:
@@ -278,7 +278,7 @@ def resolve_sidebar_key_identity(session: dict[str, Any]) -> SidebarKeyIdentity:
                 from songs.music_source import custom_pick_key_for
                 from songs.practice_key_state import get_practice_concert_key
 
-                active = ensure_original_structure(session.get(CPL_ACTIVE_KEY) or {})
+                active = ensure_original_structure(_acs(session, CPL_ACTIVE_KEY) or {})
                 generic = {"", "My Progression", "My progression", "Custom", "Custom Progression"}
                 snap = resolve_last_custom_snapshot(session)
                 if str(active.get("name") or "").strip() in generic and snap is not None:
@@ -617,3 +617,13 @@ def prime_sidebar_practice_key_from_identity(session: dict[str, Any], st: Any | 
 
 
 __all__ = ["SidebarKeyIdentity", "prime_sidebar_practice_key_from_identity", "resolve_sidebar_key_identity"]
+
+
+def _acs(session, key="cpl_active_progression"):
+    """The ACTIVE Custom song (not the one only loaded in the Custom editor)."""
+    try:
+        from songs.music_source import active_custom_progression
+
+        return active_custom_progression(session, key)
+    except Exception:
+        return session.get(key)

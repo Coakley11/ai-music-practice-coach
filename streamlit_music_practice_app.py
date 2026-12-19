@@ -392,6 +392,7 @@ from songs.key_state import (
     spill_backing_wav_to_disk,
     sync_display_key_before_widget,
 )
+from songs.music_source import active_custom_progression as _active_custom_progression
 from songs.music_source import (
     ACTIVE_MUSIC_SOURCE_KEY,
     LAST_CATALOG_STATE_KEY,
@@ -9269,8 +9270,8 @@ def _ensure_song_bpm_defaults(song_title: str, song_data: dict | None = None) ->
         is_custom=is_custom_progression(st.session_state),
         song_title=song_title,
         song_artist=str((song_data or {}).get("artist", "")),
-        custom_name=str((st.session_state.get(CPL_ACTIVE_KEY) or {}).get("name", "")),
-        custom_revision=str((st.session_state.get(CPL_ACTIVE_KEY) or {}).get("id", "")),
+        custom_name=str((_active_custom_progression(st.session_state, CPL_ACTIVE_KEY) or {}).get("name", "")),
+        custom_revision=str((_active_custom_progression(st.session_state, CPL_ACTIVE_KEY) or {}).get("id", "")),
     )
     return sync_backing_bpm_before_widget(
         st,
@@ -12761,7 +12762,7 @@ def _songs_art_style(rec: Any, source_label: str, catalog_style: str) -> str:
             if not pick.startswith("custom::"):
                 from songs.music_source import custom_pick_key_for
 
-                active = st.session_state.get(CPL_ACTIVE_KEY)
+                active = _active_custom_progression(st.session_state, CPL_ACTIVE_KEY)
                 pick = custom_pick_key_for(active) if isinstance(active, dict) else ""
             return song_style_for_card("custom", session=st.session_state, pick_key=pick)
         if not pick:
@@ -13024,7 +13025,7 @@ def _render_active_song_card(
             details["visual_gradient"] = "linear-gradient(145deg,#10b981,#059669)"
             _art_source_cls = " source-custom"
             _card_source_cls = " source-custom"
-            _cpl_struct = ensure_original_structure(st.session_state.get(CPL_ACTIVE_KEY) or {})
+            _cpl_struct = ensure_original_structure(_active_custom_progression(st.session_state, CPL_ACTIVE_KEY) or {})
             _cpl_style = _cpl_struct.get("progression_style")
             if _cpl_style:
                 _style_label = str(_cpl_style)
@@ -17521,12 +17522,12 @@ def _active_song_artist_label() -> str:
         if composition_song_is_active(st.session_state) or is_composition_song(st.session_state):
             return "Composition"
         if custom_progression_is_active(st.session_state) or is_custom_progression(st.session_state):
-            cpl = ensure_original_structure(st.session_state.get(CPL_ACTIVE_KEY) or {})
+            cpl = ensure_original_structure(_active_custom_progression(st.session_state, CPL_ACTIVE_KEY) or {})
             return str(cpl.get("artist") or "").strip()
     except Exception:
         pass
     if is_custom_progression(st.session_state):
-        cpl = ensure_original_structure(st.session_state.get(CPL_ACTIVE_KEY) or {})
+        cpl = ensure_original_structure(_active_custom_progression(st.session_state, CPL_ACTIVE_KEY) or {})
         return str(cpl.get("artist") or "").strip()
     return str((song_data or {}).get("artist") or "").strip()
 
@@ -17571,7 +17572,7 @@ _working_sidebar = st.sidebar.container(key="music_working_sidebar")
 _working_st = SidebarTarget(st, _working_sidebar)
 
 sidebar_section("Active Song", icon=FEATURE_ICONS["songs"], tone="source", target=_working_sidebar)
-_cpl_for_banner = ensure_original_structure(st.session_state.get(CPL_ACTIVE_KEY) or {})
+_cpl_for_banner = ensure_original_structure(_active_custom_progression(st.session_state, CPL_ACTIVE_KEY) or {})
 _custom_banner_name = str(_cpl_for_banner.get("name") or "Custom Progression")
 try:
     from creative_source_ownership_contract import resolve_custom_song_display_title
@@ -20579,11 +20580,11 @@ _chart_bundle_sig = (
         if str(_chart_bundle_effective_pk or "").startswith("composition::")
         else ("custom" if cpl_session_is_active(st.session_state) else "catalog")
     ),
-    str((st.session_state.get(CPL_ACTIVE_KEY) or {}).get("id", ""))
+    str((_active_custom_progression(st.session_state, CPL_ACTIVE_KEY) or {}).get("id", ""))
     if cpl_session_is_active(st.session_state)
     else "",
-    str((st.session_state.get(CPL_ACTIVE_KEY) or {}).get("original_key_center", "")),
-    str((st.session_state.get(CPL_ACTIVE_KEY) or {}).get("progression_style", "")),
+    str((_active_custom_progression(st.session_state, CPL_ACTIVE_KEY) or {}).get("original_key_center", "")),
+    str((_active_custom_progression(st.session_state, CPL_ACTIVE_KEY) or {}).get("progression_style", "")),
     str((st.session_state.get("composer_active_document") or {}).get("id", "")),
     str(
         ((st.session_state.get("composer_active_document") or {}).get("global") or {}).get(

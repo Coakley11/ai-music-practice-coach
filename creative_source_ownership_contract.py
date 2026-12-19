@@ -128,7 +128,7 @@ def resolve_custom_saved_original_key(
         try:
             from custom_progression_lab import CPL_ACTIVE_KEY, ensure_original_structure
 
-            live = ensure_original_structure(ss.get(CPL_ACTIVE_KEY) or {})
+            live = ensure_original_structure(_acs(ss, CPL_ACTIVE_KEY) or {})
         except Exception:
             live = {}
     live_title = str((live or {}).get("name") or "").strip()
@@ -459,7 +459,7 @@ def _snapshot_from_custom(session: dict[str, Any], *, owner: str) -> CreativeSou
         from songs.music_source import custom_original_key, custom_pick_key_for
     except ImportError:
         return None
-    active = ensure_original_structure(session.get(CPL_ACTIVE_KEY) or default_active_progression())
+    active = ensure_original_structure(_acs(session, CPL_ACTIVE_KEY) or default_active_progression())
     pick = custom_pick_key_for(active)
     home = str(
         custom_original_key(active) or active.get("original_key_center") or "C"
@@ -507,3 +507,13 @@ def _flatten_chords(sections: dict[str, list[str]]) -> tuple[str, ...]:
     for chs in sections.values():
         out.extend(chs)
     return tuple(out)
+
+
+def _acs(session, key="cpl_active_progression"):
+    """The ACTIVE Custom song (not the one only loaded in the Custom editor)."""
+    try:
+        from songs.music_source import active_custom_progression
+
+        return active_custom_progression(session, key)
+    except Exception:
+        return session.get(key)
