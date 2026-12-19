@@ -6437,6 +6437,25 @@ def commit_custom_active_song(
         force_reset=True,
     )
     session["original_key"] = home_key
+    try:
+        # A Creative workflow saved for this song under another Practice Key (made while a different song's key was still
+        # live) must not bring that key back when Creative opens; it is rebuilt from the key set here.
+        from music_theory import normalize_root, split_key_center
+        from music_workflow_state_store import blob_storage_key, get_music_workflow_state_store
+
+        _blobs = (get_music_workflow_state_store(session) or {}).get("blobs")
+        _bk = blob_storage_key("song_based_improvisation", f"custom|{active.get('id') or ''}")
+        _raw = _blobs.get(_bk) if isinstance(_blobs, dict) else None
+        if isinstance(_raw, dict):
+            _keys = _raw.get("keys") if isinstance(_raw.get("keys"), dict) else {}
+            _t, _m = split_key_center(str(practice_key or ""))
+            _same = normalize_root(str(_keys.get("practice_tonic") or "")) == normalize_root(_t or "") and (
+                str(_keys.get("practice_mode") or "major").lower() == str(_m or "major").lower()
+            )
+            if not _same:
+                _blobs.pop(_bk, None)
+    except Exception:
+        pass
     note_active_source_change(st, invalidate_backing=invalidate_backing)
 
     session[SELECTED_SONG_STATE_KEY] = selected
