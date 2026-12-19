@@ -93,7 +93,7 @@ def catalog_pick(token: str) -> str:
 SONGS = {
     "B": custom_song("custom_bravo", "Song Bravo", "Eb", 135, "Jazz",
                      {"Verse": ["Ebmaj7", "Cm7", "Fm7", "Bb7", "Gm7", "C7b9"]}),
-    "C": custom_song("custom_charlie", "Song Charlie", "G", 90, "Ballad", {"Verse": ["G", "Bm", "C", "D", "Em", "A7"]}),
+    "C": custom_song("custom_charlie", "Song Charlie", "G", 90, "Blues", {"Verse": ["G", "Bm", "C", "D", "Em", "A7"]}),
     "BL": custom_song("custom_mblues", "Minor Loop", "Fm", 100, "Blues", {"Verse": [
         "Fm", "Fm6", ("Db7:3|G7:1", 1), "C7", "Fm", "Bbm7", "Bbm6", "Fm7", "C7#9", "Fm"]}),
     "TF": custom_song("custom_cadence", "Cadence Study", "C", 120, "Jazz", {"Verse": ["Dm7", "G7b5", "Cmaj7"]}),
@@ -122,7 +122,7 @@ def spec(token: str) -> dict[str, Any]:
     s = SONGS[token]
     return {"token": token, "kind": "custom", "pick": "custom::" + s["id"], "title": s["name"],
             "key": s["original_key_center"], "chords": flat(s["original_sections"]), "bpm": s["bpm"], "name": s["name"],
-            "groove": {"B": "Jazz swing", "C": "Ballad"}.get(token, "")}
+            "groove": {"B": "Jazz swing", "C": "Blues groove"}.get(token, "")}
 
 
 # --- harmony fingerprints ---------------------------------------------------------------------------------------------
