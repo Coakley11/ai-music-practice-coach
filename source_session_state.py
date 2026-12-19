@@ -6,6 +6,8 @@ Global catalog/custom ownership changes happen on explicit Practice/Backing hand
 
 from __future__ import annotations
 
+from active_custom_slot import on_active_custom_song
+
 from typing import Any
 
 SBI_PREVIEW_SOURCE_KEY = "sbi_preview_source"
@@ -3584,6 +3586,7 @@ def custom_sbi_owns_sidebar_practice_key(session: dict[str, Any]) -> bool:
     return False
 
 
+@on_active_custom_song(1)
 def prepare_sbi_custom_sidebar_display_key(st: Any, session: dict[str, Any]) -> list[str]:
     """Creative SBI → Custom progression: sidebar PK uses Trial/Custom sticky + home mode.
 

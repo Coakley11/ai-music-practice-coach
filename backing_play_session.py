@@ -22,6 +22,8 @@ BPM / style / meter / sections. Changing an override never changes source identi
 
 from __future__ import annotations
 
+from active_custom_slot import on_active_custom_song
+
 import copy
 import uuid
 from typing import Any
@@ -251,6 +253,7 @@ def _catalog_song_meter_from_session(session: dict[str, Any], *, fallback: str =
         return fallback
 
 
+@on_active_custom_song()
 def _custom_song_meter_from_session(session: dict[str, Any], *, fallback: str = "4/4") -> str:
     """Time signature of the active Custom song document, else ``fallback``."""
     try:
@@ -522,6 +525,7 @@ def _source_init_bpm(session: dict[str, Any], ps: dict[str, Any] | None = None) 
     return 0
 
 
+@on_active_custom_song()
 def _custom_document_source_bpm(session: dict[str, Any], ctx: Any | None = None) -> int:
     """Custom song document BPM (never Current play-session tempo)."""
     pick = ""

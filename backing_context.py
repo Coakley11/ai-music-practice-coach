@@ -6,6 +6,8 @@ validate, invalidate, and signature helpers only — no page wiring yet.
 
 from __future__ import annotations
 
+from active_custom_slot import on_active_custom_song
+
 import copy
 import hashlib
 import json
@@ -2625,6 +2627,7 @@ def build_mission_context(session: dict[str, Any]) -> BackingContext:
     )
 
 
+@on_active_custom_song()
 def _custom_progression_sections_at_concert_key(
     session: dict[str, Any],
     *,
@@ -2695,6 +2698,7 @@ def _custom_progression_sections_at_concert_key(
     return sections, progression
 
 
+@on_active_custom_song()
 def build_custom_progression_context(session: dict[str, Any]) -> BackingContext:
     try:
         from custom_progression_lab import (
@@ -2986,6 +2990,7 @@ def build_composition_song_context(
     )
 
 
+@on_active_custom_song()
 def is_backing_context_valid(session: dict[str, Any], ctx: BackingContext | None = None) -> bool:
     ctx = ctx or get_backing_context(session)
     if ctx is None:
@@ -4031,6 +4036,7 @@ def creative_backing_card_context(session: dict[str, Any]) -> BackingContext | N
     return active_creative_backing_context(session)
 
 
+@on_active_custom_song()
 def owned_backing_chart_identity(
     session: dict[str, Any] | None,
     ctx: BackingContext | None = None,
