@@ -242,17 +242,7 @@ def restore_workflow_blob_to_session(session: dict[str, Any], blob: WorkflowStat
             session["improv_song_concert_sections"] = projected_sections
         if blob.song_id:
             record_legacy_field_read(session, "active_catalog_pick_key", adapter="restore")
-        # A blob kept for ANOTHER song must not set this song's Practice Key (e.g. the song that was active before an explicit
-        # Set as Active): its key belongs to that song's own record.
-        _other_song = False
-        try:
-            from music_workflow_song_practice import song_practice_storage_id
-
-            _live_song_id = str(song_practice_storage_id(session)[1] or "").strip()
-            _other_song = bool(blob.song_id and _live_song_id and str(blob.song_id).strip() != _live_song_id)
-        except Exception:
-            _other_song = False
-        if not (owner == "mission_jam" and skip_parent_practice_key) and not _other_song:
+        if not (owner == "mission_jam" and skip_parent_practice_key):
             try:
                 from creative_key_sync import apply_creative_concert_key
 

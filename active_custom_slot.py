@@ -17,6 +17,7 @@ def on_active_custom_song(session_arg: int = 0) -> Callable[[Callable[..., Any]]
         @functools.wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             session = args[session_arg] if len(args) > session_arg else kwargs.get("session")
+            session = getattr(session, "session_state", session)  # a Streamlit module / app object carries it
             if session is None or not hasattr(session, "get"):
                 return fn(*args, **kwargs)
             try:

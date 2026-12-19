@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from active_custom_slot import on_active_custom_song
+
 import copy
 
 from typing import Any
@@ -590,6 +592,7 @@ def _restored_custom_song_bpm(session: Any, pick_key: str, active: dict[str, Any
         return 100
 
 
+@on_active_custom_song(0)
 def apply_saved_custom_pick_key_context(
     st: Any,
     pick_key: str,
@@ -700,6 +703,9 @@ def apply_saved_custom_pick_key_context(
         return False
 
     st.session_state[CPL_ACTIVE_KEY] = active
+    # This makes the pick the ACTIVE Custom song: the active-song copy follows (the editor, if it holds another song, is put back
+    # by the decorator).
+    st.session_state["_active_custom_song_snapshot"] = copy.deepcopy(active)
     set_custom_source(st.session_state)
     selected = custom_selected_song_record(active)
     st.session_state[SELECTED_SONG_STATE_KEY] = selected
