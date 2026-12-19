@@ -342,7 +342,8 @@ WATCH_KEYS = ("cpl_active_progression", "selected_song", "active_catalog_pick_ke
               "concert_key", "original_key", "active_music_source", "explicit_music_source_choice", "song",
               "_last_custom_song_state", "cpl_saved_progressions", "_active_song_activation_identity",
               "_active_song_activation_epoch", "composer_active_document", "backing_track_bpm", "bpm",
-              "backing_groove_style", "cpl_original_key", "cpl_title_input")
+              "backing_groove_style", "cpl_original_key", "cpl_title_input", "cpl_style_early", "cpl_progression_style",
+              "_cpl_reseed_widgets_from_active", "_cpl_widget_owner_id")
 
 
 class Harness(AssertionError):
