@@ -430,6 +430,29 @@ def activate_workflow(session: dict[str, Any], request: ActivateWorkflowRequest)
     else:
         trace["incoming_blob_explicit"] = True
 
+    if (
+        target_owner == "song_based_improvisation"
+        and str(target_sid or "").startswith("custom|")
+        and request.incoming_blob is None
+    ):
+        try:
+            # The active Custom song's Practice Key is the live one. A saved Creative workflow for the song can carry the key of a
+            # song that was active when it was saved; opening Creative must not turn that back into the Practice Key.
+            from music_theory import normalize_root, split_key_center
+            from music_workflow_compatibility import _tonic_mode_from_token
+
+            live_key = str(session.get("display_key") or session.get("concert_key") or "").strip()
+            if live_key:
+                lt, lm = split_key_center(live_key)
+                bt = str(target_blob.keys.practice_tonic or "")
+                bm = str(target_blob.keys.practice_mode or "major").lower()
+                if normalize_root(bt) != normalize_root(lt or "") or bm != str(lm or "major").lower():
+                    pt, pm = _tonic_mode_from_token(live_key)
+                    target_blob.keys.practice_tonic = pt
+                    target_blob.keys.practice_mode = pm
+                    trace["custom_blob_key_follows_live_key"] = live_key
+        except Exception:
+            pass
     _merge_blob_mutations(target_blob, request.mutate_incoming)
     if request.page_route == "backing":
         target_blob.last_backing_route = "backing"
