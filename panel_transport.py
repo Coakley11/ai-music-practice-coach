@@ -67,6 +67,11 @@ _CSS = """
     #toggle { min-width: 6.1em; }
     .long { display: none; } .short { display: inline; }
   }
+  @media (max-width: 420px) {
+    .strip { gap: 4px; }
+    button { padding: 6px 6px; font-size: .7rem; }
+    #toggle { min-width: 5em; }
+  }
 """
 
 _JS = r"""
