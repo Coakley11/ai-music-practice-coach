@@ -22,6 +22,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ["MUSIC_APP_DATA_DIR"] = tempfile.mkdtemp(prefix="cid_")  # before the app is imported
+# Sign-in off: the persistent local workspace is an explicit opt-in (suite_storage_config); without it every refresh is a new visitor.
+os.environ.setdefault("MUSIC_LOCAL_SINGLE_USER", "1")
 import custom_identity_harness as H  # noqa: E402
 
 
