@@ -1194,7 +1194,7 @@ def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any
 
         if project_global:
             session[PENDING_DISPLAY_KEY] = selected
-        if custom_is_ga:
+        if custom_is_ga and project_global:  # an editor holding another saved song never moves the active song's key
             _apply_display_key_before_widget(st, selected, source="custom_workspace_sidebar")
     except Exception:
         pass
