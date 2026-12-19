@@ -814,6 +814,7 @@ class Driver:
             "page_harmony": who([m.group(0) for m in _CH.finditer(txt)]),
             "page_titles": [t for t in ("B", "C", "BL", "TF", "TR", "D", "A") if spec(t)["title"].lower() in txt.lower()],
             "coach": coach, "cycle": cyc, "melody": melody, "audio": audio,
+            "wf_activation": {k: (self.ss("_music_workflow_activation_last") or {}).get(k) for k in ("incoming_session", "incoming_blob_restored", "incoming_blob_built_compat", "incoming_blob_discarded_parent_mismatch", "outgoing_owner", "outgoing_session")} if isinstance(self.ss("_music_workflow_activation_last"), dict) else {},
             "jam": {"key": self.ss("improv_jam_key"), "style_key": self.ss("improv_style_key"), "entry": self.ss("improv_entry_mode"),
                     "tab": self.ss("improv_intelligence_tab"),
                     "page_chords": [m.group(0) for m in _CH.finditer(txt)][:24] if self.ss("studio_page") == "creative" else []},
