@@ -972,9 +972,10 @@ class ATakeMarkedPlayingIsHeard(unittest.TestCase):
 
     def test_a_mute_the_musician_chose_is_kept(self) -> None:
         # __kcEnsureAudible leaves it alone (recorded as the musician's mute). Pre-existing and not
-        # changed here: the page's one-audible-take sweep unmutes the active take within ~250 ms
+        # changed here. The take is made audible first: while its muted start-up is still running, muting it is no change and
+        # no mute is recorded. The page's one-audible-take sweep unmutes the active take within ~250 ms
         # anyway, so a mute on the native controls does not hold (KC follow-up).
-        got = self._on_playing("touch(); act.muted = true; await wait(120); const um = !!d.userMuted;"
+        got = self._on_playing("touch(); act.muted = false; act.volume = 1; await wait(40); act.muted = true; await wait(120); const um = !!d.userMuted;"
                                " act.muted = true; const r0 = window.__kcEnsureAudible(act, 'test');"
                                " return {restored: r0, userMuted: um, mutedAfter: act.muted};")
         self.assertEqual(got, {"restored": False, "userMuted": True, "mutedAfter": True}, got)
