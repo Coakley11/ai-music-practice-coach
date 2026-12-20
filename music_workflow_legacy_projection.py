@@ -224,6 +224,12 @@ def restore_workflow_blob_to_session(session: dict[str, Any], blob: WorkflowStat
         "mission_example_save",
     }
     key_token = _practice_key_token(blob)
+    if owner == "song_based_improvisation" and str(blob.workflow_session_id or "").startswith("custom|"):
+        # The active Custom song's Practice Key is the live one: a Creative workflow saved for the song can still carry the key of
+        # a song that was active when it was saved, and opening Creative must not turn that back into the Practice Key.
+        _live = str(session.get("display_key") or session.get("concert_key") or "").strip()
+        if _live:
+            key_token = _live
     if owner in {"song_based_improvisation", "mission_jam"}:
         projected_sections = _concert_sections_for_legacy_projection(session, blob, owner=owner)
         if owner == "mission_jam" and skip_parent_practice_key:
