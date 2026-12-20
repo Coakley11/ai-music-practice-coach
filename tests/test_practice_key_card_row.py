@@ -71,6 +71,10 @@ def test_custom_row_uses_own_key_and_sidebar(app):
     from custom_progression_lab import apply_cpl_session_progression
     ss=at.session_state.filtered_state
     apply_cpl_session_progression(ss,json.loads(Path('tests/fixtures/continuation_trial_song.json').read_text()),reset_display_key=True)
+    # Loading a song into the editor does not activate it (owner 2026-12-17); this test is about the ACTIVE song, so it is activated
+    # the way Set as Active does: the active copy is the song that was loaded.
+    import copy
+    ss['_active_custom_song_snapshot']=copy.deepcopy(ss['cpl_active_progression'])
     for k,v in ss.items():
         at.session_state[k]=v
     at.run()
