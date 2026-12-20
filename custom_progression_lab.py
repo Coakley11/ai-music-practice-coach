@@ -1001,6 +1001,16 @@ def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any
         )
     except ImportError:
         custom_is_ga = False
+    if custom_is_ga:
+        try:
+            # The editor holds a different saved song than the active one: the live key is the active song's, not this song's.
+            from songs.music_source import active_custom_progression, custom_pick_key_for as _pick_for
+
+            _act = active_custom_progression(session)
+            if isinstance(_act, dict) and _act and _pick_for(_act) != _pick_for(active):
+                custom_is_ga = False
+        except ImportError:
+            pass
     _catalog_pick, catalog_token = _catalog_practice_key_token(session)
     # Original Key widget must not inherit Catalog Shape (Bm) while LAST_CUSTOM is D.
     if not custom_is_ga and _token_is_catalog_bleed(
