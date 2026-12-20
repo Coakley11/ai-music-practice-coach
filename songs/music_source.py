@@ -6398,6 +6398,16 @@ def commit_custom_active_song(
             except ImportError:
                 pass
 
+    try:
+        # The Custom Practice Key control mirrors the key of the song just activated. Going from one Custom song to another,
+        # it would otherwise keep the previous song's key and hand it back to the Practice Key when a page reads it.
+        from custom_progression_lab import CPL_LAST_DISPLAY_KEY, CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET
+
+        if practice_key:
+            session[CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET] = practice_key
+            session[CPL_LAST_DISPLAY_KEY] = practice_key
+    except ImportError:
+        pass
     set_custom_source(session)
     sync_song_picker_source_widget(session, force=True)
 
