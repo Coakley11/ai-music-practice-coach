@@ -291,10 +291,10 @@ class SettingsBelongToOneSongActivation(_Base):
     def test_a_temporary_creative_visit_or_an_editing_page_is_not_a_change(self) -> None:
         self._run()
         self._choose(FOURTHS, "down")
-        self.song = "custom::being-edited"
+        # Editing a Custom song never changes the active song (owner 2026-12-17): the Custom and Creative pages are visited
+        # with the active pick unchanged.
         self._run("custom")
         self._run("creative")
-        self.song = "song-A"
         self._run()
         self.assertEqual(self.ast.active_song_activation_epoch(self.ss), 0)
         self.assertEqual(self._settings()[:2], (FOURTHS, "down"))
