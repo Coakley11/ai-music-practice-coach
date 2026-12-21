@@ -14670,7 +14670,7 @@ def _render_custom_active_song_hub(*, wrap_section: bool) -> None:
         _render_last_catalog_song_shortcut(key_prefix="custom_hub")
         _render_songs_hub_nav_actions(
             key_prefix="custom_hub",
-            show_song_aware_coaching=custom_song_ready_for_coaching(st.session_state),
+            show_song_aware_coaching=custom_song_ready_for_coaching(st.session_state, active),
         )
         render_active_song_hub_close(st)
 

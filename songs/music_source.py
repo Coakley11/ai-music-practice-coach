@@ -534,11 +534,12 @@ def custom_progression_is_active(session_state: dict[str, Any]) -> bool:
     return False
 
 
-def custom_song_ready_for_coaching(session_state: dict[str, Any]) -> bool:
+def custom_song_ready_for_coaching(session_state: dict[str, Any], song: dict[str, Any] | None = None) -> bool:
     """Song-Aware Coaching needs the Custom draft to be the committed active song, with chords.
 
     The Custom radio alone, the blank progression the hub auto-promotes, or a draft
-    loaded into the editor without Set as Active Song is not ready.
+    loaded into the editor without Set as Active Song is not ready. The Custom editor asks
+    about its own draft (the default); Songs passes the active song it is showing.
     """
     from custom_progression_lab import CPL_ACTIVE_KEY, all_chords_from_lab_sections
     from songs.state import ACTIVE_CATALOG_PICK_KEY
@@ -548,7 +549,7 @@ def custom_song_ready_for_coaching(session_state: dict[str, Any]) -> bool:
     pick = str(session_state.get(ACTIVE_CATALOG_PICK_KEY) or "").strip()
     if not pick.startswith("custom::"):
         return False
-    active = session_state.get(CPL_ACTIVE_KEY)
+    active = song if song is not None else session_state.get(CPL_ACTIVE_KEY)
     if not isinstance(active, dict):
         return False
     draft_ids = {custom_pick_key_for(active), custom_pick_key_for({"name": active.get("name")})}

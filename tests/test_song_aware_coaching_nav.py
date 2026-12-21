@@ -111,7 +111,7 @@ class TestEntryPointsInSource(unittest.TestCase):
     def test_custom_hub_gates_button_on_active_custom(self):
         src = ROOT.joinpath("streamlit_music_practice_app.py").read_text(encoding="utf-8")
         start = src.index('key_prefix="custom_hub"')
-        self.assertIn("show_song_aware_coaching=custom_song_ready_for_coaching(st.session_state)", src[start : start + 200])
+        self.assertIn("show_song_aware_coaching=custom_song_ready_for_coaching(st.session_state, active)", src[start : start + 200])
 
     def test_custom_lab_button_gated_and_routes_to_style_jam(self):
         src = ROOT.joinpath("cpl_page_ui.py").read_text(encoding="utf-8")

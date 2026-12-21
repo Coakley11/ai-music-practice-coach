@@ -165,7 +165,8 @@ class TestCompositionOwnerKeys(unittest.TestCase):
         canon = canonical_concert_key_for_owner(ss, OWNER_COMPOSITION)
         self.assertTrue(str(canon).startswith("Db") or str(canon).startswith("C#"), canon)
 
-    def test_active_song_state_db_heals_stale_composition_pick_map(self) -> None:
+    def test_saved_composition_key_outranks_a_stale_active_song_state_copy(self) -> None:
+        """The per-song saved Practice Key is the authority; the cached display_key never overwrites it."""
         from backing_practice_key_control import WIDGET_COMPOSITION, seed_backing_practice_key_widget
         from songs.practice_key_state import PRACTICE_KEY_BY_SOURCE_KEY, get_practice_concert_key
 
@@ -187,11 +188,11 @@ class TestCompositionOwnerKeys(unittest.TestCase):
         ss[WIDGET_COMPOSITION] = "G"
         orig, practice = resolve_composition_canonical_keys(ss, doc)
         self.assertTrue(str(orig).startswith("G"), orig)
-        self.assertTrue(str(practice).startswith("Db") or str(practice).startswith("C#"), practice)
+        self.assertEqual(str(practice), "G")
         saved = str(get_practice_concert_key(ss, pick) or "")
-        self.assertTrue(saved.startswith("Db") or saved.startswith("C#"), saved)
+        self.assertEqual(saved, "G")
         seeded = seed_backing_practice_key_widget(ss)
-        self.assertTrue(str(seeded).startswith("Db") or str(seeded).startswith("C#"), seeded)
+        self.assertEqual(str(seeded), "G")
         from backing_context import build_composition_song_context
         from session_widget_safe import apply_pending_widget_hydrates
 
@@ -199,12 +200,9 @@ class TestCompositionOwnerKeys(unittest.TestCase):
         ss.pop("_streamlit_widgets_locked_this_run", None)
         apply_pending_widget_hydrates(ss)
         live = str(ss.get("display_key") or ss.get("concert_key") or "")
-        self.assertTrue(live.startswith("Db") or live.startswith("C#"), live)
+        self.assertEqual(live, "G")
         ctx = build_composition_song_context(ss, doc=doc)
-        self.assertTrue(
-            str(ctx.concert_key).startswith("Db") or str(ctx.concert_key).startswith("C#"),
-            ctx.concert_key,
-        )
+        self.assertEqual(str(ctx.concert_key), "G")
 
     def test_sbi_custom_reinstalls_trial_over_foreign_live_cpl(self) -> None:
         from custom_progression_lab import CPL_ACTIVE_KEY

@@ -2759,8 +2759,6 @@ def install_sbi_custom_identity_before_widgets(session: dict[str, Any]) -> bool:
                     from songs.practice_key_state import (
                         catalog_pick_has_user_practice_key_override,
                         get_practice_concert_key,
-                        mark_practice_key_user_override,
-                        set_practice_concert_key,
                     )
 
                     saved, saved_pick = _saved_custom_visit_practice_key(session)
@@ -2770,9 +2768,6 @@ def install_sbi_custom_identity_before_widgets(session: dict[str, Any]) -> bool:
                         saved_pick
                         and catalog_pick_has_user_practice_key_override(session, saved_pick)
                     )
-                    widget = str(session.get("display_key_sbi_custom") or "").strip()
-                    visit = str(session.get("_sbi_custom_visit_pk") or "").strip()
-                    live_edit = widget or visit
                     _preview_local = ""
                     _foreign_custom = not sbi_custom_identity_is_global_active(session)
                     if _foreign_custom:
@@ -2793,48 +2788,19 @@ def install_sbi_custom_identity_before_widgets(session: dict[str, Any]) -> bool:
                             pick = saved_pick or pick
                         else:
                             token = home
-                    elif has_override and saved:
-                        token = saved
-                        pick = saved_pick or pick
-                    elif live_edit and live_edit != home:
-                        token = live_edit
-                        if pick.startswith("custom::"):
-                            mark_practice_key_user_override(session, pick)
-                            set_practice_concert_key(
-                                session,
-                                token,
-                                pick_key=pick,
-                                allow_restore_original=True,
-                            )
-                    elif saved:
-                        # Saved sticky on any Trial pick alias (disk seed id vs live id).
-                        token = saved
-                        pick = saved_pick or pick
                     else:
-                        token = home
-                        if pick.startswith("custom::"):
-                            set_practice_concert_key(
-                                session,
-                                home,
-                                pick_key=pick,
-                                allow_restore_original=True,
-                            )
-                    # Keep LAST_CUSTOM pick and live CPL pick stickies aligned.
-                    if (
-                        not _foreign_custom
-                        and token
-                        and pick.startswith("custom::")
-                        and saved_pick
-                        and saved_pick != pick
-                        and token != home
-                    ):
-                        mark_practice_key_user_override(session, pick)
-                        set_practice_concert_key(
-                            session,
-                            token,
-                            pick_key=pick,
-                            allow_restore_original=True,
+                        # The active Custom song: its saved Practice Key is the
+                        # authority. A leftover Creative widget / visit value is
+                        # never copied into the store here - every explicit key
+                        # change already saved itself - so drawing only reads.
+                        _own_pick = str(session.get("active_catalog_pick_key") or "").strip()
+                        _own = (
+                            str(get_practice_concert_key(session, _own_pick, default="") or "").strip()
+                            if _own_pick.startswith("custom::")
+                            else ""
                         )
+                        token = _own or saved or home
+                        session["display_key_sbi_custom"] = token
                 except ImportError:
                     token = home
             session["_sbi_custom_visit_pk"] = token

@@ -3690,11 +3690,21 @@ def hydrate_backing_source_for_page(session: dict[str, Any], *, st_like: Any | N
                 or ""
             ).strip()
             sealed = str(session.get("_specialized_leave_catalog_pk") or "").strip()
+            # The seal may belong to the song that was active before this one, so
+            # the song's own saved key always comes first.
             if leaving and live == leaving:
-                live = sealed or sticky
+                live = sticky or sealed
             if widget_value_is_stale_owner_transition(session, live):
-                live = sealed or sticky
-            if pick and live and live != sticky and not pick.startswith("custom::"):
+                live = sticky or sealed
+            # Custom and Composition songs save every explicit change themselves;
+            # opening Backing only reads their key.
+            if (
+                pick
+                and live
+                and live != sticky
+                and not pick.startswith("custom::")
+                and not (sticky and pick.startswith("composition::"))
+            ):
                 if (
                     not (leaving and live == leaving)
                     and not widget_value_is_stale_owner_transition(session, live)

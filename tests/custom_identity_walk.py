@@ -123,6 +123,7 @@ def run(steps: list[str], data_dir: str, trace: bool) -> tuple[list[dict], str]:
     plain = {"setactive": d.set_active, "compopen": d.comp_open, "compactive": d.comp_activate, "play": d.play, "save": d.save,
              "refresh": d.refresh, "coach": d.coach, "coachhere": d.coach_here, "generate": d.generate, "mttake": d.mt_take, "mtsave": d.mt_save, "mtnew": d.mt_new, "mtopen": d.mt_open, "kc": d.key_cycling}
     pk: dict[str, str] = {}
+    edited_bpm = ""  # the tempo the musician typed in the editor, until Save
     chosen = ""  # the song whose tempo the musician changed in this visit
     for i, step in enumerate(steps):
         v, _, arg = step.partition(":")
@@ -144,6 +145,15 @@ def run(steps: list[str], data_dir: str, trace: bool) -> tuple[list[dict], str]:
         if v in ("songs", "setactive", "compactive") and chosen and d.active != chosen:
             chosen = ""
         row = d.snap(step)
+        if v == "bpm":
+            edited_bpm = arg
+        elif v == "save" and edited_bpm:
+            # The musician saved a new tempo: that one field of that one song is meant to change, nothing else.
+            sid = str(row["editor"]["id"])
+            old, now = lib0.get(sid, "").split("|"), str(row["library"].get(sid) or "").split("|")
+            if len(old) == len(now) > 4 and old[3] != now[3] == edited_bpm and old[1:3] + old[4:] == now[1:3] + now[4:]:
+                lib0 = {**lib0, sid: row["library"][sid]}
+            edited_bpm = ""
         if v == "pk":
             pk = {d.active: arg}
         elif v in ("songs", "setactive", "compactive") and d.active not in pk:
