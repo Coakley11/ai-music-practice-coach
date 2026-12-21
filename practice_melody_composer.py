@@ -436,6 +436,7 @@ def compose_section(
                     low, ceil_now, leap, rng, want=again,
                     stands=level == "Advanced", held=a["len"] >= 3,
                 )
+        promised = bool(forced)
         if forced:
             midi, role = forced.pop(0)
         elif tension is not None:
@@ -471,7 +472,8 @@ def compose_section(
                 arpeggio_p=arpeggio_p, colour=blue_note_pcs(chord, style) if level != "Beginner" and intent != "scales" else [],
                 long_run=run,
             )
-        # The last note before a new chord may lean into it by a half step (and then it must arrive).
+        # The last note before a new chord may lean into it by a half step (and then it must arrive) - but never in
+        # place of a note already promised: a tension's resolution has to be heard.
         second = following.get(nxt) if nxt is not None else None
         after = following.get(second) if second is not None else None
         if (
@@ -486,7 +488,7 @@ def compose_section(
             if circled:
                 forced = circled
         if (
-            not forced and role not in {"tension", "enclosure"} and nxt is not None and not strong and not final and role != "approach"
+            not forced and not promised and role not in {"tension", "enclosure"} and nxt is not None and not strong and not final and role != "approach"
             and attacks[nxt]["pos"] == 0 and attacks[nxt]["bar"] == bar + 1
             and nxt == i + 1 and approach_p > 0 and rng.random() < approach_p
         ):

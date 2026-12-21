@@ -104,9 +104,10 @@ class PurposeTests(unittest.TestCase):
 
 class FocusTests(unittest.TestCase):
     def test_bebop_is_not_the_same_as_no_focus(self):
-        for level in ("Intermediate", "Advanced"):
+        # An enclosure needs four notes in a row with room to circle the target: fewer places at Intermediate.
+        for level, least in (("Intermediate", 18), ("Advanced", 25)):
             different = sum([e.midi for e in sounding(line(SWING, level, "Bebop Phrasing", s))] != [e.midi for e in sounding(line(SWING, level, "", s))] for s in SEEDS)
-            self.assertGreaterEqual(different, 25, level)
+            self.assertGreaterEqual(different, least, level)
 
     def test_chord_tone_focuses_stay_on_chord_tones(self):
         for focus in ("Guide Tones", "Triads", "Walking Bass", "Pentatonics"):

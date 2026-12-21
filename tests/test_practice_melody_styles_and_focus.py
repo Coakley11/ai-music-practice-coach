@@ -173,5 +173,5 @@ def test_no_chord_is_a_rest():
 def test_labels_map_to_the_apps_own_styles_and_focuses():
     assert [style_family(s) for s in ("Jazz swing", "Bossa nova", "Samba", "Latin jazz", "Blues groove", "Funk", "Rock", "Ballad", "Pop", "Neo Soul", "Klezmer", "Auto")] == [
         "swing", "bossa", "samba", "latin", "blues", "funk", "rock", "ballad", "pop", "funk", "klezmer", "pop"]
-    assert focus_intent("Breath Support") == "phrasing" and focus_intent("Bebop Phrasing") == "improvisation"
+    assert focus_intent("Breath Support") == "phrasing" and focus_intent("Bebop Phrasing") == "bebop"
     assert note_intent("Articulation") == "" and note_intent("Guide Tones") == "guide_tones"
