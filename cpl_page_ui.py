@@ -1001,6 +1001,10 @@ def render_custom_progression_lab_page() -> None:
 
         st.caption("Choose the Original Key, then Save to library.")
         current_orig = str(cpl_draft_written_key(active) or "C").strip() or "C"
+        # Streamlit tells the browser a control's value only when it was set in the run that draws it. A value left by an
+        # earlier run (one that restarted before reaching this line) made the browser show, and later report, the first
+        # option, C - which then replaced the song's Original Key and saved Practice Key as if the musician had picked it.
+        st.session_state["cpl_original_key"] = st.session_state.get("cpl_original_key") or current_orig
 
         st.selectbox(
             feature_label("original_key", "Original Key"),

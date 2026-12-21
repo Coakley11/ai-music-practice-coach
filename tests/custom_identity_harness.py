@@ -465,7 +465,8 @@ class Driver:
             else:
                 self.click(crow, sp["title"])
         self.active = token
-        if sp["kind"] == "custom":
+        # A row that is already active is text, not a button: nothing is clicked, so the editor keeps the song it holds.
+        if sp["kind"] == "custom" and not self.blocked:
             self.editor = token
 
     def load(self, token: str) -> None:
