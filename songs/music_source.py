@@ -6410,6 +6410,16 @@ def commit_custom_active_song(
         pass
     # A Creative visit's Custom key (and its control) belongs to the song that was visited; after another song is activated it
     # must not hand that key back to the Practice Key.
+    # Likewise a Creative preview key made on a different Custom song.
+    try:
+        from sbi_lane_practice_key import LANE_CUSTOM, PREVIEW_LANE_KEYS
+
+        _lanes = session.get(PREVIEW_LANE_KEYS)
+        if isinstance(_lanes, dict) and LANE_CUSTOM in _lanes:
+            if str((_lanes.get(LANE_CUSTOM) or {}).get("pick") or "") != pick_key:
+                session[PREVIEW_LANE_KEYS] = {k: v for k, v in _lanes.items() if k != LANE_CUSTOM}
+    except ImportError:
+        pass
     for _visit_key in ("display_key_sbi_custom", "_sbi_custom_visit_pk", "_sbi_custom_last_visit_pk", "_sbi_custom_case_a_key_bound"):
         session.pop(_visit_key, None)
     set_custom_source(session)
