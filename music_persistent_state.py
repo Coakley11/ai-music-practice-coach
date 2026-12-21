@@ -3332,6 +3332,8 @@ def apply_music_disk_state(
             ss.pop("_active_song_restore_skipped_reason", None)
         except ImportError:
             pass
+    # A real restore (refresh, account switch, reopened workspace) may restore its Custom song again.
+    ss.pop("_music_custom_restore_applied", None)
     try:
         ss["_suite_last_cloud_fetch_payload"] = copy.deepcopy(payload)
     except Exception:

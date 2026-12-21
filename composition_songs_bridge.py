@@ -250,7 +250,7 @@ def resolve_composition_canonical_keys(
         if (
             same_pick
             and meta_pk
-            and (not saved or saved == home)
+            and not saved
             and meta_pk != home
             and user_override
             and not leftover_custom

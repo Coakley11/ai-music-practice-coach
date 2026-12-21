@@ -955,6 +955,9 @@ def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any
     widget_home = _normalize_cpl_key_token(widget_home_raw) or widget_home_raw
     stored_home_n = _normalize_cpl_key_token(stored_home) or stored_home
     remount_orig = {"", "C", "C major"}
+    # A leftover "C" from the empty draft is not this song's Original Key unless the musician picked it.
+    if widget_home in remount_orig and stored_home_n not in remount_orig and not session.get(CPL_ORIGINAL_KEY_USER_CHOICE):
+        widget_home = widget_home_raw = ""
     committed_from_widget = False
     if widget_home and widget_home not in remount_orig and stored_home_n in remount_orig:
         active = commit_user_original_key(
@@ -968,9 +971,6 @@ def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any
         stored_home_n = _normalize_cpl_key_token(stored_home) or stored_home
         committed_from_widget = True
     home = widget_home or stored_home_n
-    # A leftover "C" from the empty draft is not this song's Original Key unless the musician picked it.
-    if home in remount_orig and stored_home_n not in remount_orig and not session.get(CPL_ORIGINAL_KEY_USER_CHOICE):
-        home = stored_home_n
     pending_custom = session.pop(PENDING_CUSTOM_WORKSPACE_PRACTICE_KEY, None)
     pending_custom_s = (
         str(pending_custom or "").strip() if pending_custom is not None else ""
@@ -1090,6 +1090,10 @@ def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any
         # New Custom song/identity must not keep the prior song's live Practice Key
         # (pending can be lost across rerun; sticky/home are authoritative).
         selected = sticky or home
+        force_seed_widget = True
+    elif custom_is_ga and sticky and sticky in options:
+        # The active song's saved key is the authority; this control only shows it (a change writes it first).
+        selected = sticky
         force_seed_widget = True
     elif live and live in options:
         # Prefer Custom sticky when global/live still holds the sealed catalog PK
