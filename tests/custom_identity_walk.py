@@ -58,6 +58,9 @@ def scenarios() -> dict[str, list[str]]:
             out[f"fresh_load_{page}_{x}_{y}"] = [f"songs:{x}", f"nav:{page}", "refresh", f"load:{y}", "nav:practice", "play", "nav:custom"]
         out[f"fresh_songs_backing_{x}_{y}"] = [f"songs:{x}", "nav:backing", "refresh", f"songs:{y}", "nav:custom", "nav:practice", "play"]
         out[f"fresh_load_pk_{x}_{y}"] = [f"songs:{x}", "pk:" + {"BL": "Gm", "TF": "D", "B": "F"}[x], "nav:backing", "refresh", f"load:{y}", "nav:custom", "save", "nav:practice"]
+    # 2c. another song in the editor, then the browser is refreshed and Play pressed (real-browser finding 2026-12-21)
+    for x, y in (("B", "C"), ("BL", "TF"), ("C", "B"), ("TF", "TR"), ("TF", "BL"), ("TR", "TF")):
+        out[f"load_refresh_{x}_{y}"] = [f"songs:{x}", "play", f"load:{y}", "nav:practice", "play", "refresh", "nav:backing", "play", "nav:custom"]
     # 3. variations on the pair that differs most
     out["pk_load"] = ["songs:BL", "pk:Gm", "load:TF", "nav:practice", "play", "nav:custom", "save", "refresh", "nav:custom"]
     out["pk_load_songs"] = ["songs:B", "pk:F", "load:C", "nav:picker", "nav:backing", "play", "nav:custom"]

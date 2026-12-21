@@ -140,7 +140,25 @@ def resolve_custom_saved_original_key(
     except Exception:
         live_orig = str((live or {}).get("original_key_center") or "").strip()
     widget_orig = str(ss.get("cpl_original_key") or "").strip()
+    # Only evidence about THIS song may repair its key: the editor, the last Custom song and the Backing context can all
+    # hold another one, whose key would be applied to this song's chords (a song in C then played a step away).
+    live_id = str((live or {}).get("id") or "").strip()
+
+    def _other_song(pick: Any) -> bool:
+        token = str(pick or "").strip()
+        return bool(live_id) and token.startswith("custom::") and token != f"custom::{live_id}"
+
+    if live_id and str(ss.get("_cpl_widget_owner_id") or live_id).strip() != live_id:
+        widget_orig = ""
+    if live_id and live_orig in {"C", "C major"} and widget_orig in {"", "C", "C major"}:
+        # The saved song itself says C: a real C, not the default of an empty control.
+        for blob in (ss.get("cpl_saved_progressions") or {}).values():
+            if isinstance(blob, dict) and str(blob.get("id") or "").strip() == live_id:
+                if str(blob.get("original_key_center") or "").strip() in {"C", "C major"}:
+                    return live_orig
     remembered = resolve_last_custom_snapshot(ss)
+    if remembered is not None and _other_song(getattr(remembered, "source_id", "")):
+        remembered = None
     snap_orig = str(getattr(remembered, "original_key", "") or "").strip() if remembered else ""
     snap_title = str(getattr(remembered, "title", "") or "").strip() if remembered else ""
     generic = live_title in GENERIC_CUSTOM_TITLES or not live_title
@@ -164,13 +182,13 @@ def resolve_custom_saved_original_key(
             pick = str(
                 sel.get("pick_key") or ss.get("active_catalog_pick_key") or ""
             ).strip()
-            if pick.startswith("custom::") or str(sel.get("source") or "").lower() == "custom":
+            if not _other_song(pick) and (pick.startswith("custom::") or str(sel.get("source") or "").lower() == "custom"):
                 sel_orig = _non_remount(str(sel.get("key") or ""))
     except Exception:
         sel_orig = ""
     try:
         raw = ss.get(LAST_CUSTOM_STATE_KEY)
-        if isinstance(raw, dict):
+        if isinstance(raw, dict) and not _other_song(raw.get("pick_key")):
             raw_home = _non_remount(str(raw.get("custom_home_key") or ""))
     except Exception:
         raw_home = ""
@@ -178,7 +196,7 @@ def resolve_custom_saved_original_key(
         from active_song_state import ACTIVE_SONG_STATE_KEY
 
         meta = ss.get(ACTIVE_SONG_STATE_KEY)
-        if isinstance(meta, dict):
+        if isinstance(meta, dict) and not _other_song(meta.get("pick_key")):
             home_meta = _non_remount(str(meta.get("custom_home_key") or ""))
     except Exception:
         home_meta = ""
@@ -207,7 +225,7 @@ def resolve_custom_saved_original_key(
             src == "custom_progression"
             or (src == "song_improv" and (kind == "custom" or bound.startswith("custom::")))
         )
-        if custom_bound:
+        if custom_bound and not _other_song(bound):
             # Original Key only — never concert/Practice Key (PK D must not
             # masquerade as saved orig D when the blob is still C).
             ctx_orig = _non_remount(str(getattr(ctx, "original_key", "") or getattr(ctx, "key", "") or ""))
