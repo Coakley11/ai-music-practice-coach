@@ -6408,6 +6408,10 @@ def commit_custom_active_song(
             session[CPL_LAST_DISPLAY_KEY] = practice_key
     except ImportError:
         pass
+    # A Creative visit's Custom key (and its control) belongs to the song that was visited; after another song is activated it
+    # must not hand that key back to the Practice Key.
+    for _visit_key in ("display_key_sbi_custom", "_sbi_custom_visit_pk", "_sbi_custom_last_visit_pk", "_sbi_custom_case_a_key_bound"):
+        session.pop(_visit_key, None)
     set_custom_source(session)
     sync_song_picker_source_widget(session, force=True)
 
