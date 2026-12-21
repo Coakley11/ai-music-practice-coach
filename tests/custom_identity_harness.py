@@ -640,11 +640,13 @@ class Driver:
         """Creative -> Entry & Jam -> Style Jam Mode / Jam Session Generator (the tab controls, as a user)."""
         self.nav("creative")
         for key, want in (("improv_intelligence_tab", "Entry & Jam"), ("improv_entry_mode", mode)):
-            w = next((w for kind in ("segmented_control", "radio", "selectbox") for w in getattr(self.at, kind)
+            w = next((w for kind in ("segmented_control", "button_group", "radio", "selectbox") for w in getattr(self.at, kind)
                       if key in str(w.key) and any(want in str(o) for o in w.options)), None)
             if w is None:
                 have = [f"{k.key}:{list(k.options)[:4]}" for kind in ("segmented_control", "radio") for k in getattr(self.at, kind)]
-                raise Harness(f"no control for {key}; have {have}"[:1500])
+                raise Harness((f"no control for {key}; page {self.ss('studio_page')}; have {have}; buttons "
+                               + "|".join(b.label for b in self.at.button)[:500] + "; text " + self.text()[:500]
+                               + "; exceptions " + "|".join(str(e.value)[:200] for e in self.at.exception))[:1500])
             if want not in str(w.value):
                 self.act(lambda: w.set_value(want).run())
 
