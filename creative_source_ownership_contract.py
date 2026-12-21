@@ -141,8 +141,9 @@ def resolve_custom_saved_original_key(
         live_orig = str((live or {}).get("original_key_center") or "").strip()
     widget_orig = str(ss.get("cpl_original_key") or "").strip()
     # Only evidence about THIS song may repair its key: the editor, the last Custom song and the Backing context can all
-    # hold another one, whose key would be applied to this song's chords (a song in C then played a step away).
-    live_id = str((live or {}).get("id") or "").strip()
+    # hold another one, whose key would be applied to this song's chords (a song in C then played a step away). An untitled
+    # shell is nobody's song: it still takes the remembered song's key below.
+    live_id = "" if live_title in GENERIC_CUSTOM_TITLES else str((live or {}).get("id") or "").strip()
 
     def _other_song(pick: Any) -> bool:
         token = str(pick or "").strip()
