@@ -574,18 +574,24 @@ def _finalize_music_workspace_restore(
     core = payload.get("core") if isinstance(payload.get("core"), dict) else {}
     custom_pk = str(core.get("pick_key") or "").strip()
     if custom_pk.startswith("custom::"):
-        try:
-            from songs.state import apply_saved_custom_pick_key_context
+        # A saved workspace restores its Custom song once. The cached payload is seen again on later runs, where
+        # re-applying it took the active song back from whatever the musician had activated since.
+        meta = payload.get("music_workspace_state") if isinstance(payload.get("music_workspace_state"), dict) else {}
+        stamp = repr((meta.get("updated_at") or payload.get("updated_at"), meta.get("workspace_revision"), sorted(core.items())))
+        if ss.get("_music_custom_restore_applied") != stamp:
+            try:
+                from songs.state import apply_saved_custom_pick_key_context
 
-            apply_saved_custom_pick_key_context(
-                st,
-                custom_pk,
-                core if isinstance(core, dict) else {},
-                song_picker_catalog=song_picker_catalog,
-                song_library=song_library,
-            )
-        except Exception:
-            pass
+                if apply_saved_custom_pick_key_context(
+                    st,
+                    custom_pk,
+                    core if isinstance(core, dict) else {},
+                    song_picker_catalog=song_picker_catalog,
+                    song_library=song_library,
+                ):
+                    ss["_music_custom_restore_applied"] = stamp
+            except Exception:
+                pass
     elif _payload_has_custom_active_signals(payload):
         core_pk_guard = str((core if isinstance(core, dict) else {}).get("pick_key") or "").strip()
         if not (core_pk_guard and not core_pk_guard.startswith("custom::")):

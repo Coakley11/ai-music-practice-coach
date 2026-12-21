@@ -968,6 +968,9 @@ def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any
         stored_home_n = _normalize_cpl_key_token(stored_home) or stored_home
         committed_from_widget = True
     home = widget_home or stored_home_n
+    # A leftover "C" from the empty draft is not this song's Original Key unless the musician picked it.
+    if home in remount_orig and stored_home_n not in remount_orig and not session.get(CPL_ORIGINAL_KEY_USER_CHOICE):
+        home = stored_home_n
     pending_custom = session.pop(PENDING_CUSTOM_WORKSPACE_PRACTICE_KEY, None)
     pending_custom_s = (
         str(pending_custom or "").strip() if pending_custom is not None else ""
