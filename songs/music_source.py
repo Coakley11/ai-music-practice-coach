@@ -2297,7 +2297,7 @@ def set_custom_source(session_state: dict[str, Any]) -> None:
         )
         from songs.practice_key_state import get_practice_concert_key
 
-        active = session_state.get(CPL_ACTIVE_KEY) or {}
+        active = active_custom_progression(session_state, CPL_ACTIVE_KEY) or {}
         pick = str(custom_pick_key_for(active) or "").strip()
         home = str(
             written_home_key(active) or active.get("original_key_center") or "C"

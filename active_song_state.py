@@ -557,7 +557,13 @@ def _push_resolved_display_key_to_session(
             or (ctx.get("selected_song") or {}).get("key")
             or "C"
         ).strip() or "C"
-        resolved = str(ctx.get("display_key") or "").strip() or _resolve_custom_display_key_for_session(
+        saved = ""
+        pick = str(session.get(ACTIVE_CATALOG_PICK_KEY) or "").strip()
+        if pick.startswith("custom::"):
+            from songs.practice_key_state import get_practice_concert_key
+
+            saved = str(get_practice_concert_key(session, pick, default="") or "").strip()
+        resolved = saved or str(ctx.get("display_key") or "").strip() or _resolve_custom_display_key_for_session(
             session,
             home_key,
         )

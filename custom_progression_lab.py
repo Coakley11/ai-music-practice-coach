@@ -923,6 +923,40 @@ def _normalize_cpl_key_token(token: str) -> str:
     return raw
 
 
+def _show_active_custom_practice_key(
+    st: Any, session: dict[str, Any], active: dict, pick_key: str, *, original_key_recovered: bool = False
+) -> list[str]:
+    """The Practice Key control of the ACTIVE Custom song: shows its saved key (else its Original Key).
+
+    Read-only. Every explicit change saves the song's key itself before this runs, so values left in this control,
+    in the editor or by a Creative visit are never taken for the musician's choice.
+    """
+    from songs.key_state import PENDING_DISPLAY_KEY, _apply_display_key_before_widget, display_key_options
+    from songs.practice_key_state import get_practice_concert_key
+
+    home = _normalize_cpl_key_token(cpl_draft_written_key(active)) or "C"
+    if original_key_recovered:
+        # The musician's Original Key arrived with this run (it was not saved on the song yet): it starts at that key.
+        sync_custom_workspace_practice_key(session, practice_key=home, active=active, source="cpl_original_key_choice")
+    for key in (PENDING_CUSTOM_WORKSPACE_PRACTICE_KEY, "_cpl_force_pk_to_home"):
+        session.pop(key, None)
+    selected = str(get_practice_concert_key(session, pick_key, default="") or "").strip() or home
+    options = list(display_key_options(home) or [home])
+    if selected not in options:
+        options = [selected] + options
+    session[CUSTOM_WORKSPACE_PRACTICE_KEY_WIDGET] = selected
+    session[CPL_LAST_DISPLAY_KEY] = selected
+    if _custom_workspace_may_project_global_key(session):
+        session["display_key"] = selected
+        session["concert_key"] = selected
+        session[PENDING_DISPLAY_KEY] = selected
+        try:
+            _apply_display_key_before_widget(st, selected, source="custom_workspace_sidebar")
+        except Exception:
+            pass
+    return options
+
+
 def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any]) -> list[str]:
     """Sidebar Practice Key family + value while the Custom page owns the workspace.
 
@@ -1014,6 +1048,8 @@ def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any
                 custom_is_ga = False
         except ImportError:
             pass
+    if custom_is_ga and pick_key:
+        return _show_active_custom_practice_key(st, session, active, pick_key, original_key_recovered=committed_from_widget)
     _catalog_pick, catalog_token = _catalog_practice_key_token(session)
     # Original Key widget must not inherit Catalog Shape (Bm) while LAST_CUSTOM is D.
     if not custom_is_ga and _token_is_catalog_bleed(
@@ -1090,10 +1126,6 @@ def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any
         # New Custom song/identity must not keep the prior song's live Practice Key
         # (pending can be lost across rerun; sticky/home are authoritative).
         selected = sticky or home
-        force_seed_widget = True
-    elif custom_is_ga and sticky and sticky in options:
-        # The active song's saved key is the authority; this control only shows it (a change writes it first).
-        selected = sticky
         force_seed_widget = True
     elif live and live in options:
         # Prefer Custom sticky when global/live still holds the sealed catalog PK
@@ -1186,26 +1218,7 @@ def prepare_custom_workspace_sidebar_display_key(st: Any, session: dict[str, Any
         session["display_key"] = selected
         session["concert_key"] = selected
     session[CPL_LAST_DISPLAY_KEY] = selected
-    try:
-        from songs.music_source import custom_pick_key_for
-        from songs.practice_key_state import (
-            catalog_pick_has_user_practice_key_override,
-            set_practice_concert_key,
-        )
-
-        pick = custom_pick_key_for(active)
-        set_practice_concert_key(
-            session,
-            selected,
-            pick_key=pick,
-            allow_restore_original=bool(
-                catalog_pick_has_user_practice_key_override(session, pick)
-                and selected
-                and selected == sticky
-            ),
-        )
-    except ImportError:
-        pass
+    # Drawing this control saves nothing: a key change, an Original Key change, Load and activation each save it.
     try:
         from songs.key_state import PENDING_DISPLAY_KEY, _apply_display_key_before_widget
 

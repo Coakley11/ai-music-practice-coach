@@ -13605,8 +13605,10 @@ def _render_custom_song_library_selector() -> None:
     ordered = recent + [n for n in names if n not in recent]
     active_name = ""
     if custom_progression_is_active(st.session_state):
+        from songs.music_source import active_custom_progression
+
         active = ensure_original_structure(
-            st.session_state.get(CPL_ACTIVE_KEY) or default_active_progression()
+            active_custom_progression(st.session_state) or default_active_progression()
         )
         active_name = str(active.get("name") or "").strip()
 
@@ -14635,8 +14637,10 @@ def _render_custom_active_song_hub(*, wrap_section: bool) -> None:
     except Exception:
         pass
 
+    from songs.music_source import active_custom_progression
+
     active = ensure_original_structure(
-        st.session_state.get(CPL_ACTIVE_KEY) or default_active_progression()
+        active_custom_progression(st.session_state) or default_active_progression()
     )
     rec = _cpl_to_song_record(active)
     level = st.session_state.get("level", "Intermediate")

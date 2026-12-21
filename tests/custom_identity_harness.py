@@ -220,6 +220,8 @@ def _brief(v: Any) -> Any:
             return f"<{v.get('id')}|{v.get('name')}|{v.get('original_key_center')}|{' '.join(flat(v.get('original_sections'))[:4])}>"
         if "pick_key" in v:
             return {k: v.get(k) for k in ("pick_key", "title", "key")}
+        if v and all(isinstance(x, str) and len(x) < 9 for x in v.values()):
+            return str({str(k)[-24:]: x for k, x in v.items()})
         return "{..%d}" % len(v)
     return v if isinstance(v, (str, int, float, bool, type(None))) else str(type(v))
 
@@ -339,7 +341,7 @@ def install_recorders() -> None:
 
 
 WATCH_KEYS = ("cpl_active_progression", "selected_song", "active_catalog_pick_key", "_active_song_identity", "display_key",
-              "concert_key", "original_key", "active_music_source", "explicit_music_source_choice", "song",
+              "concert_key", "practice_key_by_source", "original_key", "active_music_source", "explicit_music_source_choice", "song",
               "_last_custom_song_state", "cpl_saved_progressions", "_active_song_activation_identity",
               "_active_song_activation_epoch", "composer_active_document", "backing_track_bpm", "bpm",
               "backing_groove_style", "cpl_original_key", "cpl_title_input", "cpl_style_early", "cpl_progression_style",
