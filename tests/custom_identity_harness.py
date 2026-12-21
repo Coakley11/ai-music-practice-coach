@@ -639,9 +639,10 @@ class Driver:
     def creative_entry(self, mode: str) -> None:
         """Creative -> Entry & Jam -> Style Jam Mode / Jam Session Generator (the tab controls, as a user)."""
         self.nav("creative")
-        for key, want in (("improv_intelligence_tab", "Entry & Jam"), ("improv_entry_mode", mode)):
+        # Creative opens on the harmony analyzer; the jam tools are under its Improvisation Intelligence mode.
+        for key, want in (("creative_lab_analysis_mode", "Improvisation Intelligence"), ("improv_intelligence_tab", "Entry & Jam"), ("improv_entry_mode", mode)):
             w = next((w for kind in ("segmented_control", "button_group", "radio", "selectbox") for w in getattr(self.at, kind)
-                      if key in str(w.key) and any(want in str(o) for o in w.options)), None)
+                      if str(w.key) == key), None)
             if w is None:
                 have = [f"{k.key}:{list(k.options)[:4]}" for kind in ("segmented_control", "radio") for k in getattr(self.at, kind)]
                 raise Harness((f"no control for {key}; page {self.ss('studio_page')}; have {have}; buttons "
