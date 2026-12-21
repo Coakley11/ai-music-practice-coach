@@ -221,7 +221,9 @@ def test_composed_melodies_aim_at_the_core(instrument, offset, level):
                 assert [e.midi for s in m.sections for e in s.events] == [e.midi for s in again.sections for e in s.events]
 
 
-# --- piano and no instrument: unchanged ----------------------------------------------------------------
+# --- piano and no instrument: pinned -------------------------------------------------------------------
+# Generator 5 (tensions that resolve) changed these notes on purpose. Read note by note 2026-12-21: every tension falls
+# by step to a chord tone, and both lines end on a chord tone.
 
 
 SECTIONS_EM = {"A": ["Am7", "D7", "Gmaj7", "Cmaj7", "F#m7b5", "B7", "Em7", "Em7"]}
@@ -230,11 +232,11 @@ SECTIONS_EM = {"A": ["Am7", "D7", "Gmaj7", "Cmaj7", "F#m7b5", "B7", "Em7", "Em7"
 def test_no_instrument_composition_is_unchanged():                                               # (vii)
     m = generate_practice_melody(song_id="s", song_title="t", sections=SECTIONS_EM, key_center="Em", level="Intermediate", seed=3)
     assert [e.midi for s in m.sections for e in s.events if not e.is_rest] == [
-        64, 66, 67, 69, 71, 72, 71, 71, 72, 72, 71, 69, 67, 66, 69, 71, 73, 71, 67, 64, 64, 67]
+        64, 67, 71, 69, 72, 76, 74, 74, 72, 72, 71, 69, 66, 69, 71, 75, 71, 71, 67, 64, 67, 67]
 
 
 def test_piano_refitting_is_unchanged():                                                         # (vii)
     m = library.resolve({}, identity="pin", title="t", sections=SECTIONS_EM, section_order=["A"], sections_key="Em", key_center="Bb",
                         level="Advanced", tempo_bpm=100, style="Pop", instrument="Piano")
     assert [e.midi for s in m.sections for e in s.events if not e.is_rest] == [
-        73, 75, 73, 75, 78, 80, 78, 80, 77, 73, 72, 73, 73, 75, 77, 75, 75, 72, 70, 69, 69, 70, 69, 68, 70, 68, 66, 68, 70, 73]
+        75, 73, 75, 73, 72, 70, 72, 66, 68, 72, 68, 68, 70, 72, 73, 75, 73, 72, 70, 69, 70, 69, 67, 70, 72, 73, 72, 70, 70, 73]
