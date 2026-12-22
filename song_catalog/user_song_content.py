@@ -11,6 +11,25 @@ from typing import Any
 from song_catalog.user_overrides import USER_VERIFIED, override_storage_key
 
 
+def _cloud_push(key: str, entry: dict[str, Any]) -> None:
+    """Best-effort durable copy; the local save has already succeeded and never depends on this."""
+    try:
+        from song_catalog.user_override_cloud import KIND_CONTENT, push_override
+
+        push_override(key, entry, KIND_CONTENT)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _cloud_forget(key: str) -> None:
+    try:
+        from song_catalog.user_override_cloud import KIND_CONTENT, push_delete
+
+        push_delete(key, KIND_CONTENT)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def user_content_path(workspace_id: str | None = None) -> Path:
     from music_workspace_paths import music_data_path
 
@@ -75,6 +94,7 @@ def delete_user_song_content(title: str, artist: str) -> bool:
     del songs[key]
     doc["songs"] = songs
     save_content_document(doc)
+    _cloud_forget(key)
     return True
 
 
@@ -135,6 +155,7 @@ def save_user_song_content(
     doc.setdefault("songs", {})
     doc["songs"][override_storage_key(title, artist)] = entry
     save_content_document(doc)
+    _cloud_push(override_storage_key(title, artist), entry)
     return entry
 
 
@@ -169,6 +190,7 @@ def mark_content_user_verified(title: str, artist: str) -> bool:
     doc.setdefault("songs", {})
     doc["songs"][override_storage_key(title, artist)] = entry
     save_content_document(doc)
+    _cloud_push(override_storage_key(title, artist), entry)
     return True
 
 

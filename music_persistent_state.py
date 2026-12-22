@@ -640,6 +640,12 @@ def _finalize_music_workspace_restore(
         merge_custom_songs_from_cloud(ss, st=st)
     except Exception:
         pass
+    try:
+        from song_catalog.user_override_cloud import ensure_overrides_synced
+
+        ensure_overrides_synced(ss)
+    except Exception:
+        pass
 
 # Content-edit saves must not clobber the last page_change-persisted studio_page.
 _PRESERVE_USER_NAV_SAVE_REASONS: frozenset[str] = frozenset(

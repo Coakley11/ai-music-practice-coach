@@ -13,6 +13,25 @@ USER_CORRECTED = "user_corrected"
 USER_VERIFIED = "user_verified"
 
 
+def _cloud_push(key: str, entry: dict[str, Any]) -> None:
+    """Best-effort durable copy; the local save has already succeeded and never depends on this."""
+    try:
+        from song_catalog.user_override_cloud import push_override
+
+        push_override(key, entry)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _cloud_forget(key: str) -> None:
+    try:
+        from song_catalog.user_override_cloud import push_delete
+
+        push_delete(key)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def overrides_path(workspace_id: str | None = None) -> Path:
     from music_workspace_paths import music_data_path
 
@@ -90,6 +109,7 @@ def delete_user_override(title: str, artist: str) -> bool:
     del overrides[key]
     doc["overrides"] = overrides
     save_overrides_document(doc)
+    _cloud_forget(key)
     return True
 
 
@@ -171,6 +191,7 @@ def save_user_override(
     doc.setdefault("overrides", {})
     doc["overrides"][override_storage_key(title, artist)] = entry
     save_overrides_document(doc)
+    _cloud_push(override_storage_key(title, artist), entry)
     return entry
 
 
@@ -247,6 +268,7 @@ def import_overrides_json(text: str, *, merge: bool = True) -> int:
     doc = load_overrides_document() if merge else {"version": 1, "overrides": {}}
     doc.setdefault("overrides", {})
     count = 0
+    imported: list[tuple[str, dict[str, Any]]] = []
     for key, entry in new_overrides.items():
         if not isinstance(entry, dict):
             continue
@@ -257,8 +279,11 @@ def import_overrides_json(text: str, *, merge: bool = True) -> int:
         entry = copy.deepcopy(entry)
         entry["sections"] = normalize_sections(entry.get("sections") or {})
         doc["overrides"][key] = entry
+        imported.append((key, entry))
         count += 1
     save_overrides_document(doc)
+    for key, entry in imported:
+        _cloud_push(key, entry)
     return count
 
 

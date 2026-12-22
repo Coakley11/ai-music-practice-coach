@@ -23,6 +23,27 @@ from song_catalog.user_overrides import (
 )
 
 
+def _storage_note() -> str:
+    try:
+        from song_catalog.user_override_cloud import storage_note
+
+        return storage_note()
+    except Exception:
+        return "Saved on this server only: a restart or redeploy can reset it, so export a backup."
+
+
+def _reset_suffix(session_state: Any, title: str, artist: str) -> str:
+    """Part of every bar/quick-edit box key. Bumped by Revert and Reset draft: Streamlit keeps a box's text in the
+    browser, so only a NEW key makes it show the freshly loaded chart again."""
+    n = int(session_state.get(f"chart_edit_reset::{title}::{artist}") or 0)
+    return f"::r{n}" if n else ""
+
+
+def _bump_reset(session_state: Any, title: str, artist: str) -> None:
+    k = f"chart_edit_reset::{title}::{artist}"
+    session_state[k] = int(session_state.get(k) or 0) + 1
+
+
 def _draft_key(title: str, artist: str, level: str) -> str:
     return f"chart_edit_draft::{title}::{artist}::{level}"
 
@@ -78,7 +99,7 @@ def collect_draft_from_widgets(
     for sec_name, bars in draft.items():
         chords: list[str] = []
         for idx in range(len(bars)):
-            key = f"chart_edit_cell::{title}::{artist}::{sec_name}::{idx}"
+            key = f"chart_edit_cell::{title}::{artist}::{sec_name}::{idx}{_reset_suffix(st.session_state, title, artist)}"
             raw = st.session_state.get(key, bars[idx])
             token = normalize_sections({sec_name: [str(raw)]}).get(sec_name, [])
             if token:
@@ -129,6 +150,27 @@ def chart_override_bar_preview(
         else:
             chord = "(empty)"
     return f"{section} bar {bar_index + 1} = {chord}"
+
+
+_EDITOR_WIDGET_PREFIXES = ("chart_edit_cell::", "chart_edit_quick::", "chart_edit_draft::", "chart_edit_all_levels::")
+
+
+def clear_editor_widget_state(session_state: Any, title: str, artist: str) -> int:
+    """Forget this song's chord boxes, quick-edit boxes and drafts (every level) so the editor re-reads the chart.
+
+    Without this, the text boxes keep the edited chords in the same session after "Revert to catalog".
+    """
+    dead = [
+        k for k in list(session_state.keys())
+        if isinstance(k, str) and (
+            any(k.startswith(f"{pre}{title}::{artist}::") or k == f"{pre}{title}::{artist}"
+                for pre in _EDITOR_WIDGET_PREFIXES[:3])
+            or k == f"chart_edit_all_levels::{title}"
+        )
+    ]
+    for k in dead:
+        session_state.pop(k, None)
+    return len(dead)
 
 
 def invalidate_chart_session_caches(st: Any) -> None:
@@ -457,7 +499,7 @@ def render_chart_editor_panel(
         quick = st.text_input(
             f"Quick edit (paste: C | G/B | Am7 | F)",
             value=" | ".join(chords),
-            key=f"chart_edit_quick::{title}::{artist}::{sec_name}",
+            key=f"chart_edit_quick::{title}::{artist}::{sec_name}{_reset_suffix(st.session_state, title, artist)}",
             label_visibility="collapsed",
             placeholder=f"{sec_name}: C | G/B | Am7 | F",
         )
@@ -480,7 +522,7 @@ def render_chart_editor_panel(
                         val = st.text_input(
                             f"bar {idx + 1}",
                             value=chords[idx],
-                            key=f"chart_edit_cell::{title}::{artist}::{sec_name}::{idx}",
+                            key=f"chart_edit_cell::{title}::{artist}::{sec_name}::{idx}{_reset_suffix(st.session_state, title, artist)}",
                             label_visibility="visible",
                         )
                         if val.strip() and val.strip() != chords[idx]:
@@ -555,6 +597,8 @@ def render_chart_editor_panel(
 
     if reload_draft:
         st.session_state.pop(_draft_key(title, artist, level), None)
+        clear_editor_widget_state(st.session_state, title, artist)
+        _bump_reset(st.session_state, title, artist)
         st.rerun()
 
     if revert:
@@ -562,6 +606,8 @@ def render_chart_editor_panel(
             refresh_app_catalog_globals(module_globals)
             invalidate_backing(st)
             st.session_state.pop(_draft_key(title, artist, level), None)
+            clear_editor_widget_state(st.session_state, title, artist)
+            _bump_reset(st.session_state, title, artist)
             st.success("Reverted to catalog chart.")
             st.rerun()
         else:
@@ -764,10 +810,10 @@ def render_chart_editor_panel(
             "artist": artist,
             "message": "✅ Chart saved successfully",
             "detail": (
-                f"Saved as **{status_label}** to disk · "
+                f"Saved as **{status_label}** · "
                 f"{len(cleaned)} section(s) · "
                 "Practice, Backing Track, Karaoke, and Creative Lab will use this chart. "
-                "On Streamlit Cloud, redeploys can reset local JSON unless you export a backup."
+                + _storage_note()
             ),
             "preview_lines": preview_lines,
             "override_status": status,
