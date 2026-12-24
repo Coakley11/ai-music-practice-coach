@@ -36,6 +36,8 @@ FEATURE_ICONS: dict[str, str] = {
     "mission": "🚩",
     "upload_analysis": "🎙️",
     "backing": "🎧",
+    # Teacher & Student Center. Not Songs (🎼) and not a note glyph.
+    "education": "🎓",
     "creative": "🎨",
     # Song-Aware Coaching nav action (opens Creative in Style Jam mode).
     "song_aware_coaching": "🧭",
@@ -556,6 +558,7 @@ PAGE_FEATURE_KEYS: dict[str, str] = {
     "analysis": "upload_analysis",
     "log": "practice_log",
     "jazz_pop_library": "jazz_pop_library",
+    "education": "education",
 }
 
 

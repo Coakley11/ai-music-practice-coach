@@ -23,6 +23,7 @@ from home_destinations import (
     DISCOVER_CARDS,
     HERO_ACTIONS,
     HOME_PAGE_ID,
+    EDUCATION_CARD,
     JOURNEY_CARDS,
     MORE_CARDS,
     HomeDestination,
@@ -89,7 +90,7 @@ def home_page_css() -> str:
     """Home styles. Mobile-first stacking, 44px targets, per-card page accents."""
     card_accents = "\n".join(
         f".st-key-home_card_{d.key} {{ --home-accent: {_accent(d.page)}; }}"
-        for d in JOURNEY_CARDS + DISCOVER_CARDS + MORE_CARDS + (BROWSE_ALL,)
+        for d in JOURNEY_CARDS + DISCOVER_CARDS + MORE_CARDS + (BROWSE_ALL, EDUCATION_CARD)
     )
     return f"""
 .st-key-home_page {{ --home-purple: {BRAND_PURPLE}; --home-indigo: {BRAND_INDIGO};
@@ -258,6 +259,18 @@ def _nav_button(st: Any, session_state: Any, dest: HomeDestination, rerun_fn: An
         rerun_fn()
 
 
+def _journey_cards() -> tuple:
+    """The main journeys, plus the Teacher & Student Center when the feature is switched on.
+
+    Off by default, so a deployment without the education feature sees exactly what it saw before.
+    """
+    try:
+        from edu_store import feature_enabled
+    except Exception:
+        return JOURNEY_CARDS
+    return JOURNEY_CARDS + (EDUCATION_CARD,) if feature_enabled() else JOURNEY_CARDS
+
+
 def _render_card_grid(
     st: Any,
     session_state: Any,
@@ -396,7 +409,7 @@ def render_home_page(
         "there's a place to start.</p>",
         unsafe_allow_html=True,
     )
-    _render_card_grid(st, session_state, JOURNEY_CARDS, rerun_fn, per_row=2)
+    _render_card_grid(st, session_state, _journey_cards(), rerun_fn, per_row=2)
 
     st.markdown(
         '<p class="home-eyebrow">Find something to play</p>'

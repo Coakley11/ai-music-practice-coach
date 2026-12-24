@@ -5612,6 +5612,28 @@ def note_backing_pass_finished(
     data = get_owner_cycle_session(session, owner)
     if not data or not data.get("enabled"):
         return False
+
+    # Teacher & Student Center: a completed pass is the one automatic completion signal the
+    # application genuinely emits, so an assigned Key Cycling or Backing Track step banks it here.
+    # Three properties this relies on and must not weaken:
+    #   - it runs only when an assignment context is active, so independent practice is untouched;
+    #   - `pass_signature` is the deduplication key, so a rerun or a replayed callback banks once;
+    #   - it is wrapped, because nothing about education may ever interrupt real-time playback.
+    try:
+        from edu_tracking import record_pass_if_assigned
+
+        record_pass_if_assigned(
+            session,
+            str(session.get("_edu_auth_user_id") or ""),
+            pass_signature=str(pass_signature or ""),
+            bars=int(data.get("bars_per_pass") or 0),
+            beats_per_bar=int(data.get("beats_per_bar") or 4),
+            tempo_bpm=int(data.get("bpm") or 0),
+            metrics={"seamless": bool(seamless), "gap_ms": gap_ms},
+        )
+    except Exception:
+        pass
+
     _resuming_manual_ack = bool(
         isinstance(handoff_ack, dict)
         and handoff_ack.get("manualSwitch")

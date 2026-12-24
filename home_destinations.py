@@ -151,6 +151,18 @@ BROWSE_ALL = HomeDestination(
 )
 
 # "More ways to grow" - the remaining workflows, each to its own workspace.
+# Teacher & Student Center. Shown on Home only when the feature is enabled, and deliberately shown
+# to everyone then - including people with no educational role, who get an introduction. Teachers,
+# students and schools cannot adopt something they cannot find (decision D2).
+EDUCATION_CARD = HomeDestination(
+    key="journey_education",
+    page="education",
+    kicker="Teach and learn",
+    title="Teacher & Student Center",
+    blurb="Work with a teacher, or direct and review your students' practice.",
+    cta="Open Teacher & Student Center",
+)
+
 MORE_CARDS: tuple[HomeDestination, ...] = (
     HomeDestination(
         key="more_missions",

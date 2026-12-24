@@ -21261,6 +21261,16 @@ if _developer_mode_enabled():
     except Exception:
         pass
 
+# Teacher & Student Center: "Return to Assignment", shown on any page while assignment practice is
+# active. Draws nothing at all otherwise, so a student practising for themselves sees no trace of it
+# and a deployment without the feature is unchanged.
+try:
+    from edu_center_ui import render_assignment_banner
+
+    render_assignment_banner(st, st.session_state)
+except Exception:
+    pass
+
 _monetization_surface_rendered = False
 try:
     from monetization_ui import render_pricing_surface
@@ -33415,6 +33425,30 @@ elif _studio_page == "log":
                     if _plan.get(label):
                         st.markdown(f"{icon} **{label.title()}** — {_plan[label]}")
 
+
+elif _studio_page == "education":
+
+    # Teacher & Student Center. Deliberately a thin delegation: the module's own navigation,
+    # dashboards and onboarding live in edu_center_ui, so this file gains one branch rather than a
+    # page's worth of code, and a rebase against other sessions' work stays trivial.
+    ensure_page_initialized(st.session_state, "education")
+    note_page_visit(st.session_state, "education")
+    _studio_page_header(
+        page_feature_icon("education"),
+        "Teacher & Student Center",
+        "Teach, learn, and keep practice honest.",
+        page_id="education",
+    )
+    try:
+        from edu_center_ui import render_education_center
+
+        render_education_center(st, st.session_state)
+    except Exception as _edu_exc:  # noqa: BLE001
+        st.error(
+            "The Teacher & Student Center could not be opened. Your own practice pages are "
+            "unaffected."
+        )
+        st.caption(f"{type(_edu_exc).__name__}: {_edu_exc}")
 try:
     from studio_nav_history import flush_deferred_history_nav_save, record_nav_history_trace
 

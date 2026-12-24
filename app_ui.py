@@ -10658,6 +10658,11 @@ STUDIO_PAGE_META: dict[str, dict[str, str]] = {
     "analysis": {"label": "Upload Analysis", "icon": page_feature_icon("analysis"), "nav_class": "analysis"},
     "multitrack": {"label": "Multitrack", "icon": page_feature_icon("multitrack"), "nav_class": "multitrack"},
     "log": {"label": "Practice Log", "icon": page_feature_icon("log"), "nav_class": "log"},
+    "education": {
+        "label": "Teacher & Student Center",
+        "icon": page_feature_icon("education"),
+        "nav_class": "education",
+    },
     "jazz_pop_library": {"label": "Jazz & Pop Library", "icon": "🎷", "nav_class": "jazz_pop_library"},
     "openai": {"label": "OpenAI", "icon": "✨", "nav_class": "openai"},
 }
@@ -10674,6 +10679,7 @@ STUDIO_PAGE_ACCENTS: dict[str, str] = {
     "multitrack": "#c2410c",
     "analysis": "#e11d48",
     "log": "#0d9488",
+    "education": "#7c2d12",
     "jazz_pop_library": "#7c3aed",
     "openai": "#0891b2",
 }
@@ -10843,10 +10849,32 @@ except ImportError:  # pragma: no cover - studio_nav_state always ships with app
 # STUDIO_PAGE_META for the page's own header and history breadcrumbs.
 _HOME_ONLY_PAGE_IDS: frozenset[str] = frozenset({"jazz_pop_library"})
 
+
+def _education_feature_on() -> bool:
+    """Read the education flag straight from the environment.
+
+    Deliberately not imported from edu_store: this is the shared UI module, and it should not take
+    a dependency on the education package just to decide whether to list one nav entry.
+    tests/test_edu_feature_gate.py asserts this agrees with edu_store.feature_enabled().
+    """
+    import os as _os
+
+    return str(_os.environ.get("EDU_FEATURE_ENABLED", "")).strip().lower() in (
+        "1", "true", "yes", "on"
+    )
+
+
+# Pages that exist in STUDIO_PAGE_META but must not be offered as navigation when their feature is
+# switched off. With the education feature off, the navigation is byte-for-byte what it was before
+# the Teacher & Student Center existed.
+_FEATURE_OFF_PAGE_IDS: frozenset[str] = (
+    frozenset() if _education_feature_on() else frozenset({"education"})
+)
+
 STUDIO_PAGES: list[tuple[str, str]] = [
     (page_id, f"{meta['icon']} {meta['label']}")
     for page_id, meta in STUDIO_PAGE_META.items()
-    if page_id not in _HOME_ONLY_PAGE_IDS
+    if page_id not in _HOME_ONLY_PAGE_IDS and page_id not in _FEATURE_OFF_PAGE_IDS
 ]
 
 # Top quick nav — core workspaces only (OpenAI lives in the sidebar when configured).
@@ -10877,6 +10905,7 @@ SIMPLE_NAV_PAGE_IDS: list[str] = [
     "analysis",
     "multitrack",
     "log",
+    *(() if "education" in _FEATURE_OFF_PAGE_IDS else ("education",)),
 ]
 
 QUICK_NAV_ROW_PRIMARY: list[str] = ["home", "practice", "picker", "backing", "custom"]

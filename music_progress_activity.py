@@ -86,6 +86,28 @@ def _emit(session: Any, event: str, metrics: dict, *, identity: Any, destination
     submit_activity_snapshot(event, dict(page=page, metrics=metrics,
                                         local_state=None))
     seen[signature] = activity_id
+
+    # Teacher & Student Center: these three events are the only engagement signals the application
+    # genuinely emits, and all of them pass through here -- so one hook serves all three rather than
+    # three edits in three pages. Properties it relies on and must not weaken:
+    #   - it runs only when an assignment context is active, so independent practice is untouched;
+    #   - `activity_id` is the deduplication key, and this function already refuses a repeat above;
+    #   - it records that the tool was USED and attaches no duration, because none of these carries
+    #     one;
+    #   - it is wrapped, because nothing about education may break a student's own practice.
+    try:
+        from edu_tracking import record_engagement_if_assigned
+
+        record_engagement_if_assigned(
+            session,
+            str(session.get('_edu_auth_user_id') or ''),
+            signal=event,
+            event_ref=activity_id,
+            metrics=dict(song=metrics.get('song', ''), mission=metrics.get('mission', '')),
+        )
+    except Exception:
+        pass
+
     return True
 
 
